@@ -35,6 +35,8 @@ from atspi_helpers import (
     get_center,
     get_rect,
     scroll,
+    scroll_item_into_view,
+    scroll_over_list_of,
     type_text,
     wait_until,
 )
@@ -58,15 +60,23 @@ def find_in_media_browser(name, max_scrolls=150):
     scrolled into view, so this scrolls step by step and re-checks rather
     than just waiting. The home folder this test starts from can hold
     hundreds of entries, so this needs a generous scroll budget."""
+    # A freshly entered folder keeps the previous scroll offset, so the entry
+    # may be ABOVE the viewport: on the first miss go to the top, then down.
+    went_to_top = False
     for _ in range(max_scrolls):
         matches = find_all(name=name)
         if matches:
-            return matches[0]
+            return scroll_item_into_view(name) or matches[0]
+        if not went_to_top:
+            went_to_top = True
+            top_anchor = find_all(role="list item", name_contains="Media browser")
+            if top_anchor:
+                scroll_over_list_of(top_anchor[0], clicks=100, down=False)
+                continue
         anchor = find_all(role="list item", name_contains="Media browser")
         if not anchor:
             break
-        x, y = get_center(anchor[0])
-        scroll(x, y, clicks=3)
+        scroll_over_list_of(anchor[0], clicks=3)
         time.sleep(0.05)
     return None
 
@@ -213,6 +223,20 @@ def run():
     print(f"  clip '{first_clips[0].name}' left edge is {distance_from_start}px from track start")
     assert distance_from_start < 60, (
         f"expected the first clip near the start of V1 (<60px), got {distance_from_start}px"
+    )
+
+    # At the default zoom the first clip can be wider than the screen, which
+    # puts the second drop target off-screen: fit the timeline to the window
+    # (Shift+Z) and re-read where the first clip ended up.
+    step("Fitting the timeline to the window (Shift+Z)")
+    subprocess.run(
+        ["xdotool", "key", "shift+z"],
+        env={**os.environ, "DISPLAY": os.environ.get("DISPLAY", ":99")},
+        check=True,
+    )
+    time.sleep(0.7)
+    first_clip_x, _, first_clip_w, _ = get_rect(
+        find_one(role="list item", name_contains="[V1]")
     )
 
     step(f"Dragging '{SOURCE_FILE_2}' onto V1 right after the first clip")

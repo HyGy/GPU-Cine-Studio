@@ -203,7 +203,9 @@ def run():
 
     step(f"Dragging '{SOURCE_FILE_2}' onto V1 right after the first clip")
     bin_item_2 = find_one(name_contains=f"Project bin item {SOURCE_FILE_2}")
-    second_target_x = first_clip_x + first_clip_w + 20
+    # +5px, not +20: at the fit-to-window zoom 20px is already ~1s of gap,
+    # which is the whole tolerance asserted below.
+    second_target_x = first_clip_x + first_clip_w + 5
     drag_to(bin_item_2, second_target_x, target_y)
     assert_responsive(label="after dragging second clip onto V1")
 

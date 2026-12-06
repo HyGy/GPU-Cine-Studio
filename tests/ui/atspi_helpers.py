@@ -297,6 +297,64 @@ def scroll(x, y, display=DEFAULT_DISPLAY, clicks=2, down=True):
         subprocess.run(["xdotool", "click", button], env=env, check=True)
 
 
+def scroll_over_list_of(item, display=DEFAULT_DISPLAY, clicks=2, down=True):
+    """Mouse-wheel scroll over the VIEWPORT of the list that contains `item`.
+
+    Scrolling at an item's own centre is unreliable in a virtualized
+    ListView: items kept just outside the visible area still report
+    geometry, so the pointer can land on a header, another widget or - worst
+    case - the bare desktop, where openbox answers the wheel by switching
+    virtual desktops (the app then disappears and the list looks stuck).
+    The parent's extents, clamped to the screen, always sit over the list.
+    """
+    parent = item.parent
+    px, py, pw, ph = get_rect(parent, display=display)
+    env = _xdotool_env(display)
+    geo = subprocess.run(["xdotool", "getdisplaygeometry"], env=env,
+                         capture_output=True, text=True, check=True).stdout.split()
+    sw, sh = int(geo[0]), int(geo[1])
+    x0, y0 = max(px, 0), max(py, 0)
+    x1, y1 = min(px + pw, sw - 1), min(py + ph, sh - 1)
+    if x1 <= x0 or y1 <= y0:
+        raise RuntimeError(f"list viewport {(px, py, pw, ph)} is outside the {sw}x{sh} screen")
+    scroll((x0 + x1) // 2, (y0 + y1) // 2, display=display, clicks=clicks, down=down)
+
+
+def scroll_item_into_view(name, display=DEFAULT_DISPLAY, max_tries=10):
+    """Re-finds `name` and scrolls its list until the item lies FULLY inside
+    the list viewport, then returns the (fresh) accessible. An item that is
+    only partly visible still reports its full extents, so its centre can
+    fall outside the list - on the neighbouring panel or a splitter - and a
+    click there silently hits the wrong widget."""
+    for _ in range(max_tries):
+        matches = find_all(name=name)
+        if not matches:
+            return None
+        item = matches[0]
+        _, iy, _, ih = get_rect(item, display=display)
+        _, py, _, ph = get_rect(item.parent, display=display)
+        if iy < py:
+            scroll_over_list_of(item, display=display, clicks=1, down=False)
+        elif iy + ih > py + ph:
+            scroll_over_list_of(item, display=display, clicks=1, down=True)
+        else:
+            # Settled only if it is still there, at the same spot, after the
+            # (kinetic) scroll animation had time to finish - a delegate
+            # recycled meanwhile would make the returned accessible stale.
+            time.sleep(0.4)
+            again = find_all(name=name)
+            if again:
+                try:
+                    if get_rect(again[0], display=display)[1] == iy:
+                        return again[0]
+                except NotImplementedError:
+                    pass
+            continue
+        time.sleep(0.15)
+    again = find_all(name=name)
+    return again[0] if again else None
+
+
 def drag(acc, dx, dy, display=DEFAULT_DISPLAY, steps=3, step_pause=0.1):
     """Drags an element by (dx, dy) pixels via real mouse-down/move/up events,
     the same way a user would - needed since AT-SPI alone can't simulate drags.

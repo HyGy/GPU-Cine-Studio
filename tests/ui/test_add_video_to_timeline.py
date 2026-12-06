@@ -38,6 +38,8 @@ from atspi_helpers import (
     get_center,
     get_rect,
     scroll,
+    scroll_item_into_view,
+    scroll_over_list_of,
     type_text,
     wait_until,
 )
@@ -58,15 +60,23 @@ def find_in_media_browser(name, max_scrolls=40):
     the visible viewport doesn't exist as an accessible node at all until
     scrolled into view, so this scrolls step by step and re-checks rather
     than just waiting."""
+    # A freshly entered folder keeps the previous scroll offset, so the entry
+    # may be ABOVE the viewport: on the first miss go to the top, then down.
+    went_to_top = False
     for _ in range(max_scrolls):
         matches = find_all(name=name)
         if matches:
-            return matches[0]
+            return scroll_item_into_view(name) or matches[0]
+        if not went_to_top:
+            went_to_top = True
+            top_anchor = find_all(role="list item", name_contains="Media browser")
+            if top_anchor:
+                scroll_over_list_of(top_anchor[0], clicks=100, down=False)
+                continue
         anchor = find_all(role="list item", name_contains="Media browser")
         if not anchor:
             break
-        x, y = get_center(anchor[0])
-        scroll(x, y, clicks=2)
+        scroll_over_list_of(anchor[0], clicks=2)
         time.sleep(0.1)
     return None
 
@@ -91,9 +101,15 @@ def run():
     assert_responsive(label="startup")
 
     os.makedirs(PROJECT_DIR, exist_ok=True)
-    project_file = os.path.join(PROJECT_DIR, PROJECT_NAME + ".gpucs")
-    if os.path.exists(project_file):
-        os.remove(project_file)
+    # The app creates each project in its own subfolder (PROJECT_DIR/NAME/),
+    # and refuses the New Project dialog if that folder already exists:
+    # remove the whole folder so reruns are hermetic.
+    import shutil
+
+    project_folder = os.path.join(PROJECT_DIR, PROJECT_NAME)
+    if os.path.exists(project_folder):
+        shutil.rmtree(project_folder)
+    project_file = os.path.join(project_folder, PROJECT_NAME + ".gpucs")
 
     step("Clicking 'New Project'")
     click(find_one(name="New Project"))
@@ -110,16 +126,13 @@ def run():
     click(find_one(name="Project name"))
     type_text(PROJECT_NAME)
 
-    click(find_one(name="Choose project location"))
-    time.sleep(1)
-    # The folder picker's exact shape depends on the Qt Quick Dialogs
-    # backend in use - dump what's actually there so a first-run failure
-    # is diagnosable instead of a blind guess.
+    # The location is a plain editable field (see _try_set_folder_path); the
+    # native folder dialog behind the browse button is not steerable by typing.
     try:
         wait_until(
             lambda: _try_set_folder_path(PROJECT_DIR),
             timeout=5,
-            description="folder dialog to accept a typed path",
+            description="Project location field to accept the typed path",
         )
     except Exception as e:
         print(f"  !!! folder picker automation failed: {e}")
@@ -211,36 +224,15 @@ def run():
 
 
 def _try_set_folder_path(target_dir):
-    """Best-effort: types the target path into whatever the folder dialog
-    exposes. Returns True once the project location field reflects it."""
-    import subprocess
+    """The "Location" field in the New Project dialog is a plain editable
+    TextField (Accessible.name "Project location") - type directly into it
+    instead of going through the "..." browse button's native folder
+    dialog, which remembers its own last-used location across runs and so
+    isn't reliably steerable by typed input alone."""
+    click(find_one(name="Project location"))
+    type_text(target_dir)
+    time.sleep(0.3)
 
-    env = {**os.environ, "DISPLAY": os.environ.get("DISPLAY", ":99")}
-
-    text_fields = find_all(role="text")
-    path_field = None
-    for f in text_fields:
-        try:
-            if "path" in (f.name or "").lower() or "location" in (f.name or "").lower():
-                path_field = f
-                break
-        except Exception:
-            continue
-
-    if path_field is not None:
-        click(path_field)
-        type_text(target_dir)
-        subprocess.run(["xdotool", "key", "Return"], env=env, check=True)
-    else:
-        # GTK/KDE-style folder choosers open with a path bar you can
-        # replace via Ctrl+L, type the path, Enter.
-        subprocess.run(["xdotool", "key", "ctrl+l"], env=env, check=True)
-        time.sleep(0.2)
-        type_text(target_dir, select_all_first=True)
-        time.sleep(0.1)
-        subprocess.run(["xdotool", "key", "Return"], env=env, check=True)
-
-    time.sleep(0.5)
     loc = find_all(name="Project location")
     if not loc:
         return False
@@ -248,7 +240,8 @@ def _try_set_folder_path(target_dir):
         current_text = loc[0].queryText().getText(0, -1)
     except Exception:
         current_text = ""
-    return target_dir in current_text
+    return current_text == target_dir
+
 
 
 if __name__ == "__main__":
