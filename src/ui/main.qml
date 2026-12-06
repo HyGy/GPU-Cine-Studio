@@ -710,6 +710,59 @@ ApplicationWindow {
     }
     function autosavePathFor(projectPath) { return projectPath + ".autosave" }
 
+    // Project file format version. Bump ONLY when renaming/removing/
+    // reinterpreting existing fields (adding fields is safe: getSetting()
+    // defaults apply). When bumping, the old->new conversion goes into a
+    // SEPARATE converter program shipped alongside the app (so this file does
+    // not grow with every legacy format); see the rule in TODO.txt.
+    readonly property string projectFormatVersion: "1.0"
+
+    function parseFormatVersion(v) {
+        var m = /^\s*(\d+)(?:\.(\d+))?\s*$/.exec(String(v))
+        if (!m) return null
+        return [parseInt(m[1]), m[2] === undefined ? 0 : parseInt(m[2])]
+    }
+    function compareFormatVersion(a, b) {
+        if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1
+        if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1
+        return 0
+    }
+    // Upgrades projectData in place to projectFormatVersion. Pure data
+    // transform: must NOT touch application state, so a refused file
+    // leaves the open project intact.
+    function migrateProjectData(projectData) {
+        if (!projectData || typeof projectData !== "object" || Array.isArray(projectData))
+            return {ok: false, error: "Project file does not contain a project object"}
+        var hadVersion = projectData.version !== undefined && projectData.version !== null
+                         && String(projectData.version).trim() !== ""
+        var from = hadVersion ? String(projectData.version) : "1.0"
+        var cur = parseFormatVersion(from)
+        if (!cur)
+            return {ok: false, fromVersion: from, error: "Unrecognized project format version \"" + from + "\""}
+        var target = parseFormatVersion(projectFormatVersion)
+        if (compareFormatVersion(cur, target) > 0)
+            return {ok: false, fromVersion: from, newer: true,
+                    error: "This project was saved by a newer version of GPU Cine Studio (project format "
+                           + from + "; this version supports up to " + projectFormatVersion + ")."}
+        var v = cur[0] + "." + cur[1]
+        while (compareFormatVersion(parseFormatVersion(v), target) < 0) {
+            switch (v) {
+            // case "1.0":
+            //     // rename/convert fields in projectData here
+            //     v = "1.1"
+            //     break
+            default:
+                return {ok: false, fromVersion: from, error: "No migration path from project format " + v}
+            }
+        }
+        var migrated = (from !== projectFormatVersion)
+        projectData.version = projectFormatVersion
+        if (migrated || !hadVersion)
+            console.log("Project format: " + (hadVersion ? "migrated " + from + " -> " + projectFormatVersion
+                                                          : "no version field, treated as legacy 1.0"))
+        return {ok: true, fromVersion: from}
+    }
+
     readonly property var renderQualityFamilies: ["nvenc", "vaapi", "x26x", "vp9"]
     function renderQualityForSave() {
         var out = {}
@@ -942,7 +995,7 @@ ApplicationWindow {
 
     function getCompleteProjectJSON() {
         var projectData = {
-            version: "1.0",
+            version: root.projectFormatVersion,
             projectSettings: {
                 fileName: Backend.getSetting("project/fileName", ""),
                 location: Backend.getSetting("project/location", ""),
@@ -1424,6 +1477,25 @@ ApplicationWindow {
     }
 
     function loadProjectFrom(filePath, contentPath) {
+        // Version check BEFORE any state change: a refused file must leave
+        // the currently open project untouched.
+        var jsonContent = Backend.loadProjectFromFile(contentPath)
+        var projectData = null
+        if (jsonContent) {
+            try { projectData = JSON.parse(jsonContent) } catch (e) { projectData = null }
+        }
+        if (projectData) {
+            var mig = migrateProjectData(projectData)
+            if (!mig.ok) {
+                console.warn("Project open refused:", mig.error)
+                Backend.logOperation("project_open_refused", {path: filePath, contentPath: contentPath,
+                                                             version: String(mig.fromVersion || ""), error: mig.error})
+                projectVersionDialog.detailText = mig.error
+                projectVersionDialog.open()
+                return
+            }
+        }
+
         root.autosaveBaselineValid = false
         root.autosaveLastWritten = ""
         root.autosaveStatusText = ""
@@ -1432,7 +1504,6 @@ ApplicationWindow {
         loadingDialog.open()
         loadingDialog.setStep("Reading project file...")
 
-        var jsonContent = Backend.loadProjectFromFile(contentPath)
         if (!jsonContent) {
             loadingDialog.addLog("Error: Failed to load project from: " + filePath)
             loadingDialog.close()
@@ -1440,7 +1511,7 @@ ApplicationWindow {
         }
 
         try {
-            var projectData = JSON.parse(jsonContent)
+            if (!projectData) throw new Error("Project file is not valid JSON")
             loadingDialog.setStep("Parsing project data...")
 
             loadingDialog.setWorkspace("Project Settings")
@@ -1686,6 +1757,30 @@ ApplicationWindow {
                 Backend.setSetting("warnings/noGPU", false)
             }
         }
+    }
+
+    Dialog {
+        id: projectVersionDialog
+        objectName: "projectVersionDialog"
+        title: "Cannot Open Project"
+        modal: true
+        anchors.centerIn: parent
+        property string detailText: ""
+        ColumnLayout {
+            spacing: 15
+            Label {
+                text: projectVersionDialog.detailText
+                wrapMode: Text.WordWrap
+                Layout.preferredWidth: 420
+            }
+            Label {
+                text: "The project was not opened and the file was left untouched. Please update GPU Cine Studio to open it."
+                color: "#888888"
+                wrapMode: Text.WordWrap
+                Layout.preferredWidth: 420
+            }
+        }
+        standardButtons: Dialog.Ok
     }
 
     Dialog {
