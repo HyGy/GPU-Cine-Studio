@@ -95,6 +95,31 @@ else
     sleep 1
 fi
 
+# Project-local GStreamer (same prefix run_new_gstreamer.sh uses): the system
+# GStreamer is the wrong version and the app may not even load against it.
+GST_PREFIX="${GCS_GST_PREFIX:-$REPO_ROOT/gstreamer/install}"
+for d in "$GST_PREFIX"/lib/*-linux-gnu "$GST_PREFIX/lib64" "$GST_PREFIX/lib"; do
+    if [ -e "$d/libgstreamer-1.0.so.0" ]; then
+        export GST_PLUGIN_SYSTEM_PATH_1_0="$d/gstreamer-1.0"
+        export GST_PLUGIN_PATH=
+        export LD_LIBRARY_PATH="$d"
+        break
+    fi
+done
+
+# Never let test audio reach the real speakers: use a null sink (created on
+# demand, e.g. after a reboot) unless the caller already chose a PULSE_SINK.
+if [ -z "${PULSE_SINK:-}" ]; then
+    if ! pactl list short sinks 2>/dev/null | grep -q $'\tgcs_null\t'; then
+        pactl load-module module-null-sink sink_name=gcs_null \
+            sink_properties=device.description=gcs_null >/dev/null 2>&1
+    fi
+    export PULSE_SINK=gcs_null
+fi
+
+# Opt-in local control socket used by the *_api.py tests (harmless otherwise).
+export GCS_TEST_API=1
+
 echo "=== Launching app with accessibility enabled ==="
 DISPLAY="$DISPLAY_NUM" \
 QT_ACCESSIBILITY=1 \
