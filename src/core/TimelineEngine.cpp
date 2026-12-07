@@ -244,6 +244,26 @@ TimelineEngine::TimelineEngine(QObject *parent)
         resumeAssetWait();
     });
 
+    // Commit guard watchdog (see issueCommit()): ends a commit whose
+    // "commited" never arrives (NLE drops it when a seek/EOS stack update
+    // supersedes the commit's restart).
+    m_commitWatchdog = new QTimer(this);
+    m_commitWatchdog->setSingleShot(true);
+    connect(m_commitWatchdog, &QTimer::timeout, this, &TimelineEngine::onCommitWatchdog);
+    {
+        // Testing / fault injection only: one timeout for both commit kinds.
+        bool ok = false;
+        const int ms = qEnvironmentVariableIntValue("GCS_COMMIT_WATCHDOG_MS", &ok);
+        if (ok && ms > 0) {
+            m_commitWatchdogLiveMs = m_commitWatchdogFullMs = ms;
+            qWarning() << "TimelineEngine: GCS_COMMIT_WATCHDOG_MS =" << ms;
+        }
+        if (qEnvironmentVariableIntValue("GCS_LIVE_REFRESH_SEEK") == 1) {
+            m_liveRefreshSeek = true;
+            qWarning() << "TimelineEngine: GCS_LIVE_REFRESH_SEEK=1 - refresh seek after paused live commits";
+        }
+    }
+
     m_pendingClipsTimer = new QTimer(this);
     m_pendingClipsTimer->setSingleShot(true);
     m_pendingClipsTimer->setInterval(3000);
@@ -258,6 +278,13 @@ TimelineEngine::TimelineEngine(QObject *parent)
         if (isBusyAsync()) {
             qWarning() << "setClips: deferred clip list still waiting - pipeline async op "
                           "in flight, retrying later";
+            m_pendingClipsTimer->start();
+            return;
+        }
+        // A commit is still in flight: the replayed rebuild must not overlap
+        // it. The commit watchdog always ends this state.
+        if (m_commitInFlight) {
+            qDebug() << "setClips: deferred clip list waiting for commit #" << m_commitsIssued;
             m_pendingClipsTimer->start();
             return;
         }
@@ -469,6 +496,8 @@ void TimelineEngine::destroyPipeline()
     m_layers.clear();
     m_commitPending = false;
     m_commitWanted = false;
+    m_commitInFlight = false;
+    if (m_commitWatchdog) m_commitWatchdog->stop();
     m_refreshSeekAfterCommit = false;
     m_nextSeek = -1;
     m_nextSeekScrub = false;
@@ -1364,8 +1393,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
         }
     }
 
-    if (m_commitPending || asyncInFlight || pipelinePlaying) {
-        qDebug() << "setClips:" << (m_commitPending ? "commit still in flight"
+    if (m_commitPending || m_commitInFlight || asyncInFlight || pipelinePlaying) {
+        qDebug() << "setClips:" << ((m_commitPending || m_commitInFlight) ? "commit still in flight"
                                     : asyncInFlight ? "pipeline async op still in flight"
                                     : "pipeline is actively PLAYING")
                  << "- deferring this clip list (" << clips.size() << "clips)";
@@ -1750,10 +1779,12 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                             qDebug() << "setClips: [fast path] quiesce - PAUSED -> READY (delta touches a transition)";
                             removeAsyncTimeout();
                             drInvalidate();
-                            if (gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_READY) == GST_STATE_CHANGE_FAILURE)
+                            if (gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
                                 qWarning() << "setClips: [fast path] quiesce to READY failed (may hang)";
-                            else
+                            } else {
                                 m_restoreAfterQuiesce = true;
+                                abandonInFlightCommitAfterReady("setClips fast-path quiesce");
+                            }
                         } else {
                             qWarning() << "setClips: [fast path] delta touches a transition but pipeline state is"
                                        << curState << "pending" << pendState << "- not quiescing";
@@ -2031,6 +2062,7 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                 qWarning() << "setClips: quiesce to READY failed - tearing down live (may hang)";
             } else {
                 m_restoreAfterQuiesce = true;
+                abandonInFlightCommitAfterReady("setClips quiesce");
             }
         } else if (hasTransition) {
             qWarning() << "setClips: transitions present but pipeline state is" << curState
@@ -2229,17 +2261,15 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     } else {
         qDebug() << "setClips: Calling ges_timeline_commit...";
         addAsyncTimeout("setClips commit", 5);
-        gboolean commitResult = ges_timeline_commit(m_timeline);
-        qDebug() << "setClips: ges_timeline_commit returned:" << commitResult;
+        const bool commitResult = issueCommit(CommitKind::Full, "setClips");
         m_wasEmpty = isEmpty;
 
-        if (!commitResult) {
-            qDebug() << "setClips: No changes to commit, calling onCommitCompleted directly";
-            removeAsyncTimeout();
-            m_commitPending = false;
-            QMetaObject::invokeMethod(this, "onCommitCompleted", Qt::QueuedConnection,
-                                       Q_ARG(quint64, reinterpret_cast<quint64>(m_timeline)));
-        }
+        // ges_timeline_commit() effectively always returns TRUE once tracks
+        // exist (nle_composition_commit_func always returns TRUE), so there
+        // is no "nothing to commit" shortcut here any more; if "commited"
+        // really never comes, the commit watchdog ends the in-flight state.
+        if (!commitResult)
+            qDebug() << "setClips: issueCommit returned false (watchdog covers a missing commited)";
     }
     tCommitCallEnd = perfTimer.elapsed();
 
@@ -2399,9 +2429,15 @@ void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool que
     GstState state;
     gst_element_get_state(GST_ELEMENT(m_pipeline), &state, NULL, 0);
 
-    // Pitivi pattern: Ha busy VAGY state < PAUSED, halasztjuk el a GStreamer seek-et
-    if (isBusyAsync() || state < GST_STATE_PAUSED) {
-        qDebug() << "seek(): Pipeline busy or not ready, queuing GStreamer seek";
+    // Pitivi pattern: Ha busy VAGY state < PAUSED, halasztjuk el a GStreamer seek-et.
+    // Commit guard: no flush seek while a commit is in flight (a seek's NLE
+    // stack update would supersede the commit's restart and drop its
+    // "commited"); the newest queued seek runs after the commit lands.
+    if (isBusyAsync() || m_commitInFlight || state < GST_STATE_PAUSED) {
+        if (m_commitInFlight && !isBusyAsync() && state >= GST_STATE_PAUSED)
+            qDebug() << "seek(): commit #" << m_commitsIssued << "in flight - queuing";
+        else
+            qDebug() << "seek(): Pipeline busy or not ready, queuing GStreamer seek";
         m_nextSeek = positionMs;
         m_nextSeekFast = fast;
         m_nextSeekScrub = scrub;   // a newer queued seek replaces (and silences) an older one
@@ -2464,6 +2500,7 @@ void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool que
                             positionMs * GST_MSECOND);
     }
     if (!seekOk) {
+        ++m_seekFailures;
         qWarning() << "Seek failed to position" << positionMs << "ms";
         // The seek never actually started, so no ASYNC_DONE will ever
         // arrive to clear m_isSeeking - without this, onPositionTimer's
@@ -3052,9 +3089,24 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
 
         {
             bool wasSeeking = engine->m_isSeeking;
-            engine->m_isSeeking = false;
+            // A seek queued behind an in-flight commit has not run yet: this
+            // ASYNC_DONE (from the commit's own re-preroll, or an earlier
+            // operation) does not confirm it. Keep m_isSeeking so the
+            // playhead stays at the queued target until the seek lands.
+            const bool seekHeldForCommit = engine->m_commitInFlight && engine->m_nextSeek >= 0;
+            if (!seekHeldForCommit) engine->m_isSeeking = false;
 
-            if (wasSeeking) {
+            if (seekHeldForCommit) {
+                if (!wasSeeking) {
+                    // Non-seek bookkeeping only (see the else branch below).
+                    if (engine->m_restoreAfterQuiesce) engine->m_restoreAfterQuiesce = false;
+                    else engine->emitPosition();
+                    if (engine->m_playing) {
+                        engine->drResetAnchor(engine->m_position);
+                        engine->m_skipSmoothingTicks = 10;
+                    }
+                }
+            } else if (wasSeeking) {
                 // Seek ASYNC_DONE: NE hívjuk emitPosition()-t.
                 // A seek() már beállította a helyes m_position-t.
                 // Remember this as the last position a seek actually
@@ -3083,8 +3135,20 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             }
         }
 
-        // Pitivi pattern: Ha van elhalasztott seek, hajtsuk végre
-        if (engine->m_nextSeek >= 0) {
+        // Commit guard: a commit in flight keeps the queued seek/commit
+        // waiting for its "commited". Otherwise a deferred commit goes
+        // first; the queued seek then runs after that commit lands
+        // (onCommitCompleted), so the seek never supersedes it.
+        if (engine->m_commitInFlight) {
+            qDebug() << "ASYNC_DONE: commit #" << engine->m_commitsIssued
+                     << "in flight - queued seek/commit wait for commited";
+        } else if (engine->m_commitWanted && engine->m_timeline) {
+            qDebug() << "ASYNC_DONE: Performing deferred commit";
+            const bool full = engine->m_commitPending;
+            if (full) engine->addAsyncTimeout("deferred commit", 3);
+            engine->issueCommit(full ? CommitKind::Full : CommitKind::Live, "deferred (ASYNC_DONE)");
+        } else if (engine->m_nextSeek >= 0) {
+            // Pitivi pattern: Ha van elhalasztott seek, hajtsuk végre
             qDebug() << "ASYNC_DONE: Performing queued seek to" << engine->m_nextSeek;
             qint64 seekPos = engine->m_nextSeek;
             bool seekFast = engine->m_nextSeekFast;
@@ -3092,14 +3156,6 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             engine->m_nextSeek = -1;  // Töröljük ELŐTTE, hogy ne legyen végtelen ciklus
             engine->m_nextSeekScrub = false;
             engine->seekImpl(seekPos, seekFast, seekScrub, true);
-        }
-
-        // Pitivi pattern: Ha van elhalasztott commit, hajtsuk végre
-        if (engine->m_commitWanted && engine->m_timeline) {
-            qDebug() << "ASYNC_DONE: Performing deferred commit";
-            engine->m_commitWanted = false;
-            engine->addAsyncTimeout("deferred commit", 3);
-            ges_timeline_commit(engine->m_timeline);
         }
 
         // A clip list that setClips() held back because an async operation
@@ -3111,10 +3167,12 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
         // m_pendingClipsTimer is the final fallback either way. Queued
         // rather than called inline so the GES teardown/rebuild does not
         // run inside GStreamer's bus-message dispatch.
-        if (engine->m_hasPendingClips && !engine->m_commitPending && !engine->isBusyAsync()) {
+        if (engine->m_hasPendingClips && !engine->m_commitPending && !engine->isBusyAsync()
+            && !engine->m_commitInFlight) {
             qDebug() << "ASYNC_DONE: pipeline idle again - replaying deferred clip list";
             QMetaObject::invokeMethod(engine, [engine]() {
-                if (engine->m_hasPendingClips && !engine->m_commitPending && !engine->isBusyAsync())
+                if (engine->m_hasPendingClips && !engine->m_commitPending && !engine->isBusyAsync()
+                    && !engine->m_commitInFlight)
                     engine->applyPendingClips();
             }, Qt::QueuedConnection);
         }
@@ -3228,12 +3286,27 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
         return;
     }
 
+    // Commit guard: every "commited" the app sees belongs to its own commit
+    // (GES issues no internal commits in normal operation), so one arriving
+    // with nothing in flight is a late one for a commit the watchdog or a
+    // READY quiesce already ended.
+    if (!m_commitInFlight) {
+        ++m_strayCommited;
+        qDebug() << "onCommitCompleted: late/stray commited ignored (none in flight)";
+        return;
+    }
+    const bool wasFull = (m_inFlightKind == CommitKind::Full);
+    m_commitInFlight = false;
+    m_commitWatchdog->stop();
+    if (!m_completingFromWatchdog) {
+        ++m_commitsLanded;
+        qDebug() << "COMMIT landed #" << m_commitsIssued << "after" << m_commitClock.elapsed() << "ms";
+    }
+
     qDebug() << "onCommitCompleted: Processing commit on main thread, windowId:" << m_windowId.load()
              << "m_nextSeek:" << m_nextSeek;
 
     m_commitPending = false;
-    const bool liveRefresh = m_refreshSeekAfterCommit;
-    m_refreshSeekAfterCommit = false;
 
     if (m_hasPendingClips) {
         // A setClips() that arrived while this commit was in flight was held
@@ -3246,6 +3319,17 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
         applyPendingClips();
         return;
     }
+
+    // Live edits made while this live commit was in flight: one follow-up
+    // commit applies them all. The refresh / queued seek wait for ITS
+    // "commited" (or ASYNC_DONE issues it when an async op is busy).
+    if (m_commitWanted && !wasFull) {
+        if (!isBusyAsync()) issueCommit(CommitKind::Live, "coalesced follow-up");
+        return;
+    }
+
+    const bool liveRefresh = m_refreshSeekAfterCommit;
+    m_refreshSeekAfterCommit = false;
 
     if (videoOutputReady() && m_pipeline) {
         GstState current, pending;
@@ -3302,6 +3386,7 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
                                         GST_FORMAT_TIME,
                                         flags,
                                         seekPos * GST_MSECOND)) {
+                    ++m_seekFailures;
                     qWarning() << "onCommitCompleted: seek failed";
                     removeAsyncTimeout();
                     drInvalidate();
@@ -3357,9 +3442,9 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
     // parked in m_commitWanted (commitTrackActivation()). ASYNC_DONE also
     // services it, but during playback a commit often produces none, which
     // left the toggle unapplied until some later seek.
-    if (m_commitWanted && !m_commitPending) {
+    // (issueCommit() clears m_commitWanted.)
+    if (m_commitWanted && !m_commitInFlight) {
         qDebug() << "onCommitCompleted: performing commit deferred during the previous one";
-        m_commitWanted = false;
         commitTrackActivation();   // re-defers itself if the pipeline is busy
     }
 }
@@ -3398,8 +3483,9 @@ gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
     engine->m_asyncTimeoutId = 0;
     engine->m_restoreAfterQuiesce = false;
 
-    // Recovery: Reset async state so we don't stay stuck
-    engine->m_nextSeek = -1;
+    // Recovery: Reset async state so we don't stay stuck. A seek waiting
+    // for an in-flight commit is not the stuck operation - keep it.
+    if (!engine->m_commitInFlight) engine->m_nextSeek = -1;
 
     bool wasSeeking = engine->m_isSeeking;
 
@@ -3460,11 +3546,11 @@ gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
     // instead of silently dropping an edit that's already been applied to
     // the GES object graph (the UI would otherwise show a change the
     // pipeline never actually committed).
-    if (engine->m_commitWanted && engine->m_timeline && !forcedTeardown) {
+    if (engine->m_commitWanted && engine->m_timeline && !forcedTeardown && !engine->m_commitInFlight) {
         qDebug() << "asyncTimeoutCallback: retrying deferred commit instead of dropping it";
-        engine->m_commitWanted = false;
         engine->addAsyncTimeout("deferred commit (retry after timeout)", 3);
-        ges_timeline_commit(engine->m_timeline);
+        engine->issueCommit(engine->m_commitPending ? CommitKind::Full : CommitKind::Live,
+                            "deferred (retry after timeout)");
     }
 
     // A decoder-rebuild's pending "resume playback" intent must not
@@ -3524,7 +3610,74 @@ bool TimelineEngine::quiesceToReady(const char *reason)
         return false;
     }
     m_restoreAfterQuiesce = true;
+    abandonInFlightCommitAfterReady("quiesceToReady");
     return true;
+}
+
+// PAUSED -> READY drops nle's queued update actions (the in-flight commit's
+// "commited" will not come). The replayed rebuild / next commit commits
+// everything, so mark one as wanted.
+void TimelineEngine::abandonInFlightCommitAfterReady(const char *where)
+{
+    if (!m_commitInFlight) return;
+    qWarning() << where << ": abandoning in-flight commit #" << m_commitsIssued;
+    m_commitInFlight = false;
+    m_commitWatchdog->stop();
+    m_commitWanted = true;
+}
+
+bool TimelineEngine::issueCommit(CommitKind kind, const char *reason)
+{
+    if (!m_timeline) return false;
+    if (m_commitInFlight) {                       // must not happen: coalesce instead of overlapping
+        qWarning() << "issueCommit:" << reason << "while commit #" << m_commitsIssued << "in flight - coalescing";
+        m_commitWanted = true;
+        ++m_commitsCoalesced;
+        return false;
+    }
+    if (m_commitedSignalId == 0)                  // a track-state commit can precede the first setClips
+        m_commitedSignalId = g_signal_connect(m_timeline, "commited", G_CALLBACK(onTimelineCommited), this);
+    // Every flag is set BEFORE ges_timeline_commit(): with no tracks it can
+    // emit "commited" synchronously (delivered through a queued slot).
+    m_commitWanted = false;
+    m_commitInFlight = true;
+    m_inFlightKind = kind;
+    ++m_commitsIssued;
+    m_commitClock.start();
+    m_commitWatchdog->start(kind == CommitKind::Full ? m_commitWatchdogFullMs : m_commitWatchdogLiveMs);
+    qDebug() << "COMMIT issue #" << m_commitsIssued << (kind == CommitKind::Full ? "full" : "live") << reason;
+    const gboolean ok = ges_timeline_commit(m_timeline);
+    if (!ok)
+        qWarning() << "COMMIT #" << m_commitsIssued
+                   << "ges_timeline_commit returned FALSE - still waiting for commited (watchdog covers)";
+    return ok;
+}
+
+void TimelineEngine::onCommitWatchdog()
+{
+    if (!m_commitInFlight) return;
+    ++m_commitsTimedOut;
+    qWarning() << "COMMIT watchdog: #" << m_commitsIssued << "no commited after" << m_commitClock.elapsed()
+               << "ms (superseded NLE update?) - treating as landed";
+    // The commit's values were already pushed by _commit_all_values and by
+    // whatever update superseded it, so continuing is safe.
+    m_completingFromWatchdog = true;
+    onCommitCompleted(reinterpret_cast<quint64>(m_timeline));
+    m_completingFromWatchdog = false;
+}
+
+QVariantMap TimelineEngine::commitStats() const
+{
+    QVariantMap m;
+    m.insert("issued", (qulonglong)m_commitsIssued);
+    m.insert("landed", (qulonglong)m_commitsLanded);
+    m.insert("timedOut", (qulonglong)m_commitsTimedOut);
+    m.insert("coalesced", (qulonglong)m_commitsCoalesced);
+    m.insert("stray", (qulonglong)m_strayCommited);
+    m.insert("seekFailures", (qulonglong)m_seekFailures);
+    m.insert("inFlight", m_commitInFlight);
+    m.insert("wanted", m_commitWanted);
+    return m;
 }
 
 void TimelineEngine::resetPlaybackStateForForcedStop()
@@ -3937,14 +4090,10 @@ bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)
     }
     qDebug() << "setClips: live effect update -" << items.size() << "clip(s)," << nOps << "ops, no teardown";
     if (needsCommit) {
-        // commitTrackActivation() queues its own refresh seek when it can
-        // commit right away; only a DEFERRED commit (m_commitWanted) needs
-        // one queued for after its "commited". A second, redundant flush
-        // seek right after "commited" was measured to fail while NLE is
-        // still relinking.
-        const bool wasWanted = m_commitWanted;
+        // Serialized through the commit guard: commits right away, or
+        // coalesces into one follow-up commit; while paused the frame is
+        // refreshed once after the last commit lands.
         commitTrackActivation();
-        if (!m_playing && m_commitWanted && !wasWanted) m_refreshSeekAfterCommit = true;
     }
     emit timelineReady();
     return true;
@@ -3960,34 +4109,21 @@ void TimelineEngine::commitTrackActivation()
 {
     if (!m_timeline) return;
 
-    // A commit is already in flight (or the pipeline is mid-async) -
-    // piggyback on the engine's existing deferred-commit slot instead of
-    // racing it; ASYNC_DONE / asyncTimeoutCallback() both honour it.
-    if (m_commitPending || isBusyAsync()) {
-        qDebug() << "commitTrackActivation: busy, deferring commit";
+    // Optional (m_liveRefreshSeek, off by default): refresh seek while
+    // PAUSED, once, after the LAST commit lands (onCommitCompleted()). The
+    // commit's own NLE stack update already re-prerolls the new frame.
+    if (m_liveRefreshSeek && !m_playing && m_totalDuration > 0) m_refreshSeekAfterCommit = true;
+
+    // A commit is already in flight (or the pipeline is mid-async): one
+    // follow-up commit applies every pending change; onCommitCompleted /
+    // ASYNC_DONE / asyncTimeoutCallback() issue it.
+    if (m_commitInFlight || isBusyAsync()) {
+        if (!m_commitWanted) ++m_commitsCoalesced;
         m_commitWanted = true;
+        qDebug() << "commitTrackActivation: commit in flight/async busy - coalesced into follow-up";
         return;
     }
-
-    // While PAUSED nothing is pulling new frames, so the recomposed
-    // output would only become visible at the next seek. Queue one at
-    // the current position; onCommitCompleted() performs it.
-    const bool wantRefreshSeek = !m_playing && m_totalDuration > 0
-                                 && m_commitedSignalId != 0 && m_nextSeek < 0;
-    if (wantRefreshSeek) { m_nextSeek = m_position; m_nextSeekScrub = false; }
-
-    gboolean ok = ges_timeline_commit(m_timeline);
-    qDebug() << "commitTrackActivation: ges_timeline_commit returned" << ok;
-
-    if (!ok) {
-        // Nothing actually changed in the GES graph, so no "commited"
-        // signal is coming and the queued refresh seek would be stranded.
-        if (wantRefreshSeek) {
-            qint64 p = m_nextSeek;
-            m_nextSeek = -1;
-            if (p >= 0) seek(p);
-        }
-    }
+    issueCommit(CommitKind::Live, "track activation / live edit");
 }
 
 void TimelineEngine::setTrackVideoHidden(const QString &trackId, bool hidden)
@@ -4005,7 +4141,13 @@ void TimelineEngine::setTrackVideoHidden(const QString &trackId, bool hidden)
 // (what the old layer-deactivation commit did implicitly) drops it.
 void TimelineEngine::flushAfterAudioMuteChange()
 {
-    if (!m_pipeline || m_totalDuration <= 0 || m_commitPending || isBusyAsync()) return;
+    if (!m_pipeline || m_totalDuration <= 0) return;
+    // The seek queued here runs after the in-flight commit lands.
+    if (m_commitInFlight) {
+        if (m_nextSeek < 0) { m_nextSeek = m_position; m_nextSeekFast = false; m_nextSeekScrub = false; }
+        return;
+    }
+    if (m_commitPending || isBusyAsync()) return;
     seek(m_position);
 }
 

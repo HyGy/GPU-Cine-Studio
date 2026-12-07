@@ -277,6 +277,9 @@ public:
     // [{ layer, kind: "clip"|"transition", start, inpoint, duration }]
     // (seconds), sorted by layer then start.
     Q_INVOKABLE QVariantList gesLayoutDebug() const;
+    // Test/automation: commit-guard counters { issued, landed, timedOut,
+    // coalesced, stray, seekFailures, inFlight, wanted }.
+    Q_INVOKABLE QVariantMap commitStats() const;
 
     bool isPlaying() const { return m_playing; }
     qint64 position() const { return m_position; }
@@ -382,11 +385,16 @@ private:
     // about to commit anyway.
     void applyTrackActivation(const QString &trackId);
     void reapplyAllTrackActivations();
-    // Lightweight commit used only for activation toggles. Deliberately
-    // does NOT arm addAsyncTimeout(): an activation-only commit does not
-    // reliably produce an ASYNC_DONE on a running pipeline, and the
-    // watchdog's recovery path (forcing the pipeline to PAUSED) would
-    // then fire in the middle of normal playback.
+    // Lightweight commit used for activation toggles and live effect edits.
+    // Deliberately does NOT arm addAsyncTimeout(): an activation-only commit
+    // does not reliably produce an ASYNC_DONE on a running pipeline, and the
+    // watchdog's recovery path (forcing the pipeline to PAUSED) would then
+    // fire in the middle of normal playback (the separate commit watchdog
+    // only ends the in-flight state). It does not queue a seek of its own:
+    // while a commit is in flight or an async op is busy it coalesces into
+    // one follow-up commit through m_commitWanted. Only with
+    // m_liveRefreshSeek (off by default) does it set m_refreshSeekAfterCommit
+    // while paused, for one refresh seek after the LAST commit lands.
     void commitTrackActivation();
 
     void applyTrackVolume(const QString &trackId);
@@ -473,6 +481,35 @@ private:
     bool m_commitPending;           // Jelzi, hogy commit folyamatban van
     gulong m_commitedSignalId;      // A "commited" signal ID-ja a lecsatlakozáshoz
 
+    // === Commit guard ===
+    // GES merges overlapping ges_timeline_commit() calls (expected_commited
+    // is reset, track handlers are disconnected by func), and NLE drops a
+    // commit's COMMITED when a seek/EOS stack update supersedes it, so the
+    // app must never have two commits in flight. issueCommit() is the ONLY
+    // ges_timeline_commit() caller; m_commitInFlight stays set from issue
+    // until the "commited" is processed (onCommitCompleted) or the commit
+    // watchdog / a READY quiesce abandons it. While it is set, seeks are
+    // queued in m_nextSeek, edits coalesce into m_commitWanted and clip
+    // lists are deferred.
+    enum class CommitKind { Full, Live };
+    bool m_commitInFlight = false;          // a ges_timeline_commit() is issued, its "commited" not yet processed
+    CommitKind m_inFlightKind = CommitKind::Live;
+    QTimer *m_commitWatchdog = nullptr;     // single-shot; ends a commit whose "commited" never comes
+    QElapsedTimer m_commitClock;
+    quint64 m_commitsIssued = 0, m_commitsLanded = 0, m_commitsTimedOut = 0,
+            m_commitsCoalesced = 0, m_strayCommited = 0, m_seekFailures = 0;
+    int m_commitWatchdogLiveMs = 3000, m_commitWatchdogFullMs = 6000;
+    // Refresh seek after a paused live commit. Off by default: the live
+    // commit's own NLE stack update already re-prerolls the new frame
+    // (measured: final no-seek frame correct), and a user seek right after
+    // that refresh seek's ASYNC_DONE was measured to fail ("Seek failed").
+    // GCS_LIVE_REFRESH_SEEK=1 re-enables it (A/B testing only).
+    bool m_liveRefreshSeek = false;
+    bool issueCommit(CommitKind kind, const char *reason);   // THE only ges_timeline_commit() caller
+    void onCommitWatchdog();
+    bool m_completingFromWatchdog = false;   // onCommitCompleted() called by the watchdog (count as timed out, not landed)
+    void abandonInFlightCommitAfterReady(const char *where);  // after PAUSED->READY
+
     // === Deferred clip-list application (in-flight-commit guard) ===
     // setClips() destroys and rebuilds the ENTIRE GES clip graph. Doing
     // that while a previous commit is still being applied on GStreamer's
@@ -480,8 +517,10 @@ private:
     // still-running autoplug/stream-info callbacks - live SIGSEGV with
     // GES_IS_EXTRACTABLE / GES_IS_URI_SOURCE_ASSET assertion failures
     // inside a libffi closure. m_commitPending (cleared only once GES's
-    // "commited" signal has actually fired) is the gate; while it is set,
-    // an incoming clip list is only snapshotted here and replayed later.
+    // "commited" signal has actually fired) is the gate, together with
+    // m_commitInFlight (any commit, including a live/track-activation one,
+    // not yet confirmed); while either is set, an incoming clip list is
+    // only snapshotted here and replayed later.
     // Only the newest snapshot is kept, deliberately: QML owns the full
     // clip list, so a newer list always supersedes an older one.
     QVariantList m_pendingClips;
