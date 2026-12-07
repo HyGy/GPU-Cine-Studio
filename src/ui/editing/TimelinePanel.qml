@@ -51,6 +51,7 @@ Rectangle {
     }
 
     property alias tracksModel: tracksModel
+    property alias toolbar: timelineToolbar
     property alias clipsModel: clipsModel
     property alias clipContextMenu: clipContextMenu
 
@@ -1461,6 +1462,124 @@ Rectangle {
         return false
     }
 
+    // === TRACK DELETION (linked A/V pairs) ===
+    //
+    // A track can only be deleted together with every track its clips are
+    // linked to - transitively (V1-A1-V2 chains included) - so a track
+    // deletion never splits a linked A/V pair. A link counts only when
+    // isLinked is set, linkedClipId is non-empty, the partner row exists
+    // and sits on a DIFFERENT track; dangling links are ignored here and
+    // cleared by deleteTracks(). Returns trackIds in tracksModel row
+    // order, including trackId itself; [] when the track doesn't exist.
+    function linkedTrackClosure(trackId) {
+        if (getTrackIndexFromId(trackId) < 0) return []
+        var clipTrack = {}
+        var i, c
+        for (i = 0; i < clipsModel.count; i++) {
+            c = clipsModel.get(i)
+            clipTrack[c.clipId] = c.trackId
+        }
+        var adj = {}
+        for (i = 0; i < clipsModel.count; i++) {
+            c = clipsModel.get(i)
+            if (c.isLinked !== true || !c.linkedClipId) continue
+            var p = clipTrack[c.linkedClipId]
+            if (p === undefined || p === c.trackId) continue
+            if (!adj[c.trackId]) adj[c.trackId] = {}
+            if (!adj[p]) adj[p] = {}
+            adj[c.trackId][p] = true
+            adj[p][c.trackId] = true
+        }
+        var seen = {}
+        seen[trackId] = true
+        var queue = [trackId]
+        while (queue.length > 0) {
+            var cur = queue.shift()
+            var nbrs = adj[cur] || {}
+            for (var n in nbrs) {
+                if (!seen[n]) { seen[n] = true; queue.push(n) }
+            }
+        }
+        var out = []
+        for (var tid in seen) {
+            if (trackIndexById[tid] !== undefined) out.push(tid)
+        }
+        out.sort(function(a, b) { return trackIndexById[a] - trackIndexById[b] })
+        return out
+    }
+
+    // "V1", or "V1 (MyName)" when the track has a non-empty name.
+    function trackDisplayLabel(trackId) {
+        var idx = getTrackIndexFromId(trackId)
+        if (idx < 0) return trackId
+        var name = tracksModel.get(idx).name
+        return (name && name !== "" && name !== trackId) ? trackId + " (" + name + ")" : trackId
+    }
+
+    // Same effect as clicking a track header (TimelineTrackHeader.qml):
+    // selects the row the toolbar's "- Del" acts on and makes it active.
+    function selectTrackRow(trackId) {
+        var idx = getTrackIndexFromId(trackId)
+        if (idx < 0) return
+        tracksContentList.currentIndex = idx
+        setActiveTrack(trackId)
+    }
+
+    // Deletes the given tracks and all their clips as ONE undo step and
+    // ONE engine rebuild. Survivors whose link partner was removed get
+    // their link fields cleared (defensive - the closure should already
+    // have taken every partner track). Deliberately does NOT go through
+    // deleteClipsById() (ripple + transition removal) and does not stop
+    // playback.
+    function deleteTracks(trackIds, primaryTrackId) {
+        var ids = []
+        var idSet = {}
+        for (var k = 0; k < trackIds.length; k++) {
+            var tid = trackIds[k]
+            if (getTrackIndexFromId(tid) >= 0 && !idSet[tid]) { ids.push(tid); idSet[tid] = true }
+        }
+        if (ids.length === 0) return false
+
+        beginUndoableEdit()
+        Backend.logOperation("track_delete", { trackId: primaryTrackId, trackIds: ids })
+
+        // Clips first - a clip on an unknown trackId would otherwise
+        // render stacked on the top track (y=0) and keep playing in GES.
+        for (var i = clipsModel.count - 1; i >= 0; i--) {
+            if (idSet[clipsModel.get(i).trackId]) clipsModel.remove(i)
+        }
+
+        var rows = []
+        for (var r = 0; r < ids.length; r++) rows.push(getTrackIndexFromId(ids[r]))
+        rows.sort(function(a, b) { return b - a })
+        for (var ri = 0; ri < rows.length; ri++) tracksModel.remove(rows[ri])
+
+        // Clear dangling links on survivors.
+        var present = {}
+        for (var j = 0; j < clipsModel.count; j++) present[clipsModel.get(j).clipId] = true
+        for (var s = 0; s < clipsModel.count; s++) {
+            var c = clipsModel.get(s)
+            if (c.linkedClipId && !present[c.linkedClipId]) {
+                clipsModel.setProperty(s, "isLinked", false)
+                clipsModel.setProperty(s, "linkedClipId", "")
+                clipsModel.setProperty(s, "linkGroupId", "")
+            }
+        }
+
+        // The toolbar's currentTrackIndex is BOUND to this - never
+        // assign it there, or "- Del" stops following header selection.
+        tracksContentList.currentIndex = -1
+        pruneStaleSelection()
+
+        if (updateTimelineEngine) updateTimelineEngine()
+        // Rebuilds the clip/transition/overlap index, which otherwise
+        // still holds entries for the clips just removed.
+        checkAllClipNeighbors()
+
+        commitUndoableEdit(ids.length > 1 ? "Delete linked tracks " + ids.join(", ") : "Delete track")
+        return true
+    }
+
     function isClipSelected(clipId) {
         if (selectedClipId === clipId) return true
         var selectedLinkedId = getLinkedClipId(selectedClipId)
@@ -2371,6 +2490,21 @@ Rectangle {
     // path (that one also stops playback/seeks to 0, drives a loading
     // dialog, and restores view state like zoom - all wrong for undo).
     // Reuses only the {tracks, clips} serialization SHAPE.
+    // Drops selection entries (primary, multi-select set, range anchor)
+    // whose clipId no longer exists in clipsModel. Selection is view
+    // state, never snapshotted, so anything that removes clip rows
+    // outside the normal delete path (undo/redo restore, track deletion)
+    // has to prune it explicitly.
+    function pruneStaleSelection() {
+        if (selectedClipId !== "" && findClipRowById(selectedClipId) < 0) selectedClipId = ""
+        var prunedSelection = []
+        for (var psi = 0; psi < selectedClipIds.length; psi++) {
+            if (findClipRowById(selectedClipIds[psi]) >= 0) prunedSelection.push(selectedClipIds[psi])
+        }
+        selectedClipIds = prunedSelection
+        if (selectionAnchorClipId !== "" && findClipRowById(selectionAnchorClipId) < 0) selectionAnchorClipId = ""
+    }
+
     function restoreTimelineState(snapshotString) {
         var data
         try { data = JSON.parse(snapshotString) }
@@ -2432,13 +2566,7 @@ Rectangle {
             // SELECTION is view state, NOT snapshotted - but it can now
             // point at a clipId that no longer exists (undoing a split
             // reinstates the pre-split id and drops both fragment ids).
-            if (selectedClipId !== "" && findClipRowById(selectedClipId) < 0) selectedClipId = ""
-            var prunedSelection = []
-            for (var psi = 0; psi < selectedClipIds.length; psi++) {
-                if (findClipRowById(selectedClipIds[psi]) >= 0) prunedSelection.push(selectedClipIds[psi])
-            }
-            selectedClipIds = prunedSelection
-            if (selectionAnchorClipId !== "" && findClipRowById(selectionAnchorClipId) < 0) selectionAnchorClipId = ""
+            pruneStaleSelection()
 
             // Index + window refilter - same sequence loadProjectJSON()
             // relies on: rebuild the per-track index, let the window
@@ -3620,6 +3748,7 @@ Rectangle {
         }
 
         TimelineToolbar {
+            id: timelineToolbar
             Layout.fillWidth: true
             timeline: timelineContainer
             tracks: tracksModel

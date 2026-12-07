@@ -12,6 +12,23 @@ Row {
     property int currentTrackIndex: -1
     property real mouseTimeSeconds: 0.0
     property int frameRate: 25
+    property alias deleteTrackDialog: deleteTrackWindow
+
+    // Opens the delete-track confirmation for the selected track row. The
+    // deletion set (the track plus every track linked to it through clip
+    // links, see TimelinePanel.linkedTrackClosure()) is captured HERE and
+    // re-validated on confirm.
+    function openDeleteTrackDialog() {
+        if (!timeline || currentTrackIndex < 0 || currentTrackIndex >= tracks.count) return
+        var primary = tracks.get(currentTrackIndex).trackId
+        var ids = timeline.linkedTrackClosure(primary)
+        deleteTrackWindow.primaryTrackId = primary
+        deleteTrackWindow.trackIdsToDelete = ids
+        deleteTrackWindow.linkedTrackIds = ids.filter(function(t) { return t !== primary })
+        deleteTrackWindow.visible = true
+        deleteTrackWindow.raise()
+        deleteTrackWindow.requestActivate()
+    }
 
     function formatTimecode(seconds) {
         var totalFrames = Math.floor(seconds * frameRate)
@@ -121,11 +138,7 @@ Row {
         text: "- Del"
         height: 25
         enabled: currentTrackIndex >= 0
-        onClicked: {
-            deleteTrackWindow.visible = true
-            deleteTrackWindow.raise()
-            deleteTrackWindow.requestActivate()
-        }
+        onClicked: toolbar.openDeleteTrackDialog()
     }
 
     // A real top-level Window, not a Quick-scene Dialog - a Dialog/Popup
@@ -139,11 +152,11 @@ Row {
     // splitBlockedWindow.
     Window {
         id: deleteTrackWindow
-        title: "Delete track"
+        title: isLinkedDelete ? "Delete linked tracks" : "Delete track"
         modality: Qt.ApplicationModal
         flags: Qt.Dialog
-        width: 360
-        height: 160
+        width: isLinkedDelete ? 420 : 360
+        height: Math.max(160, layout.implicitHeight + 32)
         visible: false
         color: palette.window
 
@@ -152,48 +165,60 @@ Row {
         x: mainWin ? mainWin.x + (mainWin.width - width) / 2 : 100
         y: mainWin ? mainWin.y + (mainWin.height - height) / 2 : 100
 
+        // Captured by openDeleteTrackDialog(); re-checked in confirmDelete().
+        property string primaryTrackId: ""
+        property var trackIdsToDelete: []
+        property var linkedTrackIds: []
+        readonly property bool isLinkedDelete: linkedTrackIds.length > 0
+
+        function quotedLabels(ids) {
+            var out = []
+            for (var i = 0; i < ids.length; i++) {
+                out.push("\"" + (timeline ? timeline.trackDisplayLabel(ids[i]) : ids[i]) + "\"")
+            }
+            return out.join(", ")
+        }
+
+        property string messageText: {
+            if (primaryTrackId === "") return ""
+            if (!isLinkedDelete)
+                return "Delete track \"" + primaryTrackId + "\" and all its clips?"
+            var primaryLabel = quotedLabels([primaryTrackId])
+            var linked = quotedLabels(linkedTrackIds)
+            var plural = linkedTrackIds.length > 1
+            // Primary first, then the linked tracks: "V1" and "A1" /
+            // "V1", "A1", "A2".
+            var all = plural ? quotedLabels([primaryTrackId].concat(linkedTrackIds))
+                             : primaryLabel + " and " + linked
+            return "Track " + primaryLabel + " contains clips linked to clips on "
+                   + (plural ? "tracks " : "track ") + linked + ".\n\n"
+                   + (plural ? "The linked tracks " : "The linked track ") + linked
+                   + " will also be deleted.\n\n"
+                   + "Delete tracks " + all + " and all their clips?"
+        }
+
         function confirmDelete() {
-            if (currentTrackIndex < 0 || currentTrackIndex >= tracks.count) {
+            if (!timeline || timeline.getTrackIndexFromId(primaryTrackId) < 0) {
                 deleteTrackWindow.visible = false
                 return
             }
-            if (timeline) timeline.beginUndoableEdit()
-            var removedTrackId = tracks.get(currentTrackIndex).trackId
-            Backend.logOperation("track_delete", { trackId: removedTrackId })
-
-            // Clips on the deleted track would otherwise stay in
-            // clipsModel, render stacked on the top track (any unknown
-            // trackId resolves to y=0), and keep playing in GES - removing
-            // the track itself never used to touch its clips at all.
-            if (timeline && timeline.clipsModel) {
-                for (var i = timeline.clipsModel.count - 1; i >= 0; i--) {
-                    if (timeline.clipsModel.get(i).trackId === removedTrackId) {
-                        timeline.clipsModel.remove(i)
-                    }
-                }
+            // The timeline may have changed while the dialog was open
+            // (it's modal, but undo/API/shortcuts can still reach it): if
+            // the deletion set is no longer the one shown, show the new
+            // one and require a second confirmation.
+            var ids = timeline.linkedTrackClosure(primaryTrackId)
+            if (JSON.stringify(ids) !== JSON.stringify(trackIdsToDelete)) {
+                var primary = primaryTrackId
+                trackIdsToDelete = ids
+                linkedTrackIds = ids.filter(function(t) { return t !== primary })
+                return
             }
-
-            tracks.remove(currentTrackIndex)
-            currentTrackIndex = -1
-
-            if (timeline && timeline.updateTimelineEngine) {
-                timeline.updateTimelineEngine()
-            }
-
-            // The clip/transition/overlap index (TimelinePanel.rebuildClipIndex())
-            // is only rebuilt by checkAllClipNeighbors() - without this, the
-            // index still holds entries for the clips just removed above,
-            // leaving stale wall/overlap data for the surviving clips until
-            // some unrelated edit happened to trigger a rebuild.
-            if (timeline && timeline.checkAllClipNeighbors) {
-                timeline.checkAllClipNeighbors()
-            }
-
-            if (timeline) timeline.commitUndoableEdit("Delete track")
+            timeline.deleteTracks(ids, primaryTrackId)
             deleteTrackWindow.visible = false
         }
 
         ColumnLayout {
+            id: layout
             anchors.fill: parent
             anchors.margins: 16
             spacing: 12
@@ -202,10 +227,7 @@ Row {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: palette.windowText
-                text: currentTrackIndex >= 0 && currentTrackIndex < tracks.count
-                      ? "Delete track \"" + tracks.get(currentTrackIndex).trackId
-                        + "\" and all its clips?"
-                      : ""
+                text: deleteTrackWindow.messageText
             }
 
             Row {
@@ -215,11 +237,13 @@ Row {
                 Button {
                     focusPolicy: Qt.NoFocus
                     text: "No"
+                    Accessible.name: "Cancel track deletion"
                     onClicked: deleteTrackWindow.visible = false
                 }
                 Button {
                     focusPolicy: Qt.NoFocus
                     text: "Yes"
+                    Accessible.name: "Confirm track deletion"
                     onClicked: deleteTrackWindow.confirmDelete()
                 }
             }
