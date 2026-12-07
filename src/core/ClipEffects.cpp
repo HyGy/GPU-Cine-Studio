@@ -102,7 +102,16 @@ const QHash<QString, RegistryEntry> &registry()
         // no scale-dependent parameter needed. Also from frei0r-plugins,
         // not a new dependency.
         { "colorkey",     { "videoconvert ! video/x-raw,format=RGBA ! frei0r-filter-select0r name=effect0"
-                             " ! frei0r-filter-alpha0ps operation=0.2857 shrink-grow-blur-amount=0.05 ! videoconvert" } },
+                             " ! frei0r-filter-alpha0ps name=___ges__gcc_alpha0ps operation=0.2857 shrink-grow-blur-amount=0.05 ! videoconvert",
+                            "glcolorconvert ! gccchroma name=effect0 ! glcolorconvert" } },
+        // The alpha0ps element is named with GES's "___ges__" prefix so GES
+        // does not expose its properties: alpha0ps also has an "operation"
+        // property, and (first name match wins) it used to shadow select0r's
+        // "operation", so the importer/preset value never reached select0r
+        // and the fringe erosion never ran. GPU path: "gccchroma"
+        // (src/core/gl/gstglchroma.c) ports select0r plus this alpha0ps
+        // "shrink hard" step ("fringe-shrink", default on); env
+        // GCS_GPU_CHROMAKEY=0 forces the CPU chain in GL mode.
         // Real frei0r brightness/contrast0r filters (Kdenlive's own
         // "Brightness"/"Contrast" effects), same frei0r-plugins
         // dependency as colorkey above. Verified live (melt vs gst,
@@ -501,12 +510,19 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
         }
 
         QByteArray binDesc = it->binDescription;
+        QByteArray wrapped = QByteArray("gldownload ! ") + it->binDescription + " ! glupload";
+        bool triedGpu = false;
         if (glMode && !it->audio) {
-            binDesc = it->glBinDescription
-                ? QByteArray(it->glBinDescription)
-                : QByteArray("gldownload ! ") + it->binDescription + " ! glupload";
+            const bool gpuAllowed = !(type == QLatin1String("colorkey") && qgetenv("GCS_GPU_CHROMAKEY") == "0");
+            if (it->glBinDescription && gpuAllowed) { binDesc = it->glBinDescription; triedGpu = true; }
+            else binDesc = wrapped;
         }
         GESEffect *effect = ges_effect_new(binDesc.constData());
+        if (!effect && triedGpu) {
+            qWarning() << "ClipEffects: GPU chain unavailable for" << type << "- falling back to CPU chain";
+            binDesc = wrapped;
+            effect = ges_effect_new(binDesc.constData());
+        }
         if (!effect) {
             qWarning() << "ClipEffects: ges_effect_new failed for" << type << "(" << binDesc << ")";
             continue;

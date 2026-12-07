@@ -31,6 +31,7 @@
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
 #include "core/gl/gstglbrightcontrast.h"
+#include "core/gl/gstglchroma.h"
 #include "ui/VideoOutput.h"
 
 #include <QSocketNotifier>
@@ -203,6 +204,11 @@ int main(int argc, char *argv[]) {
     // "brightness"/"contrast" registry entries in GL timeline mode.
     if (!gst_gl_bright_contrast_register()) {
         fprintf(stderr, "warning: could not register gccbc; GPU brightness/contrast unavailable\n");
+    }
+    // "gccchroma" GPU chroma key (select0r + alpha0ps shrink) - used by the
+    // "colorkey" registry entry in GL timeline mode; falls back to the CPU chain.
+    if (!gst_gl_chroma_register()) {
+        fprintf(stderr, "warning: could not register gccchroma; GPU chroma key unavailable (CPU fallback)\n");
     }
 
     // Spike: force-load the "qml6" GStreamer plugin NOW, before the QML

@@ -33,7 +33,8 @@ codecs where available.
 - Transitions: dissolve and SMPTE wipes, adjustable length
 - Title clips
 - Clip effects with keyframes: colour balance, gamma, curves and 3D LUT
-  (GPU shaders), brightness/contrast and chroma key (frei0r), image overlay,
+  (GPU shaders), brightness/contrast and chroma key (GPU shaders in GL preview, frei0r for
+  export), image overlay,
   position/zoom, fade to/from black, volume
 - Audio mixer with per-track volume/pan and level meters, audio scrubbing,
   waveforms
@@ -59,7 +60,8 @@ codecs where available.
   verified on real hardware, in particular with the NVIDIA driver on a
   Wayland session.
 - No track locking yet (the lock flag is stored but not enforced).
-- Brightness/contrast and chroma key need the host's `frei0r-plugins`.
+- Brightness/contrast and chroma key run on the GPU in the GL preview, but
+  export (and the non-GL preview path) still needs the host's `frei0r-plugins`.
 
 ## Requirements
 
