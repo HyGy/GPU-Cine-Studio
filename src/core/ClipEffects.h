@@ -3,6 +3,8 @@
 
 #include <QString>
 #include <QVariant>
+#include <QVariantList>
+#include <QVector>
 
 // Qt "signals" kulcsszó ütközik a GLib-bel (lásd TimelineEngine.h)
 #ifdef signals
@@ -19,14 +21,19 @@ namespace ClipEffects {
 // effectsJson: JSON array string, e.g.
 //   [{"id":"e1","type":"lut3d","enabled":true,"params":{"lut-file":"luts/x.cube","intensity":1.0}}]
 // Applied in array order (top-effect index == array index). Disabled
-// entries are skipped entirely - re-enabling one requires the caller to
-// go through the full rebuild path (see TimelineEngine::setClips()'s
-// coreChanged classifier), there is no in-place "re-add" here.
+// entries are either skipped entirely (DisabledEffects::Skip - export, and
+// transform/fade which have no "active" property) or built into the clip
+// with the GES "active" property FALSE (DisabledEffects::AddInactive - the
+// live preview), so that enabling/disabling later is just a property flip
+// on the live GES objects (see planLiveUpdate()/applyLive() below) instead of
+// a full timeline rebuild.
 // glMode: the clip's timeline runs in GL timeline mode (GlTimeline.h), i.e.
 // the effect chain receives/returns GLMemory - effects with a GPU
 // implementation drop their glupload/gldownload bracket, CPU-only ones get
 // a gldownload/glupload bracket instead.
-void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode = false);
+enum class DisabledEffects { Skip, AddInactive };
+void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode = false,
+                 DisabledEffects disabled = DisabledEffects::Skip);
 
 // Live-updates a single parameter on an already-applied effect (found by
 // its "id" via GESMetaContainer metadata - see applyToClip()). Returns
@@ -46,6 +53,30 @@ bool setChildProperty(GESTimelineElement *element, const QString &propName, cons
 // in effects JSON against the project directory. Absolute paths and
 // file:// URIs pass through (prefix stripped for the latter).
 QString resolveAssetPath(const QString &projectDir, const QString &path);
+
+// ---- In-place (live) updates ----
+// An edit of a clip's effects JSON that can be applied by changing properties
+// on the LIVE GES objects instead of rebuilding the timeline.
+struct LiveOp {
+    enum Kind { SetEnabled, SetParam } kind = SetEnabled;
+    QString effectId;
+    QString type;
+    bool enabled = true;
+    QString param;
+    QVariant value;
+};
+// Compares old/new effects JSON; returns true and fills `ops` only if the
+// whole difference is expressible as LiveOps. False => caller must rebuild.
+bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<LiveOp> &ops);
+// Resolves every target on the clip; mutates nothing.
+bool canApplyLive(GESClip *clip, const QVector<LiveOp> &ops);
+// Applies the ops. needsCommit: a GES "active" flag changed (the caller must
+// ges_timeline_commit()). needsRefresh: a property changed that a paused
+// preview will not show until a frame is pushed. Returns false on failure.
+bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &projectDir,
+               bool &needsCommit, bool &needsRefresh);
+// Test read-back: [{id, type-less, active, nleActive}] per top effect.
+QVariantList effectsDebug(GESClip *clip);
 
 }
 

@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QDebug>
 #include <gst/controller/gstinterpolationcontrolsource.h>
 
@@ -460,7 +461,8 @@ QString resolveAssetPath(const QString &projectDir, const QString &path)
     return QDir(projectDir).filePath(p);
 }
 
-void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode)
+void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode,
+                 DisabledEffects disabled)
 {
     if (effectsJson.isEmpty() || effectsJson == QLatin1String("[]")) return;
 
@@ -474,9 +476,12 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
     const auto &reg = registry();
     for (const QJsonValue &v : doc.array()) {
         QJsonObject obj = v.toObject();
-        if (!obj.value("enabled").toBool(true)) continue;
-
+        const bool enabled = obj.value("enabled").toBool(true);
         QString type = obj.value("type").toString();
+        // transform/fade are not top effects (no "active" property): a
+        // disabled one always stays skipped.
+        if (!enabled && (disabled == DisabledEffects::Skip || type == QLatin1String("transform")
+                         || type == QLatin1String("fade"))) continue;
 
         if (type == QLatin1String("transform")) {
             // At most one per clip - a second one would silently fight
@@ -530,6 +535,9 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
 
         QString id = obj.value("id").toString();
         ges_meta_container_set_string(GES_META_CONTAINER(effect), kEffectIdMetaKey, id.toUtf8().constData());
+        // Disabled effects (AddInactive) are built in but inactive; set before
+        // the add so no parent-clip can_set_active path is involved.
+        if (!enabled) ges_track_element_set_active(GES_TRACK_ELEMENT(effect), FALSE);
 
         QJsonObject params = obj.value("params").toObject();
         for (auto pit = params.constBegin(); pit != params.constEnd(); ++pit) {
@@ -557,6 +565,8 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
             // the app for an audio effect on a clip without audio.
             continue;
         }
+        if (!enabled && ges_track_element_is_active(GES_TRACK_ELEMENT(effect)))
+            qWarning() << "ClipEffects: disabled effect active after add" << id;
         // A top-effect's control-source time base is CLIP-START-relative,
         // not media-time (verified live - different from the clip's own
         // source element, see applyAnimation()'s comment), so the offset
@@ -609,6 +619,97 @@ bool setParam(GESClip *clip, const QString &effectId, const QString &param,
     }
     qWarning() << "ClipEffects::setParam: effect id not found on clip:" << effectId;
     return false;
+}
+
+// ---- In-place (live) updates ----
+
+bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<LiveOp> &ops)
+{
+    auto parse = [](const QString &j, QJsonArray &out) {
+        if (j.isEmpty() || j == QLatin1String("[]")) { out = QJsonArray(); return true; }
+        QJsonParseError e;
+        QJsonDocument d = QJsonDocument::fromJson(j.toUtf8(), &e);
+        if (e.error != QJsonParseError::NoError || !d.isArray()) return false;
+        out = d.array();
+        return true;
+    };
+    QJsonArray a, b;
+    if (!parse(oldJson, a) || !parse(newJson, b)) return false;
+    if (a.size() != b.size()) return false;
+    QSet<QString> seen;
+    for (int i = 0; i < a.size(); ++i) {
+        QJsonObject oa = a[i].toObject(), ob = b[i].toObject();
+        const QString id = oa.value("id").toString();
+        const QString type = oa.value("type").toString();
+        if (id.isEmpty() || id != ob.value("id").toString() || seen.contains(id)) return false;
+        seen.insert(id);
+        if (type != ob.value("type").toString()) return false;
+        const bool ea = oa.value("enabled").toBool(true);
+        const bool eb = ob.value("enabled").toBool(true);
+        oa.remove("enabled"); ob.remove("enabled");
+        if (oa != ob) return false;
+        if (ea != eb) {
+            if (!registry().contains(type)) return false; // transform, fade, unknown
+            LiveOp op;
+            op.kind = LiveOp::SetEnabled;
+            op.effectId = id; op.type = type; op.enabled = eb;
+            ops.append(op);
+        }
+    }
+    return !ops.isEmpty();
+}
+
+bool canApplyLive(GESClip *clip, const QVector<LiveOp> &ops)
+{
+    if (!clip) return false;
+    for (const LiveOp &op : ops) {
+        if (op.kind == LiveOp::SetEnabled && !findEffectById(clip, op.effectId)) return false;
+    }
+    return true;
+}
+
+bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &projectDir,
+               bool &needsCommit, bool &needsRefresh)
+{
+    Q_UNUSED(projectDir);
+    Q_UNUSED(needsRefresh);
+    bool ok = true;
+    for (const LiveOp &op : ops) {
+        if (op.kind != LiveOp::SetEnabled) continue;
+        GESBaseEffect *eff = findEffectById(clip, op.effectId);
+        if (!eff) { ok = false; continue; }
+        GESTrackElement *te = GES_TRACK_ELEMENT(eff);
+        if ((bool)ges_track_element_is_active(te) != op.enabled) {
+            ges_track_element_set_active(te, op.enabled ? TRUE : FALSE);
+            needsCommit = true;
+        }
+        if ((bool)ges_track_element_is_active(te) != op.enabled) {
+            qWarning() << "ClipEffects::applyLive: set_active did not take effect for" << op.effectId;
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+QVariantList effectsDebug(GESClip *clip)
+{
+    QVariantList out;
+    if (!clip) return out;
+    GList *effects = ges_clip_get_top_effects(clip);
+    for (GList *l = effects; l; l = l->next) {
+        GESTrackElement *te = GES_TRACK_ELEMENT(l->data);
+        QVariantMap m;
+        const gchar *id = ges_meta_container_get_string(GES_META_CONTAINER(te), kEffectIdMetaKey);
+        m["id"] = id ? QString::fromUtf8(id) : QString();
+        m["active"] = (bool)ges_track_element_is_active(te);
+        GstElement *nle = ges_track_element_get_nleobject(te);
+        gboolean nleActive = FALSE;
+        if (nle) g_object_get(nle, "active", &nleActive, NULL);
+        m["nleActive"] = (bool)nleActive;
+        out.append(m);
+    }
+    g_list_free_full(effects, gst_object_unref);
+    return out;
 }
 
 } // namespace ClipEffects

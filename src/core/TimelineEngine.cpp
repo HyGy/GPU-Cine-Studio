@@ -469,6 +469,7 @@ void TimelineEngine::destroyPipeline()
     m_layers.clear();
     m_commitPending = false;
     m_commitWanted = false;
+    m_refreshSeekAfterCommit = false;
     m_nextSeek = -1;
     m_nextSeekScrub = false;
     m_wasEmpty = true;
@@ -826,7 +827,8 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                     // up track elements via ges_clip_find_track_element(),
                     // which needs the clip to already be sitting in a
                     // layer belonging to a timeline.
-                    ClipEffects::applyToClip(addedClip, effectsJson, m_projectDir, m_glMode);
+                    ClipEffects::applyToClip(addedClip, effectsJson, m_projectDir, m_glMode,
+                                             ClipEffects::DisabledEffects::AddInactive);
 
                     // Stage C2/C3: hidden per-track metering and panning.
                     // Pan is added first (so the meter measures its output);
@@ -1280,6 +1282,11 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
         m_retryReload = false;
     }
 
+    // In-place effect edits (enable/disable): applied on the live GES objects
+    // with no teardown, so they need neither the commit-pending deferral nor
+    // the rebuild below. Anything it cannot handle falls through unchanged.
+    if (tryApplyLiveEffectChanges(clips)) return;
+
     // A previous commit has NOT been confirmed by GES yet (its "commited"
     // signal has not fired on the streaming thread). Everything below this
     // point tears down the live GES clip graph and rebuilds it - including
@@ -1470,6 +1477,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                     QString newPath = m.value("itemPath").toString();
                     if (newPath.startsWith("file://")) newPath = newPath.mid(7);
 
+                    // (setClips() first tries tryApplyLiveEffectChanges():
+                    // enable/disable-only effect edits never reach here.)
                     // effects folded into "core" rather than its own
                     // category: an effects-only change forces the full
                     // teardown+rebuild path below, which is the only path
@@ -3223,6 +3232,8 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
              << "m_nextSeek:" << m_nextSeek;
 
     m_commitPending = false;
+    const bool liveRefresh = m_refreshSeekAfterCommit;
+    m_refreshSeekAfterCommit = false;
 
     if (m_hasPendingClips) {
         // A setClips() that arrived while this commit was in flight was held
@@ -3257,6 +3268,12 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
             // Már fut, frissítjük a nézetet és seek-elünk
             qDebug() << "onCommitCompleted: Pipeline active (state" << current << "), refreshing view";
             refreshVideo();
+
+            // A live effect toggle while paused: its commit changed the
+            // composition but nothing pulls a frame - refresh at the current
+            // position (commitTrackActivation() could only queue this when
+            // it was not deferred).
+            if (liveRefresh && !m_playing && m_nextSeek < 0 && m_totalDuration > 0) m_nextSeek = m_position;
 
             // Pitivi pattern: ha van elhalasztott seek, hajtsuk végre
             // Ez kiváltja az ASYNC_DONE-t, ami frissíti a pozíciót
@@ -3856,6 +3873,87 @@ void TimelineEngine::setMasterVolume(double volume)
     GstElement *mv = gst_bin_get_by_name(GST_BIN(af), "gcsmastervol");
     if (mv) { g_object_set(mv, "volume", volume, nullptr); gst_object_unref(mv); }
     gst_object_unref(af);
+}
+
+bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)
+{
+    if (!m_pipeline || !m_timeline || !m_hasAppliedClips) return false;
+    if (!(canvasFor(clips) == m_builtCanvas)) return false;
+    if (clips.size() != m_lastAppliedClips.size()) return false;
+
+    struct Item { QString cid; GESClip *clip; QVector<ClipEffects::LiveOp> ops; QString newEffects; };
+    QVector<Item> items;
+    for (int i = 0; i < clips.size(); ++i) {
+        QVariantMap a = m_lastAppliedClips[i].toMap();
+        QVariantMap b = clips[i].toMap();
+        const QVariant ea = a.take("effects");
+        const QVariant eb = b.take("effects");
+        if (a != b) return false;
+        if (ea == eb) continue;
+        const QString cid = b.value("clipId").toString();
+        if (cid.isEmpty()) return false;
+        GESClip *clip = m_clipObjects.value(cid, nullptr);
+        if (!clip) return false;
+        if (!m_appliedClips.contains(cid)) return false;
+        if (m_appliedClips.value(cid).value("effects").toString() != ea.toString()) return false;
+        QVector<ClipEffects::LiveOp> ops;
+        if (!ClipEffects::planLiveUpdate(ea.toString(), eb.toString(), ops)) return false;
+        if (!ClipEffects::canApplyLive(clip, ops)) return false;
+        items.append({cid, clip, ops, eb.toString()});
+    }
+    if (items.isEmpty()) return false;
+
+    bool needsCommit = false, needsRefresh = false, ok = true;
+    int nOps = 0;
+    for (const Item &it : items) {
+        nOps += it.ops.size();
+        if (!ClipEffects::applyLive(it.clip, it.ops, m_projectDir, needsCommit, needsRefresh)) ok = false;
+    }
+    if (!ok) {
+        qWarning() << "setClips: live effect update failed - full rebuild";
+        return false;
+    }
+
+    for (const Item &it : items) {
+        QVariantMap applied = m_appliedClips.value(it.cid);
+        applied["effects"] = it.newEffects;
+        m_appliedClips.insert(it.cid, applied);
+    }
+    m_lastAppliedClips = clips;
+    if (m_hasPendingClips) {
+        // Latest list wins: the parked list is older than this one.
+        m_hasPendingClips = false;
+        m_pendingClips.clear();
+        m_pendingClipsTimer->stop();
+    }
+    // QML cleared every "media missing" marker before calling setClips();
+    // only addClipToGES() re-emits them, so re-emit here.
+    for (const QVariant &cv : clips) {
+        const QVariantMap m = cv.toMap();
+        const QString cid = m.value("clipId").toString();
+        QString path = m.value("itemPath").toString();
+        if (path.startsWith("file://")) path = path.mid(7);
+        if (!cid.isEmpty() && !path.isEmpty() && m_assetFailures.contains(path)) emit clipMediaMissing(cid);
+    }
+    qDebug() << "setClips: live effect update -" << items.size() << "clip(s)," << nOps << "ops, no teardown";
+    if (needsCommit) {
+        // commitTrackActivation() queues its own refresh seek when it can
+        // commit right away; only a DEFERRED commit (m_commitWanted) needs
+        // one queued for after its "commited". A second, redundant flush
+        // seek right after "commited" was measured to fail while NLE is
+        // still relinking.
+        const bool wasWanted = m_commitWanted;
+        commitTrackActivation();
+        if (!m_playing && m_commitWanted && !wasWanted) m_refreshSeekAfterCommit = true;
+    }
+    emit timelineReady();
+    return true;
+}
+
+QVariantList TimelineEngine::clipEffectsDebug(const QString &clipId) const
+{
+    GESClip *clip = m_clipObjects.value(clipId, nullptr);
+    return ClipEffects::effectsDebug(clip);
 }
 
 void TimelineEngine::commitTrackActivation()

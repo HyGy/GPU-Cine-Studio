@@ -245,6 +245,9 @@ public:
     // Test/automation helper: the "panorama" child property of the pan
     // effects in this track's layer, one entry per clip.
     Q_INVOKABLE QVariantList trackPanDebug(const QString &trackId) const;
+    // Test/automation helper: per top effect of a clip {id, active, nleActive}
+    // (GES "active" flag and the NLE operation's own "active").
+    Q_INVOKABLE QVariantList clipEffectsDebug(const QString &clipId) const;
 
     // Master gain (linear). Applied by the preview-only "audio-filter" bin
     // (volume + level) installed in createPipeline(); the render folds it
@@ -462,6 +465,8 @@ private:
     bool m_nextSeekFast = false;    // Az elhalasztott seek fast(KEY_UNIT) kérés volt-e
     void seekImpl(qint64 positionMs, bool fast, bool scrub, bool queuedReplay = false);
     bool m_nextSeekScrub = false;   // The queued seek is a frame step (arm the audio scrub tap when it runs)
+    bool m_refreshSeekAfterCommit = false;   // live effect toggle while paused: re-seek once its commit lands
+    bool tryApplyLiveEffectChanges(const QVariantList &clips);
     bool m_commitWanted;            // Elhalasztott commit flag
     guint m_asyncTimeoutId;         // Async timeout source ID (0 ha nincs)
     bool m_wasEmpty;                // Timeline üres volt-e az utolsó commit-kor
