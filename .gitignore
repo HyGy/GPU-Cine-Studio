@@ -69,3 +69,6 @@ tests/ui/recordings/*.json
 screenshots/
 tmp/
 macro_keyboard_12key/
+
+# Third-party reference projects (cloned for study, not part of this repo)
+externalExamples/
