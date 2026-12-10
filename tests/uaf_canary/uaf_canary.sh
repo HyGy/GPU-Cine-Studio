@@ -86,7 +86,10 @@ if [ -z "${PULSE_SINK:-}" ]; then
     export PULSE_SINK=gcs_null
 fi
 
-mkdir -p "$WORK/cfg"
+mkdir -p "$WORK/cfg/gpu-cine-studio"
+# No autosave: the driver reloads the project every 50 ops, and a fresh
+# .autosave would stop that load at the modal recovery prompt.
+printf '[autosave]\nenabled=false\n' > "$WORK/cfg/gpu-cine-studio/gpu-cine-studio.conf"
 export XDG_CONFIG_HOME="$WORK/cfg"
 export GCS_TEST_API=1
 export MALLOC_PERTURB_=85          # makes a use-after-free fail loudly
@@ -99,6 +102,9 @@ other_crashes=0
 harness_errors=0
 for r in $(seq 1 "$RUNS"); do
     LOG="$WORK/app_$r.log"
+    # A run killed mid-edit leaves <project>.autosave behind; the next load
+    # would stop at the modal "Unsaved changes found" recovery prompt.
+    find "$WORK/proj" -name '*.autosave*' -delete 2>/dev/null
     export GCS_TEST_API_SOCKET="$WORK/api_$r.sock"
     echo "=== Run $r/$RUNS (workaround $([ "$WORKAROUND" = 1 ] && echo ON || echo OFF), $OPS ops) ==="
     DISPLAY="$DISPLAY_NUM" "$REPO_ROOT/run_new_gstreamer.sh" >"$LOG" 2>&1 &
