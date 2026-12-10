@@ -75,7 +75,8 @@ bool canApplyLive(GESClip *clip, const QVector<LiveOp> &ops);
 // preview will not show until a frame is pushed. Returns false on failure.
 bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &projectDir,
                bool &needsCommit, bool &needsRefresh);
-// Test read-back: [{id, type-less, active, nleActive}] per top effect.
+// Test read-back: [{id, type, path (gpu|cpu-wrapped|cpu), active, nleActive,
+// gldownloadCount}] per top effect.
 QVariantList effectsDebug(GESClip *clip);
 
 }

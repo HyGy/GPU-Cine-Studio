@@ -28,6 +28,13 @@ struct RegistryEntry {
     // gldownload ! ... ! glupload (or leaves it alone for audio effects).
     const char *glBinDescription = nullptr;
     bool audio = false;
+    // GL mode uses glBinDescription by default. false = opt-in only
+    // (GCS_GPU_EFFECTS=+type), for a GPU port still being validated.
+    bool gpuDefault = true;
+    // Optional per-instance check whether glBinDescription can express
+    // these params (nullptr = always). false -> wrapped CPU chain; `why`
+    // is logged once per type.
+    bool (*glEligible)(const QJsonObject &params, const QString &projectDir, QString *why) = nullptr;
 };
 
 const QHash<QString, RegistryEntry> &registry()
@@ -153,6 +160,53 @@ const QHash<QString, RegistryEntry> &registry()
     return table;
 }
 
+// GL-mode GPU kill switch. GCS_GPU_EFFECTS is a comma-separated list of
+// "-type" / "+type" tokens ("-all" or "none" disable every GPU chain, "+all"
+// enables every one incl. gpuDefault=false entries; later tokens win, a
+// token naming the type itself wins over an "all"). The legacy
+// GCS_GPU_CHROMAKEY=0 means "-colorkey" unless GCS_GPU_EFFECTS names
+// colorkey explicitly. Parsed once; the effective set is logged once.
+bool gpuAllowed(const QString &type)
+{
+    struct Policy {
+        int all = 0;                // 0 = per-entry default, -1 = all off, +1 = all on
+        QHash<QString, bool> explicitType;
+    };
+    static const Policy policy = []() {
+        Policy p;
+        const QString env = QString::fromUtf8(qgetenv("GCS_GPU_EFFECTS"));
+        for (QString tok : env.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            tok = tok.trimmed();
+            if (tok.isEmpty()) continue;
+            if (tok == QLatin1String("none")) { p.all = -1; continue; }
+            bool on = true;
+            if (tok.startsWith(QLatin1Char('-'))) { on = false; tok = tok.mid(1); }
+            else if (tok.startsWith(QLatin1Char('+'))) { tok = tok.mid(1); }
+            if (tok == QLatin1String("all")) p.all = on ? 1 : -1;
+            else if (!tok.isEmpty()) p.explicitType.insert(tok, on);
+        }
+        if (qgetenv("GCS_GPU_CHROMAKEY") == "0" && !p.explicitType.contains(QStringLiteral("colorkey")))
+            p.explicitType.insert(QStringLiteral("colorkey"), false);
+
+        QStringList on, off;
+        for (auto it = registry().constBegin(); it != registry().constEnd(); ++it) {
+            if (!it->glBinDescription || it->audio) continue;
+            bool allowed = p.explicitType.contains(it.key()) ? p.explicitType.value(it.key())
+                         : p.all ? p.all > 0 : it->gpuDefault;
+            (allowed ? on : off).append(it.key());
+        }
+        on.sort(); off.sort();
+        qInfo().noquote() << "ClipEffects: GL-mode GPU effects on:"
+                          << (on.isEmpty() ? QStringLiteral("-") : on.join(QLatin1Char(',')))
+                          << "| off:" << (off.isEmpty() ? QStringLiteral("-") : off.join(QLatin1Char(',')));
+        return p;
+    }();
+    if (policy.explicitType.contains(type)) return policy.explicitType.value(type);
+    if (policy.all) return policy.all > 0;
+    auto it = registry().constFind(type);
+    return it != registry().constEnd() && it->gpuDefault;
+}
+
 // Property names whose value is a filesystem path and must be resolved
 // against the project directory before being handed to GStreamer.
 bool isPathParam(const QString &name)
@@ -231,6 +285,10 @@ bool setChildPropertyFromVariant(GESTimelineElement *element, const QString &pro
 // Metadata key used to find an already-applied effect again later by its
 // QML-side id (setParam(), and a future enable/reorder/delete UI).
 constexpr const char *kEffectIdMetaKey = "gcc-effect-id";
+// Which chain applyToClip() actually built: "gpu" (glBinDescription),
+// "cpu-wrapped" (gldownload ! cpu ! glupload, GL mode) or "cpu".
+constexpr const char *kEffectPathMetaKey = "gcc-effect-path";
+constexpr const char *kEffectTypeMetaKey = "gcc-effect-type";
 
 // "transform" (Position and Zoom) is NOT a top effect like every other
 // entry in registry() - it sets GstFramePositioner child properties
@@ -424,6 +482,28 @@ bool applyAnimation(GESTrackElement *te, const QString &prop,
     return true;
 }
 
+// imageoverlay (gdkpixbufoverlay, and any GPU overlay later) needs a
+// readable image: with location "" (the UI's default for a fresh effect) or
+// a missing file the element fails its start with "Could not load overlay
+// image" and the whole preview pipeline stays stuck (verified live
+// 2026-12-10; gdkpixbufoverlay only passes through for a NULL location).
+// Such an effect is therefore not built at all until a usable file is set -
+// choosing a file goes through setClipEffects() (params changed -> rebuild),
+// which then adds it.
+bool overlayImageUsable(const QJsonObject &params, const QString &projectDir, QString *why)
+{
+    const QJsonValue v = params.value(QLatin1String("location"));
+    const QString loc = v.isString() ? v.toString() : QString();
+    if (loc.isEmpty()) { if (why) *why = QStringLiteral("no image chosen"); return false; }
+    const QString path = resolveAssetPath(projectDir, loc);
+    const QFileInfo fi(path);
+    if (!fi.isFile() || !fi.isReadable()) {
+        if (why) *why = QStringLiteral("image not readable: ") + path;
+        return false;
+    }
+    return true;
+}
+
 GESBaseEffect *findEffectById(GESClip *clip, const QString &effectId)
 {
     GList *effects = ges_clip_get_top_effects(clip); // transfer container
@@ -513,19 +593,42 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
             qWarning() << "ClipEffects: unknown effect type:" << type;
             continue;
         }
+        if (type == QLatin1String("imageoverlay")) {
+            QString why;
+            if (!overlayImageUsable(obj.value("params").toObject(), projectDir, &why)) {
+                qInfo().noquote() << "ClipEffects: image overlay" << obj.value("id").toString()
+                                  << "not built:" << why;
+                continue;
+            }
+        }
 
         QByteArray binDesc = it->binDescription;
         QByteArray wrapped = QByteArray("gldownload ! ") + it->binDescription + " ! glupload";
         bool triedGpu = false;
+        const char *path = "cpu";
+        QJsonObject params = obj.value("params").toObject();
         if (glMode && !it->audio) {
-            const bool gpuAllowed = !(type == QLatin1String("colorkey") && qgetenv("GCS_GPU_CHROMAKEY") == "0");
-            if (it->glBinDescription && gpuAllowed) { binDesc = it->glBinDescription; triedGpu = true; }
-            else binDesc = wrapped;
+            bool useGpu = it->glBinDescription && gpuAllowed(type);
+            if (useGpu && it->glEligible) {
+                QString why;
+                if (!it->glEligible(params, projectDir, &why)) {
+                    useGpu = false;
+                    static QSet<QString> logged;
+                    if (!logged.contains(type)) {
+                        logged.insert(type);
+                        qInfo() << "ClipEffects: GPU chain not eligible for" << type << "-" << why
+                                << "- using CPU chain";
+                    }
+                }
+            }
+            if (useGpu) { binDesc = it->glBinDescription; triedGpu = true; path = "gpu"; }
+            else { binDesc = wrapped; path = "cpu-wrapped"; }
         }
         GESEffect *effect = ges_effect_new(binDesc.constData());
         if (!effect && triedGpu) {
             qWarning() << "ClipEffects: GPU chain unavailable for" << type << "- falling back to CPU chain";
             binDesc = wrapped;
+            path = "cpu-wrapped";
             effect = ges_effect_new(binDesc.constData());
         }
         if (!effect) {
@@ -535,11 +638,12 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
 
         QString id = obj.value("id").toString();
         ges_meta_container_set_string(GES_META_CONTAINER(effect), kEffectIdMetaKey, id.toUtf8().constData());
+        ges_meta_container_set_string(GES_META_CONTAINER(effect), kEffectPathMetaKey, path);
+        ges_meta_container_set_string(GES_META_CONTAINER(effect), kEffectTypeMetaKey, type.toUtf8().constData());
         // Disabled effects (AddInactive) are built in but inactive; set before
         // the add so no parent-clip can_set_active path is involved.
         if (!enabled) ges_track_element_set_active(GES_TRACK_ELEMENT(effect), FALSE);
 
-        QJsonObject params = obj.value("params").toObject();
         for (auto pit = params.constBegin(); pit != params.constEnd(); ++pit) {
             if (isAnimatedParam(pit.value())) continue; // applied below, after the effect is in the clip
             QVariant val = pit.value().toVariant();
@@ -592,6 +696,17 @@ bool setParam(GESClip *clip, const QString &effectId, const QString &param,
               const QVariant &value, const QString &projectDir)
 {
     GESBaseEffect *effect = findEffectById(clip, effectId);
+    if (effect && param == QLatin1String("location")) {
+        // Never hand an unusable image to a running overlay element (see
+        // overlayImageUsable()); setClipEffects() handles location changes.
+        QJsonObject p;
+        p.insert(QStringLiteral("location"), value.toString());
+        QString why;
+        if (!overlayImageUsable(p, projectDir, &why)) {
+            qWarning().noquote() << "ClipEffects::setParam: refusing overlay location:" << why;
+            return false;
+        }
+    }
     if (effect) {
         QVariant resolved = isPathParam(param) ? QVariant(resolveAssetPath(projectDir, value.toString())) : value;
         return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), param, resolved);
@@ -701,6 +816,34 @@ QVariantList effectsDebug(GESClip *clip)
         QVariantMap m;
         const gchar *id = ges_meta_container_get_string(GES_META_CONTAINER(te), kEffectIdMetaKey);
         m["id"] = id ? QString::fromUtf8(id) : QString();
+        const gchar *type = ges_meta_container_get_string(GES_META_CONTAINER(te), kEffectTypeMetaKey);
+        m["type"] = type ? QString::fromUtf8(type) : QString();
+        const gchar *path = ges_meta_container_get_string(GES_META_CONTAINER(te), kEffectPathMetaKey);
+        m["path"] = path ? QString::fromUtf8(path) : QString();
+        // gldownload elements inside the effect's own bin (0 on the GPU path).
+        int gldownloadCount = 0;
+        GstElement *el = ges_track_element_get_element(te); // transfer none
+        if (el && GST_IS_BIN(el)) {
+            GstIterator *iter = gst_bin_iterate_recurse(GST_BIN(el));
+            GValue item = G_VALUE_INIT;
+            bool done = false;
+            while (!done) {
+                switch (gst_iterator_next(iter, &item)) {
+                case GST_ITERATOR_OK: {
+                    GstElement *child = GST_ELEMENT(g_value_get_object(&item));
+                    GstElementFactory *f = gst_element_get_factory(child); // transfer none
+                    if (f && g_strcmp0(GST_OBJECT_NAME(f), "gldownload") == 0) ++gldownloadCount;
+                    g_value_reset(&item);
+                    break;
+                }
+                case GST_ITERATOR_RESYNC: gldownloadCount = 0; gst_iterator_resync(iter); break;
+                default: done = true; break;
+                }
+            }
+            g_value_unset(&item);
+            gst_iterator_free(iter);
+        }
+        m["gldownloadCount"] = gldownloadCount;
         m["active"] = (bool)ges_track_element_is_active(te);
         GstElement *nle = ges_track_element_get_nleobject(te);
         gboolean nleActive = FALSE;
