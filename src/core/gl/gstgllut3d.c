@@ -377,6 +377,20 @@ gst_gl_lut3d_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   gfloat dmin[3], dmax[3];
   gdouble intensity;
 
+  /* "intensity" is CONTROLLABLE, but neither GstBaseTransform nor
+   * GstGLFilter calls gst_object_sync_values(): without this a keyframed
+   * intensity never animates (verified live 2026-12-10: kf 0->1 rendered
+   * at the default 1.0 on every frame). Synced on the buffer's STREAM
+   * time like gccchroma - see the note there; GES top-effect keyframes
+   * are clip-start relative, which is what stream time is inside NLE. */
+  {
+    GstClockTime pts = GST_BUFFER_PTS (filter->inbuf);
+    GstClockTime st = gst_segment_to_stream_time (
+        &GST_BASE_TRANSFORM (filter)->segment, GST_FORMAT_TIME, pts);
+    gst_object_sync_values (GST_OBJECT (self),
+        GST_CLOCK_TIME_IS_VALID (st) ? st : pts);
+  }
+
   if (!self->shader) {
     GError *err = NULL;
     self->shader = gst_gl_lut3d_build_shader (self, context, &err);

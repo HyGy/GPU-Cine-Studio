@@ -137,7 +137,18 @@ gst_gl_bright_contrast_filter_texture (GstGLFilter * filter, GstGLMemory * in,
 
   /* Keyframed properties must be synced against the buffer actually being
    * rendered, on the GL thread - see the long note in gstglcurves.c. */
-  gst_object_sync_values (GST_OBJECT (self), GST_BUFFER_PTS (filter->inbuf));
+  /* Sync on the buffer's STREAM time, not its raw PTS: inside NLE the
+   * segment maps PTS (media time + container offset) to clip-start-relative
+   * stream time, which is the base GES top-effect keyframes use (see
+   * ClipEffects.cpp applyAnimation()). Raw PTS shifted keyframes by the
+   * clip's inpoint (+80 ms) - measured live 2026-12-10. */
+  {
+    GstClockTime pts = GST_BUFFER_PTS (filter->inbuf);
+    GstClockTime st = gst_segment_to_stream_time (
+        &GST_BASE_TRANSFORM (filter)->segment, GST_FORMAT_TIME, pts);
+    gst_object_sync_values (GST_OBJECT (self),
+        GST_CLOCK_TIME_IS_VALID (st) ? st : pts);
+  }
 
   if (!self->shader) {
     GError *err = NULL;
