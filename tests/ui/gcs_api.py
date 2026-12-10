@@ -29,6 +29,12 @@ class GcsApiError(Exception):
 
 
 def _default_socket_path():
+    # run_ui_test.sh starts the app with a per-run socket and exports it -
+    # prefer that over "newest socket anywhere", which could be another
+    # (e.g. your own) running instance.
+    for var in ("GCS_API_SOCKET", "GCS_TEST_API_SOCKET"):
+        if os.environ.get(var):
+            return os.environ[var]
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
     candidates = sorted(
         glob.glob(os.path.join(runtime_dir, "gpu-cine-studio-*.sock")),

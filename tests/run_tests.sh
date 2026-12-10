@@ -39,9 +39,17 @@ Optional:
                            tests/ui/. If omitted, every tests/ui/test_*.py
                            is discovered and run, in sorted order.
 
+Environment (all optional, passed on to tests/ui/run_ui_test.sh):
+  GCS_BUILD_DIR=dir      build dir holding gpu-cine-studio (default ./build)
+  GCS_TEST_DISPLAY=:N    virtual display number (default :97)
+  GCS_TEST_OUT_DIR=dir   logs + failure screenshots (default /tmp)
+  GCS_TEST_NO_ATSPI=1    API-only tests; may run next to another instance
+  Every test gets its own throwaway XDG_CONFIG_HOME and test-API socket.
+
 Examples:
   tests/run_tests.sh --virtual
   tests/run_tests.sh --real test_transition_unlink_drag.py
+  GCS_BUILD_DIR=build-test GCS_TEST_DISPLAY=:96 tests/run_tests.sh --virtual
 EOF
 }
 
@@ -72,7 +80,9 @@ if [ ${#TESTS[@]} -eq 0 ]; then
     exit 1
 fi
 
-DISPLAY_NUM=":97"
+DISPLAY_NUM="${GCS_TEST_DISPLAY:-:97}"
+OUT_DIR="${GCS_TEST_OUT_DIR:-/tmp}"
+mkdir -p "$OUT_DIR"
 XEPHYR_PID=""
 OPENBOX_PID=""
 
@@ -83,14 +93,22 @@ cleanup() {
 trap cleanup EXIT
 
 export UI_TEST_SHARED_DISPLAY=1
+# Per-test isolation (throwaway XDG_CONFIG_HOME, own test-API socket) is
+# done by run_ui_test.sh for every test; no core dumps from any of them.
+ulimit -c 0
+export GCS_CRASH_NO_CORE=1
 
 if [ "$MODE" = "virtual" ]; then
+    if [ -e "/tmp/.X11-unix/X${DISPLAY_NUM#:}" ]; then
+        echo "FAIL: display $DISPLAY_NUM is already in use - set GCS_TEST_DISPLAY to a free one, e.g. :96." >&2
+        exit 1
+    fi
     echo "=== Starting shared virtual display $DISPLAY_NUM (reused for all tests) ==="
-    Xephyr "$DISPLAY_NUM" -screen 1600x900 >/tmp/ui_test_xephyr.log 2>&1 &
+    Xephyr "$DISPLAY_NUM" -screen 1600x900 >"$OUT_DIR/ui_test_xephyr.log" 2>&1 &
     XEPHYR_PID=$!
     sleep 1
 
-    DISPLAY="$DISPLAY_NUM" openbox >/tmp/ui_test_openbox.log 2>&1 &
+    DISPLAY="$DISPLAY_NUM" openbox >"$OUT_DIR/ui_test_openbox.log" 2>&1 &
     OPENBOX_PID=$!
     sleep 1
 

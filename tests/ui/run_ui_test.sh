@@ -19,12 +19,38 @@
 #
 # Requires (one-time setup): xvfb-or-xserver-xephyr, openbox, xdotool,
 # python3-pyatspi, imagemagick (for debug screenshots on failure).
+#
+# Isolation (every run): a throwaway XDG_CONFIG_HOME (your settings, recent
+# projects, crash.log and operation_log.txt are never read or written), a
+# per-run test-API socket (exported as GCS_TEST_API_SOCKET and
+# GCS_API_SOCKET, so gcs_api.py talks to THIS instance even if another one
+# is running), no core dumps (GCS_CRASH_NO_CORE=1, ulimit -c 0), PulseAudio
+# null sink.
+#
+# Environment (all optional):
+#   GCS_BUILD_DIR         build dir holding gpu-cine-studio (default ./build)
+#   GCS_TEST_DISPLAY      virtual display number (default :97); refuses to
+#                         start if it is already in use
+#   GCS_TEST_OUT_DIR      where the app log, Xephyr/openbox logs and the
+#                         failure screenshot go (default /tmp; the app log is
+#                         $GCS_TEST_OUT_DIR/ui_test_app.log, exported to the
+#                         test as GCS_APP_LOG)
+#   GCS_TEST_CONFIG_SEED  directory copied into the throwaway
+#                         XDG_CONFIG_HOME/gpu-cine-studio before launch
+#                         (default: nothing - the app starts with defaults)
+#   GCS_TEST_KEEP=1       keep the per-run directory (config, socket)
+#   GCS_TEST_NO_ATSPI=1   API-only test: skips the "another instance is
+#                         running" refusal (that only matters for AT-SPI,
+#                         whose lookups are not display-scoped)
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-BUILD_DIR="$REPO_ROOT/build"
+BUILD_DIR="${GCS_BUILD_DIR:-$REPO_ROOT/build}"
+OUT_DIR="${GCS_TEST_OUT_DIR:-/tmp}"
+mkdir -p "$OUT_DIR"
+APP_LOG="$OUT_DIR/ui_test_app.log"
 
 MODE="virtual"
 TEST_SCRIPT=""
@@ -46,7 +72,8 @@ TEST_SCRIPT="${TEST_SCRIPT:-test_transition_unlink_drag.py}"
 
 SHARED_DISPLAY="${UI_TEST_SHARED_DISPLAY:-0}"
 
-DISPLAY_NUM=":97"
+DISPLAY_NUM="${GCS_TEST_DISPLAY:-:97}"
+RUN_DIR=""
 XEPHYR_PID=""
 OPENBOX_PID=""
 APP_PID=""
@@ -57,6 +84,9 @@ cleanup() {
     # belongs to the caller (tests/run_tests.sh, or you), never to us.
     [ -n "$OPENBOX_PID" ] && kill "$OPENBOX_PID" 2>/dev/null
     [ -n "$XEPHYR_PID" ] && kill "$XEPHYR_PID" 2>/dev/null
+    if [ -n "$RUN_DIR" ]; then
+        if [ "${GCS_TEST_KEEP:-0}" = 1 ]; then echo "Run directory kept: $RUN_DIR"; else rm -rf "$RUN_DIR"; fi
+    fi
 }
 trap cleanup EXIT
 
@@ -70,10 +100,13 @@ fi
 # testing session, a leftover from a previous run, ...) the test could end
 # up querying/clicking the WRONG instance instead of the one we just
 # launched. Only one instance may run during the test.
+# API-only tests (GCS_TEST_NO_ATSPI=1) talk to their own per-run socket and
+# are not affected, so they may run next to another instance.
 EXISTING_PIDS=$(pgrep -f '/gpu-cine-studio$' || true)
-if [ -n "$EXISTING_PIDS" ]; then
+if [ -n "$EXISTING_PIDS" ] && [ "${GCS_TEST_NO_ATSPI:-0}" != 1 ]; then
     echo "FAIL: another gpu-cine-studio instance is already running (PID(s): $EXISTING_PIDS)." >&2
     echo "      Close it first - AT-SPI lookups are not display-scoped and would be ambiguous." >&2
+    echo "      (API-only tests can run anyway with GCS_TEST_NO_ATSPI=1.)" >&2
     exit 1
 fi
 
@@ -84,13 +117,17 @@ elif [ "$MODE" = "real" ]; then
     DISPLAY_NUM="${DISPLAY:?--real requires an existing \$DISPLAY (run this from inside your X11 session)}"
     echo "=== Using your real X11 display $DISPLAY_NUM ==="
 else
+    if [ -e "/tmp/.X11-unix/X${DISPLAY_NUM#:}" ]; then
+        echo "FAIL: display $DISPLAY_NUM is already in use - set GCS_TEST_DISPLAY to a free one, e.g. :96." >&2
+        exit 1
+    fi
     echo "=== Starting virtual display $DISPLAY_NUM ==="
-    Xephyr "$DISPLAY_NUM" -screen 1600x900 >/tmp/ui_test_xephyr.log 2>&1 &
+    Xephyr "$DISPLAY_NUM" -screen 1600x900 >"$OUT_DIR/ui_test_xephyr.log" 2>&1 &
     XEPHYR_PID=$!
     sleep 1
 
     echo "=== Starting window manager ==="
-    DISPLAY="$DISPLAY_NUM" openbox >/tmp/ui_test_openbox.log 2>&1 &
+    DISPLAY="$DISPLAY_NUM" openbox >"$OUT_DIR/ui_test_openbox.log" 2>&1 &
     OPENBOX_PID=$!
     sleep 1
 fi
@@ -117,19 +154,34 @@ if [ -z "${PULSE_SINK:-}" ]; then
     export PULSE_SINK=gcs_null
 fi
 
+# Throwaway per-run state: config dir and test-API socket.
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gcs-ui-test.XXXXXX")"
+mkdir -p "$RUN_DIR/config/gpu-cine-studio"
+if [ -n "${GCS_TEST_CONFIG_SEED:-}" ]; then
+    cp -r "$GCS_TEST_CONFIG_SEED"/. "$RUN_DIR/config/gpu-cine-studio/"
+fi
+export XDG_CONFIG_HOME="$RUN_DIR/config"
+
 # Opt-in local control socket used by the *_api.py tests (harmless otherwise).
 export GCS_TEST_API=1
+export GCS_TEST_API_SOCKET="$RUN_DIR/api.sock"
+export GCS_API_SOCKET="$GCS_TEST_API_SOCKET"
+export GCS_APP_LOG="$APP_LOG"
+
+# Never leave core dumps behind (systemd-coredump ignores ulimit -c 0).
+ulimit -c 0
+export GCS_CRASH_NO_CORE=1
 
 echo "=== Launching app with accessibility enabled ==="
 DISPLAY="$DISPLAY_NUM" \
 QT_ACCESSIBILITY=1 \
 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
-"$BUILD_DIR/gpu-cine-studio" >/tmp/ui_test_app.log 2>&1 &
+"$BUILD_DIR/gpu-cine-studio" >"$APP_LOG" 2>&1 &
 APP_PID=$!
 sleep 4
 
 if ! kill -0 "$APP_PID" 2>/dev/null; then
-    echo "FAIL: app did not start - see /tmp/ui_test_app.log" >&2
+    echo "FAIL: app did not start - see $APP_LOG" >&2
     exit 1
 fi
 
@@ -147,8 +199,8 @@ if [ $RESULT -ne 0 ]; then
     # screen state at failure time (what WAS on top, stray dialogs, focus)
     # is exactly what's needed to diagnose why.
     echo "=== Saving failure screenshot ==="
-    DISPLAY="$DISPLAY_NUM" import -window root /tmp/ui_test_failure.png 2>/dev/null
-    echo "Screenshot: /tmp/ui_test_failure.png"
+    DISPLAY="$DISPLAY_NUM" import -window root "$OUT_DIR/ui_test_failure.png" 2>/dev/null
+    echo "Screenshot: $OUT_DIR/ui_test_failure.png"
 fi
 
 if [ $RESULT -eq 0 ]; then
