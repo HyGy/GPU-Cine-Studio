@@ -210,6 +210,22 @@ else
 fi
 
 msg "Done: GStreamer $GST_VERSION in $PREFIX"
+
+# The GESSource keep-alive in src/core/TimelineEngine.cpp works around a GES
+# use-after-free and was verified on this version. On any other version, check
+# whether it is still needed (TODO(remove-when-fixed-upstream) there).
+UAF_WORKAROUND_VERIFIED_GST="1.28.8"
+if [ "$GST_VERSION" != "$UAF_WORKAROUND_VERIFIED_GST" ]; then
+    cat <<EOF
+
+*** GStreamer $GST_VERSION differs from $UAF_WORKAROUND_VERIFIED_GST, the version the GES
+*** use-after-free workaround (GESSource keep-alive) was verified on. After
+*** rebuilding the app, run:
+***     tests/uaf_canary/uaf_canary.sh
+*** exit 0  = the GES bug is still there, keep the workaround
+*** exit 10 = not reproduced, the workaround may be removable
+EOF
+fi
 cat <<EOF
 
 Build the app against it:

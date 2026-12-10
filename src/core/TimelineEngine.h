@@ -5,6 +5,7 @@
 #include <QQuickItem>
 #include <QString>
 #include <QList>
+#include <QVector>
 #include <QTimer>
 #include <QMap>
 #include <QHash>
@@ -280,6 +281,11 @@ public:
     // Test/automation: commit-guard counters { issued, landed, timedOut,
     // coalesced, stray, seekFailures, inFlight, wanted }.
     Q_INVOKABLE QVariantMap commitStats() const;
+    // Test/automation: GESSource keep-alive counters { held, retainedTotal,
+    // releasedTotal, disposed, peak, stuckWarnings, enabled,
+    // lastEndedCommitSerial }; with details also "entries":
+    // [{ name, ageMs, commitSerial, idle, reason }].
+    Q_INVOKABLE QVariantMap retainStats(bool details = false) const;
 
     bool isPlaying() const { return m_playing; }
     qint64 position() const { return m_position; }
@@ -509,6 +515,51 @@ private:
     void onCommitWatchdog();
     bool m_completingFromWatchdog = false;   // onCommitCompleted() called by the watchdog (count as timed out, not landed)
     void abandonInFlightCommitAfterReady(const char *where);  // after PAUSED->READY
+
+    // === GESSource keep-alive (app-side workaround for a GES use-after-free) ===
+    // ges_layer_remove_clip() drops the last refs on a clip's GESSources on
+    // the main thread immediately, but NLE only queues the removal of their
+    // nleobjects from the composition until the next commit, so the
+    // source's uridecodebin can keep running and emit pad-added /
+    // no-more-pads into GES callbacks (ges-source.c) whose user data is the
+    // already-freed GESSource (two 2026-12-06 SIGSEGV core dumps). GES never
+    // disconnects those handlers. Each GESSource of a removed clip is held by
+    // ONE extra ref here and released on the main thread only once NLE has
+    // really removed its nleobject: a later commit ended, the nleobject was
+    // reset (stop == 0), it and every descendant are in NULL with no pending
+    // state, and it has no parent. GCS_RETAIN_SOURCES=0 disables it.
+    //
+    // TODO(remove-when-fixed-upstream): this whole keep-alive (RetainedSource,
+    // m_retainedSources, retainClipSources, removeClipFromLayer's retain call,
+    // sweepRetainedSources, nleTreeIdle/elementIdle, onRetainedDisposed,
+    // retainStats, the sweep timer and the GCS_DEV_*_DELAY_MS dev hook) is a
+    // workaround for a GES bug, verified against GStreamer/GES 1.28.8. When we
+    // move to a GES release where ges-source.c disconnects its pad-added /
+    // no-more-pads handlers in dispose (or holds a ref/weak ref on the
+    // GESSource for them), run tests/uaf_canary/uaf_canary.sh (it runs with
+    // GCS_RETAIN_SOURCES=0 under the paused edit stress pattern; the
+    // GCS_DEV_PADADDED_DELAY_MS / GCS_DEV_NOMOREPADS_DELAY_MS hooks widen the
+    // race window for manual checks). If it no longer crashes, delete this
+    // feature and go back to plain ges_layer_remove_clip(). Reminders: the
+    // constructor warns when the running GES is newer than 1.28.8, and
+    // scripts/build-gstreamer.sh prints a note when GST_VERSION changes.
+    struct RetainedSource {
+        GESTrackElement *element = nullptr;   // OWNED keep-alive ref
+        GstElement *nleobject = nullptr;      // borrowed (owned by element)
+        quint64 commitSerial = 0;             // m_commitsIssued at retain time
+        qint64 sinceMs = 0;                   // m_retainClock at retain time
+        bool warned = false;
+    };
+    QVector<RetainedSource> m_retainedSources;
+    bool m_retainSources = true;    // GCS_RETAIN_SOURCES=0 disables (A/B baseline)
+    bool m_retainDebug = false;     // GCS_RETAIN_DEBUG=1
+    quint64 m_lastEndedCommitSerial = 0;
+    quint64 m_retainedTotal = 0, m_releasedTotal = 0, m_retainedPeak = 0, m_retainStuckWarnings = 0;
+    QTimer *m_retainSweepTimer = nullptr;   // single-shot 1000 ms fallback sweep
+    QElapsedTimer m_retainClock;
+    void retainClipSources(GESClip *clip);
+    void removeClipFromLayer(GESLayer *layer, GESClip *clip);
+    void sweepRetainedSources(const char *why, bool force);
 
     // === Deferred clip-list application (in-flight-commit guard) ===
     // setClips() destroys and rebuilds the ENTIRE GES clip graph. Doing

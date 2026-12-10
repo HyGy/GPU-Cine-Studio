@@ -49,6 +49,10 @@ namespace {
 // Written once at startup so the signal handler never has to allocate.
 char g_crashLogPath[1024] = {0};
 char g_programPath[1024] = {0};
+// GCS_CRASH_NO_CORE=1 (test harnesses): exit without a core dump. systemd-
+// coredump stores cores even under `ulimit -c 0`, and a crash canary or stress
+// run would otherwise fill /var/lib/systemd/coredump with tens of MB per crash.
+bool g_crashNoCore = false;
 
 void crashSignalHandler(int sig) {
     const char *name = "UNKNOWN";
@@ -81,6 +85,9 @@ void crashSignalHandler(int sig) {
         }
     }
 
+    if (g_crashNoCore)
+        _exit(128 + sig);
+
     // Re-raise with default disposition so the OS still produces a core dump / correct exit code.
     signal(sig, SIG_DFL);
     raise(sig);
@@ -92,6 +99,7 @@ void installCrashHandler(const char *programPath) {
     const QByteArray path = (logDir + "/crash.log").toLocal8Bit();
     snprintf(g_crashLogPath, sizeof(g_crashLogPath), "%s", path.constData());
     snprintf(g_programPath, sizeof(g_programPath), "%s", programPath);
+    g_crashNoCore = qEnvironmentVariableIntValue("GCS_CRASH_NO_CORE") == 1;
 
     signal(SIGSEGV, crashSignalHandler);
     signal(SIGABRT, crashSignalHandler);

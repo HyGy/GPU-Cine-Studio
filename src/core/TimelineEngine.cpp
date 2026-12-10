@@ -192,6 +192,107 @@ static GstBusSyncReply bus_sync_handler(GstBus *bus, GstMessage *message, gpoint
     return GST_BUS_PASS;
 }
 
+// --- GESSource keep-alive helpers (see m_retainedSources in the header) ---
+
+// Weak-ref notify on retained sources: counts real disposals, so the test
+// API can prove every released keep-alive ref was the last one.
+static std::atomic<quint64> s_retainedDisposed{0};
+static void onRetainedDisposed(gpointer, GObject *)
+{
+    s_retainedDisposed.fetch_add(1, std::memory_order_relaxed);
+}
+
+static bool elementIdle(GstElement *e)
+{
+    GST_OBJECT_LOCK(e);
+    const bool idle = GST_STATE(e) == GST_STATE_NULL && GST_STATE_PENDING(e) == GST_STATE_VOID_PENDING;
+    GST_OBJECT_UNLOCK(e);
+    return idle;
+}
+
+// True once NLE has really removed this nleobject from its composition:
+// no parent, reset by nle_object_reset() (stop == 0), and it plus every
+// descendant are in NULL with nothing pending (pads deactivated, streaming
+// threads joined). Only reads state - never changes anything.
+static bool nleTreeIdle(GstElement *nle, QString *why)
+{
+    if (GstObject *parent = gst_object_get_parent(GST_OBJECT(nle))) {
+        gst_object_unref(parent);
+        if (why) *why = QStringLiteral("parent");
+        return false;
+    }
+    guint64 stop = 0;
+    g_object_get(nle, "stop", &stop, NULL);
+    if (stop != 0) {
+        if (why) *why = QStringLiteral("stop=%1").arg(stop);
+        return false;
+    }
+    if (!elementIdle(nle)) {
+        if (why) *why = QStringLiteral("state");
+        return false;
+    }
+    if (GST_IS_BIN(nle)) {
+        GstIterator *it = gst_bin_iterate_recurse(GST_BIN(nle));
+        GValue item = G_VALUE_INIT;
+        bool idle = true, done = false;
+        QString childWhy;
+        while (!done) {
+            switch (gst_iterator_next(it, &item)) {
+            case GST_ITERATOR_OK: {
+                GstElement *child = GST_ELEMENT(g_value_get_object(&item));
+                if (!elementIdle(child)) {
+                    idle = false;
+                    childWhy = QStringLiteral("child %1 state").arg(QString::fromUtf8(GST_OBJECT_NAME(child)));
+                    done = true;
+                }
+                g_value_reset(&item);
+                break;
+            }
+            case GST_ITERATOR_RESYNC:
+                gst_iterator_resync(it);
+                idle = true;
+                childWhy.clear();
+                break;
+            case GST_ITERATOR_ERROR:
+                idle = false;
+                childWhy = QStringLiteral("iterator error");
+                done = true;
+                break;
+            case GST_ITERATOR_DONE:
+                done = true;
+                break;
+            }
+        }
+        g_value_unset(&item);
+        gst_iterator_free(it);
+        if (!idle) {
+            if (why) *why = childWhy;
+            return false;
+        }
+    }
+    return true;
+}
+
+// TEST-ONLY fault injection (GCS_DEV_PADADDED_DELAY_MS /
+// GCS_DEV_NOMOREPADS_DELAY_MS): an emission hook that sleeps on the
+// streaming thread before a uridecodebin's pad-added / no-more-pads handlers
+// run, to widen the GESSource use-after-free race window deterministically.
+// Not installed at all unless one of the variables is set.
+static gboolean devDelayHook(GSignalInvocationHint *ihint, guint nParams, const GValue *params, gpointer data)
+{
+    if (nParams < 1) return TRUE;
+    GObject *inst = G_VALUE_HOLDS_OBJECT(&params[0]) ? static_cast<GObject *>(g_value_get_object(&params[0])) : nullptr;
+    if (!inst || !GST_IS_ELEMENT(inst)) return TRUE;
+    GstElementFactory *f = gst_element_get_factory(GST_ELEMENT(inst));
+    if (!f || g_strcmp0(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f)), "uridecodebin") != 0) return TRUE;
+    const int ms = GPOINTER_TO_INT(data);
+    const char *sig = g_signal_name(ihint->signal_id);
+    qWarning().noquote() << "DEVDELAY:" << sig << "on" << GST_OBJECT_NAME(inst) << "sleeping" << ms << "ms";
+    g_usleep(gulong(ms) * 1000);
+    qWarning().noquote() << "DEVDELAY:" << sig << "on" << GST_OBJECT_NAME(inst) << "resumed";
+    return TRUE;
+}
+
 TimelineEngine::TimelineEngine(QObject *parent)
     : QObject(parent)
     , m_pipeline(nullptr)
@@ -261,6 +362,57 @@ TimelineEngine::TimelineEngine(QObject *parent)
         if (qEnvironmentVariableIntValue("GCS_LIVE_REFRESH_SEEK") == 1) {
             m_liveRefreshSeek = true;
             qWarning() << "TimelineEngine: GCS_LIVE_REFRESH_SEEK=1 - refresh seek after paused live commits";
+        }
+    }
+
+    // GESSource keep-alive (see m_retainedSources in the header).
+    if (qEnvironmentVariableIsSet("GCS_RETAIN_SOURCES") && qEnvironmentVariableIntValue("GCS_RETAIN_SOURCES") == 0) {
+        m_retainSources = false;
+        qWarning() << "TimelineEngine: GCS_RETAIN_SOURCES=0 - GESSource keep-alive DISABLED (A/B baseline only)";
+    }
+    m_retainDebug = qEnvironmentVariableIntValue("GCS_RETAIN_DEBUG") == 1;
+    // TODO(remove-when-fixed-upstream): the keep-alive was verified against
+    // GES 1.28.8. On a newer GES, remind (once per process) to run
+    // tests/uaf_canary/uaf_canary.sh: the upstream bug may be fixed by now.
+    {
+        static bool s_gesVersionChecked = false;
+        if (!s_gesVersionChecked) {
+            s_gesVersionChecked = true;
+            guint major = 0, minor = 0, micro = 0, nano = 0;
+            ges_version(&major, &minor, &micro, &nano);
+            constexpr guint kVerified = (1u << 16) | (28u << 8) | 8u;   // 1.28.8
+            const guint running = (major << 16) | (minor << 8) | micro;
+            if (running > kVerified) {
+                qWarning().nospace() << "TimelineEngine: running GES " << major << '.' << minor << '.' << micro
+                    << " is newer than 1.28.8, the version the GESSource keep-alive (GES use-after-free"
+                       " workaround) was verified on - run tests/uaf_canary/uaf_canary.sh to check whether"
+                       " it is still needed";
+            }
+        }
+    }
+    m_retainClock.start();
+    m_retainSweepTimer = new QTimer(this);
+    m_retainSweepTimer->setSingleShot(true);
+    m_retainSweepTimer->setInterval(1000);
+    connect(m_retainSweepTimer, &QTimer::timeout, this, [this]() { sweepRetainedSources("timer", false); });
+
+    // TEST-ONLY fault injection, once per process (see devDelayHook()).
+    {
+        static bool s_devHooksInstalled = false;
+        if (!s_devHooksInstalled) {
+            s_devHooksInstalled = true;
+            const int padMs = qEnvironmentVariableIntValue("GCS_DEV_PADADDED_DELAY_MS");
+            const int nmpMs = qEnvironmentVariableIntValue("GCS_DEV_NOMOREPADS_DELAY_MS");
+            if (padMs > 0) {
+                g_signal_add_emission_hook(g_signal_lookup("pad-added", GST_TYPE_ELEMENT), 0,
+                                           devDelayHook, GINT_TO_POINTER(padMs), nullptr);
+                qWarning() << "TimelineEngine: TEST-ONLY GCS_DEV_PADADDED_DELAY_MS =" << padMs;
+            }
+            if (nmpMs > 0) {
+                g_signal_add_emission_hook(g_signal_lookup("no-more-pads", GST_TYPE_ELEMENT), 0,
+                                           devDelayHook, GINT_TO_POINTER(nmpMs), nullptr);
+                qWarning() << "TimelineEngine: TEST-ONLY GCS_DEV_NOMOREPADS_DELAY_MS =" << nmpMs;
+            }
         }
     }
 
@@ -476,6 +628,10 @@ void TimelineEngine::destroyPipeline()
         gst_object_unref(m_pipeline);
         m_pipeline = nullptr;
     }
+    // The pipeline (and every streaming thread in it) is gone: nothing can
+    // call into a retained GESSource any more.
+    sweepRetainedSources("destroyPipeline", true);
+    if (m_retainSweepTimer) m_retainSweepTimer->stop();
     // installGLSink() keeps its own sunk ref in m_glSinkBin (playsink only
     // took an extra one), so the pipeline's teardown above does NOT free
     // the sink bin: measured live, the bin is still alive with refcount 1
@@ -1793,13 +1949,17 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                 }
 
                 tTeardownStart = perfTimer.elapsed();
+                const quint64 retainedBeforeFast = m_retainedTotal;
                 for (const QString &cid : removedIds) {
                     GESClip *clip = m_clipObjects.take(cid);
                     QString trackId = m_appliedClips.value(cid).value("trackId").toString();
                     GESLayer *layer = m_layers.value(trackId, nullptr);
-                    if (layer && clip) ges_layer_remove_clip(layer, clip);
+                    if (layer && clip) removeClipFromLayer(layer, clip);
                     m_appliedClips.remove(cid);
                 }
+                if (m_retainSources && !removedIds.isEmpty())
+                    qDebug() << "RETAIN: holding" << m_retainedSources.size() << "GES sources (+"
+                             << (m_retainedTotal - retainedBeforeFast) << "this fast-path removal)";
 
                 bool anyMutationRefused = false;
 
@@ -2123,19 +2283,23 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     // Meglévő klipek törlése minden layer-ből
     tTeardownStart = perfTimer.elapsed();
     qDebug() << "setClips: starting teardown of" << m_layers.size() << "layers";
+    const quint64 retainedBeforeTeardown = m_retainedTotal;
     for (GESLayer *layer : m_layers.values()) {
         GList *currentClips = ges_layer_get_clips(layer);
         guint numCurrentClips = g_list_length(currentClips);
         qDebug() << "setClips: teardown - layer has" << numCurrentClips << "clips, removing...";
         if (numCurrentClips > 0) {
             for (GList *l = currentClips; l != NULL; l = l->next) {
-                ges_layer_remove_clip(layer, GES_CLIP(l->data));
+                removeClipFromLayer(layer, GES_CLIP(l->data));
             }
         }
         g_list_free_full(currentClips, gst_object_unref);
         qDebug() << "setClips: teardown - layer cleared";
     }
     qDebug() << "setClips: teardown of all layers done";
+    if (m_retainSources)
+        qDebug() << "RETAIN: holding" << m_retainedSources.size() << "GES sources (+"
+                 << (m_retainedTotal - retainedBeforeTeardown) << "this teardown)";
 
     // Every cached clip record below referred to a clip that the teardown
     // loop above just destroyed (every layer was just fully cleared) -
@@ -3293,6 +3457,7 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
     if (!m_commitInFlight) {
         ++m_strayCommited;
         qDebug() << "onCommitCompleted: late/stray commited ignored (none in flight)";
+        sweepRetainedSources("stray commited", false);
         return;
     }
     const bool wasFull = (m_inFlightKind == CommitKind::Full);
@@ -3302,6 +3467,8 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
         ++m_commitsLanded;
         qDebug() << "COMMIT landed #" << m_commitsIssued << "after" << m_commitClock.elapsed() << "ms";
     }
+    m_lastEndedCommitSerial = m_commitsIssued;
+    sweepRetainedSources(m_completingFromWatchdog ? "commit watchdog" : "commit landed", false);
 
     qDebug() << "onCommitCompleted: Processing commit on main thread, windowId:" << m_windowId.load()
              << "m_nextSeek:" << m_nextSeek;
@@ -3621,6 +3788,7 @@ void TimelineEngine::abandonInFlightCommitAfterReady(const char *where)
 {
     if (!m_commitInFlight) return;
     qWarning() << where << ": abandoning in-flight commit #" << m_commitsIssued;
+    m_lastEndedCommitSerial = m_commitsIssued;
     m_commitInFlight = false;
     m_commitWatchdog->stop();
     m_commitWanted = true;
@@ -3678,6 +3846,146 @@ QVariantMap TimelineEngine::commitStats() const
     m.insert("inFlight", m_commitInFlight);
     m.insert("wanted", m_commitWanted);
     return m;
+}
+
+QVariantMap TimelineEngine::retainStats(bool details) const
+{
+    QVariantMap m;
+    m.insert("held", (qulonglong)m_retainedSources.size());
+    m.insert("retainedTotal", (qulonglong)m_retainedTotal);
+    m.insert("releasedTotal", (qulonglong)m_releasedTotal);
+    m.insert("disposed", (qulonglong)s_retainedDisposed.load(std::memory_order_relaxed));
+    m.insert("peak", (qulonglong)m_retainedPeak);
+    m.insert("stuckWarnings", (qulonglong)m_retainStuckWarnings);
+    m.insert("enabled", m_retainSources);
+    m.insert("lastEndedCommitSerial", (qulonglong)m_lastEndedCommitSerial);
+    if (details) {
+        QVariantList entries;
+        const qint64 now = m_retainClock.elapsed();
+        for (const RetainedSource &e : m_retainedSources) {
+            QString reason;
+            const bool idle = nleTreeIdle(e.nleobject, &reason);
+            QVariantMap em;
+            em.insert("name", QString::fromUtf8(GES_TIMELINE_ELEMENT_NAME(e.element)));
+            em.insert("ageMs", now - e.sinceMs);
+            em.insert("commitSerial", (qulonglong)e.commitSerial);
+            em.insert("idle", idle);
+            em.insert("reason", reason);
+            entries.append(em);
+        }
+        m.insert("entries", entries);
+    }
+    return m;
+}
+
+// TODO(remove-when-fixed-upstream): GES use-after-free workaround (verified on
+// GStreamer/GES 1.28.8). Remove the whole keep-alive once a GES release fixes
+// the pad-added / no-more-pads handler lifetime in ges-source.c; see the
+// removal checklist in TimelineEngine.h above struct RetainedSource.
+void TimelineEngine::retainClipSources(GESClip *clip)
+{
+    if (!m_retainSources || !clip) return;
+    GList *children = ges_container_get_children(GES_CONTAINER(clip), FALSE);   // transfer full
+    int added = 0;
+    for (GList *l = children; l; l = l->next) {
+        if (!GES_IS_SOURCE(l->data)) continue;
+        GESTrackElement *child = GES_TRACK_ELEMENT(l->data);
+        GstElement *nle = ges_track_element_get_nleobject(child);              // transfer none
+        if (!nle) continue;
+        bool dup = false;
+        for (const RetainedSource &e : m_retainedSources)
+            if (e.element == child) { dup = true; break; }
+        if (dup) continue;
+        // THE keep-alive ref: dropped only in sweepRetainedSources().
+        g_object_ref(child);
+        g_object_weak_ref(G_OBJECT(child), onRetainedDisposed, nullptr);
+        RetainedSource e;
+        e.element = child;
+        e.nleobject = nle;
+        e.commitSerial = m_commitsIssued;
+        e.sinceMs = m_retainClock.elapsed();
+        m_retainedSources.append(e);
+        ++m_retainedTotal;
+        ++added;
+        if (m_retainDebug) {
+            // Diagnostics only COUNT handlers - nothing is disconnected.
+            int withHandler = 0;
+            const guint padAddedId = g_signal_lookup("pad-added", GST_TYPE_ELEMENT);
+            auto countIn = [&](GstElement *el) {
+                if (g_signal_handler_find(el, GSignalMatchType(G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA),
+                                          padAddedId, 0, nullptr, nullptr, child) != 0)
+                    ++withHandler;
+            };
+            countIn(nle);
+            if (GST_IS_BIN(nle)) {
+                GstIterator *it = gst_bin_iterate_recurse(GST_BIN(nle));
+                GValue item = G_VALUE_INIT;
+                bool done = false;
+                while (!done) {
+                    switch (gst_iterator_next(it, &item)) {
+                    case GST_ITERATOR_OK: countIn(GST_ELEMENT(g_value_get_object(&item))); g_value_reset(&item); break;
+                    case GST_ITERATOR_RESYNC: gst_iterator_resync(it); withHandler = 0; countIn(nle); break;
+                    default: done = true; break;
+                    }
+                }
+                g_value_unset(&item);
+                gst_iterator_free(it);
+            }
+            qDebug().noquote() << "RETAIN: +" << GES_TIMELINE_ELEMENT_NAME(child)
+                               << G_OBJECT_TYPE_NAME(child)
+                               << "ref_count" << G_OBJECT(child)->ref_count
+                               << "pad-added handlers(data==source)" << withHandler
+                               << "commit#" << m_commitsIssued;
+        }
+    }
+    g_list_free_full(children, gst_object_unref);
+    if (added) {
+        m_retainedPeak = std::max<quint64>(m_retainedPeak, (quint64)m_retainedSources.size());
+        if (!m_retainSweepTimer->isActive()) m_retainSweepTimer->start();
+    }
+}
+
+void TimelineEngine::removeClipFromLayer(GESLayer *layer, GESClip *clip)
+{
+    retainClipSources(clip);       // BEFORE the removal drops GES's own refs
+    ges_layer_remove_clip(layer, clip);
+}
+
+void TimelineEngine::sweepRetainedSources(const char *why, bool force)
+{
+    if (m_retainedSources.isEmpty()) return;
+    int released = 0;
+    const qint64 now = m_retainClock.elapsed();
+    for (int i = m_retainedSources.size() - 1; i >= 0; --i) {
+        RetainedSource &e = m_retainedSources[i];
+        const bool commitPassed = m_lastEndedCommitSerial > e.commitSerial;
+        QString reason;
+        const bool idle = nleTreeIdle(e.nleobject, &reason);
+        if (force || (commitPassed && idle)) {
+            GESTrackElement *el = e.element;
+            const QByteArray name = QByteArray(GES_TIMELINE_ELEMENT_NAME(el) ? GES_TIMELINE_ELEMENT_NAME(el) : "?");
+            m_retainedSources.removeAt(i);          // entry first, then the ref
+            if (force && !idle)
+                qWarning().noquote() << "RETAIN: force-released" << name << "while not idle (" << reason << ")";
+            if (m_retainDebug)
+                qDebug().noquote() << "RETAIN: -" << name << "ref_count before release" << G_OBJECT(el)->ref_count;
+            g_object_unref(el);
+            ++m_releasedTotal;
+            ++released;
+        } else if (commitPassed && !e.warned && now - e.sinceMs > 30000) {
+            qWarning().noquote() << "RETAIN:" << GES_TIMELINE_ELEMENT_NAME(e.element)
+                                 << "still not idle 30 s after its commit (" << reason << ")";
+            e.warned = true;
+            ++m_retainStuckWarnings;
+        }
+    }
+    const int kept = m_retainedSources.size();
+    if (released > 0 || (kept > 0 && qstrcmp(why, "timer") != 0))
+        qDebug().noquote() << "RETAIN sweep (" << why << "): released" << released << ", kept" << kept
+                           << ", held" << m_retainedSources.size()
+                           << ", total retained" << m_retainedTotal << "released" << m_releasedTotal
+                           << "disposed" << s_retainedDisposed.load(std::memory_order_relaxed);
+    if (!m_retainedSources.isEmpty() && !force && m_retainSweepTimer) m_retainSweepTimer->start();
 }
 
 void TimelineEngine::resetPlaybackStateForForcedStop()
@@ -4271,7 +4579,7 @@ void TimelineEngine::ensureLayers(const QStringList &trackIds)
         // Klipek törlése a layerről mielőtt eltávolítjuk
         GList *layerClips = ges_layer_get_clips(layer);
         for (GList *l = layerClips; l != NULL; l = l->next) {
-            ges_layer_remove_clip(layer, GES_CLIP(l->data));
+            removeClipFromLayer(layer, GES_CLIP(l->data));
         }
         g_list_free_full(layerClips, gst_object_unref);
         ges_timeline_remove_layer(m_timeline, layer);
