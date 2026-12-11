@@ -1,0 +1,170 @@
+{
+  "name": "split_clips",
+  "title": "Split clips",
+  "description": "Cuts clips in two at one time, like the S key. Give the time as exactly ONE of at_s / at_tc / at_frame (or none for the playhead) and the targets as exactly ONE of clipIds, trackId or allTracks:true. A cut inside a transition is refused. One undo step; the result echoes the cut time in seconds, timecode and frames.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Split these clips (each with its linked partner when the time is inside it too).",
+        "minItems": 1
+      },
+      "trackId": {
+        "type": "string",
+        "description": "Split the clip under the time on this track (Track id from list_tracks, e.g. \"V1\" (video) or \"A2\" (audio).)."
+      },
+      "allTracks": {
+        "type": "boolean",
+        "description": "true = split every clip under the time on every track."
+      },
+      "at_s": {
+        "type": "number",
+        "description": "Where to cut in seconds from the timeline start (e.g. 108.5). Snapped to the nearest frame of the project frame rate. Default (none given): the playhead.",
+        "minimum": 0
+      },
+      "at_tc": {
+        "type": "string",
+        "description": "Where to cut as a timecode \"HH:MM:SS:FF\" at the PROJECT frame rate (get_status playback.fps / get_project fps - never assume 23.976, 29.97 or 30), non-drop: FF counts frames 00..fps-1 (at 24 fps \"00:01:48:12\" = 108.5 s). Default (none given): the playhead."
+      },
+      "at_frame": {
+        "type": "integer",
+        "description": "Where to cut as a frame number at the project frame rate (0 = timeline start; frame = round(seconds * fps)). Default (none given): the playhead.",
+        "minimum": 0
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "at_s": {
+        "type": "number",
+        "description": "Cut time, seconds (on the frame grid)."
+      },
+      "at_tc": {
+        "type": "string",
+        "description": "Cut time, HH:MM:SS:FF at the project fps."
+      },
+      "at_frame": {
+        "type": "integer",
+        "description": "Cut time, frame number."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Project frame rate used for frames/timecodes."
+      },
+      "fpsText": {
+        "type": "string",
+        "description": "The same frame rate as text (e.g. \"24\", \"29.97002997\")."
+      },
+      "snappedFrom_s": {
+        "type": "number",
+        "description": "The at_s you sent when it was not on the frame grid."
+      },
+      "fragments": {
+        "type": "array",
+        "description": "The pieces the split produced."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

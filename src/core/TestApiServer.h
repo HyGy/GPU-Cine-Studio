@@ -7,6 +7,8 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QList>
+#include <memory>
 
 class QQmlApplicationEngine;
 class QLocalServer;
@@ -59,6 +61,16 @@ private:
     QString m_socketPath;
     QHash<QLocalSocket *, QByteArray> m_buffers;
     ToolRegistry *m_tools = nullptr;
+    // Responses in request order per connection: a "tool" call may finish
+    // later (async tools, the edit queue); later answers wait for it.
+    struct Slot {
+        QJsonObject response;
+        bool ready = false;
+    };
+    QHash<QLocalSocket *, QList<std::shared_ptr<Slot>>> m_slots;
+    void flush(QLocalSocket *sock);
+    // "tool" command: answered through the slot when the call finishes.
+    void dispatchTool(const QJsonObject &req, std::shared_ptr<Slot> slot, QLocalSocket *sock);
 };
 
 #endif // TESTAPISERVER_H

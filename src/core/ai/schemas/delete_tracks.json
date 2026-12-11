@@ -1,0 +1,135 @@
+{
+  "name": "delete_tracks",
+  "title": "Delete tracks",
+  "description": "Deletes tracks with all their clips. includeLinked (default true) also deletes every track linked to them through clip links, as the \"- Del\" dialog does. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "trackIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Track ids from list_tracks.",
+        "minItems": 1
+      },
+      "includeLinked": {
+        "type": "boolean",
+        "description": "Also delete the tracks linked through clip links (default true).",
+        "default": true
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "trackIds"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "trackIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Every track that was deleted."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

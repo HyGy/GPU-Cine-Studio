@@ -96,6 +96,7 @@ set(SOURCES
     src/core/TestApiServer.cpp
     src/core/edit/UndoStack.cpp
     src/core/edit/EditCommands.cpp
+    src/core/edit/EffectParamInfo.cpp
     src/core/ai/ToolRegistry.cpp
     src/core/ai/AiControl.cpp
     src/core/ai/TimelineQueries.cpp
@@ -138,6 +139,7 @@ set(HEADERS
     src/core/TestApiServer.h
     src/core/edit/UndoStack.h
     src/core/edit/EditCommands.h
+    src/core/edit/EffectParamInfo.h
     src/core/ai/ToolRegistry.h
     src/core/ai/AiControl.h
     src/core/ai/TimelineQueries.h
@@ -212,6 +214,19 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 target_link_directories(${PROJECT_NAME} PRIVATE
     ${GST_LIBRARY_DIRS}
 )
+
+# A private GStreamer prefix (GCS_GST_PREFIX): its libraries carry no
+# RUNPATH of their own, and a DT_RUNPATH on the executable is only searched
+# for the executable's DIRECT dependencies - libges -> libgstvalidate (and
+# any gst lib the app does not link itself) was then not found, or resolved
+# to the SYSTEM GStreamer, whenever the binary ran without LD_LIBRARY_PATH
+# (e.g. `gpu-cine-studio --mcp` spawned by an MCP client). DT_RPATH (old
+# dtags) of the executable is searched for every object in the process
+# that has no DT_RUNPATH of its own, so the whole private prefix resolves.
+# Same directory list CMake already puts into the build RPATH.
+if(GCS_GST_PREFIX)
+    target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--disable-new-dtags")
+endif()
 
 # Unit tests (Qt Test, ctest). Off by default: no Qt6::Test dependency for
 # normal builds.

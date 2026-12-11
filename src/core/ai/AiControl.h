@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QWindow>
 
 #include "McpCommon.h"
 #include "ToolCall.h"
@@ -62,6 +63,10 @@ class AiControl : public QObject, public ToolBackend {
     // to the GPU load readout + shortcut action "ai_pause".
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(int clientCount READ clientCount NOTIFY clientsChanged)
+    // While an approval prompt is pending: the application-modal dialog
+    // window that blocks input to the main window (null when none). main.qml
+    // then shows the prompt in a tool window transient to it.
+    Q_PROPERTY(QWindow *blockingModalWindow READ blockingModalWindow NOTIFY blockingModalWindowChanged)
 
 public:
     // args: the app's command line (for --mcp-server=on|off).
@@ -99,6 +104,7 @@ public:
     void setPaused(bool on);
     Q_INVOKABLE void togglePaused() { setPaused(!m_paused); }
     int clientCount() const { return int(clients().size()); }
+    QWindow *blockingModalWindow() const { return m_blockingModal.data(); }
     // Test hook: the next tool call that passes the pause check switches
     // the pause on right before its handler runs (as if the user pressed
     // pause while that step is in flight). The step must still complete;
@@ -124,6 +130,7 @@ public:
     bool readOnlyMode() const override { return m_readOnly; }
     void callTool(quint64 callId, const QString &name, const QJsonObject &args, const CallContext &ctx,
                   std::function<void(const QJsonObject &, const QJsonArray &)> done) override;
+    void cancelCall(quint64 callId) override;
     QJsonObject instanceInfo() const override;
     QString instructions() const override;
     QString serverVersion() const override;
@@ -137,6 +144,7 @@ signals:
     void approvalChanged();
     void stateChanged();
     void clientsChanged();
+    void blockingModalWindowChanged();
     // First connection of a client session (non-modal notice in main.qml).
     void clientConnected(const QString &clientName);
     void toolCalled(const QString &clientName, const QString &tool, bool ok,
@@ -158,6 +166,7 @@ private:
     QJsonObject getStatus() const;
     QJsonObject pendingStatus() const;
     void onSessionInitialized(McpSession *session);
+    QJsonObject pauseGate(const QString &name, const CallContext &ctx);
     void pruneAndArmPrompt();
     void denyHead(const QString &message);
 
@@ -168,6 +177,10 @@ private:
     QList<Prompt> m_prompts;
     QSet<QString> m_approvedNames;   // this app run only
     QTimer m_promptTimer;
+    QTimer m_modalPoll;              // runs only while a prompt is pending
+    QPointer<QWindow> m_blockingModal;
+    QMetaObject::Connection m_blockingModalConn;
+    void refreshBlockingModal();
     bool m_ask = true;
     int m_askTimeoutMs = 120000;
 

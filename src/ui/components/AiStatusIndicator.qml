@@ -3,7 +3,8 @@ import QtQuick.Controls
 import VideoEditor 1.0
 
 // AI control indicator + pause button (top bar, next to the GPU load
-// readout). Shows this window's MCP state from AiControl: "AI off",
+// readout). Shows this window's MCP state from AiControl: "AI off" (only
+// when AI control is enabled in Settings; hidden entirely otherwise),
 // "AI" (listening, no client), "AI · n" (n connected clients), and the
 // pause state in amber ("AI paused"). The button pauses / resumes AI
 // control (AiControl.togglePaused(); shortcut action "ai_pause"). Never
@@ -12,6 +13,12 @@ Row {
     id: ind
     objectName: "aiStatusIndicator"
     spacing: 4
+    // User rule (2026-12-11): with AI control disabled in Settings (the
+    // "new windows" default, ai/enableForNewWindows) and this window's
+    // server off, nothing is shown at all; the dimmed "AI off" pill only
+    // appears when AI control is enabled in Settings but off here.
+    readonly property bool hiddenBySettings: off && !AiControl.enableForNewWindows
+    visible: !hiddenBySettings
 
     readonly property bool off: AiControl.state === "off"
     readonly property bool paused: AiControl.paused

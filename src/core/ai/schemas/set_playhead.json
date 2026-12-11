@@ -1,0 +1,112 @@
+{
+  "name": "set_playhead",
+  "title": "Move the playhead",
+  "description": "Moves the playhead (seek) to exactly ONE of position_s / position_tc / position_frame, snapped to the project frame grid and kept inside the timeline. Never starts or stops playback, no undo step, the project is not changed. Use it before trim_to_playhead or to look at a frame. The result is the ACTUAL position (seconds, timecode, frame) and fps.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "position_s": {
+        "type": "number",
+        "description": "New playhead position in seconds from the timeline start (e.g. 108.5). Snapped to the nearest frame of the project frame rate.",
+        "minimum": 0
+      },
+      "position_tc": {
+        "type": "string",
+        "description": "New playhead position as a timecode \"HH:MM:SS:FF\" at the PROJECT frame rate (get_status playback.fps / get_project fps - never assume 23.976, 29.97 or 30), non-drop: FF counts frames 00..fps-1 (at 24 fps \"00:01:48:12\" = 108.5 s)."
+      },
+      "position_frame": {
+        "type": "integer",
+        "description": "New playhead position as a frame number at the project frame rate (0 = timeline start; frame = round(seconds * fps)).",
+        "minimum": 0
+      },
+      "wait": {
+        "type": "boolean",
+        "description": "Answer only after the new frame has been prerolled (default true; at most ~3 s).",
+        "default": true
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "position_s",
+      "position_tc",
+      "position_frame",
+      "fps"
+    ],
+    "properties": {
+      "position_s": {
+        "type": "number",
+        "description": "Playhead after the seek, seconds (on the frame grid)."
+      },
+      "position_tc": {
+        "type": "string",
+        "description": "Playhead after the seek, HH:MM:SS:FF at the project fps."
+      },
+      "position_frame": {
+        "type": "integer",
+        "description": "Playhead after the seek, frame number."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Project frame rate used for frames/timecodes."
+      },
+      "fpsText": {
+        "type": "string",
+        "description": "The same frame rate as text (e.g. \"24\", \"29.97002997\")."
+      },
+      "requested": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "position_s": {
+            "type": "number"
+          },
+          "frame": {
+            "type": "integer"
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "s",
+              "tc",
+              "frame"
+            ]
+          }
+        }
+      },
+      "snapped": {
+        "type": "boolean",
+        "description": "The requested seconds were not on the frame grid."
+      },
+      "clamped": {
+        "type": "boolean",
+        "description": "The playhead was kept inside the timeline (requested past the end)."
+      },
+      "playing": {
+        "type": "boolean",
+        "description": "Playback state (unchanged by this tool)."
+      },
+      "settled": {
+        "type": "boolean",
+        "description": "The seek has landed (the frame is shown)."
+      },
+      "revision": {
+        "type": "integer"
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

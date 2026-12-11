@@ -1,0 +1,120 @@
+{
+  "name": "undo",
+  "title": "Undo",
+  "description": "Undoes the newest step of the user's undo history (AI steps are labelled \"AI: ...\"; get_undo_history lists them). Pass expectLabel to make sure you undo the step you mean: it fails with `conflict` when the newest step has another label.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "expectLabel": {
+        "type": "string",
+        "description": "The exact label of the step you want to undo, e.g. \"AI: Set volume keyframes\"."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "undone": {
+        "type": "string",
+        "description": "Label of the step that was undone."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

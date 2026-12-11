@@ -1,0 +1,135 @@
+{
+  "name": "set_effect_params",
+  "title": "Set effect parameters",
+  "description": "Merges `params` into one effect's parameters (others untouched): static values in each parameter's natural unit (list_effect_types paramInfo: e.g. volume.volume is LINEAR gain, 1.0 = 0 dB). Setting a plain number on a keyframed parameter removes its animation. Numeric/boolean changes are applied to the running preview in place (no timeline rebuild). One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "Clip id (clipId from list_clips / get_clip, e.g. \"clip_17\")."
+      },
+      "effectId": {
+        "type": "string",
+        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"])."
+      },
+      "params": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {},
+        "description": "Parameter name -> new value, e.g. {\"volume\": 0.5}. A JSON object, not a JSON-encoded string."
+      },
+      "label": {
+        "type": "string",
+        "description": "Undo label (default \"Adjust <effect name>\")."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "clipId",
+      "effectId",
+      "params"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

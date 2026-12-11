@@ -23,6 +23,7 @@
         <file>ui/components/VideoUnavailableOverlay.qml</file>
         <file>ui/components/CodecStatusList.qml</file>
         <file>ui/components/AiStatusIndicator.qml</file>
+        <file>ui/components/AiApprovalContent.qml</file>
         <file>ui/editing/AudioMixerPanel.qml</file>
         <file>ui/editing/TransitionPanel.qml</file>
         <file>ui/editing/LevelMeter.qml</file>

@@ -14,6 +14,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QTimer>
+#include <QPointer>
 
 TestApiServer::TestApiServer(QQmlApplicationEngine *engine, QObject *rootObject,
                               const QString &socketPath, QObject *parent)
@@ -74,6 +75,7 @@ void TestApiServer::onDisconnected()
     QLocalSocket *sock = qobject_cast<QLocalSocket *>(sender());
     if (!sock) return;
     m_buffers.remove(sock);
+    m_slots.remove(sock);
     sock->deleteLater();
 }
 
@@ -102,19 +104,60 @@ void TestApiServer::onReadyRead()
 
         QJsonParseError perr;
         QJsonDocument doc = QJsonDocument::fromJson(line, &perr);
-        QJsonObject response;
+        auto slot = std::make_shared<Slot>();
+        m_slots[sock].append(slot);
         if (perr.error != QJsonParseError::NoError || !doc.isObject()) {
-            response["ok"] = false;
-            response["error"] = QString("invalid JSON: %1").arg(perr.errorString());
+            slot->response["ok"] = false;
+            slot->response["error"] = QString("invalid JSON: %1").arg(perr.errorString());
+            slot->ready = true;
         } else {
             QJsonObject req = doc.object();
-            response = dispatch(req);
-            if (req.contains("id")) response["id"] = req.value("id");
+            if (req.value("cmd").toString() == "tool" && m_tools) {
+                dispatchTool(req, slot, sock);
+            } else {
+                slot->response = dispatch(req);
+                if (req.contains("id")) slot->response["id"] = req.value("id");
+                slot->ready = true;
+            }
         }
-        sock->write(QJsonDocument(response).toJson(QJsonDocument::Compact));
-        sock->write("\n");
     }
-    sock->flush();
+    flush(sock);
+}
+
+void TestApiServer::flush(QLocalSocket *sock)
+{
+    auto it = m_slots.find(sock);
+    if (it == m_slots.end()) return;
+    bool wrote = false;
+    while (!it->isEmpty() && it->first()->ready) {
+        sock->write(QJsonDocument(it->first()->response).toJson(QJsonDocument::Compact));
+        sock->write("\n");
+        it->removeFirst();
+        wrote = true;
+    }
+    if (wrote) sock->flush();
+}
+
+// {"cmd":"tool","name":"delete_clips","arguments":{...}[,"source":"ai","client":"x"]}
+// -> the tool's JSON result (its own ok/error). source defaults to "user"
+// (the test drives the app as the user would); "ai" makes the undo step
+// "AI: <label>" exactly like an MCP call. Goes through the registry's
+// queue like an MCP call (not the AI pause gate: no MCP session).
+void TestApiServer::dispatchTool(const QJsonObject &req, std::shared_ptr<Slot> slot, QLocalSocket *sock)
+{
+    CallContext ctx;
+    ctx.source = req.value("source").toString() == "ai" ? "ai" : "user";
+    ctx.clientName = req.value("client").toString();
+    const QJsonValue id = req.value("id");
+    QPointer<QLocalSocket> s(sock);
+    QPointer<TestApiServer> self(this);
+    m_tools->call(req.value("name").toString(), req.value("arguments").toObject(), ctx,
+                  [self, s, slot, id](const QJsonObject &result) {
+        slot->response = QJsonObject{{"ok", true}, {"result", result}};
+        if (!id.isUndefined()) slot->response["id"] = id;
+        slot->ready = true;
+        if (self && s) self->flush(s);
+    });
 }
 
 QJsonValue TestApiServer::evaluate(const QString &expr, QString *errorOut)
@@ -273,10 +316,10 @@ QJsonObject TestApiServer::dispatch(const QJsonObject &req)
             res["result"] = m_tools->list();
             return res;
         }
-        EditContext ctx;
+        CallContext ctx;
         ctx.source = req.value("source").toString() == "ai" ? "ai" : "user";
         ctx.clientName = req.value("client").toString();
-        res["result"] = m_tools->call(req.value("name").toString(), req.value("arguments").toObject(), ctx);
+        res["result"] = m_tools->callSync(req.value("name").toString(), req.value("arguments").toObject(), ctx);
         return res;
     }
 

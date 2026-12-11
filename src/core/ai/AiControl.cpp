@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJSValue>
 #include <QLoggingCategory>
@@ -57,6 +58,18 @@ AiControl::AiControl(const QStringList &args, QObject *parent)
     m_discoveryTimer.setInterval(250);
     connect(&m_discoveryTimer, &QTimer::timeout, this, &AiControl::writeDiscovery);
 
+    // QGuiApplication has no "modal window changed" signal: poll (cheap)
+    // only while an approval prompt is pending, plus on focus changes.
+    m_modalPoll.setInterval(250);
+    connect(&m_modalPoll, &QTimer::timeout, this, &AiControl::refreshBlockingModal);
+    connect(this, &AiControl::approvalChanged, this, [this] {
+        if (approvalPending()) m_modalPoll.start();
+        else m_modalPoll.stop();
+        refreshBlockingModal();
+    });
+    if (auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+        connect(gui, &QGuiApplication::focusWindowChanged, this, &AiControl::refreshBlockingModal);
+
     m_promptTimer.setSingleShot(true);
     connect(&m_promptTimer, &QTimer::timeout, this, [this] {
         qCInfo(lcMcp).noquote() << "AI control: no answer within" << m_askTimeoutMs / 1000 << "s, denied";
@@ -93,6 +106,7 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
     m_attached = true;
 
     if (m_tools) {
+        m_tools->setGate([this](const QString &name, const CallContext &ctx) { return pauseGate(name, ctx); });
         m_tools->registerReadTool(Mcp::getStatusToolSpec(), [this](const QJsonObject &args) {
             Q_UNUSED(args)   // {} enforced by the inputSchema (ToolRegistry)
             return getStatus();
@@ -471,7 +485,6 @@ bool AiControl::isReadOnlyTool(const QString &name) const
 void AiControl::callTool(quint64 callId, const QString &name, const QJsonObject &args, const CallContext &ctx,
                          std::function<void(const QJsonObject &, const QJsonArray &)> done)
 {
-    Q_UNUSED(callId)
     if (!m_tools) {
         done(EditCommands::error(QStringLiteral("no_project"), QStringLiteral("Tools are not available.")), {});
         return;
@@ -484,28 +497,34 @@ void AiControl::callTool(quint64 callId, const QString &name, const QJsonObject 
              {});
         return;
     }
-    if (m_paused && name != QLatin1String("get_status")) {
-        done(EditCommands::error(
-                 QStringLiteral("paused"),
-                 QStringLiteral("The user paused AI control of this GPU Cine Studio window. Do not retry now and do "
-                                "not work around it: wait for notifications/tools/list_changed (sent when the user "
-                                "resumes), then continue. get_status still works and reports paused:true."),
-                 QJsonObject{{QStringLiteral("paused"), true}}),
-             {});
-        return;
-    }
-    if (m_pauseOnNextCall && name != QLatin1String("get_status")) {
+    // The AI pause is checked by the registry's gate (pauseGate()) when the
+    // call STARTS - a call still waiting in the edit queue is refused too.
+    m_tools->call(name, args, ctx, [done](const QJsonObject &r) { done(r, {}); }, callId);
+}
+
+void AiControl::cancelCall(quint64 callId)
+{
+    if (m_tools) m_tools->cancel(callId);
+}
+
+QJsonObject AiControl::pauseGate(const QString &name, const CallContext &ctx)
+{
+    // Only MCP sessions (the test API's "tool" command has no session).
+    if (ctx.sessionId.isEmpty() || name == QLatin1String("get_status")) return {};
+    if (m_paused)
+        return EditCommands::error(
+            QStringLiteral("paused"),
+            QStringLiteral("The user paused AI control of this GPU Cine Studio window. Do not retry now and do "
+                           "not work around it: wait for notifications/tools/list_changed (sent when the user "
+                           "resumes), then continue. get_status still works and reports paused:true."),
+            QJsonObject{{QStringLiteral("paused"), true}});
+    if (m_pauseOnNextCall) {
         // Test hook: the pause arrives while this step is in flight; the
-        // step still runs to completion below.
+        // step still runs to completion.
         m_pauseOnNextCall = false;
         setPaused(true);
     }
-    EditContext ec;
-    ec.source = ctx.source;
-    ec.clientName = ctx.clientName;
-    // Slice 1: every tool is synchronous (EditCommands run on the GUI
-    // thread); the async/Exclusive queue is ToolRegistry v2 (slice 2).
-    done(m_tools->call(name, args, ec), {});
+    return {};
 }
 
 QJsonObject AiControl::instanceInfo() const
@@ -524,8 +543,12 @@ QString AiControl::instructions() const
     return QStringLiteral(
         "GPU Cine Studio video editor. You control ONE window (pid and project are in every result's "
         "`instance`); get_status lists other windows - a client started with `gpu-cine-studio --mcp "
-        "--pid N` controls window N. Times are seconds (*_s) from timeline start; ids are the model's "
-        "(clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
+        "--pid N` controls window N. Times: seconds (*_s), timecode \"HH:MM:SS:FF\" (*_tc) or frame "
+        "number (*_frame), always at the PROJECT frame rate (playback.fps in get_status - never assume "
+        "23.976/29.97/30), counted from the timeline start and snapped to whole frames; results echo "
+        "seconds, timecode, frame and fps. Send numbers as JSON numbers, not strings. Move the "
+        "playhead with set_playhead; animate effect parameters with set_keyframes (volume is a LINEAR "
+        "gain: 1.0 = 0 dB). Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
         "expectedRevision to make an edit fail with `conflict` when the timeline changed since you "
         "read it. AI edits appear in the user's undo history as \"AI: <label>\" and can be undone "
         "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "
@@ -571,6 +594,13 @@ QJsonObject AiControl::getStatus() const
     playback.insert(QStringLiteral("position_s"), pos);
     playback.insert(QStringLiteral("positionFrame"), double(TimeFmt::frameOf(pos, fps)));
     playback.insert(QStringLiteral("position_tc"), TimeFmt::timecode(pos, fps));
+    playback.insert(QStringLiteral("fps"), fps);
+    playback.insert(QStringLiteral("fpsText"), QString::number(fps, 'g', 10));
+    // What trim_to_playhead / split at the playhead act on.
+    if (QObject *panel = m_edit ? m_edit->timelinePanel() : nullptr) {
+        playback.insert(QStringLiteral("activeTrackId"), panel->property("activeTrackId").toString());
+        playback.insert(QStringLiteral("splitAllTracksMode"), panel->property("splitAllTracksMode").toBool());
+    }
 
     // The decoder actually in use is the top bar's choice
     // (Backend.preferredDecoder); "cpu" = CPU mode (no GPU anywhere).
@@ -640,4 +670,19 @@ QJsonObject AiControl::getStatus() const
                  QStringLiteral("This client controls pid %1 only. Start the client with `gpu-cine-studio --mcp --pid N` "
                                 "to work on another window.").arg(pid()));
     return r;
+}
+
+void AiControl::refreshBlockingModal()
+{
+    QWindow *w = approvalPending() ? QGuiApplication::modalWindow() : nullptr;
+    if (w == m_window) w = nullptr;
+    if (w == m_blockingModal.data()) return;
+    disconnect(m_blockingModalConn);
+    m_blockingModal = w;
+    if (w)
+        m_blockingModalConn = connect(w, &QObject::destroyed, this, [this] {
+            m_blockingModal = nullptr;
+            emit blockingModalWindowChanged();
+        });
+    emit blockingModalWindowChanged();
 }

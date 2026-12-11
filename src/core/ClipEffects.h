@@ -57,13 +57,25 @@ QString resolveAssetPath(const QString &projectDir, const QString &path);
 // ---- In-place (live) updates ----
 // An edit of a clip's effects JSON that can be applied by changing properties
 // on the LIVE GES objects instead of rebuilding the timeline.
+//   SetEnabled   - the GES "active" flag of a top effect (needs a commit).
+//   SetParam     - a static number/bool parameter of a top effect: any
+//                  keyframe binding on it is removed, then the child
+//                  property is set (what the inspector slider already does
+//                  live during a drag).
+//   SetKeyframes - a keyframed parameter ({"kf":[{t,v},...]}, clip media
+//                  time) of a top effect: the existing control source's
+//                  points are replaced in place, or a new binding is
+//                  attached exactly as applyToClip() does (applyAnimation()).
+// transform/fade (no top effect), file-path params, strings, a removed
+// param or any other change still need the full rebuild.
 struct LiveOp {
-    enum Kind { SetEnabled, SetParam } kind = SetEnabled;
+    enum Kind { SetEnabled, SetParam, SetKeyframes } kind = SetEnabled;
     QString effectId;
     QString type;
     bool enabled = true;
     QString param;
-    QVariant value;
+    QVariant value;          // SetParam: the number/bool
+    QString keyframesJson;   // SetKeyframes: the param's JSON value {"kf":[...]}
 };
 // Compares old/new effects JSON; returns true and fills `ops` only if the
 // whole difference is expressible as LiveOps. False => caller must rebuild.
@@ -78,6 +90,12 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
 // Test read-back: [{id, type, path (gpu|cpu-wrapped|cpu), active, nleActive,
 // gldownloadCount}] per top effect.
 QVariantList effectsDebug(GESClip *clip);
+// Test read-back of one top-effect parameter as the pipeline sees it:
+// {found, animated, value (the child property now), values: [control
+// binding value at each timeline time in `timelineSec`, null when the
+// binding has no value there], points: [{t (control-source seconds), v}]}.
+QVariantMap paramDebug(GESClip *clip, const QString &effectId, const QString &param,
+                       const QVariantList &timelineSec);
 
 }
 

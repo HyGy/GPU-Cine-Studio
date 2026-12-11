@@ -96,6 +96,56 @@ public:
     // --- history ---
     QJsonObject undo(const QString &expectLabel, const EditContext &ctx = {});
     QJsonObject redo(const QString &expectLabel, const EditContext &ctx = {});
+    // Read: {revision, canUndo, canRedo, undo: [{label, ts, source,
+    // clientName}] newest LAST, redo: [...] (the next redo LAST)}, each list
+    // limited to its `limit` most recent entries; undoTotal/redoTotal.
+    QJsonObject undoHistory(int limit) const;
+
+    // --- playhead ---
+    // Seeks the timeline to `seconds` (the caller snaps it to the frame
+    // grid). Never starts or stops playback; no undo step. Result: {ok,
+    // requested_ms, position_ms (the engine's playhead right after the
+    // seek, clamped to the timeline), playing}.
+    QJsonObject setPlayhead(double seconds);
+    // The engine's playhead in ms (-1 when no engine).
+    qint64 playheadMs() const;
+    // A seek has not landed yet (the engine's ASYNC_DONE is pending).
+    bool seekInFlight() const;
+
+    // --- keyframes (effect parameter animation) ---
+    // A keyframe time as the tools pass it: a TIMELINE frame, or seconds
+    // from the clip's start (converted + snapped to the timeline grid here).
+    struct KeyTime {
+        bool isOffset = false;
+        qint64 frame = 0;        // timeline frame (isOffset false)
+        double offsetSec = 0;    // from the clip start (isOffset true)
+    };
+    struct KeyPoint {
+        KeyTime time;
+        double value = 0;
+    };
+    // Stored form (ClipEffects.cpp): params[param] = {"kf":[{"t": clip MEDIA
+    // time (sourceOffset-based) s, "v": value}]}, linear interpolation,
+    // held flat before the first / after the last point.
+    QJsonObject listKeyframes(const QString &clipId, const QString &effectId, const QString &param,
+                              double fps) const;
+    // Adds / updates (same frame) points; replace = the given points become
+    // the whole curve. A static param becomes animated. One undo step
+    // through TimelinePanel.setClipEffectParams() (the keyframe editor's
+    // path).
+    QJsonObject setKeyframes(const QString &clipId, const QString &effectId, const QString &param,
+                             const QList<KeyPoint> &points, bool replace, double fps,
+                             const EditContext &ctx = {});
+    // Removes the points at `times` (each must exist, matched to the frame)
+    // or all of them; an empty curve turns the param static again with
+    // staticValue (default: the first keyframe's value).
+    QJsonObject removeKeyframes(const QString &clipId, const QString &effectId, const QString &param,
+                                const QList<KeyTime> &times, bool all, std::optional<double> staticValue,
+                                double fps, const EditContext &ctx = {});
+
+    // EffectParamInfo for QML (EffectInspectorPanel).
+    Q_INVOKABLE QVariantMap effectParamRanges() const;
+    Q_INVOKABLE QVariantMap nonAnimatableParams() const;
 
     static QJsonObject error(const QString &code, const QString &message,
                              const QJsonObject &details = {});
@@ -105,6 +155,10 @@ public:
     // clips: [...]} (empty when no timeline). Never changes anything.
     QJsonObject timelineState() const;
     QObject *timelinePanel() const { return m_panel.data(); }
+    QObject *timelineEngine() const;
+    // An in-scene modal Popup/Dialog (Qt Quick Controls) is open in the
+    // timeline's window: its objectName or class, "" when none.
+    QString openModalPopup() const;
     QObject *workspace() const { return m_workspace.data(); }
     // EffectBrowserPanel.qml's preset catalog (its `categories`), handed
     // over once at creation (list_effect_types).
@@ -135,6 +189,13 @@ private:
     QJsonObject run(const char *fn, const QVariantList &args, const EditContext &ctx,
                     const Snapshot &before, QVariant *ret = nullptr);
     QJsonObject historyStep(bool isUndo, const QString &expectLabel, const EditContext &ctx);
+    // Shared validation of the keyframe tools: clip, effect, animatable
+    // param. Fills *clip / *effect, or returns the error.
+    QJsonObject keyframeTarget(const Snapshot &s, const QString &clipId, const QString &effectId,
+                               const QString &param, QJsonObject *clip, QJsonObject *effect) const;
+    QJsonObject writeParamValue(const QString &clipId, const QString &effectId, const QString &param,
+                                const QJsonValue &value, const QString &label, const EditContext &ctx,
+                                const Snapshot &before);
     static QVariant plain(const QVariant &v);   // QJSValue -> plain QVariant
 
     QPointer<QObject> m_panel;

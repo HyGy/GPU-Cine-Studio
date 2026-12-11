@@ -2899,57 +2899,66 @@ ApplicationWindow {
         }
     }
     // Connection approval (AiControl.askBeforeConnect): "AI client <name>
-    // wants to connect to this window - Allow / Deny". An in-window panel,
-    // not a Popup/Dialog: it never raises or activates the window and never
-    // takes keyboard focus (the user may be working in another app). Queued
-    // requests are shown one at a time; no answer -> auto-deny after
-    // AiControl.askTimeoutMs.
-    Rectangle {
+    // wants to connect to this window - Allow / Deny". Never raises or
+    // activates the window and never takes keyboard focus (the user may be
+    // working in another app). Queued requests are shown one at a time; no
+    // answer -> auto-deny after AiControl.askTimeoutMs.
+    // A NON-modal Popup in the overlay layer (focus: false) stacked above
+    // every in-scene modal Popup/Dialog (z), so its buttons stay usable
+    // while one of those is open (a plain item under a modal popup's dimmer
+    // gets no input).
+    Popup {
         id: aiApprovalPrompt
         objectName: "aiApprovalPrompt"
+        parent: Overlay.overlay
         visible: AiControl.approvalPending
-        z: 10001
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.topMargin: 44
-        anchors.rightMargin: 16
-        width: Math.max(aiApprovalColumn.implicitWidth, 260) + 24
-        height: aiApprovalColumn.implicitHeight + 20
-        radius: 4
-        color: "#2d3a46"
-        border.color: "#d0a040"
-        border.width: 1
+        modal: false
+        dim: false
+        focus: false
+        closePolicy: Popup.NoAutoClose
+        z: 100000
+        x: parent ? parent.width - width - 16 : 0
+        y: 44
+        padding: 10
+        enter: Transition {}
+        exit: Transition {}
+        property alias allowButton: aiApprovalBody.allowButton
+        property alias denyButton: aiApprovalBody.denyButton
+        background: Rectangle {
+            radius: 4
+            color: "#2d3a46"
+            border.color: "#d0a040"
+            border.width: 1
+        }
+        contentItem: AiApprovalContent { id: aiApprovalBody }
+    }
 
-        Column {
-            id: aiApprovalColumn
+    // The same prompt while an APPLICATION-MODAL dialog window (Settings,
+    // Project Settings, Save As, ...) blocks input to this window: a small
+    // frameless tool window, transient to that dialog (so the modality does
+    // not block it), that does not accept focus. Shown only in that case.
+    Window {
+        id: aiApprovalWindow
+        objectName: "aiApprovalWindow"
+        transientParent: AiControl.blockingModalWindow
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+        visible: AiControl.approvalPending && AiControl.blockingModalWindow !== null
+        width: aiApprovalWindowBody.implicitWidth + 20
+        height: aiApprovalWindowBody.implicitHeight + 20
+        x: root.x + root.width - width - 16
+        y: root.y + 44
+        color: "#2d3a46"
+        property alias allowButton: aiApprovalWindowBody.allowButton
+        property alias denyButton: aiApprovalWindowBody.denyButton
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            border.color: "#d0a040"
+            border.width: 1
+        }
+        AiApprovalContent {
+            id: aiApprovalWindowBody
             anchors.centerIn: parent
-            spacing: 8
-            Text {
-                text: "AI client \"" + AiControl.pendingClientName + "\" wants to connect to this window"
-                color: "#e6eef5"
-                font.pixelSize: 12
-                font.bold: true
-            }
-            Text {
-                text: "It could read and edit this project."
-                      + (AiControl.pendingCount > 1 ? "  (" + (AiControl.pendingCount - 1) + " more waiting)" : "")
-                color: "#c0ccd8"
-                font.pixelSize: 11
-            }
-            Row {
-                anchors.right: parent.right
-                spacing: 8
-                Button {
-                    text: "Deny"
-                    focusPolicy: Qt.NoFocus
-                    onClicked: AiControl.denyPending()
-                }
-                Button {
-                    text: "Allow"
-                    focusPolicy: Qt.NoFocus
-                    onClicked: AiControl.allowPending()
-                }
-            }
         }
     }
 

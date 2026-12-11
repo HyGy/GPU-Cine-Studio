@@ -260,6 +260,14 @@ public:
     // Test/automation helper: per top effect of a clip {id, active, nleActive}
     // (GES "active" flag and the NLE operation's own "active").
     Q_INVOKABLE QVariantList clipEffectsDebug(const QString &clipId) const;
+    // One top-effect parameter as the live pipeline sees it (tests): the
+    // child property value, whether a keyframe binding drives it, the
+    // binding's value at the given TIMELINE times (seconds) and its control
+    // points. ClipEffects::paramDebug().
+    Q_INVOKABLE QVariantMap clipEffectParamDebug(const QString &clipId, const QString &effectId,
+                                                 const QString &param, const QVariantList &timelineSec) const;
+    // A user/API seek has not landed yet (ASYNC_DONE pending). Read-only.
+    Q_INVOKABLE bool isSeeking() const { return m_isSeeking; }
 
     // Master gain (linear). Applied by the preview-only "audio-filter" bin
     // (volume + level) installed in createPipeline(); the render folds it
@@ -492,6 +500,9 @@ private:
     bool m_nextSeekScrub = false;   // The queued seek is a frame step (arm the audio scrub tap when it runs)
     bool m_refreshSeekAfterCommit = false;   // live effect toggle while paused: re-seek once its commit lands
     bool tryApplyLiveEffectChanges(const QVariantList &clips);
+    quint64 m_fullRebuilds = 0;        // commitStats(): setClips() outcomes
+    quint64 m_fastPathUpdates = 0;
+    quint64 m_liveEffectUpdates = 0;
     bool m_commitWanted;            // Elhalasztott commit flag
     guint m_asyncTimeoutId;         // Async timeout source ID (0 ha nincs)
     bool m_wasEmpty;                // Timeline üres volt-e az utolsó commit-kor

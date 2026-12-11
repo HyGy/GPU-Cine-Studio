@@ -420,8 +420,13 @@ QJsonObject getStatusToolSpec()
       "busy": {"type": "object", "additionalProperties": true, "properties": {
         "reason": {"type": ["string", "null"]}}},
       "playback": {"type": "object", "additionalProperties": true, "properties": {
-        "playing": {"type": "boolean"}, "position_s": {"type": "number"},
-        "position_tc": {"type": "string"}, "positionFrame": {"type": "integer"}}},
+        "playing": {"type": "boolean"}, "position_s": {"type": "number", "description": "Playhead, seconds from the timeline start."},
+        "position_tc": {"type": "string", "description": "Playhead as HH:MM:SS:FF (non-drop) at the project fps."},
+        "positionFrame": {"type": "integer"},
+        "fps": {"type": "number", "description": "The PROJECT frame rate every *_tc / *_frame value uses (e.g. 24, 25, 29.97002997)."},
+        "fpsText": {"type": "string"},
+        "activeTrackId": {"type": "string", "description": "The track trim_to_playhead acts on (unless splitAllTracksMode)."},
+        "splitAllTracksMode": {"type": "boolean", "description": "Split All mode: trim_to_playhead acts on every track."}}},
       "revision": {"type": "integer"},
       "mode": {"type": "object", "additionalProperties": true, "properties": {
         "glTimeline": {"type": "boolean"}, "decoder": {"type": "string"}, "cpuOnly": {"type": "boolean"}}},

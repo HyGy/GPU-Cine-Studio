@@ -1,13 +1,31 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/ai">
+        <file>schemas/add_effect.json</file>
+        <file>schemas/add_track.json</file>
+        <file>schemas/delete_clips.json</file>
+        <file>schemas/delete_tracks.json</file>
         <file>schemas/get_bin_item.json</file>
         <file>schemas/get_clip.json</file>
         <file>schemas/get_project.json</file>
+        <file>schemas/get_undo_history.json</file>
         <file>schemas/list_bin_items.json</file>
         <file>schemas/list_clips.json</file>
         <file>schemas/list_effect_types.json</file>
+        <file>schemas/list_keyframes.json</file>
         <file>schemas/list_tracks.json</file>
         <file>schemas/list_transitions.json</file>
+        <file>schemas/redo.json</file>
+        <file>schemas/remove_effect.json</file>
+        <file>schemas/remove_keyframes.json</file>
+        <file>schemas/set_clip_effects.json</file>
+        <file>schemas/set_effect_enabled.json</file>
+        <file>schemas/set_effect_params.json</file>
+        <file>schemas/set_keyframes.json</file>
+        <file>schemas/set_playhead.json</file>
+        <file>schemas/set_track.json</file>
+        <file>schemas/split_clips.json</file>
+        <file>schemas/trim_to_playhead.json</file>
+        <file>schemas/undo.json</file>
     </qresource>
 </RCC>

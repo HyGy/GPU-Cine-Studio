@@ -45,6 +45,49 @@ inline QString timecode(double seconds, double fps)
     return timecodeOfFrame(frameOf(seconds, fps), fps);
 }
 
+// Exact start of a frame in seconds (frame / fps).
+inline double secondsOfFrame(qint64 frame, double fps)
+{
+    if (!(fps > 0) || frame <= 0) return 0;
+    return double(frame) / fps;
+}
+
+// "HH:MM:SS:FF" (non-drop, the form timecodeOfFrame() writes; ';' before FF
+// is accepted too and treated the same) at `fps` -> frame number. FF must be
+// below the nominal rate (24 for 23.976). false + *error when malformed.
+inline bool parseTimecode(const QString &text, double fps, qint64 *frame, QString *error = nullptr)
+{
+    const QString t = text.trimmed();
+    QString norm = t;
+    norm.replace(QLatin1Char(';'), QLatin1Char(':'));
+    const QStringList parts = norm.split(QLatin1Char(':'));
+    const int base = nominalRate(fps);
+    auto fail = [&](const QString &why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (parts.size() != 4)
+        return fail(QStringLiteral("'%1' is not a timecode HH:MM:SS:FF").arg(t));
+    qint64 v[4];
+    for (int i = 0; i < 4; ++i) {
+        const QString &p = parts.at(i);
+        if (p.isEmpty() || p.size() > 4) return fail(QStringLiteral("'%1' is not a timecode HH:MM:SS:FF").arg(t));
+        for (const QChar c : p)
+            if (!c.isDigit()) return fail(QStringLiteral("'%1' is not a timecode HH:MM:SS:FF").arg(t));
+        v[i] = p.toLongLong();
+    }
+    if (v[1] > 59 || v[2] > 59)
+        return fail(QStringLiteral("'%1': minutes and seconds must be 00..59").arg(t));
+    if (v[3] >= base)
+        return fail(QStringLiteral("'%1': the frame field must be 00..%2 at %3 fps (nominal %4 frames per second)")
+                        .arg(t)
+                        .arg(base - 1, 2, 10, QLatin1Char('0'))
+                        .arg(QString::number(fps, 'g', 6))
+                        .arg(base));
+    if (frame) *frame = ((v[0] * 60 + v[1]) * 60 + v[2]) * base + v[3];
+    return true;
+}
+
 // "00:00:10.00", "1:02:03.5", "12.5", "02:03" -> seconds; -1 when unparsable.
 inline double parseDuration(const QString &text)
 {

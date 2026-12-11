@@ -1,0 +1,173 @@
+{
+  "name": "list_keyframes",
+  "title": "List keyframes",
+  "description": "Keyframes of an effect's parameters with times in timeline seconds, timecode (project fps), frames and seconds from the clip start, plus each parameter's range/unit. Without `param`: every numeric parameter of the effect (static ones with staticValue and no keyframes).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "Clip id (clipId from list_clips / get_clip, e.g. \"clip_17\")."
+      },
+      "effectId": {
+        "type": "string",
+        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"])."
+      },
+      "param": {
+        "type": "string",
+        "description": "One parameter (default: all numeric parameters)."
+      }
+    },
+    "required": [
+      "clipId",
+      "effectId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "revision",
+      "clipId",
+      "effectId",
+      "effectType",
+      "fps",
+      "params"
+    ],
+    "properties": {
+      "revision": {
+        "type": "integer"
+      },
+      "clipId": {
+        "type": "string"
+      },
+      "effectId": {
+        "type": "string"
+      },
+      "effectType": {
+        "type": "string"
+      },
+      "fps": {
+        "type": "number"
+      },
+      "fpsText": {
+        "type": "string"
+      },
+      "interpolation": {
+        "type": "string",
+        "description": "Always linear.",
+        "enum": [
+          "linear"
+        ]
+      },
+      "clip": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "start_s": {
+            "type": "number"
+          },
+          "end_s": {
+            "type": "number"
+          },
+          "start_tc": {
+            "type": "string"
+          },
+          "end_tc": {
+            "type": "string"
+          },
+          "startFrame": {
+            "type": "integer"
+          },
+          "endFrame": {
+            "type": "integer"
+          },
+          "sourceIn_s": {
+            "type": "number"
+          }
+        },
+        "description": "The clip's span on the timeline: keyframes must lie inside it."
+      },
+      "params": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "param": {
+              "type": "string"
+            },
+            "animated": {
+              "type": "boolean"
+            },
+            "staticValue": {
+              "type": [
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "range": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {},
+              "description": "{min, max, unit, animatable}"
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "time_s": {
+                    "type": "number",
+                    "description": "Timeline seconds."
+                  },
+                  "time_tc": {
+                    "type": "string"
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "description": "Timeline frame."
+                  },
+                  "offset_s": {
+                    "type": "number",
+                    "description": "Seconds from the clip start."
+                  },
+                  "mediaTime_s": {
+                    "type": "number",
+                    "description": "Stored time: source media seconds."
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "value_db": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "volume only: 20*log10(value)."
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "added",
+                      "updated"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

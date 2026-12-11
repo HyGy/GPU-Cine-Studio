@@ -58,7 +58,7 @@ private slots:
     }
     // Every shipped read-tool schema file + get_status: inputSchema closed
     // (additionalProperties false), outputSchema open, both in the subset,
-    // annotations readOnly.
+    // annotations: the 11 read tools readOnly, the 16 edit tools typed.
     void shippedSchemas()
     {
         QDir d(QStringLiteral(GCS_SOURCE_DIR "/src/core/ai/schemas"));
@@ -84,8 +84,33 @@ private slots:
             QVERIFY2(out.value("additionalProperties") == QJsonValue(true), qPrintable(n));
             QVERIFY2(SchemaCheck::checkSubset(in).isEmpty(), qPrintable(n + ": " + SchemaCheck::checkSubset(in)));
             QVERIFY2(SchemaCheck::checkSubset(out).isEmpty(), qPrintable(n + ": " + SchemaCheck::checkSubset(out)));
-            QCOMPARE(s.value("annotations").toObject().value("readOnlyHint").toBool(), true);
+            const QJsonObject ann = s.value("annotations").toObject();
+            QVERIFY2(ann.contains("readOnlyHint") && ann.contains("destructiveHint"), qPrintable(n));
+            const QJsonObject props = in.value("properties").toObject();
+            if (ann.value("readOnlyHint").toBool()) {
+                QVERIFY2(!props.contains("expectedRevision"), qPrintable(n));
+            } else {
+                // Edit tools (MCP S2): typed arguments, every one described,
+                // and the optimistic-concurrency check everywhere.
+                QVERIFY2(props.value("expectedRevision").toObject().value("type").toString() == "integer",
+                         qPrintable(n));
+                QVERIFY2(!props.isEmpty(), qPrintable(n));
+                for (auto it = props.begin(); it != props.end(); ++it) {
+                    const QJsonObject p = it.value().toObject();
+                    QVERIFY2(p.contains("type"), qPrintable(n + "." + it.key()));
+                    QVERIFY2(!p.value("description").toString().isEmpty(), qPrintable(n + "." + it.key()));
+                }
+            }
         }
+        // Exactly these are the read-only tools.
+        QStringList ro;
+        for (const QJsonObject &s : specs)
+            if (s.value("annotations").toObject().value("readOnlyHint").toBool()) ro << s.value("name").toString();
+        ro.sort();
+        QCOMPARE(ro, (QStringList{"get_bin_item", "get_clip", "get_project", "get_status", "get_undo_history",
+                                  "list_bin_items", "list_clips", "list_effect_types", "list_keyframes",
+                                  "list_tracks", "list_transitions"}));
+        QCOMPARE(specs.size(), 27);
     }
 };
 

@@ -1,0 +1,299 @@
+{
+  "name": "set_keyframes",
+  "title": "Set keyframes",
+  "description": "Adds or updates keyframes of one numeric effect parameter (linear interpolation between keyframes, the value holds before the first and after the last). Each keyframe: a time as exactly ONE of time_s / time_tc / time_frame (TIMELINE time, like the playhead) or offset_s (seconds from the clip start), plus value. A keyframe on the same frame as an existing one replaces it; replace:true makes the given keyframes the whole curve. A static parameter becomes animated (its old static value is dropped: add a keyframe holding it if you need it). Example - fade music back up from 108.0 s to 109.75 s: keyframes [{time_s:108.0, value:0.3}, {time_s:109.75, value:1.0}] on the clip's volume effect, param \"volume\". Keyframes must lie inside the clip. Applied to the running preview in place. One undo step (\"AI: Set <param> keyframes\"); the result lists the whole curve.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "Clip id (clipId from list_clips / get_clip, e.g. \"clip_17\")."
+      },
+      "effectId": {
+        "type": "string",
+        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"])."
+      },
+      "param": {
+        "type": "string",
+        "description": "Parameter name, e.g. \"volume\" of a volume effect, \"brightness\" of colorbalance. list_effect_types paramInfo says which parameters can be animated, their range and unit."
+      },
+      "keyframes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "time_s": {
+              "type": "number",
+              "description": "Keyframe time on the TIMELINE in seconds (same clock as the playhead / clip start_s), snapped to the frame grid.",
+              "minimum": 0
+            },
+            "time_tc": {
+              "type": "string",
+              "description": "Keyframe time on the TIMELINE as \"HH:MM:SS:FF\" at the PROJECT frame rate (get_status playback.fps / get_project fps - never assume 23.976, 29.97 or 30)."
+            },
+            "time_frame": {
+              "type": "integer",
+              "description": "Keyframe time on the TIMELINE as a frame number at the project fps.",
+              "minimum": 0
+            },
+            "offset_s": {
+              "type": "number",
+              "description": "Keyframe time as seconds from the CLIP's start instead (0 = first frame of the clip).",
+              "minimum": 0
+            },
+            "value": {
+              "type": "number",
+              "description": "Parameter value at that time in the parameter's own unit (volume.volume: LINEAR gain, 1.0 = 0 dB, 0.5 = -6 dB). Must be inside paramInfo min..max."
+            }
+          },
+          "required": [
+            "value"
+          ]
+        },
+        "description": "Keyframes to add or update (any order).",
+        "minItems": 1,
+        "maxItems": 500
+      },
+      "replace": {
+        "type": "boolean",
+        "description": "true: these keyframes become the whole curve (default false: merged into the existing ones).",
+        "default": false
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "clipId",
+      "effectId",
+      "param",
+      "keyframes"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "set": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "time_s": {
+              "type": "number",
+              "description": "Timeline seconds."
+            },
+            "time_tc": {
+              "type": "string"
+            },
+            "frame": {
+              "type": "integer",
+              "description": "Timeline frame."
+            },
+            "offset_s": {
+              "type": "number",
+              "description": "Seconds from the clip start."
+            },
+            "mediaTime_s": {
+              "type": "number",
+              "description": "Stored time: source media seconds."
+            },
+            "value": {
+              "type": "number"
+            },
+            "value_db": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "volume only: 20*log10(value)."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "added",
+                "updated"
+              ]
+            }
+          }
+        },
+        "description": "The keyframes this call added/updated."
+      },
+      "keyframes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "time_s": {
+              "type": "number",
+              "description": "Timeline seconds."
+            },
+            "time_tc": {
+              "type": "string"
+            },
+            "frame": {
+              "type": "integer",
+              "description": "Timeline frame."
+            },
+            "offset_s": {
+              "type": "number",
+              "description": "Seconds from the clip start."
+            },
+            "mediaTime_s": {
+              "type": "number",
+              "description": "Stored time: source media seconds."
+            },
+            "value": {
+              "type": "number"
+            },
+            "value_db": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "volume only: 20*log10(value)."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "added",
+                "updated"
+              ]
+            }
+          }
+        },
+        "description": "The whole curve afterwards, in time order."
+      },
+      "clip": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "start_s": {
+            "type": "number"
+          },
+          "end_s": {
+            "type": "number"
+          },
+          "start_tc": {
+            "type": "string"
+          },
+          "end_tc": {
+            "type": "string"
+          },
+          "startFrame": {
+            "type": "integer"
+          },
+          "endFrame": {
+            "type": "integer"
+          },
+          "sourceIn_s": {
+            "type": "number"
+          }
+        },
+        "description": "The clip's span on the timeline: keyframes must lie inside it."
+      },
+      "fps": {
+        "type": "number"
+      },
+      "fpsText": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

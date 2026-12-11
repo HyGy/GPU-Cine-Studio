@@ -7,6 +7,7 @@
 #include "core/ProjectBinModel.h"
 #include "core/ProjectSettings.h"
 #include "core/edit/EditCommands.h"
+#include "core/edit/EffectParamInfo.h"
 
 #include <QAbstractItemModel>
 #include <QFile>
@@ -777,6 +778,7 @@ QJsonObject TimelineQueries::listEffectTypes(const QJsonObject &args) const
                 {QStringLiteral("group"), strOrNull(str(it, "group"))},
                 {QStringLiteral("mediaType"), str(it, "mediaType")},
                 {QStringLiteral("params"), it.value(QStringLiteral("params")).toObject()},
+                {QStringLiteral("paramInfo"), EffectParamInfo::paramInfoJson(str(it, "type"))},
             });
         }
     }

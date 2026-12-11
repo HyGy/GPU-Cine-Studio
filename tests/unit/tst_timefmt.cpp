@@ -37,6 +37,43 @@ private slots:
         QFETCH(QString, tc);
         QCOMPARE(TimeFmt::timecode(seconds, fps), tc);
     }
+    // MCP S2 time arguments: HH:MM:SS:FF at the project fps <-> frames.
+    void parseTimecodes()
+    {
+        qint64 f = -1;
+        QString e;
+        QVERIFY(TimeFmt::parseTimecode("00:01:48:12", 24.0, &f, &e));
+        QCOMPARE(f, qint64(108 * 24 + 12));
+        QCOMPARE(TimeFmt::secondsOfFrame(f, 24.0), 108.5);
+        QVERIFY(TimeFmt::parseTimecode("00:01:49:18", 24.0, &f));
+        QCOMPARE(TimeFmt::secondsOfFrame(f, 24.0), 109.75);
+        QVERIFY(TimeFmt::parseTimecode("01:00:00:00", 25.0, &f));
+        QCOMPARE(f, qint64(90000));
+        // 29.97: non-drop frame counting at the nominal 30.
+        const double ntsc = 30000.0 / 1001.0;
+        QVERIFY(TimeFmt::parseTimecode("00:00:10:15", ntsc, &f));
+        QCOMPARE(f, qint64(315));
+        QCOMPARE(TimeFmt::timecodeOfFrame(315, ntsc), QStringLiteral("00:00:10:15"));
+        QVERIFY(TimeFmt::parseTimecode("00;00;10;15", ntsc, &f));
+        QCOMPARE(f, qint64(315));
+        // Round trip at several rates.
+        for (double fps : {24.0, 25.0, ntsc, 24000.0 / 1001.0, 50.0}) {
+            for (qint64 fr : {0LL, 1LL, 23LL, 1000LL, 86399LL}) {
+                QVERIFY(TimeFmt::parseTimecode(TimeFmt::timecodeOfFrame(fr, fps), fps, &f));
+                QCOMPARE(f, fr);
+                QCOMPARE(TimeFmt::frameOf(TimeFmt::secondsOfFrame(fr, fps), fps), fr);
+            }
+        }
+        // Refused, with a reason.
+        for (const char *bad : {"00:00:01:24", "00:60:00:00", "00:00:60:00", "1:2", "00:00:01.5",
+                                "aa:bb:cc:dd", "", "00:00:01:-1"}) {
+            e.clear();
+            QVERIFY2(!TimeFmt::parseTimecode(QString::fromLatin1(bad), 24.0, &f, &e), bad);
+            QVERIFY2(!e.isEmpty(), bad);
+        }
+        QVERIFY(TimeFmt::parseTimecode("00:00:01:24", 25.0, &f));
+    }
+
     void durations()
     {
         QCOMPARE(TimeFmt::parseDuration("00:00:10.00"), 10.0);

@@ -101,43 +101,30 @@ Item {
         root.playheadMedia >= root.mediaStart && root.playheadMedia <= root.mediaStart + root.mediaSpan
 
     // Writes the full new keyframe array back into the clip's effects
-    // JSON, through the same undoable-edit + full-rebuild commit path
-    // every other effect edit in this app uses (TimelinePanel.setClipEffects()).
+    // JSON as ONE undo step through TimelinePanel.setClipEffectParams() -
+    // the same function the MCP keyframe tools (Edit.setKeyframes/
+    // removeKeyframes) call. The engine applies a keyframe change on the
+    // live effect in place (TimelineEngine::tryApplyLiveEffectChanges ->
+    // ClipEffects::applyLive, no timeline rebuild) and refreshes a paused
+    // frame itself.
     // An empty array is never persisted as {"kf":[]} - applyAnimation()
     // treats that as "nothing to animate" and leaves the property at
     // whatever GES defaults to, silently breaking the effect; instead
     // the param reverts to a plain static number (the removed point's
-    // own value).
+    // own value, revertToStatic()).
     function commitKf(newArray, label) {
-        if (!root.timelinePanel) return
-        var effects = root.timelinePanel.clipEffects(root.clipId)
-        for (var i = 0; i < effects.length; i++) {
-            if (effects[i].id !== root.effectId) continue
-            if (newArray.length === 0) {
-                // Caller already knows the fallback value - see callers.
-            } else {
-                newArray.sort(function(a, b) { return a.t - b.t })
-                effects[i].params[root.paramName] = { kf: newArray }
-            }
-            break
-        }
-        root.timelinePanel.beginUndoableEdit()
-        root.timelinePanel.setClipEffects(root.clipId, effects, true)
-        root.timelinePanel.commitUndoableEdit(label)
-        if (root.timelineEngine && !root.timelineEngine.playing) root.timelineEngine.seek(root.timelineEngine.position)
+        if (!root.timelinePanel || newArray.length === 0) return
+        newArray.sort(function(a, b) { return a.t - b.t })
+        var p = {}
+        p[root.paramName] = { kf: newArray }
+        root.timelinePanel.setClipEffectParams(root.clipId, root.effectId, p, label)
     }
 
     function revertToStatic(value, label) {
         if (!root.timelinePanel) return
-        var effects = root.timelinePanel.clipEffects(root.clipId)
-        for (var i = 0; i < effects.length; i++) {
-            if (effects[i].id !== root.effectId) continue
-            effects[i].params[root.paramName] = value
-            break
-        }
-        root.timelinePanel.beginUndoableEdit()
-        root.timelinePanel.setClipEffects(root.clipId, effects, true)
-        root.timelinePanel.commitUndoableEdit(label)
+        var p = {}
+        p[root.paramName] = value
+        root.timelinePanel.setClipEffectParams(root.clipId, root.effectId, p, label)
     }
 
     function addKeyframeAt(t, v) {
@@ -409,6 +396,12 @@ Item {
                                 var arr = root.keyframes.slice()
                                 arr[index] = { t: live.t, v: live.v }
                                 root.commitKf(arr, "Move keyframe")
+                                // commitKf()'s own scope is nested inside
+                                // the gesture's (opened on press): close the
+                                // outer one too, or the drag's undo entry is
+                                // never pushed and the scope leaks (every
+                                // later edit nested, EditCommands "busy").
+                                if (root.timelinePanel) root.timelinePanel.commitUndoableEdit("Move keyframe")
                             } else if (root.timelinePanel) {
                                 root.timelinePanel.abortUndoableEdit()
                             }

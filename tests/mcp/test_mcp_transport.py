@@ -245,7 +245,7 @@ def main():
     check(t_lc - t_sock < 4.0, f"list_changed {t_lc - t_sock:.2f}s after A's socket appeared (< 4 s)")
     tools = r1.list_tools()
     names = [t["name"] for t in tools]
-    check("get_status" in names and "set_track" in names and "undo" in names and len(names) == 22,
+    check("get_status" in names and "set_track" in names and "undo" in names and len(names) == 27,
           f"tools/list from the app: {len(names)} tools")
     check(not {"exec", "eval", "save_project", "render"} & set(names), "no exec/eval/save/render tool")
     ro = {t["name"]: t.get("annotations", {}).get("readOnlyHint") for t in tools}

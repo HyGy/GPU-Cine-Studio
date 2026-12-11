@@ -1,6 +1,9 @@
 #include "EditCommands.h"
 #include "UndoStack.h"
+#include "EffectParamInfo.h"
+#include "core/ai/TimeFmt.h"
 
+#include <QDateTime>
 #include <QDebug>
 #include <QGuiApplication>
 #include <QJSValue>
@@ -227,7 +230,53 @@ QString EditCommands::busyReason() const
     // split-blocked notice, file dialogs, ...). In-scene Popups are not
     // visible from here.
     if (QGuiApplication::modalWindow()) return QStringLiteral("modal_dialog_open");
+    // In-scene modal Popups / Dialogs (Qt Quick Controls: confirmations,
+    // the track-delete popup, ...) block the user's input the same way.
+    if (!openModalPopup().isEmpty()) return QStringLiteral("modal_popup_open");
     return {};
+}
+
+QString EditCommands::openModalPopup() const
+{
+    auto *item = qobject_cast<QQuickItem *>(m_panel.data());
+    QQuickWindow *win = item ? item->window() : nullptr;
+    if (!win || !win->contentItem()) return {};
+    // An open Popup's item is reparented into the window's overlay layer
+    // (a child item of the content item, class QQuickOverlay), and that
+    // popup item's QObject parent is the QQuickPopup itself. Only the
+    // overlay's direct children are looked at (a few items, not the whole
+    // scene), no private headers.
+    const QList<QQuickItem *> top = win->contentItem()->childItems();
+    for (QQuickItem *ov : top) {
+        if (!ov->inherits("QQuickOverlay")) continue;
+        const QList<QQuickItem *> kids = ov->childItems();
+        for (QQuickItem *pi : kids) {
+            QObject *popup = pi->parent();
+            if (!popup || !popup->inherits("QQuickPopup")) continue;
+            if (!popup->property("modal").toBool() || !popup->property("visible").toBool()) continue;
+            const QString name = popup->objectName();
+            return name.isEmpty() ? QString::fromLatin1(popup->metaObject()->className()) : name;
+        }
+    }
+    return {};
+}
+
+QObject *EditCommands::timelineEngine() const
+{
+    if (!m_panel) return nullptr;
+    const QVariant v = m_panel->property("timelineEngine");
+    if (v.userType() == qMetaTypeId<QJSValue>()) return v.value<QJSValue>().toQObject();
+    return v.value<QObject *>();
+}
+
+QVariantMap EditCommands::effectParamRanges() const
+{
+    return EffectParamInfo::rangesForQml();
+}
+
+QVariantMap EditCommands::nonAnimatableParams() const
+{
+    return EffectParamInfo::nonAnimatableForQml();
 }
 
 QJsonObject EditCommands::guard() const
@@ -613,4 +662,441 @@ QJsonObject EditCommands::undo(const QString &expectLabel, const EditContext &ct
 QJsonObject EditCommands::redo(const QString &expectLabel, const EditContext &ctx)
 {
     return historyStep(false, expectLabel, ctx);
+}
+
+QJsonObject EditCommands::undoHistory(int limit) const
+{
+    UndoStack *us = undoStack();
+    if (!us) return error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    auto tail = [limit](const QVariantList &l) {
+        QJsonArray out;
+        const int from = qMax(0, int(l.size()) - limit);
+        for (int i = from; i < l.size(); ++i) {
+            QJsonObject e = QJsonObject::fromVariantMap(l.at(i).toMap());
+            const qint64 ts = qint64(e.value(QStringLiteral("ts")).toDouble());
+            e.insert(QStringLiteral("time"), QDateTime::fromMSecsSinceEpoch(ts).toString(Qt::ISODateWithMs));
+            out.append(e);
+        }
+        return out;
+    };
+    const QVariantList u = us->undoEntries();
+    const QVariantList r = us->redoEntries();
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("revision"), double(us->revision())},
+        {QStringLiteral("canUndo"), us->undoCount() > 0},
+        {QStringLiteral("canRedo"), us->redoCount() > 0},
+        {QStringLiteral("nextUndo"), us->undoCount() > 0 ? QJsonValue(us->undoLabel()) : QJsonValue(QJsonValue::Null)},
+        {QStringLiteral("nextRedo"), us->redoCount() > 0 ? QJsonValue(us->redoLabel()) : QJsonValue(QJsonValue::Null)},
+        {QStringLiteral("undoTotal"), int(u.size())},
+        {QStringLiteral("redoTotal"), int(r.size())},
+        {QStringLiteral("undo"), tail(u)},
+        {QStringLiteral("redo"), tail(r)},
+    };
+}
+
+// ---------------------------------------------------------------- playhead
+
+qint64 EditCommands::playheadMs() const
+{
+    QObject *eng = timelineEngine();
+    return eng ? eng->property("position").toLongLong() : -1;
+}
+
+bool EditCommands::seekInFlight() const
+{
+    QObject *eng = timelineEngine();
+    bool seeking = false;
+    if (eng) QMetaObject::invokeMethod(eng, "isSeeking", Qt::DirectConnection, Q_RETURN_ARG(bool, seeking));
+    return seeking;
+}
+
+QJsonObject EditCommands::setPlayhead(double seconds)
+{
+    const QString reason = busyReason();
+    if (reason == QLatin1String("no_timeline") || reason == QLatin1String("no_project"))
+        return error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    // Moving the playhead changes no project data: only a project still
+    // loading or a timeline being restored is in the way.
+    if (reason == QLatin1String("project_loading") || reason == QLatin1String("undo_restore_in_progress"))
+        return error(QStringLiteral("busy"), QStringLiteral("The timeline is busy (%1); try again shortly.").arg(reason),
+                     QJsonObject{{QStringLiteral("reason"), reason}, {QStringLiteral("retryAfterMs"), 250}});
+    QObject *eng = timelineEngine();
+    if (!eng) return error(QStringLiteral("no_project"), QStringLiteral("No timeline engine."));
+    const qint64 ms = qint64(std::llround(std::max(0.0, seconds) * 1000.0));
+    // TimelineEngine::seek(qint64, bool fast = false): accurate seek, sets
+    // the playhead at once, the frame follows when the seek lands. It never
+    // changes the play state.
+    if (!QMetaObject::invokeMethod(eng, "seek", Qt::DirectConnection, Q_ARG(qint64, ms), Q_ARG(bool, false)))
+        return error(QStringLiteral("engine_error"), QStringLiteral("TimelineEngine.seek could not be called"));
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("requested_ms"), double(ms)},
+        {QStringLiteral("position_ms"), double(eng->property("position").toLongLong())},
+        {QStringLiteral("playing"), eng->property("playing").toBool()},
+    };
+}
+
+// ---------------------------------------------------------------- keyframes
+
+namespace {
+
+struct Kf {
+    double t = 0;   // clip media time (s)
+    double v = 0;
+};
+
+QList<Kf> parseKf(const QJsonValue &v)
+{
+    QList<Kf> out;
+    for (const QJsonValue &k : v.toObject().value(QStringLiteral("kf")).toArray()) {
+        const QJsonObject o = k.toObject();
+        out.append(Kf{o.value(QStringLiteral("t")).toDouble(), o.value(QStringLiteral("v")).toDouble()});
+    }
+    std::sort(out.begin(), out.end(), [](const Kf &a, const Kf &b) { return a.t < b.t; });
+    return out;
+}
+
+bool isAnimated(const QJsonValue &v)
+{
+    return v.isObject() && v.toObject().contains(QStringLiteral("kf"));
+}
+
+QJsonObject effectOf(const QJsonObject &clip, const QString &effectId)
+{
+    for (const QJsonValue &v : effectsOf(clip))
+        if (v.toObject().value(QStringLiteral("id")).toString() == effectId) return v.toObject();
+    return {};
+}
+
+// Timing of one clip on the timeline (all seconds).
+struct ClipTime {
+    double start = 0, dur = 0, src = 0;
+    double fps = 30;
+    qint64 startFrame() const { return TimeFmt::frameOf(start, fps); }
+    qint64 endFrame() const { return TimeFmt::frameOf(start + dur, fps); }
+    double timelineOf(double mediaT) const { return start + (mediaT - src); }
+    double mediaOf(double timelineT) const { return src + (timelineT - start); }
+    qint64 frameOfMedia(double mediaT) const { return TimeFmt::frameOf(timelineOf(mediaT), fps); }
+};
+
+ClipTime clipTime(const QJsonObject &c, double fps)
+{
+    ClipTime ct;
+    ct.start = c.value(QStringLiteral("startTime")).toDouble();
+    ct.dur = c.value(QStringLiteral("durationSeconds")).toDouble();
+    ct.src = c.value(QStringLiteral("sourceOffset")).toDouble();
+    ct.fps = fps > 0 ? fps : 30;
+    return ct;
+}
+
+QJsonObject pointJson(const Kf &k, const ClipTime &ct, bool volume)
+{
+    const double tl = ct.timelineOf(k.t);
+    const qint64 frame = TimeFmt::frameOf(tl, ct.fps);
+    QJsonObject o{
+        {QStringLiteral("time_s"), tl},
+        {QStringLiteral("time_tc"), TimeFmt::timecodeOfFrame(frame, ct.fps)},
+        {QStringLiteral("frame"), double(frame)},
+        {QStringLiteral("offset_s"), tl - ct.start},
+        {QStringLiteral("mediaTime_s"), k.t},
+        {QStringLiteral("value"), k.v},
+    };
+    if (volume)
+        o.insert(QStringLiteral("value_db"), k.v > 0 ? QJsonValue(20.0 * std::log10(k.v)) : QJsonValue(QJsonValue::Null));
+    return o;
+}
+
+QString fpsText(double fps)
+{
+    return QString::number(fps, 'g', 10);
+}
+
+QJsonObject clipRangeJson(const ClipTime &ct)
+{
+    return QJsonObject{
+        {QStringLiteral("start_s"), ct.start},
+        {QStringLiteral("end_s"), ct.start + ct.dur},
+        {QStringLiteral("start_tc"), TimeFmt::timecodeOfFrame(ct.startFrame(), ct.fps)},
+        {QStringLiteral("end_tc"), TimeFmt::timecodeOfFrame(ct.endFrame(), ct.fps)},
+        {QStringLiteral("startFrame"), double(ct.startFrame())},
+        {QStringLiteral("endFrame"), double(ct.endFrame())},
+        {QStringLiteral("sourceIn_s"), ct.src},
+    };
+}
+
+QString keyTimeText(const EditCommands::KeyTime &t, const ClipTime &ct)
+{
+    if (t.isOffset) return QStringLiteral("offset_s %1").arg(t.offsetSec);
+    return QStringLiteral("%1 s (%2, frame %3)")
+        .arg(TimeFmt::secondsOfFrame(t.frame, ct.fps))
+        .arg(TimeFmt::timecodeOfFrame(t.frame, ct.fps))
+        .arg(t.frame);
+}
+
+} // namespace
+
+QJsonObject EditCommands::keyframeTarget(const Snapshot &s, const QString &clipId, const QString &effectId,
+                                         const QString &param, QJsonObject *clip, QJsonObject *effect) const
+{
+    *clip = s.clip(clipId);
+    if (clip->isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    *effect = effectOf(*clip, effectId);
+    if (effect->isEmpty()) {
+        QStringList ids;
+        for (const QJsonValue &v : effectsOf(*clip))
+            ids << QStringLiteral("%1 (%2)").arg(v.toObject().value(QStringLiteral("id")).toString(),
+                                               v.toObject().value(QStringLiteral("type")).toString());
+        return error(QStringLiteral("not_found"),
+                     QStringLiteral("Clip %1 has no effect %2 (its effects: %3). Effect ids come from get_clip.")
+                         .arg(clipId, effectId, ids.isEmpty() ? QStringLiteral("none") : ids.join(QStringLiteral(", "))));
+    }
+    if (param.isEmpty()) return {};
+    const QString type = effect->value(QStringLiteral("type")).toString();
+    const EffectParamInfo::Info *info = EffectParamInfo::find(type, param);
+    if (!info || !info->animatable) {
+        QStringList ok;
+        const QJsonObject pi = EffectParamInfo::paramInfoJson(type);
+        for (auto it = pi.begin(); it != pi.end(); ++it)
+            if (it.value().toObject().value(QStringLiteral("animatable")).toBool()) ok << it.key();
+        return error(QStringLiteral("invalid_argument"),
+                     QStringLiteral("%1 of a %2 effect cannot be keyframed (keyframable: %3).")
+                         .arg(param, type, ok.isEmpty() ? QStringLiteral("none") : ok.join(QStringLiteral(", "))));
+    }
+    return {};
+}
+
+QJsonObject EditCommands::listKeyframes(const QString &clipId, const QString &effectId, const QString &param,
+                                        double fps) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty() && g.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toString()
+                            == QLatin1String("no_project"))
+        return g;
+    const Snapshot s = snapshot();
+    QJsonObject clip, effect;
+    QJsonObject e = keyframeTarget(s, clipId, effectId, QString(), &clip, &effect);
+    if (!e.isEmpty()) return e;
+    const QString type = effect.value(QStringLiteral("type")).toString();
+    const ClipTime ct = clipTime(clip, fps);
+    const QJsonObject params = effect.value(QStringLiteral("params")).toObject();
+    const QJsonObject info = EffectParamInfo::paramInfoJson(type);
+
+    QStringList names;
+    if (!param.isEmpty()) {
+        if (!params.contains(param) && !info.contains(param))
+            return error(QStringLiteral("not_found"),
+                         QStringLiteral("Effect %1 (%2) has no parameter %3 (it has: %4).")
+                             .arg(effectId, type, param, params.keys().join(QStringLiteral(", "))));
+        names << param;
+    } else {
+        for (auto it = params.begin(); it != params.end(); ++it)
+            if (it.value().isDouble() || isAnimated(it.value())) names << it.key();
+    }
+    QJsonArray out;
+    for (const QString &n : std::as_const(names)) {
+        const QJsonValue v = params.value(n);
+        QJsonObject p{{QStringLiteral("param"), n}, {QStringLiteral("animated"), isAnimated(v)}};
+        if (info.contains(n)) p.insert(QStringLiteral("range"), info.value(n));
+        QJsonArray kfs;
+        if (isAnimated(v)) {
+            for (const Kf &k : parseKf(v)) kfs.append(pointJson(k, ct, type == QLatin1String("volume")));
+            p.insert(QStringLiteral("staticValue"), QJsonValue::Null);
+        } else {
+            p.insert(QStringLiteral("staticValue"), v.isUndefined() ? QJsonValue(QJsonValue::Null) : v);
+        }
+        p.insert(QStringLiteral("keyframes"), kfs);
+        out.append(p);
+    }
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("revision"), double(revision())},
+        {QStringLiteral("clipId"), clipId},
+        {QStringLiteral("effectId"), effectId},
+        {QStringLiteral("effectType"), type},
+        {QStringLiteral("fps"), fps},
+        {QStringLiteral("fpsText"), fpsText(fps)},
+        {QStringLiteral("interpolation"), QStringLiteral("linear")},
+        {QStringLiteral("clip"), clipRangeJson(ct)},
+        {QStringLiteral("params"), out},
+    };
+}
+
+QJsonObject EditCommands::writeParamValue(const QString &clipId, const QString &effectId, const QString &param,
+                                          const QJsonValue &value, const QString &label, const EditContext &ctx,
+                                          const Snapshot &before)
+{
+    // TimelinePanel.setClipEffectParams(): begin + setClipEffects + commit,
+    // the same call the keyframe editor (EffectKeyframeEditor.qml) makes;
+    // the engine applies a keyframe/param change in place
+    // (TimelineEngine::tryApplyLiveEffectChanges), no rebuild.
+    QVariant ret;
+    QJsonObject res = run("setClipEffectParams",
+                          {clipId, effectId, QJsonObject{{param, value}}.toVariantMap(), label}, ctx, before, &ret);
+    if (res.value(QStringLiteral("ok")).toBool() && !plain(ret).toBool())
+        return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no effect %2").arg(clipId, effectId));
+    return res;
+}
+
+QJsonObject EditCommands::setKeyframes(const QString &clipId, const QString &effectId, const QString &param,
+                                       const QList<KeyPoint> &points, bool replace, double fps,
+                                       const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    if (points.isEmpty()) return error(QStringLiteral("invalid_argument"), QStringLiteral("keyframes is empty."));
+    const Snapshot before = snapshot();
+    QJsonObject clip, effect;
+    QJsonObject e = keyframeTarget(before, clipId, effectId, param, &clip, &effect);
+    if (!e.isEmpty()) return e;
+    const QString type = effect.value(QStringLiteral("type")).toString();
+    const EffectParamInfo::Info *info = EffectParamInfo::find(type, param);
+    const ClipTime ct = clipTime(clip, fps);
+    const QJsonValue current = effect.value(QStringLiteral("params")).toObject().value(param);
+
+    // Resolve + validate every new point (timeline frame grid).
+    QList<QPair<qint64, double>> wanted;   // frame, value
+    for (int i = 0; i < points.size(); ++i) {
+        const KeyPoint &p = points.at(i);
+        const qint64 frame = p.time.isOffset ? TimeFmt::frameOf(ct.start + p.time.offsetSec, fps) : p.time.frame;
+        if (p.time.isOffset && p.time.offsetSec < 0)
+            return error(QStringLiteral("invalid_argument"), QStringLiteral("keyframes[%1].offset_s must be >= 0").arg(i));
+        if (frame < ct.startFrame() || frame > ct.endFrame())
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("keyframes[%1] at %2 is outside clip %3, which spans %4 .. %5 s (%6 .. %7, "
+                                        "frames %8 .. %9 at %10 fps). Keyframe times are TIMELINE times unless "
+                                        "given as offset_s.")
+                             .arg(i).arg(keyTimeText(p.time, ct), clipId)
+                             .arg(ct.start).arg(ct.start + ct.dur)
+                             .arg(TimeFmt::timecodeOfFrame(ct.startFrame(), fps), TimeFmt::timecodeOfFrame(ct.endFrame(), fps))
+                             .arg(ct.startFrame()).arg(ct.endFrame()).arg(fpsText(fps)),
+                         QJsonObject{{QStringLiteral("clip"), clipRangeJson(ct)}});
+        if (!std::isfinite(p.value) || p.value < info->from || p.value > info->to)
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("keyframes[%1].value %2 is outside %3.%4's range %5 .. %6 (%7).")
+                             .arg(i).arg(p.value).arg(type, param).arg(info->from).arg(info->to)
+                             .arg(QString::fromUtf8(info->unit)));
+        for (const auto &w : std::as_const(wanted))
+            if (w.first == frame)
+                return error(QStringLiteral("invalid_argument"),
+                             QStringLiteral("Two keyframes at the same frame %1 (%2).")
+                                 .arg(frame).arg(TimeFmt::timecodeOfFrame(frame, fps)));
+        wanted.append({frame, p.value});
+    }
+
+    QList<Kf> list = (isAnimated(current) && !replace) ? parseKf(current) : QList<Kf>();
+    QJsonArray setOut;
+    for (const auto &w : std::as_const(wanted)) {
+        const double tl = TimeFmt::secondsOfFrame(w.first, fps);
+        const Kf k{ct.mediaOf(tl), w.second};
+        bool updated = false;
+        for (Kf &x : list) {
+            if (ct.frameOfMedia(x.t) == w.first) {   // same frame: update (the editor's "Move keyframe")
+                x = k;
+                updated = true;
+                break;
+            }
+        }
+        if (!updated) list.append(k);
+        QJsonObject pj = pointJson(k, ct, type == QLatin1String("volume"));
+        pj.insert(QStringLiteral("action"), updated ? QStringLiteral("updated") : QStringLiteral("added"));
+        setOut.append(pj);
+    }
+    std::sort(list.begin(), list.end(), [](const Kf &a, const Kf &b) { return a.t < b.t; });
+    QJsonArray kfArr;
+    for (const Kf &k : std::as_const(list))
+        kfArr.append(QJsonObject{{QStringLiteral("t"), k.t}, {QStringLiteral("v"), k.v}});
+    const QJsonValue newValue = QJsonObject{{QStringLiteral("kf"), kfArr}};
+
+    QJsonObject res;
+    if (newValue == current) {
+        res = QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("applied"), false},
+                          {QStringLiteral("revision"), double(revision())}, {QStringLiteral("warnings"), QJsonArray()}};
+    } else {
+        res = writeParamValue(clipId, effectId, param, newValue, QStringLiteral("Set %1 keyframes").arg(param), ctx, before);
+        if (!res.value(QStringLiteral("ok")).toBool()) return res;
+    }
+    res.insert(QStringLiteral("set"), setOut);
+    const QJsonObject after = listKeyframes(clipId, effectId, param, fps);
+    res.insert(QStringLiteral("keyframes"),
+               after.value(QStringLiteral("params")).toArray().first().toObject().value(QStringLiteral("keyframes")));
+    res.insert(QStringLiteral("clip"), clipRangeJson(ct));
+    res.insert(QStringLiteral("fps"), fps);
+    return res;
+}
+
+QJsonObject EditCommands::removeKeyframes(const QString &clipId, const QString &effectId, const QString &param,
+                                          const QList<KeyTime> &times, bool all, std::optional<double> staticValue,
+                                          double fps, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    if (all == !times.isEmpty())
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("Give exactly one of times or all:true."));
+    const Snapshot before = snapshot();
+    QJsonObject clip, effect;
+    QJsonObject e = keyframeTarget(before, clipId, effectId, param, &clip, &effect);
+    if (!e.isEmpty()) return e;
+    const QString type = effect.value(QStringLiteral("type")).toString();
+    const EffectParamInfo::Info *info = EffectParamInfo::find(type, param);
+    const ClipTime ct = clipTime(clip, fps);
+    const QJsonValue current = effect.value(QStringLiteral("params")).toObject().value(param);
+    if (!isAnimated(current))
+        return error(QStringLiteral("invalid_argument"),
+                     QStringLiteral("%1 of effect %2 has no keyframes (static value %3).")
+                         .arg(param, effectId, QString::number(current.toDouble())));
+    const QList<Kf> old = parseKf(current);
+    QList<Kf> list = old;
+    QJsonArray removed;
+    if (all) {
+        for (const Kf &k : old) removed.append(pointJson(k, ct, type == QLatin1String("volume")));
+        list.clear();
+    } else {
+        for (int i = 0; i < times.size(); ++i) {
+            const KeyTime &t = times.at(i);
+            const qint64 frame = t.isOffset ? TimeFmt::frameOf(ct.start + t.offsetSec, fps) : t.frame;
+            int idx = -1;
+            for (int j = 0; j < list.size(); ++j)
+                if (ct.frameOfMedia(list.at(j).t) == frame) { idx = j; break; }
+            if (idx < 0) {
+                QStringList have;
+                for (const Kf &k : old) {
+                    const qint64 f = ct.frameOfMedia(k.t);
+                    have << QStringLiteral("%1 s (%2)").arg(ct.timelineOf(k.t)).arg(TimeFmt::timecodeOfFrame(f, fps));
+                }
+                return error(QStringLiteral("not_found"),
+                             QStringLiteral("times[%1]: no %2 keyframe at %3 (keyframes are at: %4).")
+                                 .arg(i).arg(param, keyTimeText(t, ct), have.join(QStringLiteral(", "))));
+            }
+            removed.append(pointJson(list.at(idx), ct, type == QLatin1String("volume")));
+            list.removeAt(idx);
+        }
+    }
+    QJsonValue newValue;
+    QString label;
+    if (list.isEmpty()) {
+        const double v = staticValue.value_or(old.first().v);
+        if (!std::isfinite(v) || v < info->from || v > info->to)
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("staticValue %1 is outside %2.%3's range %4 .. %5 (%6).")
+                             .arg(v).arg(type, param).arg(info->from).arg(info->to).arg(QString::fromUtf8(info->unit)));
+        newValue = v;
+        label = QStringLiteral("Remove %1 animation").arg(param);
+    } else {
+        QJsonArray kfArr;
+        for (const Kf &k : std::as_const(list))
+            kfArr.append(QJsonObject{{QStringLiteral("t"), k.t}, {QStringLiteral("v"), k.v}});
+        newValue = QJsonObject{{QStringLiteral("kf"), kfArr}};
+        label = QStringLiteral("Remove %1 keyframes").arg(param);
+    }
+    QJsonObject res = writeParamValue(clipId, effectId, param, newValue, label, ctx, before);
+    if (!res.value(QStringLiteral("ok")).toBool()) return res;
+    res.insert(QStringLiteral("removedKeyframes"), removed);
+    const QJsonObject after = listKeyframes(clipId, effectId, param, fps);
+    const QJsonObject p = after.value(QStringLiteral("params")).toArray().first().toObject();
+    res.insert(QStringLiteral("keyframes"), p.value(QStringLiteral("keyframes")));
+    res.insert(QStringLiteral("animated"), p.value(QStringLiteral("animated")));
+    res.insert(QStringLiteral("staticValue"), p.value(QStringLiteral("staticValue")));
+    res.insert(QStringLiteral("fps"), fps);
+    return res;
 }

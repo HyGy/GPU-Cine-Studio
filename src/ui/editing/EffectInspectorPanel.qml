@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "../components"
+import VideoEditor 1.0
 
 // Per-clip ordered effect stack: enable toggle, reorder, delete, and
 // live parameter sliders. Reordering/enabling/deleting are instant
@@ -22,51 +23,11 @@ Rectangle {
     property var timelinePanel: null
     property var timelineEngine: null
 
-    // param name -> {from, to} slider range. Params not listed here
+    // "type.param" -> {from, to} slider range. Params not listed here
     // (string paths - lut-file, location) get a text field instead.
-    readonly property var paramRanges: ({
-        "colorbalance.brightness": { from: -1, to: 1 },
-        "colorbalance.contrast":   { from: 0,  to: 2 },
-        "colorbalance.hue":        { from: -1, to: 1 },
-        "colorbalance.saturation": { from: 0,  to: 2 },
-        "gamma.gamma":             { from: 0.01, to: 10 },
-        "lut3d.intensity":         { from: 0,  to: 1 },
-        "imageoverlay.alpha":      { from: 0,  to: 1 },
-        // Real frei0r select0r params (see ClipEffects.cpp) - all 0-1
-        // doubles/floats, matching Kdenlive's own UI ranges exactly.
-        "colorkey.selection-subspace":   { from: 0, to: 1 }, // 0=RGB 0.5=ABI 1=HCI
-        "colorkey.subspace-shape":       { from: 0, to: 1 }, // 0=Box 0.5=Ellipsoid 1=Diamond
-        "colorkey.edge-mode":            { from: 0, to: 1 },
-        "colorkey.operation":            { from: 0, to: 1 },
-        "colorkey.delta-r---a---hue":    { from: 0, to: 1 },
-        "colorkey.delta-g---b---chroma": { from: 0, to: 1 },
-        "colorkey.delta-b---i---i":      { from: 0, to: 1 },
-        "colorkey.slope":                { from: 0, to: 1 },
-        // fposx/fposy/fwidth/fheight are project-pixel coordinates, not
-        // normalized - range is generous rather than exact since a
-        // pan/zoom rect can legitimately exceed the frame on any side.
-        "transform.fposx":  { from: -4000, to: 4000 },
-        "transform.fposy":  { from: -4000, to: 4000 },
-        "transform.fwidth":  { from: 0, to: 8000 },
-        "transform.fheight": { from: 0, to: 8000 },
-        // Durations in seconds, anchored to the clip's own start/end -
-        // see ClipEffects.cpp's applyFade(). 0 = no fade on that side.
-        "fade.in":  { from: 0, to: 10 },
-        "fade.out": { from: 0, to: 10 },
-        // Real frei0r brightness/contrast0r params - 0-1, 0.5=no change,
-        // same range as Kdenlive's own UI (see ClipEffects.cpp).
-        "brightness.brightness": { from: 0, to: 1 },
-        "contrast.contrast":     { from: 0, to: 1 },
-        // Linear amplitude multiplier (1.0=unity) - up to 2.0 (+6dB)
-        // covers most practical gain-up use; GStreamer itself allows up
-        // to 10.0 if ever needed.
-        "volume.volume":         { from: 0, to: 2 },
-        // GPU tonal curves (see ClipEffects.cpp/gstglcurves.c) - its
-        // other param, "curve-points", is dispatched to EffectCurveEditor
-        // below (isCurveParam), never reaches this range-based numeric
-        // slider lookup at all.
-        "curves.intensity":      { from: 0, to: 1 }
-    })
+    // Single source of truth: src/core/edit/EffectParamInfo.cpp (shared
+    // with the MCP tools' list_effect_types / set_keyframes).
+    readonly property var paramRanges: Edit.effectParamRanges()
 
     readonly property var effectNames: ({
         colorbalance: "Color Balance",
@@ -83,18 +44,10 @@ Rectangle {
     })
 
     // Params that must never be driven by a keyframe control source,
-    // even though they're plain numbers like any other param:
-    // - fade.in/out are durations anchored to the clip's own start/end
-    //   (see ClipEffects.cpp's applyFade()), not a value-over-time curve.
-    // - colorkey's "enum-as-float" params are frei0r's own encoding of a
-    //   mode selector as a quantized double (see TODO.txt) - linearly
-    //   interpolating between two modes steps through unrelated,
-    //   meaningless intermediate modes rather than a smooth blend.
-    readonly property var nonAnimatable: ({
-        "fade.in": true, "fade.out": true,
-        "colorkey.selection-subspace": true, "colorkey.subspace-shape": true,
-        "colorkey.edge-mode": true, "colorkey.operation": true
-    })
+    // even though they're plain numbers like any other param (fade.in/out
+    // are durations anchored to the clip's start/end; colorkey's
+    // "enum-as-float" mode selectors) - EffectParamInfo.cpp.
+    readonly property var nonAnimatable: Edit.nonAnimatableParams()
 
     // Per-param "is its keyframe editor expanded" state, keyed by
     // "effectId:paramName" and kept on the PANEL (not the Repeater

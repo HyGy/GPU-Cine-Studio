@@ -1,0 +1,159 @@
+{
+  "name": "set_clip_effects",
+  "title": "Replace a clip's effect stack",
+  "description": "Replaces the WHOLE effect stack of one clip with `effects` (array order = processing order; [] removes all). Use get_clip first and send back every effect you want to keep with its id. One undo step. For one parameter use set_effect_params, for animation set_keyframes.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "Clip id (clipId from list_clips / get_clip, e.g. \"clip_17\")."
+      },
+      "effects": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Keep the existing id (from get_clip) to keep that effect; omit for a new effect (an id is generated)."
+            },
+            "type": {
+              "type": "string",
+              "description": "Effect type from list_effect_types (e.g. \"colorbalance\", \"volume\")."
+            },
+            "name": {
+              "type": "string",
+              "description": "Display name (default: the type)."
+            },
+            "enabled": {
+              "type": "boolean",
+              "description": "Default true."
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {},
+              "description": "Parameter name -> value (see list_effect_types params/paramInfo; numbers unquoted). A keyframed parameter is {\"kf\": [{\"t\": clip media time s, \"v\": value}]} - prefer set_keyframes for those."
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "description": "The new stack, first entry processed first."
+      },
+      "label": {
+        "type": "string",
+        "description": "Undo label (default \"Edit effects\"; shown as \"AI: <label>\")."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "clipId",
+      "effects"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

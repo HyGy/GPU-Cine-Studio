@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QDebug>
+#include <cmath>
 #include <gst/controller/gstinterpolationcontrolsource.h>
 
 namespace ClipEffects {
@@ -435,6 +436,45 @@ QVector<Keyframe> parseKeyframes(const QJsonValue &v)
 // disabled per track element, not just once globally, since the flag
 // lives on each element separately (a clip's source element and a top
 // effect on the same clip each need their own call).
+// Writes the keyframe points into `tv` (control-source time = media time -
+// csTimeOffsetSec). Shared by applyAnimation() (fresh control source) and
+// the live keyframe update (existing control source, after unset_all).
+void fillControlSource(GstTimedValueControlSource *tv, const QVector<Keyframe> &kfs, double csTimeOffsetSec)
+{
+    // A keyframe whose offset time lands negative (e.g. a top-effect's
+    // clip-start-relative base pushed earlier than the clip's current
+    // inpoint by a head trim) can't be expressed as a GstClockTime and
+    // would otherwise just be silently dropped, cutting off the start
+    // of the curve: a single synthetic t=0 point holds the linearly-
+    // interpolated value at the cut.
+    // Before the first control point GStreamer's interpolation control
+    // source yields NO value (interpolate_linear_get() returns FALSE, see
+    // gstinterpolationcontrolsource.c 1.28), so the property kept whatever
+    // it last had - the element default after a rebuild, the old static
+    // value after a live update, the last played value after a backwards
+    // seek. The curve is meant to hold its first value there (the
+    // keyframe editor, the MCP set_keyframes contract), so a first
+    // keyframe after t=0 also gets a synthetic t=0 point with its value.
+    int firstKept = 0;
+    while (firstKept < kfs.size() && kfs[firstKept].tSec - csTimeOffsetSec < 0.0) firstKept++;
+
+    if (firstKept > 0 && firstKept < kfs.size()) {
+        double t0 = kfs[firstKept - 1].tSec, v0 = kfs[firstKept - 1].v;
+        double t1 = kfs[firstKept].tSec, v1 = kfs[firstKept].v;
+        double frac = (t1 > t0) ? (csTimeOffsetSec - t0) / (t1 - t0) : 0.0;
+        gst_timed_value_control_source_set(tv, 0, v0 + (v1 - v0) * frac);
+    } else if (firstKept >= kfs.size() && !kfs.isEmpty()) {
+        // Every keyframe was before the offset - hold the last value.
+        gst_timed_value_control_source_set(tv, 0, kfs.last().v);
+    } else if (firstKept == 0 && !kfs.isEmpty() && TimeConv::secToNs(kfs.first().tSec - csTimeOffsetSec) > 0) {
+        gst_timed_value_control_source_set(tv, 0, kfs.first().v);
+    }
+    for (int i = firstKept; i < kfs.size(); ++i) {
+        GstClockTime t = TimeConv::secToNs(kfs[i].tSec - csTimeOffsetSec);
+        gst_timed_value_control_source_set(tv, t, kfs[i].v);
+    }
+}
+
 bool applyAnimation(GESTrackElement *te, const QString &prop,
                      const QVector<Keyframe> &kfs, double csTimeOffsetSec)
 {
@@ -450,33 +490,7 @@ bool applyAnimation(GESTrackElement *te, const QString &prop,
         return false;
     }
 
-    GstTimedValueControlSource *tv = GST_TIMED_VALUE_CONTROL_SOURCE(cs);
-
-    // A keyframe whose offset time lands negative (e.g. a top-effect's
-    // clip-start-relative base pushed earlier than the clip's current
-    // inpoint by a head trim) can't be expressed as a GstClockTime and
-    // would otherwise just be silently dropped, cutting off the start
-    // of the curve. GST itself holds flat before the first real
-    // control point, so the only adjustment needed is a single
-    // synthetic t=0 point holding the linearly-interpolated value at
-    // the cut - not applied when no keyframe is actually negative
-    // (the normal case, zero behavior change).
-    int firstKept = 0;
-    while (firstKept < kfs.size() && kfs[firstKept].tSec - csTimeOffsetSec < 0.0) firstKept++;
-
-    if (firstKept > 0 && firstKept < kfs.size()) {
-        double t0 = kfs[firstKept - 1].tSec, v0 = kfs[firstKept - 1].v;
-        double t1 = kfs[firstKept].tSec, v1 = kfs[firstKept].v;
-        double frac = (t1 > t0) ? (csTimeOffsetSec - t0) / (t1 - t0) : 0.0;
-        gst_timed_value_control_source_set(tv, 0, v0 + (v1 - v0) * frac);
-    } else if (firstKept >= kfs.size() && !kfs.isEmpty()) {
-        // Every keyframe was before the offset - hold the last value.
-        gst_timed_value_control_source_set(tv, 0, kfs.last().v);
-    }
-    for (int i = firstKept; i < kfs.size(); ++i) {
-        GstClockTime t = TimeConv::secToNs(kfs[i].tSec - csTimeOffsetSec);
-        gst_timed_value_control_source_set(tv, t, kfs[i].v);
-    }
+    fillControlSource(GST_TIMED_VALUE_CONTROL_SOURCE(cs), kfs, csTimeOffsetSec);
 
     gst_object_unref(cs);
     return true;
@@ -738,6 +752,65 @@ bool setParam(GESClip *clip, const QString &effectId, const QString &param,
 
 // ---- In-place (live) updates ----
 
+namespace {
+
+// A keyframe list the live path accepts: a non-empty {"kf":[...]} of
+// {t: number, v: number} objects and nothing else in the object.
+bool liveKeyframesValid(const QJsonValue &v)
+{
+    if (!isAnimatedParam(v)) return false;
+    const QJsonObject o = v.toObject();
+    if (o.size() != 1) return false;
+    const QJsonValue arr = o.value(QLatin1String("kf"));
+    if (!arr.isArray() || arr.toArray().isEmpty()) return false;
+    for (const QJsonValue &k : arr.toArray()) {
+        const QJsonObject ko = k.toObject();
+        if (!k.isObject() || !ko.value(QLatin1String("t")).isDouble() || !ko.value(QLatin1String("v")).isDouble())
+            return false;
+    }
+    return true;
+}
+
+// Param ops for one effect whose params changed (other fields equal).
+bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa, const QJsonObject &pb,
+                  QVector<LiveOp> &ops)
+{
+    // Only real top effects: transform/fade live on the clip's own source
+    // element (keyframe time base 0, applyFade's own ramp), an image
+    // overlay's location must be checked before it reaches the element
+    // (overlayImageUsable), unknown types are not built at all.
+    if (!registry().contains(type) || type == QLatin1String("imageoverlay")) return false;
+    QSet<QString> keys;
+    for (auto it = pa.begin(); it != pa.end(); ++it) keys.insert(it.key());
+    for (auto it = pb.begin(); it != pb.end(); ++it) keys.insert(it.key());
+    for (const QString &k : std::as_const(keys)) {
+        const QJsonValue va = pa.value(k), vb = pb.value(k);
+        if (va == vb) continue;
+        // A removed param: the rebuild leaves the element default, a live
+        // update could not know that default - rebuild.
+        if (vb.isUndefined()) return false;
+        if (isPathParam(k)) return false;
+        LiveOp op;
+        op.effectId = id;
+        op.type = type;
+        op.param = k;
+        if (isAnimatedParam(vb)) {
+            if (!liveKeyframesValid(vb)) return false;
+            op.kind = LiveOp::SetKeyframes;
+            op.keyframesJson = QString::fromUtf8(QJsonDocument(vb.toObject()).toJson(QJsonDocument::Compact));
+        } else if (vb.isDouble() || vb.isBool()) {
+            op.kind = LiveOp::SetParam;
+            op.value = vb.toVariant();
+        } else {
+            return false;   // strings (curve points, ...), arrays, objects
+        }
+        ops.append(op);
+    }
+    return true;
+}
+
+} // namespace
+
 bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<LiveOp> &ops)
 {
     auto parse = [](const QString &j, QJsonArray &out) {
@@ -752,6 +825,7 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
     if (!parse(oldJson, a) || !parse(newJson, b)) return false;
     if (a.size() != b.size()) return false;
     QSet<QString> seen;
+    QVector<LiveOp> planned;
     for (int i = 0; i < a.size(); ++i) {
         QJsonObject oa = a[i].toObject(), ob = b[i].toObject();
         const QString id = oa.value("id").toString();
@@ -762,23 +836,44 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
         const bool ea = oa.value("enabled").toBool(true);
         const bool eb = ob.value("enabled").toBool(true);
         oa.remove("enabled"); ob.remove("enabled");
+        const QJsonObject pa = oa.take("params").toObject();
+        const QJsonObject pb = ob.take("params").toObject();
         if (oa != ob) return false;
+        if (pa != pb && !planParamOps(id, type, pa, pb, planned)) return false;
         if (ea != eb) {
             if (!registry().contains(type)) return false; // transform, fade, unknown
             LiveOp op;
             op.kind = LiveOp::SetEnabled;
             op.effectId = id; op.type = type; op.enabled = eb;
-            ops.append(op);
+            planned.append(op);
         }
     }
-    return !ops.isEmpty();
+    ops += planned;
+    return !planned.isEmpty();
 }
 
 bool canApplyLive(GESClip *clip, const QVector<LiveOp> &ops)
 {
     if (!clip) return false;
     for (const LiveOp &op : ops) {
-        if (op.kind == LiveOp::SetEnabled && !findEffectById(clip, op.effectId)) return false;
+        GESBaseEffect *eff = findEffectById(clip, op.effectId);
+        if (!eff) return false;
+        if (op.kind == LiveOp::SetEnabled) continue;
+        // The param must be a real child property of the built effect
+        // (lookup_child: transfer full on the child object).
+        GObject *child = nullptr;
+        GParamSpec *pspec = nullptr;
+        if (!ges_timeline_element_lookup_child(GES_TIMELINE_ELEMENT(eff), op.param.toUtf8().constData(),
+                                               &child, &pspec))
+            return false;
+        if (child) g_object_unref(child);
+        if (op.kind == LiveOp::SetKeyframes) {
+            // A keyframe curve drives a numeric property only.
+            const GType t = G_TYPE_FUNDAMENTAL(pspec->value_type);
+            if (t != G_TYPE_DOUBLE && t != G_TYPE_FLOAT && t != G_TYPE_INT && t != G_TYPE_UINT
+                && t != G_TYPE_INT64 && t != G_TYPE_UINT64)
+                return false;
+        }
     }
     return true;
 }
@@ -787,23 +882,125 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
                bool &needsCommit, bool &needsRefresh)
 {
     Q_UNUSED(projectDir);
-    Q_UNUSED(needsRefresh);
     bool ok = true;
     for (const LiveOp &op : ops) {
-        if (op.kind != LiveOp::SetEnabled) continue;
         GESBaseEffect *eff = findEffectById(clip, op.effectId);
         if (!eff) { ok = false; continue; }
         GESTrackElement *te = GES_TRACK_ELEMENT(eff);
-        if ((bool)ges_track_element_is_active(te) != op.enabled) {
-            ges_track_element_set_active(te, op.enabled ? TRUE : FALSE);
-            needsCommit = true;
+        const QByteArray prop = op.param.toUtf8();
+        switch (op.kind) {
+        case LiveOp::SetEnabled:
+            if ((bool)ges_track_element_is_active(te) != op.enabled) {
+                ges_track_element_set_active(te, op.enabled ? TRUE : FALSE);
+                needsCommit = true;
+            }
+            if ((bool)ges_track_element_is_active(te) != op.enabled) {
+                qWarning() << "ClipEffects::applyLive: set_active did not take effect for" << op.effectId;
+                ok = false;
+            }
+            break;
+        case LiveOp::SetParam:
+            // A static value replaces a keyframe curve: the binding would
+            // override the property on every sync (see applyAnimation()).
+            // remove_control_binding: GES's own counterpart of
+            // set_control_source (unparents the binding, drops it from the
+            // element's table).
+            if (ges_track_element_get_control_binding(te, prop.constData()))   // transfer none
+                ges_track_element_remove_control_binding(te, prop.constData());
+            if (!setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), op.param, op.value)) ok = false;
+            needsRefresh = true;
+            break;
+        case LiveOp::SetKeyframes: {
+            const QVector<Keyframe> kfs =
+                parseKeyframes(QJsonDocument::fromJson(op.keyframesJson.toUtf8()).object());
+            if (kfs.isEmpty()) { ok = false; break; }
+            // Same time base as applyToClip(): a top effect's control source
+            // is clip-start relative, i.e. media time minus the inpoint.
+            const double inPointSec =
+                (double)ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip)) / GST_SECOND;
+            GstControlBinding *binding = ges_track_element_get_control_binding(te, prop.constData());   // transfer none
+            if (binding) {
+                // Re-point the existing curve: the binding and its control
+                // source stay; only the timed values change (the control
+                // source locks itself for set/unset).
+                GstControlSource *cs = nullptr;
+                g_object_get(binding, "control-source", &cs, NULL);   // transfer full
+                if (cs && GST_IS_TIMED_VALUE_CONTROL_SOURCE(cs)) {
+                    GstTimedValueControlSource *tv = GST_TIMED_VALUE_CONTROL_SOURCE(cs);
+                    gst_timed_value_control_source_unset_all(tv);
+                    fillControlSource(tv, kfs, inPointSec);
+                } else {
+                    ok = false;
+                }
+                if (cs) gst_object_unref(cs);
+            } else if (!applyAnimation(te, op.param, kfs, inPointSec)) {
+                ok = false;
+            }
+            needsRefresh = true;
+            break;
         }
-        if ((bool)ges_track_element_is_active(te) != op.enabled) {
-            qWarning() << "ClipEffects::applyLive: set_active did not take effect for" << op.effectId;
-            ok = false;
         }
     }
     return ok;
+}
+
+QVariantMap paramDebug(GESClip *clip, const QString &effectId, const QString &param,
+                       const QVariantList &timelineSec)
+{
+    QVariantMap m;
+    m["found"] = false;
+    if (!clip) return m;
+    GESBaseEffect *eff = findEffectById(clip, effectId);
+    if (!eff) return m;
+    GESTrackElement *te = GES_TRACK_ELEMENT(eff);
+    const QByteArray prop = param.toUtf8();
+    GObject *child = nullptr;
+    GParamSpec *pspec = nullptr;
+    if (!ges_timeline_element_lookup_child(GES_TIMELINE_ELEMENT(eff), prop.constData(), &child, &pspec)) return m;
+    m["found"] = true;
+    GValue cur = G_VALUE_INIT;
+    g_value_init(&cur, pspec->value_type);
+    g_object_get_property(child, pspec->name, &cur);
+    GValue asDouble = G_VALUE_INIT;
+    g_value_init(&asDouble, G_TYPE_DOUBLE);
+    if (g_value_transform(&cur, &asDouble)) m["value"] = g_value_get_double(&asDouble);
+    g_value_unset(&asDouble);
+    g_value_unset(&cur);
+    g_object_unref(child);
+
+    GstControlBinding *binding = ges_track_element_get_control_binding(te, prop.constData());   // transfer none
+    m["animated"] = binding != nullptr;
+    if (!binding) return m;
+    const GstClockTime clipStart = ges_timeline_element_get_start(GES_TIMELINE_ELEMENT(clip));
+    QVariantList values;
+    for (const QVariant &tv : timelineSec) {
+        const double sec = tv.toDouble();
+        const qint64 ns = qint64(std::llround(sec * GST_SECOND)) - qint64(clipStart);
+        if (ns < 0) { values.append(QVariant()); continue; }
+        GValue *gv = gst_control_binding_get_value(binding, GstClockTime(ns));   // transfer full
+        if (!gv) { values.append(QVariant()); continue; }
+        GValue d = G_VALUE_INIT;
+        g_value_init(&d, G_TYPE_DOUBLE);
+        values.append(g_value_transform(gv, &d) ? QVariant(g_value_get_double(&d)) : QVariant());
+        g_value_unset(&d);
+        g_value_unset(gv);
+        g_free(gv);
+    }
+    m["values"] = values;
+    QVariantList points;
+    GstControlSource *cs = nullptr;
+    g_object_get(binding, "control-source", &cs, NULL);   // transfer full
+    if (cs && GST_IS_TIMED_VALUE_CONTROL_SOURCE(cs)) {
+        GList *all = gst_timed_value_control_source_get_all(GST_TIMED_VALUE_CONTROL_SOURCE(cs));   // list only
+        for (GList *l = all; l; l = l->next) {
+            const GstControlPoint *p = static_cast<const GstControlPoint *>(l->data);
+            points.append(QVariantMap{{"t", double(p->timestamp) / GST_SECOND}, {"v", p->value}});
+        }
+        g_list_free(all);
+    }
+    if (cs) gst_object_unref(cs);
+    m["points"] = points;
+    return m;
 }
 
 QVariantList effectsDebug(GESClip *clip)

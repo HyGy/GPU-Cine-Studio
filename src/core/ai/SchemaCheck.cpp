@@ -73,11 +73,25 @@ QString validate(const QJsonObject &schema, const QJsonValue &value, const QStri
         for (const QString &t : types) ok = ok || matchesType(t, value);
         if (!ok) {
             QString want = types.join(QStringLiteral(" or "));
-            return QStringLiteral("%1 must be %2%3 (got %4)")
+            QString msg = QStringLiteral("%1 must be %2%3 (got %4)")
                 .arg(name(path),
                      (want.startsWith(QLatin1Char('a')) || want.startsWith(QLatin1Char('i'))
                       || want.startsWith(QLatin1Char('o'))) ? QStringLiteral("an ") : QStringLiteral("a "),
                      want, typeOf(value));
+            // The common client mistake: every value sent as a string.
+            if (value.isString()) {
+                const QString sv = value.toString();
+                msg += QStringLiteral(" \"%1\"").arg(sv.left(60));
+                if (types.contains(QLatin1String("number")) || types.contains(QLatin1String("integer")))
+                    msg += QStringLiteral(" - send the JSON number itself, unquoted (e.g. 1.5, not \"1.5\")");
+                else if (types.contains(QLatin1String("boolean")))
+                    msg += QStringLiteral(" - send true or false unquoted");
+                else if (types.contains(QLatin1String("object")) || types.contains(QLatin1String("array")))
+                    msg += QStringLiteral(" - send the JSON %1 itself, not a JSON-encoded string").arg(want);
+            } else if (types.contains(QLatin1String("integer")) && value.isDouble()) {
+                msg += QStringLiteral(" - a whole number is required");
+            }
+            return msg;
         }
     }
 

@@ -78,6 +78,11 @@ ARGS = {
     "set_effect_enabled": {"clipId": "v2a", "effectId": "fx_br_1", "enabled": False},
     "remove_effect": {"clipId": "v2a", "effectId": "fx_br_1"}, "trim_to_playhead": {"side": "end"},
     "delete_tracks": {"trackIds": ["A2"]},
+    "set_playhead": {"position_s": 2.0}, "get_undo_history": {},
+    "list_keyframes": {"clipId": "v2a", "effectId": "fx_br_1"},
+    "set_keyframes": {"clipId": "v2a", "effectId": "fx_br_1", "param": "brightness",
+                      "keyframes": [{"offset_s": 0.0, "value": 0.1}, {"offset_s": 1.0, "value": 0.3}]},
+    "remove_keyframes": {"clipId": "v2a", "effectId": "fx_br_1", "param": "brightness", "all": True},
 }
 
 
@@ -156,7 +161,7 @@ def main():
             if not (is_err and err_code(data) == "paused"
                     and "tools/list_changed" in data["error"]["message"]):
                 blocked.append((name, err_code(data)))
-        check(not blocked and len(tools) == 22, f"all {len(tools) - 1} tools except get_status -> paused ({blocked})")
+        check(not blocked and len(tools) == 27, f"all {len(tools) - 1} tools except get_status -> paused ({blocked})")
         data, is_err, _ = c2.call_tool("list_clips", {})
         check(is_err and err_code(data) == "paused", "second session also paused (reads too)")
         data, is_err, _ = c1.call_tool("get_status")

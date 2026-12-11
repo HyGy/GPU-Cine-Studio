@@ -1,0 +1,124 @@
+{
+  "name": "get_undo_history",
+  "title": "Undo history",
+  "description": "The user's undo / redo history with who made each step (source \"user\" or \"ai\", the AI client's name) and when. Lists are oldest first: the LAST entry of `undo` is what undo() reverts, the last of `redo` what redo() restores.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "type": "integer",
+        "description": "At most this many entries per list (newest kept), default 50.",
+        "minimum": 1,
+        "maximum": 50,
+        "default": 50
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "revision",
+      "canUndo",
+      "canRedo",
+      "undo",
+      "redo"
+    ],
+    "properties": {
+      "revision": {
+        "type": "integer"
+      },
+      "canUndo": {
+        "type": "boolean"
+      },
+      "canRedo": {
+        "type": "boolean"
+      },
+      "nextUndo": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "nextRedo": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "undoTotal": {
+        "type": "integer"
+      },
+      "redoTotal": {
+        "type": "integer"
+      },
+      "undo": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "ts": {
+              "type": "integer",
+              "description": "Epoch ms."
+            },
+            "time": {
+              "type": "string",
+              "description": "ISO time."
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "user",
+                "ai"
+              ]
+            },
+            "clientName": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Undo steps, oldest first."
+      },
+      "redo": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "ts": {
+              "type": "integer"
+            },
+            "time": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "user",
+                "ai"
+              ]
+            },
+            "clientName": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Redo steps, oldest first."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

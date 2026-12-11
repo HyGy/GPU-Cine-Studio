@@ -1,0 +1,143 @@
+{
+  "name": "set_track",
+  "title": "Set a track property",
+  "description": "Sets exactly ONE property of one track per call: volume (audio, LINEAR gain 0..4, 1 = unity), pan (audio, -1 left .. 1 right), muted / solo (audio), hidden (video). One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "trackId": {
+        "type": "string",
+        "description": "Track id from list_tracks, e.g. \"V1\" (video) or \"A2\" (audio)."
+      },
+      "volume": {
+        "type": "number",
+        "description": "Audio track volume, LINEAR gain (1.0 = 0 dB, 0.5 = -6 dB).",
+        "minimum": 0,
+        "maximum": 4
+      },
+      "pan": {
+        "type": "number",
+        "description": "Audio track pan, -1 = left, 0 = centre, 1 = right.",
+        "minimum": -1,
+        "maximum": 1
+      },
+      "muted": {
+        "type": "boolean",
+        "description": "Audio track mute."
+      },
+      "solo": {
+        "type": "boolean",
+        "description": "Audio track solo."
+      },
+      "hidden": {
+        "type": "boolean",
+        "description": "Video track hidden."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "trackId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

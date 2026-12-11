@@ -2174,6 +2174,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
 
     qint64 maxDuration = 0;
 
+    if (tookIncrementalFastPath) ++m_fastPathUpdates;
+    else ++m_fullRebuilds;
     if (!tookIncrementalFastPath) {
     // Flagged for the entire full teardown+rebuild below, so QML can show
     // a "switching..." indicator and block play/seek instead of letting
@@ -3884,6 +3886,11 @@ QVariantMap TimelineEngine::commitStats() const
     m.insert("coalesced", (qulonglong)m_commitsCoalesced);
     m.insert("stray", (qulonglong)m_strayCommited);
     m.insert("seekFailures", (qulonglong)m_seekFailures);
+    // setClips() outcomes since start: full teardown + rebuild, incremental
+    // fast path (add/remove/trim/track), in-place effect update.
+    m.insert("fullRebuilds", (qulonglong)m_fullRebuilds);
+    m.insert("fastPathUpdates", (qulonglong)m_fastPathUpdates);
+    m.insert("liveEffectUpdates", (qulonglong)m_liveEffectUpdates);
     m.insert("inFlight", m_commitInFlight);
     m.insert("wanted", m_commitWanted);
     return m;
@@ -4437,15 +4444,30 @@ bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)
         if (path.startsWith("file://")) path = path.mid(7);
         if (!cid.isEmpty() && !path.isEmpty() && m_assetFailures.contains(path)) emit clipMediaMissing(cid);
     }
+    ++m_liveEffectUpdates;
     qDebug() << "setClips: live effect update -" << items.size() << "clip(s)," << nOps << "ops, no teardown";
     if (needsCommit) {
         // Serialized through the commit guard: commits right away, or
         // coalesces into one follow-up commit; while paused the frame is
         // refreshed once after the last commit lands.
         commitTrackActivation();
+    } else if (needsRefresh && !m_playing && m_totalDuration > 0) {
+        // A param / keyframe changed on the live element: a PAUSED pipeline
+        // shows the new value only after a flushing seek to the same
+        // position (what the inspector slider and the keyframe editor
+        // already did after their own edits). seek() queues itself behind
+        // an in-flight commit/async operation.
+        seek(m_position);
     }
     emit timelineReady();
     return true;
+}
+
+QVariantMap TimelineEngine::clipEffectParamDebug(const QString &clipId, const QString &effectId,
+                                                 const QString &param, const QVariantList &timelineSec) const
+{
+    GESClip *clip = m_clipObjects.value(clipId, nullptr);
+    return ClipEffects::paramDebug(clip, effectId, param, timelineSec);
 }
 
 QVariantList TimelineEngine::clipEffectsDebug(const QString &clipId) const

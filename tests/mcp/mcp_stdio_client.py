@@ -29,6 +29,7 @@ class _Base:
         self.notifications = []          # every notification ever received
         self._notif_cond = threading.Condition()
         self._responses = {}
+        self.response_order = []         # response ids in arrival order
         self._resp_cond = threading.Condition()
         self.bad_lines = []
         self.closed = False
@@ -54,6 +55,7 @@ class _Base:
         with self._resp_cond:
             key = json.dumps(msg.get("id"))
             self._responses[key] = msg
+            self.response_order.append(msg.get("id"))
             self._resp_cond.notify_all()
 
     # -------------------------------------------------- outgoing
