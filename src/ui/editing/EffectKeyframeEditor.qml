@@ -411,11 +411,31 @@ Item {
                         border.width: 1
                     }
 
+                    ToolTip {
+                        id: kfTip
+                        visible: dotArea.containsMouse || dotArea.pressed
+                        delay: dotArea.pressed ? 0 : 500
+                        x: -width - 8
+                        y: 14
+                        padding: 6
+                        contentItem: Text {
+                            text: qsTr("Drag: time + value (frame snap)\nShift + drag: value only\nCtrl + drag: time only\nDouble-click: delete")
+                            color: "#e0e0e0"
+                            font.pixelSize: 10
+                        }
+                        background: Rectangle {
+                            color: "#2b2b2b"
+                            border.color: "#555"
+                            radius: 3
+                        }
+                    }
+
                     MouseArea {
                         id: dotArea
                         anchors.fill: parent
                         anchors.margins: -4
                         // Pointer shape tells the drag's axis lock.
+                        hoverEnabled: true
                         cursorShape: root.dragIndex === index
                             ? (root.dragAxis === "value" ? Qt.SizeVerCursor
                                : root.dragAxis === "time" ? Qt.SizeHorCursor : Qt.SizeAllCursor)
