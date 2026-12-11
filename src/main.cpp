@@ -30,6 +30,8 @@
 #include "core/edit/EditCommands.h"
 #include "core/edit/UndoStack.h"
 #include "core/ai/ToolRegistry.h"
+#include "core/ai/AiControl.h"
+#include "core/ai/McpRelay.h"
 #include "core/HangWatchdog.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
@@ -41,6 +43,7 @@
 
 #include <csignal>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <unistd.h>
 #include <fcntl.h>
@@ -175,6 +178,12 @@ void setupSettingsIdentityAndMigrate() {
 }
 
 int main(int argc, char *argv[]) {
+    // `gpu-cine-studio --mcp ...`: the stdio MCP relay for AI clients. MUST
+    // stay the very first statement: the relay is a QCoreApplication-only
+    // program that never touches settings, X11, GL, GStreamer or the GPU
+    // (src/core/ai/McpRelay.h).
+    if (argc > 1 && strcmp(argv[1], "--mcp") == 0) return McpRelay::run(argc, argv, APP_VERSION);
+
     // Must run before any QSettings is constructed anywhere.
     setupSettingsIdentityAndMigrate();
 
@@ -466,6 +475,12 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
     ToolRegistry toolRegistry(&editCommands);
 
+    // This window's MCP server (MCP phase 2, src/core/ai/AiControl.h): ON by
+    // default (ai/enableForNewWindows), --mcp-server=off / GCS_MCP_SERVER=0
+    // switch it off. Listens only after engine.load() (attach() below).
+    AiControl aiControl(QCoreApplication::arguments());
+    qmlRegisterSingletonInstance<AiControl>("VideoEditor", 1, 0, "AiControl", &aiControl);
+
     QQmlApplicationEngine engine;
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the
@@ -505,6 +520,9 @@ int main(int argc, char *argv[]) {
         testApi->listen();
     }
 
+    if (!engine.rootObjects().isEmpty())
+        aiControl.attach(&engine, engine.rootObjects().first(), &toolRegistry, &editCommands);
+
     // Started only now, right before the event loop: the startup work
     // above (QML singleton creation incl. BackendManager's CUDA/GPU probe,
     // measured at ~2.5 s here) runs before any event loop and would
@@ -515,6 +533,9 @@ int main(int argc, char *argv[]) {
 
     int result = app.exec();
     HangWatchdog::stop();
+    // Closes the AI clients' sessions and removes <pid>.sock / <pid>.json
+    // while the QML engine (tools, window) still exists.
+    aiControl.shutdown();
     testApi.reset();
 
     // Cleanup GStreamer

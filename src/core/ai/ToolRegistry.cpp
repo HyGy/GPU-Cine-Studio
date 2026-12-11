@@ -155,6 +155,20 @@ const QList<Tool> &tools()
     return t;
 }
 
+// MCP annotation hints of the edit tools (plan section 3).
+bool isDestructive(const QString &n)
+{
+    static const QStringList d = {"set_clip_effects", "remove_effect", "delete_clips",
+                                  "trim_to_playhead", "delete_tracks"};
+    return d.contains(n);
+}
+
+bool isIdempotent(const QString &n)
+{
+    static const QStringList i = {"set_effect_params", "set_effect_enabled", "set_track"};
+    return i.contains(n);
+}
+
 } // namespace
 
 ToolRegistry::ToolRegistry(EditCommands *edit)
@@ -162,8 +176,46 @@ ToolRegistry::ToolRegistry(EditCommands *edit)
 {
 }
 
+void ToolRegistry::registerReadTool(const QJsonObject &spec, ReadHandler handler)
+{
+    QJsonObject s = spec;
+    QJsonObject ann = s.value(QStringLiteral("annotations")).toObject();
+    ann.insert(QStringLiteral("readOnlyHint"), true);
+    if (!ann.contains(QStringLiteral("destructiveHint"))) ann.insert(QStringLiteral("destructiveHint"), false);
+    if (!ann.contains(QStringLiteral("openWorldHint"))) ann.insert(QStringLiteral("openWorldHint"), false);
+    s.insert(QStringLiteral("annotations"), ann);
+    const QString name = s.value(QStringLiteral("name")).toString();
+    for (ReadTool &t : m_readTools) {
+        if (t.spec.value(QStringLiteral("name")).toString() == name) {
+            t = ReadTool{s, std::move(handler)};
+            return;
+        }
+    }
+    m_readTools.append(ReadTool{s, std::move(handler)});
+}
+
+bool ToolRegistry::has(const QString &name) const
+{
+    for (const ReadTool &t : m_readTools)
+        if (t.spec.value(QStringLiteral("name")).toString() == name) return true;
+    for (const Tool &t : tools())
+        if (name == QLatin1String(t.name)) return true;
+    return false;
+}
+
+bool ToolRegistry::isReadOnly(const QString &name) const
+{
+    for (const ReadTool &t : m_readTools)
+        if (t.spec.value(QStringLiteral("name")).toString() == name) return true;
+    return false;
+}
+
 QJsonObject ToolRegistry::call(const QString &name, const QJsonObject &args, const EditContext &ctx)
 {
+    for (const ReadTool &t : m_readTools) {
+        if (t.spec.value(QStringLiteral("name")).toString() != name) continue;
+        return t.handler(args);
+    }
     for (const Tool &t : tools()) {
         if (name != QLatin1String(t.name)) continue;
         if (!m_edit)
@@ -188,17 +240,26 @@ QJsonObject ToolRegistry::call(const QString &name, const QJsonObject &args, con
     return EditCommands::error(QStringLiteral("not_found"), QStringLiteral("Unknown tool %1").arg(name));
 }
 
-QJsonArray ToolRegistry::list() const
+QJsonArray ToolRegistry::list(bool readOnlyMode) const
 {
     QJsonArray out;
+    for (const ReadTool &t : m_readTools) out.append(t.spec);
+    if (readOnlyMode) return out;
     for (const Tool &t : tools()) {
+        const QString name = QString::fromLatin1(t.name);
         QJsonArray required;
         for (const QString &r : QString::fromLatin1(t.required).split(',', Qt::SkipEmptyParts)) required.append(r);
         out.append(QJsonObject{
-            {QStringLiteral("name"), QString::fromLatin1(t.name)},
-            {QStringLiteral("description"), QString::fromLatin1(t.description)},
+            {QStringLiteral("name"), name},
+            {QStringLiteral("description"), QString::fromLatin1(t.description)
+                 + QStringLiteral(". Optional expectedRevision (number): fails with conflict when the timeline revision differs.")},
             {QStringLiteral("inputSchema"), QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
+                                                         {QStringLiteral("properties"), QJsonObject{}},
                                                          {QStringLiteral("required"), required}}},
+            {QStringLiteral("annotations"), QJsonObject{{QStringLiteral("readOnlyHint"), false},
+                                                        {QStringLiteral("destructiveHint"), isDestructive(name)},
+                                                        {QStringLiteral("idempotentHint"), isIdempotent(name)},
+                                                        {QStringLiteral("openWorldHint"), false}}},
         });
     }
     return out;

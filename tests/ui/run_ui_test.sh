@@ -8,7 +8,9 @@
 #   --virtual (default): spin up a throwaway Xephyr + openbox display.
 #   --real:              reuse your existing $DISPLAY (your actual X11
 #                        session) instead of a virtual one.
-#   test_script.py defaults to test_transition_unlink_drag.py. Any further
+#   test_script.py defaults to test_transition_unlink_drag.py; a path with a
+#   "/" (e.g. tests/mcp/test_mcp_transport.py) runs that file with
+#   `python3 -I -B` from anywhere (it sets up its own sys.path). Any further
 #   arguments are passed through to it as-is - e.g. for record.py/replay.py,
 #   which take a recording name: run_ui_test.sh --real record.py my-flow
 #
@@ -42,9 +44,25 @@
 #   GCS_TEST_NO_ATSPI=1   API-only test: skips the "another instance is
 #                         running" refusal (that only matters for AT-SPI,
 #                         whose lookups are not display-scoped)
+#   GCS_TEST_NO_APP=1     do not launch the app: the test starts (and quits)
+#                         its own instances (tests/mcp/mcp_env.py)
+#   GCS_TEST_MCP=1        MCP tests: an isolated XDG_RUNTIME_DIR ($RUN_DIR/rt,
+#                         0700) so the app's MCP socket/discovery files and
+#                         the relay under test never see your own windows;
+#                         PulseAudio and D-Bus stay pinned to the real ones
+#                         (PULSE_SERVER, DBUS_SESSION_BUS_ADDRESS). Without it
+#                         the MCP files go to $RUN_DIR/mcp (GCS_MCP_RUNTIME_DIR)
+#                         - never next to your running instances either.
+#
+# Exported to the test: GCS_APP_BIN (the binary), GCS_APP_PID_FILE (every
+# PID listed there - one per line, tests append the instances they start -
+# is killed on exit), GCS_RUN_DIR, GCS_TEST_DISPLAY_USED. The throwaway
+# config is seeded with [autosave] enabled=false unless the seed sets
+# [autosave] itself.
 
 set -u
 
+CALLER_DIR="$(pwd)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BUILD_DIR="${GCS_BUILD_DIR:-$REPO_ROOT/build}"
@@ -80,6 +98,13 @@ APP_PID=""
 
 cleanup() {
     [ -n "$APP_PID" ] && kill -9 "$APP_PID" 2>/dev/null
+    # Instances the test started itself (only PIDs it wrote there).
+    if [ -n "$RUN_DIR" ] && [ -f "$RUN_DIR/app.pid" ]; then
+        while read -r p; do
+            case "$p" in ''|*[!0-9]*) continue ;; esac
+            kill -9 "$p" 2>/dev/null
+        done < "$RUN_DIR/app.pid"
+    fi
     # Only tear down what WE started here - a shared or real display
     # belongs to the caller (tests/run_tests.sh, or you), never to us.
     [ -n "$OPENBOX_PID" ] && kill "$OPENBOX_PID" 2>/dev/null
@@ -154,13 +179,41 @@ if [ -z "${PULSE_SINK:-}" ]; then
     export PULSE_SINK=gcs_null
 fi
 
-# Throwaway per-run state: config dir and test-API socket.
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gcs-ui-test.XXXXXX")"
+# Throwaway per-run state: config dir and test-API socket. Short name: the
+# MCP socket path below it must stay under the 108-byte sun_path limit.
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gcs-t.XXXXXX")"
 mkdir -p "$RUN_DIR/config/gpu-cine-studio"
 if [ -n "${GCS_TEST_CONFIG_SEED:-}" ]; then
     cp -r "$GCS_TEST_CONFIG_SEED"/. "$RUN_DIR/config/gpu-cine-studio/"
 fi
+# No autosave by default: a .autosave next to a test project would stop the
+# next load at the modal recovery prompt.
+CONF="$RUN_DIR/config/gpu-cine-studio/gpu-cine-studio.conf"
+if ! grep -q '^\[autosave\]' "$CONF" 2>/dev/null; then
+    printf '\n[autosave]\nenabled=false\n' >> "$CONF"
+fi
 export XDG_CONFIG_HOME="$RUN_DIR/config"
+export GCS_RUN_DIR="$RUN_DIR"
+export GCS_APP_BIN="$BUILD_DIR/gpu-cine-studio"
+export GCS_APP_PID_FILE="$RUN_DIR/app.pid"
+: > "$GCS_APP_PID_FILE"
+export GCS_TEST_DISPLAY_USED="$DISPLAY_NUM"
+
+# MCP runtime files (AI control is on by default): never in the real
+# $XDG_RUNTIME_DIR next to your own windows.
+if [ "${GCS_TEST_MCP:-0}" = 1 ]; then
+    REAL_XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    # PulseAudio and D-Bus find their sockets through XDG_RUNTIME_DIR: pin
+    # them to the real ones before moving it.
+    export PULSE_SERVER="${PULSE_SERVER:-unix:$REAL_XDG_RUNTIME_DIR/pulse/native}"
+    export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$REAL_XDG_RUNTIME_DIR/bus}"
+    mkdir -p "$RUN_DIR/rt"
+    chmod 0700 "$RUN_DIR/rt"
+    export XDG_RUNTIME_DIR="$RUN_DIR/rt"
+    unset GCS_MCP_RUNTIME_DIR
+else
+    export GCS_MCP_RUNTIME_DIR="$RUN_DIR/mcp"
+fi
 
 # Opt-in local control socket used by the *_api.py tests (harmless otherwise).
 export GCS_TEST_API=1
@@ -172,22 +225,33 @@ export GCS_APP_LOG="$APP_LOG"
 ulimit -c 0
 export GCS_CRASH_NO_CORE=1
 
-echo "=== Launching app with accessibility enabled ==="
-DISPLAY="$DISPLAY_NUM" \
-QT_ACCESSIBILITY=1 \
-QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
-"$BUILD_DIR/gpu-cine-studio" >"$APP_LOG" 2>&1 &
-APP_PID=$!
-sleep 4
+if [ "${GCS_TEST_NO_APP:-0}" != 1 ]; then
+    echo "=== Launching app with accessibility enabled ==="
+    DISPLAY="$DISPLAY_NUM" \
+    QT_ACCESSIBILITY=1 \
+    QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+    "$BUILD_DIR/gpu-cine-studio" >"$APP_LOG" 2>&1 &
+    APP_PID=$!
+    sleep 4
 
-if ! kill -0 "$APP_PID" 2>/dev/null; then
-    echo "FAIL: app did not start - see $APP_LOG" >&2
-    exit 1
+    if ! kill -0 "$APP_PID" 2>/dev/null; then
+        echo "FAIL: app did not start - see $APP_LOG" >&2
+        exit 1
+    fi
 fi
 
 echo "=== Running $TEST_SCRIPT ${EXTRA_ARGS[*]:-} ==="
-cd "$SCRIPT_DIR"
-DISPLAY="$DISPLAY_NUM" python3 "$TEST_SCRIPT" "${EXTRA_ARGS[@]}"
+case "$TEST_SCRIPT" in
+    */*)
+        TEST_PATH="$(cd "$CALLER_DIR" && cd "$(dirname "$TEST_SCRIPT")" && pwd)/$(basename "$TEST_SCRIPT")"
+        cd "$SCRIPT_DIR"
+        DISPLAY="$DISPLAY_NUM" python3 -I -B "$TEST_PATH" "${EXTRA_ARGS[@]}"
+        ;;
+    *)
+        cd "$SCRIPT_DIR"
+        DISPLAY="$DISPLAY_NUM" python3 "$TEST_SCRIPT" "${EXTRA_ARGS[@]}"
+        ;;
+esac
 RESULT=$?
 
 # Give you a moment to actually look at the app before cleanup closes it -

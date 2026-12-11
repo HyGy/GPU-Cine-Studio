@@ -271,6 +271,14 @@ cat > "$APPDIR/AppRun" << 'APPRUN_EOF'
 SELF=$(readlink -f "$0")
 HERE=${SELF%/*}
 
+# `--mcp`: the stdio MCP relay for AI clients (src/core/ai/McpRelay.h). It is
+# Qt Core/Network only - skip all GStreamer/codec setup and its probing below,
+# and never print anything: stdout carries the MCP protocol.
+if [ "${1:-}" = "--mcp" ]; then
+    export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    exec "$HERE/usr/bin/gpu-cine-studio" "$@"
+fi
+
 # The bundled GStreamer plugins, never the host's whole plugin directory
 # (the host has its own copies of core/base/good/... with the same plugin
 # names, built for another GStreamer version).

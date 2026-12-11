@@ -91,6 +91,9 @@ mkdir -p "$WORK/cfg/gpu-cine-studio"
 # .autosave would stop that load at the modal recovery prompt.
 printf '[autosave]\nenabled=false\n' > "$WORK/cfg/gpu-cine-studio/gpu-cine-studio.conf"
 export XDG_CONFIG_HOME="$WORK/cfg"
+# AI control (MCP server) is on by default: keep its socket/discovery file
+# out of the real $XDG_RUNTIME_DIR, away from your own windows' AI clients.
+export GCS_MCP_RUNTIME_DIR="$WORK/mcp"
 export GCS_TEST_API=1
 export MALLOC_PERTURB_=85          # makes a use-after-free fail loudly
 if [ "$WORKAROUND" = 1 ]; then unset GCS_RETAIN_SOURCES; else export GCS_RETAIN_SOURCES=0; fi

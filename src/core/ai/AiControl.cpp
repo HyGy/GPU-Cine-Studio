@@ -1,0 +1,568 @@
+#include "AiControl.h"
+#include "McpSession.h"
+#include "McpSocketServer.h"
+#include "ToolRegistry.h"
+#include "core/ProjectSettings.h"
+#include "core/edit/EditCommands.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJSValue>
+#include <QLoggingCategory>
+#include <QMetaProperty>
+#include <QSettings>
+#include <QUuid>
+#include <QWindow>
+
+#include <gst/gst.h>
+
+Q_LOGGING_CATEGORY(lcMcp, "gcs.mcp")
+
+namespace {
+const char *kEnableKey = "ai/enableForNewWindows";
+const char *kReadOnlyKey = "ai/readOnlyForNewWindows";
+const char *kAskKey = "ai/askBeforeConnect";
+}
+
+AiControl::AiControl(const QStringList &args, QObject *parent)
+    : QObject(parent)
+{
+    QSettings s;
+    m_enabled = s.value(QLatin1String(kEnableKey), true).toBool();
+    m_readOnly = s.value(QLatin1String(kReadOnlyKey), false).toBool();
+    m_ask = s.value(QLatin1String(kAskKey), true).toBool();
+    const QByteArray askEnv = qgetenv("GCS_MCP_ASK");
+    if (askEnv == "0") m_ask = false;
+    else if (askEnv == "1") m_ask = true;
+
+    const QByteArray env = qgetenv("GCS_MCP_SERVER");
+    if (env == "0" || env == "off") m_enabled = false;
+    else if (env == "1" || env == "on") m_enabled = true;
+    for (const QString &a : args) {
+        if (a == QLatin1String("--mcp-server=off")) m_enabled = false;
+        else if (a == QLatin1String("--mcp-server=on")) m_enabled = true;
+    }
+
+    m_instanceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_startTime = Mcp::procStartTime(QCoreApplication::applicationPid());
+    m_lastActiveMs = QDateTime::currentMSecsSinceEpoch();
+
+    m_discoveryTimer.setSingleShot(true);
+    m_discoveryTimer.setInterval(250);
+    connect(&m_discoveryTimer, &QTimer::timeout, this, &AiControl::writeDiscovery);
+
+    m_promptTimer.setSingleShot(true);
+    connect(&m_promptTimer, &QTimer::timeout, this, [this] {
+        qCInfo(lcMcp).noquote() << "AI control: no answer within" << m_askTimeoutMs / 1000 << "s, denied";
+        denyHead(QStringLiteral("The user did not allow the connection within %1 s (denied automatically). "
+                                "Restart the MCP client to ask again.").arg(m_askTimeoutMs / 1000));
+    });
+}
+
+AiControl::~AiControl()
+{
+    if (!m_shutdown) {
+        m_shutdown = true;
+        m_discoveryTimer.stop();
+        delete m_server;   // McpSocketServer::stop() via its destructor
+        m_server = nullptr;
+        if (!m_discoveryPath.isEmpty()) QFile::remove(m_discoveryPath);
+    }
+}
+
+qint64 AiControl::pid() const
+{
+    return QCoreApplication::applicationPid();
+}
+
+void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *tools, EditCommands *edit)
+{
+    Q_UNUSED(engine)
+    m_root = rootObject;
+    m_window = qobject_cast<QWindow *>(rootObject);
+    m_tools = tools;
+    m_edit = edit;
+    m_attached = true;
+
+    if (m_tools) {
+        m_tools->registerReadTool(Mcp::getStatusToolSpec(), [this](const QJsonObject &args) {
+            if (!args.isEmpty())
+                return EditCommands::error(QStringLiteral("invalid_argument"),
+                                           QStringLiteral("get_status takes no arguments"));
+            return getStatus();
+        });
+    }
+    if (m_window) {
+        connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
+        connect(m_window, &QWindow::windowTitleChanged, this, &AiControl::onWindowChanged);
+        if (m_window->isActive()) m_lastActiveMs = QDateTime::currentMSecsSinceEpoch();
+    }
+    if (m_root) {
+        const int idx = m_root->metaObject()->indexOfProperty("isProjectOpen");
+        if (idx >= 0) {
+            const QMetaProperty p = m_root->metaObject()->property(idx);
+            const int slot = metaObject()->indexOfSlot("onWindowChanged()");
+            if (p.hasNotifySignal() && slot >= 0)
+                connect(m_root, p.notifySignal(), this, metaObject()->method(slot));
+        }
+    }
+    if (m_enabled) startServer();
+}
+
+void AiControl::shutdown()
+{
+    if (m_shutdown) return;
+    m_shutdown = true;
+    stopServer();
+    m_attached = false;
+}
+
+// ---------------------------------------------------------------- switches
+
+void AiControl::setServerEnabled(bool on)
+{
+    if (on == m_enabled) return;
+    m_enabled = on;
+    emit serverEnabledChanged();
+    if (!m_attached) return;
+    if (on) startServer();
+    else stopServer();
+}
+
+void AiControl::setReadOnly(bool on)
+{
+    if (on == m_readOnly) return;
+    m_readOnly = on;
+    emit readOnlyChanged();
+    if (m_server) m_server->notifyToolsChanged();
+    scheduleDiscoveryWrite();
+}
+
+bool AiControl::enableForNewWindows() const
+{
+    return QSettings().value(QLatin1String(kEnableKey), true).toBool();
+}
+
+void AiControl::setEnableForNewWindows(bool on)
+{
+    QSettings().setValue(QLatin1String(kEnableKey), on);
+    emit defaultsChanged();
+}
+
+bool AiControl::readOnlyForNewWindows() const
+{
+    return QSettings().value(QLatin1String(kReadOnlyKey), false).toBool();
+}
+
+void AiControl::setReadOnlyForNewWindows(bool on)
+{
+    QSettings().setValue(QLatin1String(kReadOnlyKey), on);
+    emit defaultsChanged();
+}
+
+QString AiControl::statusText() const
+{
+    if (m_state == QLatin1String("off")) return QStringLiteral("AI control is off for this window");
+    if (m_state == QLatin1String("error")) return QStringLiteral("AI control error: %1").arg(m_lastError);
+    const QStringList c = clients();
+    if (c.isEmpty()) return QStringLiteral("Listening at %1").arg(m_socketPath);
+    return QStringLiteral("%1 AI client(s): %2").arg(c.size()).arg(c.join(QStringLiteral(", ")));
+}
+
+QStringList AiControl::clients() const
+{
+    return m_server ? m_server->clientNames() : QStringList();
+}
+
+void AiControl::disconnectClients()
+{
+    if (m_server) m_server->disconnectAll();
+}
+
+void AiControl::setState(const QString &state, const QString &error)
+{
+    if (state == m_state && error == m_lastError) return;
+    m_state = state;
+    m_lastError = error;
+    emit stateChanged();
+}
+
+void AiControl::updateConnectedState()
+{
+    if (!m_server || !m_server->isListening()) return;
+    setState(clients().isEmpty() ? QStringLiteral("listening") : QStringLiteral("connected"));
+    emit stateChanged();   // statusText lists the clients
+}
+
+// ---------------------------------------------------------------- server
+
+void AiControl::startServer()
+{
+    if (m_server || m_shutdown) return;
+    m_runtimeDir = Mcp::runtimeDir();
+    QString err;
+    if (!Mcp::ensureRuntimeDir(m_runtimeDir, &err)) {
+        qCWarning(lcMcp).noquote() << "AI control: no MCP server:" << err;
+        setState(QStringLiteral("error"), err);
+        return;
+    }
+    const qint64 ownPid = pid();
+    const QStringList removed = Mcp::cleanupStale(m_runtimeDir, ownPid);
+    if (!removed.isEmpty())
+        qCInfo(lcMcp).noquote() << "AI control: removed stale files:" << removed.join(QStringLiteral(", "));
+
+    const QString sockPath = Mcp::socketPathFor(m_runtimeDir, ownPid);
+    m_server = new McpSocketServer(this, this);
+    if (!m_server->start(sockPath, &err)) {
+        qCWarning(lcMcp).noquote() << "AI control: no MCP server:" << err;
+        delete m_server;
+        m_server = nullptr;
+        setState(QStringLiteral("error"), err);
+        return;
+    }
+    connect(m_server, &McpSocketServer::clientsChanged, this, [this] {
+        emit clientsChanged();
+        updateConnectedState();
+    });
+    connect(m_server, &McpSocketServer::sessionInitialized, this, &AiControl::onSessionInitialized);
+    connect(m_server, &McpSocketServer::toolCalled, this,
+            [this](const QString &client, const QString &tool, bool ok, const QString &code, qint64 ms) {
+        qCInfo(lcMcp).noquote() << "tool" << tool << "by" << client << (ok ? "ok" : "failed:") << code << ms << "ms";
+        emit toolCalled(client, tool, ok, code, ms);
+    });
+    m_socketPath = sockPath;
+    m_discoveryPath = Mcp::discoveryPathFor(m_runtimeDir, ownPid);
+    writeDiscovery();
+    qCInfo(lcMcp).noquote() << "AI control: MCP server listening on" << m_socketPath;
+    setState(QStringLiteral("listening"));
+}
+
+void AiControl::stopServer()
+{
+    m_discoveryTimer.stop();
+    m_promptTimer.stop();
+    const bool hadPrompts = !m_prompts.isEmpty();
+    m_prompts.clear();
+    if (hadPrompts) emit approvalChanged();
+    if (m_server) {
+        McpSocketServer *s = m_server;
+        m_server = nullptr;
+        s->disconnect(this);
+        s->stop();
+        delete s;
+        qCInfo(lcMcp) << "AI control: MCP server stopped";
+    }
+    if (!m_discoveryPath.isEmpty()) QFile::remove(m_discoveryPath);
+    m_socketPath.clear();
+    m_discoveryPath.clear();
+    emit clientsChanged();
+    setState(QStringLiteral("off"));
+}
+
+// ---------------------------------------------------------------- approval
+//
+// Initialize is answered at once (Claude Code and other clients give the
+// server only ~30-60 s to start, far less than a user away in another app
+// needs); until the user answers, the session gets get_status only and
+// isError "approval_pending" for everything else, then list_changed.
+
+void AiControl::setAskBeforeConnect(bool on)
+{
+    QSettings().setValue(QLatin1String(kAskKey), on);
+    if (on == m_ask) return;
+    m_ask = on;
+    emit askBeforeConnectChanged();
+}
+
+void AiControl::setAskTimeoutMs(int ms)
+{
+    ms = qMax(1000, ms);
+    if (ms == m_askTimeoutMs) return;
+    m_askTimeoutMs = ms;
+    emit approvalChanged();
+}
+
+QString AiControl::pendingClientName() const
+{
+    return m_prompts.isEmpty() ? QString() : m_prompts.first().clientName;
+}
+
+QStringList AiControl::approvedClients() const
+{
+    QStringList l = m_approvedNames.values();
+    l.sort();
+    return l;
+}
+
+void AiControl::onSessionInitialized(McpSession *session)
+{
+    const QString name = session->clientName();
+    if (!m_ask || m_approvedNames.contains(name)) {
+        qCInfo(lcMcp).noquote() << "AI client connected:" << name;
+        emit clientConnected(name);
+        return;
+    }
+    session->setApprovalPending();
+    qCInfo(lcMcp).noquote() << "AI client" << name << "waits for the user's approval";
+    connect(session, &QObject::destroyed, this, [this] { pruneAndArmPrompt(); }, Qt::QueuedConnection);
+    m_prompts.append(Prompt{session, name});
+    pruneAndArmPrompt();
+    emit approvalChanged();
+}
+
+// Drops prompts whose session is gone; (re)starts the timeout for the head.
+void AiControl::pruneAndArmPrompt()
+{
+    const int before = int(m_prompts.size());
+    const QPointer<McpSession> oldHead = m_prompts.isEmpty() ? nullptr : m_prompts.first().session;
+    for (int i = int(m_prompts.size()) - 1; i >= 0; --i)
+        if (!m_prompts.at(i).session) m_prompts.removeAt(i);
+    if (m_prompts.isEmpty()) {
+        m_promptTimer.stop();
+    } else if (!m_promptTimer.isActive() || m_prompts.first().session != oldHead) {
+        m_promptTimer.start(m_askTimeoutMs);
+    }
+    if (int(m_prompts.size()) != before) emit approvalChanged();
+}
+
+void AiControl::allowPending()
+{
+    pruneAndArmPrompt();
+    if (m_prompts.isEmpty()) return;
+    const QString name = m_prompts.first().clientName;
+    m_approvedNames.insert(name);
+    // Every queued session of the same client is allowed with it.
+    for (int i = int(m_prompts.size()) - 1; i >= 0; --i) {
+        if (m_prompts.at(i).clientName != name) continue;
+        if (McpSession *s = m_prompts.at(i).session) s->approve();
+        m_prompts.removeAt(i);
+    }
+    m_promptTimer.stop();
+    qCInfo(lcMcp).noquote() << "AI client connected:" << name << "(allowed by the user)";
+    emit clientConnected(name);
+    emit clientsChanged();
+    updateConnectedState();
+    pruneAndArmPrompt();
+    emit approvalChanged();
+}
+
+void AiControl::denyPending()
+{
+    denyHead(QStringLiteral("The user denied this AI client's connection to this GPU Cine Studio window. "
+                            "Restart the MCP client to ask again."));
+}
+
+void AiControl::denyHead(const QString &message)
+{
+    pruneAndArmPrompt();
+    if (m_prompts.isEmpty()) return;
+    const Prompt p = m_prompts.takeFirst();
+    m_promptTimer.stop();
+    qCInfo(lcMcp).noquote() << "AI client" << p.clientName << "denied";
+    if (p.session) p.session->deny(message);
+    pruneAndArmPrompt();
+    emit approvalChanged();
+}
+
+QJsonObject AiControl::pendingStatus() const
+{
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("appReachable"), true},
+        {QStringLiteral("approval"), QStringLiteral("pending")},
+        {QStringLiteral("message"), QStringLiteral("Waiting for the user to allow this AI client in the GPU Cine Studio "
+                                                   "window. Other tools return approval_pending until then.")},
+        {QStringLiteral("app"), QJsonObject{{QStringLiteral("name"), QStringLiteral("GPU Cine Studio")},
+                                            {QStringLiteral("version"), serverVersion()},
+                                            {QStringLiteral("pid"), double(pid())}}},
+    };
+}
+
+// ---------------------------------------------------------------- discovery
+
+void AiControl::onWindowChanged()
+{
+    if (m_window && m_window->isActive()) m_lastActiveMs = QDateTime::currentMSecsSinceEpoch();
+    scheduleDiscoveryWrite();
+}
+
+void AiControl::scheduleDiscoveryWrite()
+{
+    if (m_server) m_discoveryTimer.start();
+}
+
+bool AiControl::projectOpen() const
+{
+    return m_root && m_root->property("isProjectOpen").toBool();
+}
+
+QString AiControl::projectName() const
+{
+    if (!projectOpen()) return QString();
+    return ProjectSettings::value(QStringLiteral("project/name")).toString();
+}
+
+QString AiControl::projectPath() const
+{
+    if (!projectOpen()) return QString();
+    const QString loc = ProjectSettings::value(QStringLiteral("project/location")).toString();
+    const QString file = ProjectSettings::value(QStringLiteral("project/fileName")).toString();
+    if (loc.isEmpty() || file.isEmpty()) return QString();
+    return loc + QLatin1Char('/') + file;
+}
+
+void AiControl::writeDiscovery()
+{
+    if (!m_server || m_discoveryPath.isEmpty()) return;
+    Mcp::InstanceInfo i;
+    i.pid = pid();
+    i.startTime = m_startTime;
+    i.instanceId = m_instanceId;
+    i.appVersion = serverVersion();
+    i.socket = m_socketPath;
+    i.lastActiveMs = m_lastActiveMs;
+    i.projectName = projectName();
+    i.projectPath = projectPath();
+    i.windowTitle = m_window ? m_window->title() : QString();
+    i.readOnly = m_readOnly;
+    QString err;
+    if (!Mcp::writeFileAtomic(m_discoveryPath, QJsonDocument(Mcp::discoveryJson(i)).toJson(QJsonDocument::Compact), &err))
+        qCWarning(lcMcp).noquote() << "AI control: discovery file:" << err;
+}
+
+// ---------------------------------------------------------------- ToolBackend
+
+QJsonArray AiControl::toolList(bool readOnlyMode) const
+{
+    return m_tools ? m_tools->list(readOnlyMode) : QJsonArray{Mcp::getStatusToolSpec()};
+}
+
+bool AiControl::hasTool(const QString &name) const
+{
+    return m_tools && m_tools->has(name);
+}
+
+bool AiControl::isReadOnlyTool(const QString &name) const
+{
+    return m_tools && m_tools->isReadOnly(name);
+}
+
+void AiControl::callTool(quint64 callId, const QString &name, const QJsonObject &args, const CallContext &ctx,
+                         std::function<void(const QJsonObject &, const QJsonArray &)> done)
+{
+    Q_UNUSED(callId)
+    if (!m_tools) {
+        done(EditCommands::error(QStringLiteral("no_project"), QStringLiteral("Tools are not available.")), {});
+        return;
+    }
+    if (ctx.approvalPending) {
+        // McpSession only lets get_status through while approval is pending.
+        done(name == QLatin1String("get_status") ? pendingStatus()
+                                                 : EditCommands::error(QStringLiteral("approval_pending"),
+                                                                       QStringLiteral("Not allowed yet.")),
+             {});
+        return;
+    }
+    EditContext ec;
+    ec.source = ctx.source;
+    ec.clientName = ctx.clientName;
+    // Slice 1: every tool is synchronous (EditCommands run on the GUI
+    // thread); the async/Exclusive queue is ToolRegistry v2 (slice 2).
+    done(m_tools->call(name, args, ec), {});
+}
+
+QJsonObject AiControl::instanceInfo() const
+{
+    return QJsonObject{
+        {QStringLiteral("pid"), double(pid())},
+        {QStringLiteral("instanceId"), m_instanceId},
+        {QStringLiteral("projectName"), projectName()},
+        {QStringLiteral("projectPath"), projectPath()},
+        {QStringLiteral("windowTitle"), m_window ? m_window->title() : QString()},
+    };
+}
+
+QString AiControl::instructions() const
+{
+    return QStringLiteral(
+        "GPU Cine Studio video editor. You control ONE window (pid and project are in every result's "
+        "`instance`); get_status lists other windows - a client started with `gpu-cine-studio --mcp "
+        "--pid N` controls window N. Times are seconds (*_s) from timeline start; ids are the model's "
+        "(clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
+        "expectedRevision to make an edit fail with `conflict` when the timeline changed since you "
+        "read it. AI edits appear in the user's undo history as \"AI: <label>\" and can be undone "
+        "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "
+        "details.retryAfterMs. Error `approval_pending`: the user has not allowed this client in the app "
+        "window yet - tell the user, then retry after notifications/tools/list_changed. Read before you edit.");
+}
+
+QString AiControl::serverVersion() const
+{
+    return QStringLiteral(APP_VERSION);
+}
+
+QJsonObject AiControl::getStatus() const
+{
+    gchar *gstVer = gst_version_string();
+    const QString gst = QString::fromUtf8(gstVer);
+    g_free(gstVer);
+
+    const bool open = projectOpen();
+    QJsonObject project{{QStringLiteral("open"), open}};
+    if (open) {
+        project.insert(QStringLiteral("name"), projectName());
+        project.insert(QStringLiteral("path"), projectPath());
+    }
+
+    QJsonObject playback{{QStringLiteral("playing"), false}, {QStringLiteral("position_s"), 0.0}};
+    if (m_root) {
+        const QVariant v = m_root->property("timelineEngineRef");
+        QObject *eng = v.userType() == qMetaTypeId<QJSValue>() ? v.value<QJSValue>().toQObject() : v.value<QObject *>();
+        if (eng) {
+            playback.insert(QStringLiteral("playing"), eng->property("playing").toBool());
+            playback.insert(QStringLiteral("position_s"), eng->property("position").toLongLong() / 1000.0);
+        }
+    }
+
+    QJsonValue busy = QJsonValue::Null;
+    if (m_edit) {
+        const QString reason = m_edit->busyReason();
+        if (!reason.isEmpty()) busy = reason;
+    }
+
+    QJsonArray others;
+    for (const Mcp::InstanceInfo &i : Mcp::liveInstances(m_runtimeDir.isEmpty() ? Mcp::runtimeDir() : m_runtimeDir, pid())) {
+        others.append(QJsonObject{
+            {QStringLiteral("pid"), double(i.pid)},
+            {QStringLiteral("projectName"), i.projectName},
+            {QStringLiteral("lastActive"),
+             QDateTime::fromMSecsSinceEpoch(i.lastActiveMs).toString(Qt::ISODateWithMs)},
+        });
+    }
+
+    QJsonObject r{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("appReachable"), true},
+        {QStringLiteral("app"), QJsonObject{{QStringLiteral("name"), QStringLiteral("GPU Cine Studio")},
+                                            {QStringLiteral("version"), serverVersion()},
+                                            {QStringLiteral("pid"), double(pid())},
+                                            {QStringLiteral("gstreamer"), gst},
+                                            {QStringLiteral("qt"), QString::fromLatin1(qVersion())}}},
+        {QStringLiteral("approval"), m_ask ? QStringLiteral("allowed") : QStringLiteral("not_required")},
+        {QStringLiteral("aiControl"), QJsonObject{{QStringLiteral("readOnly"), m_readOnly},
+                                                  {QStringLiteral("clients"), QJsonArray::fromStringList(clients())}}},
+        {QStringLiteral("project"), project},
+        {QStringLiteral("workspace"), m_root ? m_root->property("currentWorkspace").toString() : QString()},
+        {QStringLiteral("busy"), QJsonObject{{QStringLiteral("reason"), busy}}},
+        {QStringLiteral("playback"), playback},
+        {QStringLiteral("revision"), double(m_edit ? m_edit->revision() : 0)},
+        {QStringLiteral("otherInstances"), others},
+    };
+    if (!others.isEmpty())
+        r.insert(QStringLiteral("hint"),
+                 QStringLiteral("This client controls pid %1 only. Start the client with `gpu-cine-studio --mcp --pid N` "
+                                "to work on another window.").arg(pid()));
+    return r;
+}

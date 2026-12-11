@@ -97,6 +97,7 @@ set(SOURCES
     src/core/edit/UndoStack.cpp
     src/core/edit/EditCommands.cpp
     src/core/ai/ToolRegistry.cpp
+    src/core/ai/AiControl.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -137,6 +138,7 @@ set(HEADERS
     src/core/edit/UndoStack.h
     src/core/edit/EditCommands.h
     src/core/ai/ToolRegistry.h
+    src/core/ai/AiControl.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
@@ -145,6 +147,23 @@ set(HEADERS
     src/core/gl/gstglchroma.h
     src/ui/VideoOutput.h
 )
+
+# MCP protocol/transport/relay (MCP phase 2): Qt Core + Network only, no
+# GUI/GStreamer - shared by the app, the `--mcp` stdio relay mode and the
+# unit tests (tests/unit, GCS_BUILD_TESTS).
+add_library(gcs_mcp_common STATIC
+    src/core/ai/McpCommon.cpp
+    src/core/ai/McpCommon.h
+    src/core/ai/McpSession.cpp
+    src/core/ai/McpSession.h
+    src/core/ai/McpSocketServer.cpp
+    src/core/ai/McpSocketServer.h
+    src/core/ai/McpRelay.cpp
+    src/core/ai/McpRelay.h
+    src/core/ai/ToolCall.h
+)
+target_include_directories(gcs_mcp_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(gcs_mcp_common PUBLIC Qt6::Core Qt6::Network)
 
 # Qt resources
 set(RESOURCES
@@ -171,6 +190,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 
 # Link libraries
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    gcs_mcp_common
     Qt6::Core
     Qt6::Widgets
     Qt6::Qml
@@ -186,6 +206,14 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 target_link_directories(${PROJECT_NAME} PRIVATE
     ${GST_LIBRARY_DIRS}
 )
+
+# Unit tests (Qt Test, ctest). Off by default: no Qt6::Test dependency for
+# normal builds.
+option(GCS_BUILD_TESTS "Build the unit tests in tests/unit" OFF)
+if(GCS_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests/unit)
+endif()
 
 # Install target
 install(TARGETS ${PROJECT_NAME}

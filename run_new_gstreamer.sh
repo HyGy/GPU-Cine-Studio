@@ -39,5 +39,5 @@ export GST_PLUGIN_SYSTEM_PATH_1_0="$GST_LIBDIR/gstreamer-1.0"
 export GST_PLUGIN_PATH=
 export LD_LIBRARY_PATH="$GST_LIBDIR"
 
-echo "=== Running against GStreamer: $("$GST_PREFIX/bin/gst-inspect-1.0" --version | head -1) ==="
+echo "=== Running against GStreamer: $("$GST_PREFIX/bin/gst-inspect-1.0" --version | head -1) ===" >&2
 exec "$APP" "$@"

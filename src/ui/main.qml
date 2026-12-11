@@ -383,6 +383,11 @@ ApplicationWindow {
         close.accepted = false
         root.visible = false
 
+        // AI clients first: no tool call may reach the timeline while it is
+        // torn down, and the shutdown ends in a raw _exit (forceQuit) that
+        // would leave this window's MCP socket + discovery file behind.
+        AiControl.shutdown()
+
         // Before tearing anything else down - see checkCleanupAndQuit()'s
         // generatingProxyCount wait, and this function's own comment on
         // why forceQuit() can't be trusted to clean this up itself.
@@ -2878,6 +2883,104 @@ ApplicationWindow {
                     asynchronous: true
                     onStatusChanged: checkCleanupAndQuit()
                 }
+            }
+        }
+    }
+    // Connection approval (AiControl.askBeforeConnect): "AI client <name>
+    // wants to connect to this window - Allow / Deny". An in-window panel,
+    // not a Popup/Dialog: it never raises or activates the window and never
+    // takes keyboard focus (the user may be working in another app). Queued
+    // requests are shown one at a time; no answer -> auto-deny after
+    // AiControl.askTimeoutMs.
+    Rectangle {
+        id: aiApprovalPrompt
+        objectName: "aiApprovalPrompt"
+        visible: AiControl.approvalPending
+        z: 10001
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 44
+        anchors.rightMargin: 16
+        width: Math.max(aiApprovalColumn.implicitWidth, 260) + 24
+        height: aiApprovalColumn.implicitHeight + 20
+        radius: 4
+        color: "#2d3a46"
+        border.color: "#d0a040"
+        border.width: 1
+
+        Column {
+            id: aiApprovalColumn
+            anchors.centerIn: parent
+            spacing: 8
+            Text {
+                text: "AI client \"" + AiControl.pendingClientName + "\" wants to connect to this window"
+                color: "#e6eef5"
+                font.pixelSize: 12
+                font.bold: true
+            }
+            Text {
+                text: "It could read and edit this project."
+                      + (AiControl.pendingCount > 1 ? "  (" + (AiControl.pendingCount - 1) + " more waiting)" : "")
+                color: "#c0ccd8"
+                font.pixelSize: 11
+            }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+                Button {
+                    text: "Deny"
+                    focusPolicy: Qt.NoFocus
+                    onClicked: AiControl.denyPending()
+                }
+                Button {
+                    text: "Allow"
+                    focusPolicy: Qt.NoFocus
+                    onClicked: AiControl.allowPending()
+                }
+            }
+        }
+    }
+
+    // "AI client connected: <name>" - shown on the first connection of each
+    // MCP client session to this window (AiControl, src/core/ai/). A plain
+    // item, not a Popup: never modal, never takes focus or input.
+    Rectangle {
+        id: aiConnectedNotice
+        objectName: "aiConnectedNotice"
+        property string clientName: ""
+        visible: opacity > 0
+        opacity: 0
+        z: 10000
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: aiApprovalPrompt.visible ? 44 + aiApprovalPrompt.height + 8 : 44
+        anchors.rightMargin: 16
+        width: aiNoticeText.implicitWidth + 24
+        height: aiNoticeText.implicitHeight + 14
+        radius: 4
+        color: "#2d3a46"
+        border.color: "#4f7aa0"
+        border.width: 1
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+
+        Text {
+            id: aiNoticeText
+            anchors.centerIn: parent
+            text: "AI client connected: " + aiConnectedNotice.clientName
+            color: "#e6eef5"
+            font.pixelSize: 12
+        }
+        Timer {
+            id: aiNoticeTimer
+            interval: 5000
+            onTriggered: aiConnectedNotice.opacity = 0
+        }
+        Connections {
+            target: AiControl
+            function onClientConnected(clientName) {
+                aiConnectedNotice.clientName = clientName
+                aiConnectedNotice.opacity = 1
+                aiNoticeTimer.restart()
             }
         }
     }
