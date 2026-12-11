@@ -94,6 +94,21 @@ class GcsApi:
     def screenshot(self, path):
         return self.call("screenshot", path=path)
 
+    def tool(self, name, arguments=None, source=None, client=None):
+        """Calls one edit tool (ToolRegistry -> EditCommands) and returns its
+        JSON result: {"ok": true, "applied", "revision", "undoLabel"?, ...}
+        or {"ok": false, "error": {"code", "message", ...}}. source="ai"
+        makes the undo step "AI: <label>" as an MCP call would."""
+        kwargs = {"name": name, "arguments": arguments or {}}
+        if source:
+            kwargs["source"] = source
+        if client:
+            kwargs["client"] = client
+        return self.call("tool", **kwargs)
+
+    def tools(self):
+        return self.call("tools")
+
     def quit(self):
         return self.call("quit")
 

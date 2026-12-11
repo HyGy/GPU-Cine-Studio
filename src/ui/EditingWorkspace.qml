@@ -48,6 +48,9 @@ Item {
 
     Component.onCompleted: {
         forceActiveFocus()
+        // Typed edit front-end (src/core/edit/EditCommands.h) acts on
+        // this timeline.
+        Edit.attachTimeline(timelinePanel, editingWorkspace)
     }
 
     // Timeline alapállapotba állítása (betöltés előtt hívandó)

@@ -1,4 +1,5 @@
 #include "TestApiServer.h"
+#include "ai/ToolRegistry.h"
 
 #include <QQmlApplicationEngine>
 #include <QQmlExpression>
@@ -254,6 +255,28 @@ QJsonObject TestApiServer::dispatch(const QJsonObject &req)
             res["ok"] = true;
             res["result"] = r;
         }
+        return res;
+    }
+
+    // {"cmd":"tool","name":"delete_clips","arguments":{...}[,"source":"ai","client":"x"]}
+    // -> the tool's JSON result (its own ok/error). source defaults to
+    // "user" (the test drives the app as the user would); "ai" makes the
+    // undo step "AI: <label>" exactly like an MCP call.
+    if (cmd == "tool" || cmd == "tools") {
+        if (!m_tools) {
+            res["ok"] = false;
+            res["error"] = "tool registry not available";
+            return res;
+        }
+        res["ok"] = true;
+        if (cmd == "tools") {
+            res["result"] = m_tools->list();
+            return res;
+        }
+        EditContext ctx;
+        ctx.source = req.value("source").toString() == "ai" ? "ai" : "user";
+        ctx.clientName = req.value("client").toString();
+        res["result"] = m_tools->call(req.value("name").toString(), req.value("arguments").toObject(), ctx);
         return res;
     }
 

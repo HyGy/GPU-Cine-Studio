@@ -27,6 +27,9 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include "core/TestApiServer.h"
+#include "core/edit/EditCommands.h"
+#include "core/edit/UndoStack.h"
+#include "core/ai/ToolRegistry.h"
 #include "core/HangWatchdog.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
@@ -456,6 +459,13 @@ int main(int argc, char *argv[]) {
     CodecCheck codecCheck;
     qmlRegisterSingletonInstance<CodecCheck>("VideoEditor", 1, 0, "Codecs", &codecCheck);
 
+    // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
+    // history per TimelinePanel, edits as QML singleton "Edit".
+    qmlRegisterType<UndoStack>("VideoEditor", 1, 0, "UndoHistory");
+    EditCommands editCommands;
+    qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
+    ToolRegistry toolRegistry(&editCommands);
+
     QQmlApplicationEngine engine;
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the
@@ -491,6 +501,7 @@ int main(int argc, char *argv[]) {
     QScopedPointer<TestApiServer> testApi;
     if (testApiRequested && !engine.rootObjects().isEmpty()) {
         testApi.reset(new TestApiServer(&engine, engine.rootObjects().first(), testApiPath));
+        testApi->setToolRegistry(&toolRegistry);
         testApi->listen();
     }
 

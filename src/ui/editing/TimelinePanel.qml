@@ -1525,6 +1525,50 @@ Rectangle {
         setActiveTrack(trackId)
     }
 
+    // Adds a track as ONE undo step ("Add track"): typeStr "Video" (new
+    // V<max+1> on top), "Audio" (new A<max+1> at the bottom) or "AV" (both).
+    // name may be "". Returns the new trackIds ([] for an unknown type,
+    // nothing changed). The toolbar's "+ Track" dialog and
+    // EditCommands.addTrack() both land here.
+    function addTrack(typeStr, name) {
+        if (typeStr !== "Video" && typeStr !== "Audio" && typeStr !== "AV") return []
+        var newName = name || ""
+        var created = []
+        beginUndoableEdit()
+
+        if (typeStr === "Video" || typeStr === "AV") {
+            // Find max video number
+            var mv = 0
+            for (var i = 0; i < tracksModel.count; i++) {
+                if (tracksModel.get(i).type === "video") {
+                    var vn = parseInt(tracksModel.get(i).trackId.substring(1))
+                    if (!isNaN(vn) && vn > mv) mv = vn
+                }
+            }
+            var videoId = "V" + (mv + 1)
+            tracksModel.insert(0, {trackId: videoId, type: "video", name: newName, disabled: false, hidden: false, muted: false, volume: 1.0, solo: false, pan: 0.0, locked: false})
+            created.push(videoId)
+        }
+
+        if (typeStr === "Audio" || typeStr === "AV") {
+            // Find max audio number
+            var ma = 0
+            for (var j = 0; j < tracksModel.count; j++) {
+                if (tracksModel.get(j).type === "audio") {
+                    var an = parseInt(tracksModel.get(j).trackId.substring(1))
+                    if (!isNaN(an) && an > ma) ma = an
+                }
+            }
+            var audioId = "A" + (ma + 1)
+            tracksModel.append({trackId: audioId, type: "audio", name: newName, disabled: false, hidden: false, muted: false, volume: 1.0, solo: false, pan: 0.0, locked: false})
+            created.push(audioId)
+        }
+
+        Backend.logOperation("track_add", { type: typeStr, name: newName })
+        commitUndoableEdit("Add track")
+        return created
+    }
+
     // Deletes the given tracks and all their clips as ONE undo step and
     // ONE engine rebuild. Survivors whose link partner was removed get
     // their link fields cleared (defensive - the closure should already
@@ -1673,17 +1717,21 @@ Rectangle {
     // dominant risk here - a snapshot has no inverse to get wrong. Cost
     // is one O(n) JSON.stringify per COMMITTED edit, which is noise next
     // to the setClips()/GES rebuild those same edits already pay for.
+    //
+    // The stacks themselves live in C++ (src/core/edit/UndoStack.h): one
+    // UndoHistory per panel, entries {state, label, ts, source, clientName}.
+    // begin/commit/abort/undo/redo below keep their JS signatures and
+    // semantics; serializing and restoring stay here.
+    UndoHistory {
+        id: undoHistoryObj
+        limit: timelineContainer.undoStackLimit
+    }
+    property alias undoHistory: undoHistoryObj
     readonly property int undoStackLimit: 50
-    property var undoStack: []          // [{state, label, ts}] - oldest first
-    property var redoStack: []
-    // Array.push() does not notify bindings - main.qml's toolbar buttons
-    // depend on these ints instead, assigned explicitly after every
-    // stack mutation.
-    property int undoCount: 0
-    property int redoCount: 0
-
-    property string undoPendingBefore: ""   // BEFORE-state of the open scope
-    property int undoDepth: 0               // nesting (e.g. delete -> removeTransition)
+    readonly property int undoCount: undoHistory.undoCount
+    readonly property int redoCount: undoHistory.redoCount
+    readonly property string undoPendingBefore: undoHistory.pendingBefore   // BEFORE-state of the open scope
+    readonly property int undoDepth: undoHistory.depth                     // nesting (e.g. delete -> removeTransition)
     property bool undoRestoreInProgress: false
 
     // A restore clear()s clipsModel, which destroys the delegate whose
@@ -1768,6 +1816,89 @@ Rectangle {
         clipsModel.setProperty(row, "effects", JSON.stringify(effectsArray || []))
         effectsRevision++
         if (pushToEngine !== false && updateTimelineEngine) updateTimelineEngine()
+    }
+
+    // ---- Effect edits as single undo steps (EditCommands entry points) ----
+    // Same begin + setClipEffects + commit sequence the Effect Stack
+    // inspector's writeEffects() runs, callable without a selected clip.
+    //
+    // Entries coming from C++ (QVariantMap) arrive with their keys sorted;
+    // rebuild them in makeEffectEntry()'s order (id, type, name, enabled,
+    // params, then anything else as given) so the stored JSON reads the
+    // same as one written by the inspector. A missing id is generated,
+    // a missing enabled means true.
+    function canonicalEffectEntry(e) {
+        var out = {}
+        out.id = (e.id !== undefined && e.id !== "") ? e.id
+               : "fx_" + Date.now() + "_" + Math.floor(Math.random() * 10000)
+        out.type = e.type
+        if (e.name !== undefined) out.name = e.name
+        out.enabled = (e.enabled === undefined) ? true : (e.enabled === true)
+        out.params = e.params || {}
+        for (var k in e) {
+            if (!(k in out)) out[k] = e[k]
+        }
+        return out
+    }
+
+    // Replaces the clip's whole effect stack. false = no such clip.
+    function writeClipEffects(clipId, effectsArray, label) {
+        if (findClipRowById(clipId) < 0) return false
+        var list = []
+        for (var i = 0; i < (effectsArray || []).length; i++) list.push(canonicalEffectEntry(effectsArray[i]))
+        beginUndoableEdit()
+        setClipEffects(clipId, list, true)
+        commitUndoableEdit(label || "Edit effects")
+        return true
+    }
+
+    function effectIndexById(effects, effectId) {
+        for (var i = 0; i < effects.length; i++) {
+            if (effects[i].id === effectId) return i
+        }
+        return -1
+    }
+
+    // "Toggle effect" (the inspector's label). Returns false when the clip
+    // or effect does not exist; true also when it already had that state
+    // (then nothing is written and no undo step is made).
+    function setClipEffectEnabled(clipId, effectId, enabled) {
+        var effects = clipEffects(clipId)
+        var i = effectIndexById(effects, effectId)
+        if (i < 0) return false
+        if ((effects[i].enabled !== false) === (enabled === true)) return true
+        effects[i].enabled = (enabled === true)
+        beginUndoableEdit()
+        setClipEffects(clipId, effects, true)
+        commitUndoableEdit("Toggle effect")
+        return true
+    }
+
+    // Merges params into one effect's params (other params untouched).
+    // label defaults to "Adjust <effect name or type>".
+    function setClipEffectParams(clipId, effectId, params, label) {
+        var effects = clipEffects(clipId)
+        var i = effectIndexById(effects, effectId)
+        if (i < 0) return false
+        if (!effects[i].params) effects[i].params = {}
+        for (var k in params) effects[i].params[k] = params[k]
+        beginUndoableEdit()
+        setClipEffects(clipId, effects, true)
+        commitUndoableEdit(label || ("Adjust " + (effects[i].name || effects[i].type)))
+        return true
+    }
+
+    // "Remove <effect name or type>" (the inspector uses its display name).
+    function removeClipEffect(clipId, effectId) {
+        var effects = clipEffects(clipId)
+        var i = effectIndexById(effects, effectId)
+        if (i < 0) return false
+        var name = effects[i].name || effects[i].type
+        effects.splice(i, 1)
+        beginUndoableEdit()
+        setClipEffects(clipId, effects, true)
+        commitUndoableEdit("Remove " + name)
+        return true
     }
 
     // ---- Clip transform rescale on a project-size change ----------------
@@ -2320,9 +2451,7 @@ Rectangle {
     }
 
     function beginUndoableEdit() {
-        if (undoDepth === 0) undoPendingBefore = serializeTimelineState()
-        undoDepth++
-        return undoDepth === 1
+        return undoHistory.begin(undoHistory.depth === 0 ? serializeTimelineState() : "")
     }
 
     // Entry point for MOUSE GESTURES only (clip drag, trim handles). A
@@ -2332,59 +2461,39 @@ Rectangle {
     // stealing the grab). Self-heal rather than silently swallowing every
     // later edit for the rest of the session.
     function beginUndoableGesture() {
-        if (undoDepth !== 0) {
-            console.warn("undo: stale edit scope (depth", undoDepth, ") - resetting")
-            undoDepth = 0
-            undoPendingBefore = ""
+        if (undoHistory.depth !== 0) {
+            console.warn("undo: stale edit scope (depth", undoHistory.depth, ") - resetting")
+            undoHistory.resetScope()
         }
         return beginUndoableEdit()
     }
 
+    // Inner scopes (delete -> removeTransition) only decrement the depth;
+    // the outermost one pushes the entry and clears redo (UndoStack.cpp).
     function commitUndoableEdit(label) {
-        if (undoDepth <= 0) { console.warn("undo: commit without begin:", label); return }
-        undoDepth--
-        if (undoDepth > 0) return              // inner scope (delete -> removeTransition)
-        if (undoPendingBefore === "") return
-        undoStack.push({ state: undoPendingBefore, label: label || "Edit", ts: Date.now() })
-        if (undoStack.length > undoStackLimit) undoStack.shift()
-        undoPendingBefore = ""
-        // Any new edit invalidates redo - centralized here so none of the
-        // instrumented call sites has to remember it.
-        redoStack = []
-        undoCount = undoStack.length
-        redoCount = 0
+        undoHistory.commit(label || "")
     }
 
     function abortUndoableEdit() {
-        if (undoDepth <= 0) return
-        undoDepth--
-        if (undoDepth === 0) undoPendingBefore = ""
+        undoHistory.abort()
     }
 
     function undo() {
         if (!canUndo) return
-        var entry = undoStack[undoStack.length - 1]
+        var label = undoHistory.undoLabel
         var afterState = serializeTimelineState()
-        if (!restoreTimelineState(entry.state)) return   // leave the stack intact
-        undoStack.pop()
-        redoStack.push({ state: afterState, label: entry.label, ts: Date.now() })
-        if (redoStack.length > undoStackLimit) redoStack.shift()
-        undoCount = undoStack.length
-        redoCount = redoStack.length
-        Backend.logOperation("undo", { label: entry.label, undoLeft: undoCount, redoLeft: redoCount })
+        if (!restoreTimelineState(undoHistory.peekUndoState())) return   // leave the stack intact
+        undoHistory.completeUndo(afterState)
+        Backend.logOperation("undo", { label: label, undoLeft: undoCount, redoLeft: redoCount })
     }
 
     function redo() {
         if (!canRedo) return
-        var entry = redoStack[redoStack.length - 1]
+        var label = undoHistory.redoLabel
         var afterState = serializeTimelineState()
-        if (!restoreTimelineState(entry.state)) return
-        redoStack.pop()
-        undoStack.push({ state: afterState, label: entry.label, ts: Date.now() })
-        if (undoStack.length > undoStackLimit) undoStack.shift()
-        undoCount = undoStack.length
-        redoCount = redoStack.length
-        Backend.logOperation("redo", { label: entry.label, undoLeft: undoCount, redoLeft: redoCount })
+        if (!restoreTimelineState(undoHistory.peekRedoState())) return
+        undoHistory.completeRedo(afterState)
+        Backend.logOperation("redo", { label: label, undoLeft: undoCount, redoLeft: redoCount })
     }
 
     // Called from EditingWorkspace.resetTimeline() - covers both New
@@ -2392,12 +2501,7 @@ Rectangle {
     // Undoing across a project switch would restore the previous
     // project's clips into the new one.
     function clearUndoHistory() {
-        undoStack = []
-        redoStack = []
-        undoCount = 0
-        redoCount = 0
-        undoPendingBefore = ""
-        undoDepth = 0
+        undoHistory.clear()
     }
 
     // Save As only. Each clip row carries an ABSOLUTE waveformPath
@@ -2424,16 +2528,9 @@ Rectangle {
             }
         }
 
-        function rebaseStack(stack) {
-            for (var k = 0; k < stack.length; k++) {
-                stack[k].state = stack[k].state.split(oldCacheDir).join(newCacheDir)
-            }
-        }
-        rebaseStack(undoStack)
-        rebaseStack(redoStack)
-        if (undoPendingBefore !== "") {
-            undoPendingBefore = undoPendingBefore.split(oldCacheDir).join(newCacheDir)
-        }
+        undoHistory.rewriteSnapshots(function(state) {
+            return state.split(oldCacheDir).join(newCacheDir)
+        })
 
         console.log("rebaseWaveformPaths:", n, "clip(s) rebased to", newCacheDir)
     }
@@ -2479,9 +2576,8 @@ Rectangle {
         function rewrite(str) {
             return str.replace(re, function(m) { return tokenMap.get(m) })
         }
-        for (var k = 0; k < undoStack.length; k++) undoStack[k].state = rewrite(undoStack[k].state)
-        for (var r = 0; r < redoStack.length; r++) redoStack[r].state = rewrite(redoStack[r].state)
-        if (undoPendingBefore !== "") undoPendingBefore = rewrite(undoPendingBefore)
+        undoHistory.rewriteSnapshots(rewrite)
+        if (n > 0) undoHistory.bumpRevision()
         console.log("relinkSourcePaths:", n, "clip(s) relinked")
         return n
     }
@@ -2605,7 +2701,12 @@ Rectangle {
     // that once the ripple follows linked partners: the first delete would
     // already move audio on a track whose own gap the second delete then
     // measures from the shifted state.
-    function deleteClipsById(clipIds, pushToEngine) {
+    // opts (optional, EditCommands' delete_clips): {ripple, rippleAllTracks}
+    // override the toolbar's ripple modes for this one call; omitted
+    // fields fall back to rippleEditEnabled / rippleAllTracks.
+    function deleteClipsById(clipIds, pushToEngine, opts) {
+        var rippleOn = (opts && opts.ripple !== undefined) ? (opts.ripple === true) : rippleEditEnabled
+        var rippleAll = (opts && opts.rippleAllTracks !== undefined) ? (opts.rippleAllTracks === true) : rippleAllTracks
         var any = false
         for (var q = 0; q < clipIds.length; q++) {
             if (findClipRowById(clipIds[q]) >= 0) { any = true; break }
@@ -2678,7 +2779,7 @@ Rectangle {
         }
         selectOnly("")
 
-        if (rippleEditEnabled && rippleAllTracks && rippleTargets.length > 0) {
+        if (rippleOn && rippleAll && rippleTargets.length > 0) {
             var blocked = rippleCloseGapAllTracks(rippleTargets[0])
             if (blocked !== "") {
                 showTimelineNotice("All-tracks ripple blocked: " + blocked + " Nothing was changed.")
@@ -2688,7 +2789,7 @@ Rectangle {
                 // nested caller (trimToPlayhead) gets "blocked" and rolls
                 // back its own, larger edit (the split) itself.
                 if (undoDepth === 1) {
-                    var snap = undoPendingBefore
+                    var snap = undoHistory.pendingBefore
                     abortUndoableEdit()
                     restoreTimelineState(snap)
                     return false
@@ -2696,7 +2797,7 @@ Rectangle {
                 abortUndoableEdit()
                 return "blocked"
             }
-        } else if (rippleEditEnabled) {
+        } else if (rippleOn) {
             // Each target closes the ACTUAL gap on its own track - the
             // distance to the next clip there - rather than the deleted
             // clip's duration (those differ whenever something shifted
@@ -2926,6 +3027,66 @@ Rectangle {
     // linked pair whose partner is on a locked track.
     // Returns {targets: [{index, data}], primaryId} - primaryId is the clip
     // whose remaining fragment Q/W select afterwards.
+    // Read-only target resolution for EditCommands' split / trim-to-playhead
+    // (nothing changes, no dialog). t < 0 = the playhead. opts:
+    //   {viewState: true, skipLocked}  exactly resolveCutTargets(t, skipLocked)
+    //                                  (active track / Split All mode, as S/Q/W)
+    //   {allTracks: true}              every clip t is inside (= Split All)
+    //   {trackId}                      the clip t is inside on that track
+    //                                  + its partner (= Split One on trackId)
+    //   {clipIds: [...]}               those clips (each + partner) that t
+    //                                  is inside
+    // Returns {t, targets: [{index, data}], primaryId, lockedTrackId,
+    // blockedClipId}: lockedTrackId = the requested track is locked (no
+    // targets); blockedClipId = a target's transition zone contains t
+    // (splitClipTargets() would refuse and show its dialog).
+    function cutTargetsFor(t, opts) {
+        if (t === undefined || t === null || t < 0)
+            t = timelineEngine ? timelineEngine.position / 1000.0 : 0
+        opts = opts || {}
+        var res = { targets: [], primaryId: "" }
+        var lockedTrackId = ""
+        if (opts.viewState) {
+            if (!splitAllTracksMode && isTrackLocked(activeTrackId)) lockedTrackId = activeTrackId
+            res = resolveCutTargets(t, opts.skipLocked === true)
+        } else if (opts.allTracks) {
+            for (var i = 0; i < clipsModel.count; i++) {
+                if (playheadInsideClip(clipsModel.get(i), t)) res.targets.push({ index: i, data: clipsModel.get(i) })
+            }
+            if (res.targets.length > 0) res.primaryId = res.targets[0].data.clipId
+        } else if (opts.trackId !== undefined) {
+            if (isTrackLocked(opts.trackId)) {
+                lockedTrackId = opts.trackId
+            } else {
+                var row = clipRowUnderPlayheadOnTrack(opts.trackId, t, true)
+                if (row >= 0) {
+                    res.primaryId = clipsModel.get(row).clipId
+                    res.targets = clipPairTargets(row, t, false)
+                }
+            }
+        } else if (opts.clipIds) {
+            var seen = {}
+            for (var k = 0; k < opts.clipIds.length; k++) {
+                var r = findClipRowById(opts.clipIds[k])
+                if (r < 0 || !playheadInsideClip(clipsModel.get(r), t)) continue
+                var pair = clipPairTargets(r, t, false)
+                for (var p = 0; p < pair.length; p++) {
+                    if (seen[pair[p].index]) continue
+                    seen[pair[p].index] = true
+                    res.targets.push(pair[p])
+                }
+                if (res.primaryId === "") res.primaryId = clipsModel.get(r).clipId
+            }
+        }
+        var blockedClipId = ""
+        for (var z = 0; z < res.targets.length && blockedClipId === ""; z++) {
+            var zone = clipTransitionZone(res.targets[z].data)
+            if (zone && t > zone.start && t < zone.end) blockedClipId = res.targets[z].data.clipId
+        }
+        return { t: t, targets: res.targets, primaryId: res.primaryId,
+                 lockedTrackId: lockedTrackId, blockedClipId: blockedClipId }
+    }
+
     function resolveCutTargets(t, skipLocked) {
         var out = { targets: [], primaryId: "" }
         if (splitAllTracksMode) {
@@ -3385,7 +3546,7 @@ Rectangle {
             }
         }
         if (deleteClipsById(removeIds, false) === "blocked") {
-            var snapT = undoPendingBefore
+            var snapT = undoHistory.pendingBefore
             abortUndoableEdit()
             restoreTimelineState(snapT)
             return

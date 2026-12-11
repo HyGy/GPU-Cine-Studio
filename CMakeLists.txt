@@ -94,6 +94,9 @@ set(SOURCES
     src/core/ProfileStore.cpp
     src/core/ProjectSettings.cpp
     src/core/TestApiServer.cpp
+    src/core/edit/UndoStack.cpp
+    src/core/edit/EditCommands.cpp
+    src/core/ai/ToolRegistry.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -131,6 +134,9 @@ set(HEADERS
     src/core/ProfileStore.h
     src/core/ProjectSettings.h
     src/core/TestApiServer.h
+    src/core/edit/UndoStack.h
+    src/core/edit/EditCommands.h
+    src/core/ai/ToolRegistry.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h

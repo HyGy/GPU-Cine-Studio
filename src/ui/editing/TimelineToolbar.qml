@@ -89,38 +89,9 @@ Row {
         }
 
         onAccepted: {
-            if (timeline) timeline.beginUndoableEdit()
-            var typeStr = trackTypeCombo.currentText
-            var newName = trackNameField.text || ""
-
-            if (typeStr === "Video" || typeStr === "AV") {
-                // Find max video number
-                var mv = 0
-                for (var i = 0; i < tracks.count; i++) {
-                    if (tracks.get(i).type === "video") {
-                        var vn = parseInt(tracks.get(i).trackId.substring(1))
-                        if (!isNaN(vn) && vn > mv) mv = vn
-                    }
-                }
-                var videoId = "V" + (mv + 1)
-                tracks.insert(0, {trackId: videoId, type: "video", name: newName, disabled: false, hidden: false, muted: false, volume: 1.0, solo: false, pan: 0.0, locked: false})
-            }
-
-            if (typeStr === "Audio" || typeStr === "AV") {
-                // Find max audio number
-                var ma = 0
-                for (var j = 0; j < tracks.count; j++) {
-                    if (tracks.get(j).type === "audio") {
-                        var an = parseInt(tracks.get(j).trackId.substring(1))
-                        if (!isNaN(an) && an > ma) ma = an
-                    }
-                }
-                var audioId = "A" + (ma + 1)
-                tracks.append({trackId: audioId, type: "audio", name: newName, disabled: false, hidden: false, muted: false, volume: 1.0, solo: false, pan: 0.0, locked: false})
-            }
-
-            Backend.logOperation("track_add", { type: typeStr, name: newName })
-            if (timeline) timeline.commitUndoableEdit("Add track")
+            // TimelinePanel.addTrack(): one undo step, shared with
+            // EditCommands.addTrack().
+            if (timeline) timeline.addTrack(trackTypeCombo.currentText, trackNameField.text || "")
 
             trackNameField.text = ""
             trackTypeCombo.currentIndex = 0

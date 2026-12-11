@@ -11,6 +11,7 @@
 class QQmlApplicationEngine;
 class QLocalServer;
 class QLocalSocket;
+class ToolRegistry;
 
 // Opt-in local automation API, used ONLY to drive the app from an external
 // test script instead of simulated mouse/keyboard input (xdotool proved
@@ -38,6 +39,8 @@ public:
     // never fatal, the app continues normally either way.
     bool listen();
     QString socketPath() const { return m_socketPath; }
+    // Enables the "tool"/"tools" commands (EditCommands via ToolRegistry).
+    void setToolRegistry(ToolRegistry *tools) { m_tools = tools; }
 
 private slots:
     void onNewConnection();
@@ -55,6 +58,7 @@ private:
     QLocalServer *m_server;
     QString m_socketPath;
     QHash<QLocalSocket *, QByteArray> m_buffers;
+    ToolRegistry *m_tools = nullptr;
 };
 
 #endif // TESTAPISERVER_H
