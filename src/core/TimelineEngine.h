@@ -59,6 +59,9 @@ class TimelineEngine : public QObject {
     // the Project Monitor uses it to outline the canvas.
     Q_PROPERTY(int canvasWidth READ canvasWidth NOTIFY canvasSizeChanged)
     Q_PROPERTY(int canvasHeight READ canvasHeight NOTIFY canvasSizeChanged)
+    // GL timeline mode of the preview (GlTimeline.h); a render submitted
+    // from the UI uses the same mode (RenderSettings.qml -> "glTimeline").
+    Q_PROPERTY(bool glMode READ glMode CONSTANT)
     // True while the media loader thread has been stuck on one source file for
     // longer than kMediaStallMs (a hung disk/network share); stalledMediaPath
     // is that file. Resolve with skipStalledMedia() or abortMediaLoad().
@@ -170,6 +173,14 @@ public:
     // instead, ges_pipeline_save_thumbnail(), no manual pad-probe/buffer
     // mapping needed). Returns "" on failure.
     Q_INVOKABLE QString captureCurrentFrame(const QString &outputPath);
+    // Test seam (tests/render_equiv): writes the frame the preview sink
+    // currently holds (qml6glsink last-sample: the RGBA canvas exactly as
+    // displayed, before any Qt scaling) as raw RGBA to outputPath plus
+    // outputPath + ".json" {width,height,stride,pts,caps}. The caller seeks
+    // first (seek(), accurate) and waits for the paused frame. Returns the
+    // JSON text, "" on failure. Only with GCS_TEST_API set.
+    Q_INVOKABLE QString grabCanvasFrame(const QString &outputPath);
+    bool glMode() const { return m_glMode; }
     // Project directory, used to resolve relative LUT/overlay asset paths
     // stored in a clip's effects JSON (ClipEffects::resolveAssetPath()).
     // Must be set before any clip carrying such a path is applied.

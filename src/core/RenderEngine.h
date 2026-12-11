@@ -100,6 +100,8 @@ private:
     qint64 m_renderStartTime = 0;
     double m_lastPositionSec = 0.0;
     double m_targetFps = 30.0;
+    bool m_convertersLogged = false;
+    bool m_glRender = false;   // this job renders on the GL timeline
 };
 
 // ---------------------------------------------------------------------------

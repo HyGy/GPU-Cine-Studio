@@ -33,7 +33,8 @@ inline bool elementsAvailable()
     return avail;
 }
 
-// True when the loaded libges carries patches/ges-gl-mode.patch. The patch's
+// True when the loaded libges carries patches/ges-gl-mode.patch (both its
+// preview and its render part). The patch's
 // own functions are G_GNUC_INTERNAL (not exported), so detect it by what it
 // adds to the public type system: the "gl-mode" property on GES's smart mixer,
 // registered by ges_init() as the "gescompositor" element. Stock GES has no
@@ -55,6 +56,16 @@ inline bool gesPatchPresent()
         }
         if (loaded) gst_object_unref(loaded);
         gst_object_unref(f);
+        // The render half of the patch: GESPipeline:render-video-filter (GL
+        // render, RenderEngine.cpp). A libges with only the older preview
+        // half counts as unpatched, so preview and render always use the
+        // same timeline mode.
+        if (has) {
+            const GType pt = g_type_from_name("GESPipeline");
+            gpointer pklass = pt ? g_type_class_ref(pt) : nullptr;
+            has = pklass && g_object_class_find_property(G_OBJECT_CLASS(pklass), "render-video-filter");
+            if (pklass) g_type_class_unref(pklass);
+        }
         return has;
     }();
     return present;
@@ -70,7 +81,8 @@ inline bool enabled()
         if (!logged) {
             logged = true;
             qInfo("GL timeline mode unavailable: the loaded GES lacks the GL-mode patch "
-                  "(patches/ges-gl-mode.patch) - using the CPU timeline path");
+                  "or its render part (GESPipeline:render-video-filter, current "
+                  "patches/ges-gl-mode.patch) - using the CPU timeline path");
         }
         return false;
     }

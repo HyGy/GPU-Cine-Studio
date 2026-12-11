@@ -10,7 +10,12 @@
 #include <QFileInfo>
 #include <QThread>
 #include <QElapsedTimer>
+#include <QDir>
+#include <QFile>
+#include <QSet>
 #include <gst/gst.h>
+#include <gst/video/video.h>
+#include <gst/base/gstbasetransform.h>
 #include <gst/pbutils/encoding-profile.h>
 #include <algorithm>
 
@@ -521,6 +526,170 @@ static void installOutputScalerTuner(GstElement *pipeline)
     gst_iterator_free(it);
 }
 
+// --- GL timeline render -----------------------------------------------------
+// In GL timeline mode the render runs the SAME GES graph as the preview (GL
+// source chains, GPU effects, glvideomixer; the video track outputs
+// memory:GLMemory RGBA at the canvas size) and converts to YUV exactly once,
+// on the GPU, right before encodebin: this bin becomes the patched
+// GESPipeline's "render-video-filter" (patches/ges-gl-mode.patch), which
+// sits between the track's tee and encodebin. Its output caps match the
+// encoding profile's restriction caps (format, bt709), so encodebin's own
+// videoconvert elements stay in passthrough and only its videoscale (output
+// size != canvas) and videorate work, on the already converted frames.
+namespace {
+
+// Name of the filter bin inside the render pipeline (test tap, logs).
+const char *const kRenderFilterName = "gcs-render-filter";
+
+GstElement *makeGlRenderFilter(const QString &format, QString *error)
+{
+    // glcolorconvert ! GLMemory,<format>,bt709 ! gldownload ! <format>,bt709
+    // (built by hand: the gst_parse_bin_from_description() form of this,
+    // with the memory:GLMemory capsfilter, failed to parse in testing).
+    GstElement *conv = gst_element_factory_make("glcolorconvert", nullptr);
+    GstElement *glCaps = gst_element_factory_make("capsfilter", nullptr);
+    GstElement *download = gst_element_factory_make("gldownload", nullptr);
+    GstElement *sysCaps = gst_element_factory_make("capsfilter", nullptr);
+    if (!conv || !glCaps || !download || !sysCaps) {
+        for (GstElement *e : { conv, glCaps, download, sysCaps })
+            if (e) { gst_object_ref_sink(e); gst_object_unref(e); }
+        if (error) *error = QStringLiteral("glcolorconvert/gldownload/capsfilter missing");
+        return nullptr;
+    }
+    const QByteArray fmt = format.toUtf8();
+    GstCaps *sys = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, fmt.constData(),
+                                       "colorimetry", G_TYPE_STRING, "bt709", nullptr);
+    GstCaps *gl = gst_caps_copy(sys);
+    gst_caps_set_features_simple(gl, gst_caps_features_new("memory:GLMemory", nullptr));
+    g_object_set(glCaps, "caps", gl, nullptr);
+    g_object_set(sysCaps, "caps", sys, nullptr);
+    gst_caps_unref(gl);
+    gst_caps_unref(sys);
+
+    GstElement *bin = gst_bin_new(kRenderFilterName);
+    gst_bin_add_many(GST_BIN(bin), conv, glCaps, download, sysCaps, nullptr);
+    if (!gst_element_link_many(conv, glCaps, download, sysCaps, nullptr)) {
+        gst_object_ref_sink(bin);
+        gst_object_unref(bin);
+        if (error) *error = QStringLiteral("cannot link the GL output converter");
+        return nullptr;
+    }
+    GstPad *pad = gst_element_get_static_pad(conv, "sink");
+    gst_element_add_pad(bin, gst_ghost_pad_new("sink", pad));
+    gst_object_unref(pad);
+    pad = gst_element_get_static_pad(sysCaps, "src");
+    gst_element_add_pad(bin, gst_ghost_pad_new("src", pad));
+    gst_object_unref(pad);
+    return bin;
+}
+
+// Test seam (GCS_RENDER_TAP=<dir>, GCS_RENDER_TAP_FRAMES=<i,j,...>): dumps
+// the listed output frames as they enter the render filter - i.e. the exact
+// GLMemory RGBA canvas the GL timeline produced, before the YUV conversion -
+// as <dir>/render_<i>.rgba (raw) + render_<i>.json (caps). Off unless set.
+struct RenderTap {
+    QString dir;
+    QSet<qint64> frames;
+    int fpsN = 30, fpsD = 1;
+};
+
+GstPadProbeReturn renderTapProbe(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+    auto *tap = static_cast<RenderTap *>(data);
+    GstBuffer *buf = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!buf || !GST_BUFFER_PTS_IS_VALID(buf)) return GST_PAD_PROBE_OK;
+    const qint64 idx = qint64(gst_util_uint64_scale_round(GST_BUFFER_PTS(buf), tap->fpsN,
+                                                          guint64(tap->fpsD) * GST_SECOND));
+    if (!tap->frames.contains(idx)) return GST_PAD_PROBE_OK;
+    tap->frames.remove(idx);
+    GstCaps *caps = gst_pad_get_current_caps(pad);
+    GstVideoInfo vinfo;
+    if (!caps || !gst_video_info_from_caps(&vinfo, caps)) {
+        if (caps) gst_caps_unref(caps);
+        return GST_PAD_PROBE_OK;
+    }
+    GstVideoFrame frame;
+    if (gst_video_frame_map(&frame, &vinfo, buf, GST_MAP_READ)) {
+        const QString base = tap->dir + QStringLiteral("/render_%1").arg(idx);
+        QFile f(base + QStringLiteral(".rgba"));
+        if (f.open(QIODevice::WriteOnly)) {
+            const int w = GST_VIDEO_FRAME_WIDTH(&frame), h = GST_VIDEO_FRAME_HEIGHT(&frame);
+            const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
+            const auto *px = static_cast<const char *>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
+            for (int y = 0; y < h; ++y) f.write(px + qint64(y) * stride, qint64(w) * 4);
+        }
+        gst_video_frame_unmap(&frame);
+        gchar *cs = gst_caps_to_string(caps);
+        QFile j(base + QStringLiteral(".json"));
+        if (j.open(QIODevice::WriteOnly))
+            j.write(QStringLiteral("{\"caps\": \"%1\", \"pts\": %2}\n")
+                        .arg(QString::fromUtf8(cs).replace('"', '\''))
+                        .arg(GST_BUFFER_PTS(buf)).toUtf8());
+        g_free(cs);
+        qDebug() << "Render tap: wrote frame" << idx;
+    }
+    gst_caps_unref(caps);
+    return GST_PAD_PROBE_OK;
+}
+
+void installRenderTap(GstElement *filter, int fpsN, int fpsD)
+{
+    const QString dir = qEnvironmentVariable("GCS_RENDER_TAP");
+    if (dir.isEmpty() || !filter) return;
+    auto *tap = new RenderTap;
+    tap->dir = dir;
+    tap->fpsN = fpsN;
+    tap->fpsD = fpsD;
+    for (const QString &s : qEnvironmentVariable("GCS_RENDER_TAP_FRAMES").split(',', Qt::SkipEmptyParts))
+        tap->frames.insert(s.trimmed().toLongLong());
+    QDir().mkpath(dir);
+    GstPad *pad = gst_element_get_static_pad(filter, "sink");
+    if (!pad) { delete tap; return; }
+    gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, renderTapProbe, tap,
+                      [](gpointer d) { delete static_cast<RenderTap *>(d); });
+    gst_object_unref(pad);
+}
+
+// Debug check (logged once the render runs): with the GL render filter in
+// front, encodebin's videoconvert elements are expected to be passthrough -
+// a non-passthrough one means a second colour conversion is happening.
+void logEncodebinConverters(GstElement *pipeline)
+{
+    GstElement *encodebin = gst_bin_get_by_name(GST_BIN(pipeline), "internal-encodebin");
+    if (!encodebin) return;
+    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(encodebin));
+    GValue v = G_VALUE_INIT;
+    bool done = false;
+    while (!done) {
+        switch (gst_iterator_next(it, &v)) {
+        case GST_ITERATOR_OK: {
+            GstElement *e = GST_ELEMENT(g_value_get_object(&v));
+            GstElementFactory *f = gst_element_get_factory(e);
+            const char *fn = f ? GST_OBJECT_NAME(f) : "";
+            if (g_str_has_prefix(fn, "videoconvert") || g_strcmp0(fn, "videoscale") == 0
+                    || g_strcmp0(fn, "videoconvertscale") == 0) {
+                const bool pt = GST_IS_BASE_TRANSFORM(e)
+                    && gst_base_transform_is_passthrough(GST_BASE_TRANSFORM(e));
+                qDebug() << "Render: encodebin" << fn << GST_OBJECT_NAME(e)
+                         << (pt ? "passthrough" : "ACTIVE");
+            }
+            g_value_reset(&v);
+            break;
+        }
+        case GST_ITERATOR_RESYNC:
+            gst_iterator_resync(it);
+            break;
+        default:
+            done = true;
+        }
+    }
+    g_value_unset(&v);
+    gst_iterator_free(it);
+    gst_object_unref(encodebin);
+}
+
+} // namespace
+
 bool RenderJob::start()
 {
     qDebug() << "Render job" << m_id << "building pipeline, settings:" << m_settings;
@@ -598,14 +767,24 @@ bool RenderJob::start()
     m_progress = 0;
 
     // --- timeline -----------------------------------------------------------
-    // Export stays on the CPU compositing path (the encodebin profile below
-    // wants system-memory raw video) even while the preview timeline runs in
-    // GL mode - GES picks the mode per video track at creation, from this.
-    // The mode must stay off until the timeline is fully built (clips,
-    // effects, auto-transitions, commit): track elements build their filter
-    // chain before they have a track, and then read the env var (see
-    // GesGlModeGuard). Restored on every exit path.
-    GlTimeline::GesGlModeGuard glModeGuard(false);
+    // The render uses the timeline mode the PREVIEW used when the job was
+    // submitted ("glTimeline", captured by the QML from te.glMode), so the
+    // exported frames come from the same graph as the ones on screen: GL
+    // mode = GL source chains, GPU effects and glvideomixer, then one GL
+    // RGBA->YUV conversion (makeGlRenderFilter()); CPU mode = the CPU
+    // compositor, RGBA canvas, encodebin's videoconvert. GES picks the mode
+    // per video track at creation, from GES_GL_MODE, and the mode must stay
+    // set until the timeline is fully built (clips, effects,
+    // auto-transitions, commit): track elements build their filter chain
+    // before they have a track, and then read the env var (see
+    // GesGlModeGuard). Restored on every exit path. A GL failure fails the
+    // job; there is no silent CPU fallback (it would not match the preview).
+    const bool glRender = m_settings.value("glTimeline", false).toBool() && GlTimeline::enabled();
+    if (m_settings.value("glTimeline", false).toBool() && !glRender)
+        qWarning() << "Render job" << m_id << ": GL timeline requested but unavailable - CPU timeline";
+    qDebug() << "Render job" << m_id << "timeline mode:" << (glRender ? "GL" : "CPU");
+    m_glRender = glRender;
+    GlTimeline::GesGlModeGuard glModeGuard(glRender);
     GESTimeline *timeline = ges_timeline_new_audio_video();
     if (!timeline) {
         complete(false, QStringLiteral("Failed to create GES timeline"));
@@ -631,12 +810,15 @@ bool RenderJob::start()
             // background changed look while the overlay was present. RGB
             // conversion honours the range, so always going through RGBA
             // makes the result independent of the overlay.
+            // GL mode: exactly the preview's caps (TimelineEngine::setClips()).
             GstCaps *caps = gst_caps_new_simple("video/x-raw",
                                                 "format", G_TYPE_STRING, "RGBA",
                                                 "width", G_TYPE_INT, mixWidth,
                                                 "height", G_TYPE_INT, mixHeight,
                                                 "framerate", GST_TYPE_FRACTION, fpsNum, fpsDen,
                                                 nullptr);
+            if (glRender)
+                gst_caps_set_features_simple(caps, gst_caps_features_new("memory:GLMemory", nullptr));
             ges_track_set_restriction_caps(track, caps);
             gst_caps_unref(caps);
         }
@@ -761,7 +943,10 @@ bool RenderJob::start()
             // without this, effects previewed in the live timeline would
             // silently not appear in the exported file.
             if (addedClip) {
-                ClipEffects::applyToClip(addedClip, clip.effects, m_projectDir);
+                // Same arguments as the preview (TimelineEngine::addClipToGES()):
+                // the timeline mode decides GPU vs CPU-wrapped effect chains.
+                ClipEffects::applyToClip(addedClip, clip.effects, m_projectDir, glRender,
+                                         ClipEffects::DisabledEffects::AddInactive);
 
                 // Track-level gain: the render builds its own GES timeline, so
                 // the preview's per-track volume has to be applied here too.
@@ -964,6 +1149,32 @@ bool RenderJob::start()
 
     // --- pipeline -----------------------------------------------------------
     m_pipeline = (GstElement*)ges_pipeline_new();
+    if (glRender) {
+        // Must be in place before the tracks get linked (set_timeline /
+        // set_mode below); the pipeline keeps its own ref.
+        if (!g_object_class_find_property(G_OBJECT_GET_CLASS(m_pipeline), "render-video-filter")) {
+            destroyPipeline();
+            gst_object_unref(timeline);
+            complete(false, QStringLiteral("GL render: the loaded GES lacks the render-video-filter patch "
+                                           "(patches/ges-gl-mode.patch)"));
+            return false;
+        }
+        // 8-bit 4:2:0 (or 4:4:4) from the RGBA8 canvas; anything else the
+        // encoder wants (10-bit) is left to encodebin's videoconvert.
+        const QString glFormat = (pixelFormat == QLatin1String("I420") || pixelFormat == QLatin1String("NV12")
+                                  || pixelFormat == QLatin1String("Y444")) ? pixelFormat : QStringLiteral("NV12");
+        QString filterError;
+        GstElement *filter = makeGlRenderFilter(glFormat, &filterError);
+        if (!filter) {
+            destroyPipeline();
+            gst_object_unref(timeline);
+            complete(false, QStringLiteral("GL render: cannot build the GL output converter: ") + filterError);
+            return false;
+        }
+        installRenderTap(filter, fpsNum, fpsDen);
+        g_object_set(m_pipeline, "render-video-filter", filter, nullptr);   // sinks the floating ref
+        qDebug() << "Render job" << m_id << "GL output conversion: RGBA ->" << glFormat << "bt709";
+    }
     // Connected this early so a scaler created while the render settings /
     // timeline are attached is caught too; installOutputScalerTuner() below
     // sweeps whatever already exists.
@@ -1089,6 +1300,16 @@ gboolean RenderJob::busCallback(GstBus *bus, GstMessage *msg, gpointer data)
     RenderJob *job = static_cast<RenderJob*>(data);
 
     switch (GST_MESSAGE_TYPE(msg)) {
+    case GST_MESSAGE_STATE_CHANGED:
+        if (GST_MESSAGE_SRC(msg) == GST_OBJECT(job->m_pipeline) && !job->m_convertersLogged) {
+            GstState oldS, newS;
+            gst_message_parse_state_changed(msg, &oldS, &newS, nullptr);
+            if (newS == GST_STATE_PLAYING) {
+                job->m_convertersLogged = true;
+                logEncodebinConverters(job->m_pipeline);
+            }
+        }
+        break;
     case GST_MESSAGE_EOS:
         qDebug() << "Render job" << job->m_id << "finished (EOS)";
         job->complete(true, QString());
@@ -1102,7 +1323,7 @@ gboolean RenderJob::busCallback(GstBus *bus, GstMessage *msg, gpointer data)
                     << "|" << (debug ? debug : "");
         if (debug) g_free(debug);
         g_error_free(err);
-        job->complete(false, errorMsg);
+        job->complete(false, job->m_glRender ? QStringLiteral("GL render: ") + errorMsg : errorMsg);
         break;
     }
     default:

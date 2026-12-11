@@ -23,6 +23,7 @@
 #include <QSet>
 #include <QUrl>
 #include <QFile>
+#include <gst/video/video.h>
 
 
 // Dead-reckoning: ha a pipeline és a DR eltérése meghaladja ezt a küszöböt,
@@ -2269,10 +2270,15 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                                                 "height", G_TYPE_INT, height,
                                                 "framerate", GST_TYPE_FRACTION, fpsN, fpsD,
                                                 NULL);
+            // RGBA canvas in both modes, like the render
+            // (RenderEngine.cpp): in CPU mode the compositor output, and with
+            // it the frame the render encodes, is the same RGBA image as on
+            // screen (YUV->YUV conversion would ignore a full/limited range
+            // difference, see there).
+            gst_caps_set_simple(caps, "format", G_TYPE_STRING, "RGBA", NULL);
             if (m_glMode) {
                 // Frames stay in GLMemory from the decoder to the sink.
                 gst_caps_set_features_simple(caps, gst_caps_features_new("memory:GLMemory", NULL));
-                gst_caps_set_simple(caps, "format", G_TYPE_STRING, "RGBA", NULL);
             }
             ges_track_set_restriction_caps(track, caps);
             gst_caps_unref(caps);
@@ -3022,6 +3028,41 @@ QString TimelineEngine::captureCurrentFrame(const QString &outputPath) {
         return QString();
     }
     return outputPath;
+}
+
+QString TimelineEngine::grabCanvasFrame(const QString &outputPath)
+{
+    if (qEnvironmentVariableIsEmpty("GCS_TEST_API") || !m_glSinkElement) return QString();
+    GstSample *sample = nullptr;
+    g_object_get(m_glSinkElement, "last-sample", &sample, nullptr);
+    if (!sample) return QString();
+    QString json;
+    GstCaps *caps = gst_sample_get_caps(sample);   // transfer none
+    GstBuffer *buf = gst_sample_get_buffer(sample); // transfer none
+    GstVideoInfo info;
+    GstVideoFrame frame;
+    if (caps && buf && gst_video_info_from_caps(&info, caps)
+            && GST_VIDEO_INFO_FORMAT(&info) == GST_VIDEO_FORMAT_RGBA
+            && gst_video_frame_map(&frame, &info, buf, GST_MAP_READ)) {
+        const int w = GST_VIDEO_FRAME_WIDTH(&frame), h = GST_VIDEO_FRAME_HEIGHT(&frame);
+        const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
+        const auto *px = static_cast<const char *>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
+        QFile f(outputPath);
+        if (f.open(QIODevice::WriteOnly)) {
+            for (int y = 0; y < h; ++y) f.write(px + qint64(y) * stride, qint64(w) * 4);
+            f.close();
+            gchar *cs = gst_caps_to_string(caps);
+            json = QStringLiteral("{\"width\": %1, \"height\": %2, \"stride\": %3, \"pts\": %4, \"caps\": \"%5\"}")
+                       .arg(w).arg(h).arg(w * 4).arg(GST_BUFFER_PTS(buf))
+                       .arg(QString::fromUtf8(cs).replace('"', '\''));
+            g_free(cs);
+            QFile j(outputPath + QStringLiteral(".json"));
+            if (j.open(QIODevice::WriteOnly)) j.write(json.toUtf8());
+        }
+        gst_video_frame_unmap(&frame);
+    }
+    gst_sample_unref(sample);
+    return json;
 }
 
 void TimelineEngine::applyDecoderRanks(const QString &decoder) {

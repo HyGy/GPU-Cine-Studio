@@ -23,6 +23,22 @@ size, which for a (smaller) preview proxy is far below the project size - the
 main mixer then draws that frame in the top-left corner of the project canvas
 on the first play after switching Original -> proxy.
 
+The GL source chain also gets `glvideoflip video-direction=auto` (needs
+graphene at GStreamer build time, `libgraphene-1.0-dev`), so the
+image-orientation tag of phone footage is applied like CPU mode's
+`videoflip`; its `video-direction` is exposed as a child property so
+`ges-video-uri-source.c` swaps the natural size of 90-degree clips in GL mode
+too. Without glvideoflip the orientation is ignored (a warning is logged).
+
+For rendering a GL-mode timeline, `GESPipeline` gets a `render-video-filter`
+property (`ges-pipeline.c`): an element inserted between the video track's tee
+and encodebin, whose src caps (not the track's GLMemory caps) are used to
+request the encodebin pad. The app sets it to `glcolorconvert ! GLMemory
+NV12/I420 bt709 ! gldownload` (RenderEngine.cpp), so the export runs the same
+GL graph as the preview and converts RGBA->YUV once. Without the filter a GL
+track linked to encodebin stalls silently. The app treats a libges without
+this property as unpatched (src/core/GlTimeline.h).
+
 `scripts/build-gstreamer.sh` clones GStreamer 1.28.8 and applies every
 `patches/*.patch` before building. To apply it to an existing tree by hand and
 rebuild only GES:

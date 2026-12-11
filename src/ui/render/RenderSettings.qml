@@ -94,6 +94,7 @@ Rectangle {
         var totalDuration = mainWindow.getTimelineDurationForRender()
         if (!clips || clips.length === 0) { console.log("Error: No clips"); return }
         var gpuEncoderType = backendKey()
+        var te = mainWindow.timelineEngineRef
         var settings = {
             "format": formatCombo.currentText, "codec": codecCombo.currentText, "resolution": resolutionCombo.currentText,
             "framerate": framerateCombo.currentText, "bitrate": parseInt(bitrateField.text) || 50, "gpuEncoder": gpuEncoderType,
@@ -104,10 +105,18 @@ Rectangle {
             "projectDir": Backend.getSetting("project/location", ""),
             // Pixel-based effect parameters/transforms are project-canvas
             // pixels: the render composites at this size and scales to
-            // "resolution" afterwards. 0 = "auto"/unknown canvas -> the
-            // backend composites at the output size.
-            "canvasWidth": Math.max(0, parseInt(Backend.getSetting("project/width", "auto")) || 0),
-            "canvasHeight": Math.max(0, parseInt(Backend.getSetting("project/height", "auto")) || 0)
+            // "resolution" afterwards. The canvas the preview actually built
+            // (te.canvasWidth/Height, the same CanvasSpec its restriction
+            // caps use - also when the project size is "auto"), else the
+            // project setting; 0 = unknown -> the backend composites at the
+            // output size.
+            "canvasWidth": (te && te.canvasWidth > 0) ? te.canvasWidth
+                           : Math.max(0, parseInt(Backend.getSetting("project/width", "auto")) || 0),
+            "canvasHeight": (te && te.canvasHeight > 0) ? te.canvasHeight
+                            : Math.max(0, parseInt(Backend.getSetting("project/height", "auto")) || 0),
+            // Render on the same timeline graph as the preview (GL or CPU
+            // timeline mode), so the file matches what is on screen.
+            "glTimeline": !!(te && te.glMode)
         }
         // The row is only created once the backend has accepted the
         // request and told us the job's id - creating it blindly is

@@ -597,6 +597,10 @@ ApplicationWindow {
     // function call is not a binding dependency.
     readonly property var timelinePanelRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelinePanel : null
+    // The preview's TimelineEngine (render settings read its canvas and
+    // timeline mode).
+    readonly property var timelineEngineRef:
+        editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineEngine : null
 
     // ---- Keyboard shortcuts (plan_shortcuts.md) -------------------------
     // Every application shortcut comes from ONE registry, Backend.shortcuts

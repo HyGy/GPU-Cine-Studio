@@ -203,7 +203,9 @@ fi
 # the video preview is black on QT_QPA_PLATFORM=wayland.
 QML6_LIB="$PREFIX/$LIBDIR/gstreamer-1.0/libgstqml6.so"
 [ -f "$QML6_LIB" ] || die "$QML6_LIB was not installed (qt6 plugin missing?)"
-if nm -D --undefined-only "$QML6_LIB" | grep -q gst_gl_display_wayland_new_with_display; then
+# (no grep -q: it exits at the first match, nm then dies of SIGPIPE and
+# pipefail turns the pipeline into a false "lacks Wayland support")
+if nm -D --undefined-only "$QML6_LIB" | grep gst_gl_display_wayland_new_with_display >/dev/null; then
     info "qml6glsink has Wayland support: $QML6_LIB"
 else
     die "$QML6_LIB lacks Wayland support - install qt6-wayland-dev and qt6-base-private-dev and rebuild"
