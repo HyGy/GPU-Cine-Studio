@@ -94,8 +94,7 @@ bool UndoStack::completeUndo(const QString &afterState)
 {
     if (m_undo.isEmpty()) return false;
     Entry e = m_undo.takeLast();
-    e.state = afterState;
-    e.ts = QDateTime::currentMSecsSinceEpoch();
+    e.state = afterState;      // ts stays the ORIGINAL creation time
     m_redo.append(e);
     trim(m_redo);
     bump();
@@ -107,8 +106,7 @@ bool UndoStack::completeRedo(const QString &afterState)
 {
     if (m_redo.isEmpty()) return false;
     Entry e = m_redo.takeLast();
-    e.state = afterState;
-    e.ts = QDateTime::currentMSecsSinceEpoch();
+    e.state = afterState;      // ts stays the ORIGINAL creation time
     m_undo.append(e);
     trim(m_undo);
     bump();

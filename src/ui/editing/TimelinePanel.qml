@@ -2468,6 +2468,17 @@ Rectangle {
         return beginUndoableEdit()
     }
 
+    // For a USER edit that is not a mouse gesture of its own (keyframe
+    // editor commits): same self-heal as beginUndoableGesture(), without
+    // opening a scope - so the edit that follows is the outermost one and
+    // really pushes its history entry instead of nesting in a leaked scope.
+    function healStaleUndoScope() {
+        if (undoHistory.depth !== 0) {
+            console.warn("undo: stale edit scope (depth", undoHistory.depth, ") - resetting")
+            undoHistory.resetScope()
+        }
+    }
+
     // Inner scopes (delete -> removeTransition) only decrement the depth;
     // the outermost one pushes the entry and clears redo (UndoStack.cpp).
     function commitUndoableEdit(label) {

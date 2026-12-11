@@ -156,6 +156,11 @@ Item {
 
     property bool isDropValid: true
     property bool isDragging: false
+    // Pointer travel (px, per axis) before a press on the clip body turns
+    // into a drag: the platform's drag distance (8 px on this Qt/xcb
+    // setup, 10 elsewhere) clamped to 10..16 px - 2 px let a plain click
+    // nudge the clip by a couple of frames.
+    readonly property real dragThresholdPx: Math.max(10, Math.min(16, Qt.styleHints.startDragDistance))
     property real dragStartX: 0
     property real dragStartY: 0
     property string itemStartTrackId: ""
@@ -1260,7 +1265,12 @@ Item {
             // Ellenőrizzük, hogy tényleg mozgott-e az egér
             var deltaX = Math.abs(mouse.x - clipItem.dragStartX)
             var deltaY = Math.abs(mouse.y - clipItem.dragStartY)
-            if ((deltaX > 2 || deltaY > 2) && !clipItem.actuallyMoved) {
+            if (!clipItem.actuallyMoved && deltaX <= clipItem.dragThresholdPx && deltaY <= clipItem.dragThresholdPx)
+                return   // still a click: the clip stays put (no visual nudge either)
+            if (!clipItem.actuallyMoved) {
+                // From here on the clip follows the pointer 1:1 from the
+                // PRESS position (target = pointer - press offset), so there
+                // is no threshold-sized lag once the drag has started.
                 clipItem.actuallyMoved = true
                 // First real movement of this gesture - a plain selection
                 // click never reaches here, so no snapshot is wasted on

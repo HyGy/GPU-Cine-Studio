@@ -8,3 +8,11 @@ foreach(t tst_mcpcommon tst_mcpsession tst_schemacheck tst_timefmt)
     target_compile_definitions(${t} PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME ${t} COMMAND ${t})
 endforeach()
+
+# UndoStack is compiled straight from the app sources (QJSValue -> Qt Qml).
+find_package(Qt6 REQUIRED COMPONENTS Qml)
+add_executable(tst_undostack tst_undostack.cpp ${CMAKE_SOURCE_DIR}/src/core/edit/UndoStack.cpp)
+target_include_directories(tst_undostack PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_undostack PRIVATE Qt6::Test Qt6::Qml)
+set_target_properties(tst_undostack PROPERTIES AUTOMOC ON)
+add_test(NAME tst_undostack COMMAND tst_undostack)
