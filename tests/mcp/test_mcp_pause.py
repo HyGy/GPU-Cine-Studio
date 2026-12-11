@@ -161,7 +161,7 @@ def main():
             if not (is_err and err_code(data) == "paused"
                     and "tools/list_changed" in data["error"]["message"]):
                 blocked.append((name, err_code(data)))
-        check(not blocked and len(tools) == 27, f"all {len(tools) - 1} tools except get_status -> paused ({blocked})")
+        check(not blocked and len(tools) == 28, f"all {len(tools) - 1} tools except get_status -> paused ({blocked})")
         data, is_err, _ = c2.call_tool("list_clips", {})
         check(is_err and err_code(data) == "paused", "second session also paused (reads too)")
         data, is_err, _ = c1.call_tool("get_status")

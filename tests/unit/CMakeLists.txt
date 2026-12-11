@@ -16,3 +16,11 @@ target_include_directories(tst_undostack PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_undostack PRIVATE Qt6::Test Qt6::Qml)
 set_target_properties(tst_undostack PROPERTIES AUTOMOC ON)
 add_test(NAME tst_undostack COMMAND tst_undostack)
+
+# FrameEncode is header-only (Qt Gui): preview_frame image scaling/encoding.
+find_package(Qt6 REQUIRED COMPONENTS Gui)
+add_executable(tst_frameencode tst_frameencode.cpp)
+target_include_directories(tst_frameencode PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_frameencode PRIVATE Qt6::Test Qt6::Gui)
+set_target_properties(tst_frameencode PROPERTIES AUTOMOC ON)
+add_test(NAME tst_frameencode COMMAND tst_frameencode)

@@ -8,7 +8,7 @@ Run: tests/mcp/run_mcp_test.sh test_mcp_edits.py
 Everything goes through the stdio relay (`gpu-cine-studio --mcp`) with
 typed JSON arguments, numbers as numbers (the way Claude sends them):
 
-  1  schemas: 27 tools, every edit tool typed (no `properties: {}`), strict
+  1  schemas: 28 tools, every edit tool typed (no `properties: {}`), strict
      subset, described, expectedRevision everywhere
   2  strictness: "0.5" for a number, a JSON-encoded object, unknown /
      missing arguments, ranges -> invalid_argument with a helpful message,
@@ -180,14 +180,14 @@ def click_item(inst, expr, what):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(names == READ_TOOLS | EDIT_TOOLS and len(tools) == 27, f"27 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS))})")
+    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 28, f"28 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})
         probs += schema_check.check_tool(t, strict=True)
         props = t["inputSchema"].get("properties", {})
         ro = t["annotations"]["readOnlyHint"]
-        if ro != (t["name"] in READ_TOOLS):
+        if ro != (t["name"] in READ_TOOLS | {"preview_frame"}):
             probs.append(f"{t['name']}: readOnlyHint {ro}")
         if not ro:
             if not props:
@@ -693,8 +693,8 @@ def section_empty_env(E):
         info = r.initialize(name="empty-env")
         tools = r.list_tools()
         data, is_err, _ = r.call_tool("get_status")
-        check(info.get("serverInfo") and len(tools) == 27 and not is_err and data["project"]["open"] is True,
-              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 27 tools, get_status")
+        check(info.get("serverInfo") and len(tools) == 28 and not is_err and data["project"]["open"] is True,
+              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 28 tools, get_status")
     finally:
         r.close()
     rp = subprocess.run(["readelf", "-d", mcp_env.APP_BIN], capture_output=True, text=True).stdout

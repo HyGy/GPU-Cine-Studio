@@ -109,8 +109,8 @@ private slots:
         ro.sort();
         QCOMPARE(ro, (QStringList{"get_bin_item", "get_clip", "get_project", "get_status", "get_undo_history",
                                   "list_bin_items", "list_clips", "list_effect_types", "list_keyframes",
-                                  "list_tracks", "list_transitions"}));
-        QCOMPARE(specs.size(), 27);
+                                  "list_tracks", "list_transitions", "preview_frame"}));
+        QCOMPARE(specs.size(), 28);
     }
 };
 

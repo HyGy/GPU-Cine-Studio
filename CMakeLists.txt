@@ -98,6 +98,7 @@ set(SOURCES
     src/core/edit/EditCommands.cpp
     src/core/edit/EffectParamInfo.cpp
     src/core/ai/ToolRegistry.cpp
+    src/core/ai/FrameGrabber.cpp
     src/core/ai/AiControl.cpp
     src/core/ai/TimelineQueries.cpp
     src/core/Theme.cpp
@@ -141,6 +142,8 @@ set(HEADERS
     src/core/edit/EditCommands.h
     src/core/edit/EffectParamInfo.h
     src/core/ai/ToolRegistry.h
+    src/core/ai/FrameGrabber.h
+    src/core/ai/FrameEncode.h
     src/core/ai/AiControl.h
     src/core/ai/TimelineQueries.h
     src/core/Theme.h

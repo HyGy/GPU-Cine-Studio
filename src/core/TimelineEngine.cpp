@@ -2549,10 +2549,12 @@ void TimelineEngine::stop() {
 }
 
 void TimelineEngine::seek(qint64 positionMs, bool fast) {
+    ++m_seekSerial;
     seekImpl(positionMs, fast, false);
 }
 
 void TimelineEngine::stepSeek(qint64 positionMs) {
+    ++m_seekSerial;
     seekImpl(positionMs, false, true);
 }
 
@@ -3032,38 +3034,110 @@ QString TimelineEngine::captureCurrentFrame(const QString &outputPath) {
     return outputPath;
 }
 
-QString TimelineEngine::grabCanvasFrame(const QString &outputPath)
+bool TimelineEngine::copyLastCanvasFrame(QImage *rgba, qint64 *ptsNs, QString *err, QString *capsOut,
+                                         qint64 *mapUs) const
 {
-    if (qEnvironmentVariableIsEmpty("GCS_TEST_API") || !m_glSinkElement) return QString();
+    auto fail = [err](const char *why) {
+        if (err) *err = QString::fromLatin1(why);
+        return false;
+    };
+    if (!isGLVideoSink()) return fail("native_sink");
+    if (!m_glSinkElement || !m_glSinkInstalled) return fail("no_preview_sink");
     GstSample *sample = nullptr;
     g_object_get(m_glSinkElement, "last-sample", &sample, nullptr);
-    if (!sample) return QString();
-    QString json;
+    if (!sample) return fail("not_prerolled");
+    bool ok = false;
+    const char *why = "bad_format";
     GstCaps *caps = gst_sample_get_caps(sample);   // transfer none
     GstBuffer *buf = gst_sample_get_buffer(sample); // transfer none
     GstVideoInfo info;
     GstVideoFrame frame;
     if (caps && buf && gst_video_info_from_caps(&info, caps)
-            && GST_VIDEO_INFO_FORMAT(&info) == GST_VIDEO_FORMAT_RGBA
-            && gst_video_frame_map(&frame, &info, buf, GST_MAP_READ)) {
-        const int w = GST_VIDEO_FRAME_WIDTH(&frame), h = GST_VIDEO_FRAME_HEIGHT(&frame);
-        const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
-        const auto *px = static_cast<const char *>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
-        QFile f(outputPath);
-        if (f.open(QIODevice::WriteOnly)) {
-            for (int y = 0; y < h; ++y) f.write(px + qint64(y) * stride, qint64(w) * 4);
-            f.close();
-            gchar *cs = gst_caps_to_string(caps);
-            json = QStringLiteral("{\"width\": %1, \"height\": %2, \"stride\": %3, \"pts\": %4, \"caps\": \"%5\"}")
-                       .arg(w).arg(h).arg(w * 4).arg(GST_BUFFER_PTS(buf))
-                       .arg(QString::fromUtf8(cs).replace('"', '\''));
-            g_free(cs);
-            QFile j(outputPath + QStringLiteral(".json"));
-            if (j.open(QIODevice::WriteOnly)) j.write(json.toUtf8());
+            && GST_VIDEO_INFO_FORMAT(&info) == GST_VIDEO_FORMAT_RGBA) {
+        QElapsedTimer t;
+        t.start();
+        if (gst_video_frame_map(&frame, &info, buf, GST_MAP_READ)) {
+            const int w = GST_VIDEO_FRAME_WIDTH(&frame), h = GST_VIDEO_FRAME_HEIGHT(&frame);
+            const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
+            const auto *px = static_cast<const uchar *>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
+            if (rgba) {
+                QImage img(w, h, QImage::Format_RGBA8888);
+                if (!img.isNull()) {
+                    for (int y = 0; y < h; ++y) memcpy(img.scanLine(y), px + qint64(y) * stride, size_t(w) * 4);
+                    *rgba = img;
+                    ok = true;
+                }
+            } else {
+                ok = true;
+            }
+            if (ptsNs) *ptsNs = qint64(GST_BUFFER_PTS(buf));
+            if (capsOut) {
+                gchar *cs = gst_caps_to_string(caps);
+                *capsOut = QString::fromUtf8(cs);
+                g_free(cs);
+            }
+            gst_video_frame_unmap(&frame);
+            if (mapUs) *mapUs = t.nsecsElapsed() / 1000;
+            if (!ok) why = "map_failed";
+        } else {
+            why = "map_failed";
         }
-        gst_video_frame_unmap(&frame);
     }
     gst_sample_unref(sample);
+    return ok ? true : fail(why);
+}
+
+QString TimelineEngine::previewSinkProblem() const
+{
+    if (!isGLVideoSink()) return QStringLiteral("native_sink");
+    if (!m_glSinkElement || !m_glSinkInstalled) return QStringLiteral("no_preview_sink");
+    return QString();
+}
+
+qint64 TimelineEngine::lastCanvasPtsNs() const
+{
+    if (!isGLVideoSink() || !m_glSinkElement || !m_glSinkInstalled) return -1;
+    GstSample *sample = nullptr;
+    g_object_get(m_glSinkElement, "last-sample", &sample, nullptr);
+    if (!sample) return -1;
+    GstBuffer *buf = gst_sample_get_buffer(sample);   // transfer none
+    const qint64 pts = (buf && GST_BUFFER_PTS_IS_VALID(buf)) ? qint64(GST_BUFFER_PTS(buf)) : -1;
+    gst_sample_unref(sample);
+    return pts;
+}
+
+bool TimelineEngine::previewSettled() const
+{
+    return !m_commitPending && !m_commitInFlight && !m_hasPendingClips && !isBusyAsync() && !m_isSeeking
+           && !m_reloadingAssets;
+}
+
+void TimelineEngine::setTransientSeek(bool on)
+{
+    if (m_transientSeek == on) return;
+    m_transientSeek = on;
+    emit transientSeekChanged();
+}
+
+QString TimelineEngine::grabCanvasFrame(const QString &outputPath)
+{
+    if (qEnvironmentVariableIsEmpty("GCS_TEST_API") || !m_glSinkElement) return QString();
+    QImage img;
+    qint64 pts = 0;
+    QString caps;
+    if (!copyLastCanvasFrame(&img, &pts, nullptr, &caps)) return QString();
+    QString json;
+    const int w = img.width(), h = img.height();
+    QFile f(outputPath);
+    if (f.open(QIODevice::WriteOnly)) {
+        for (int y = 0; y < h; ++y) f.write(reinterpret_cast<const char *>(img.constScanLine(y)), qint64(w) * 4);
+        f.close();
+        json = QStringLiteral("{\"width\": %1, \"height\": %2, \"stride\": %3, \"pts\": %4, \"caps\": \"%5\"}")
+                   .arg(w).arg(h).arg(w * 4).arg(pts)
+                   .arg(caps.replace('"', '\''));
+        QFile j(outputPath + QStringLiteral(".json"));
+        if (j.open(QIODevice::WriteOnly)) j.write(json.toUtf8());
+    }
     return json;
 }
 

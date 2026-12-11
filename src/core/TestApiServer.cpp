@@ -153,7 +153,14 @@ void TestApiServer::dispatchTool(const QJsonObject &req, std::shared_ptr<Slot> s
     QPointer<TestApiServer> self(this);
     m_tools->call(req.value("name").toString(), req.value("arguments").toObject(), ctx,
                   [self, s, slot, id](const QJsonObject &result) {
-        slot->response = QJsonObject{{"ok", true}, {"result", result}};
+        // Images (preview_frame "_content") do not go over the test socket:
+        // the MCP transport tests cover them; here only their count.
+        QJsonObject r = result;
+        if (r.contains("_content")) {
+            r["imageCount"] = r.value("_content").toArray().size();
+            r.remove("_content");
+        }
+        slot->response = QJsonObject{{"ok", true}, {"result", r}};
         if (!id.isUndefined()) slot->response["id"] = id;
         slot->ready = true;
         if (self && s) self->flush(s);

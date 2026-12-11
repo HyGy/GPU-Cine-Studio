@@ -1,0 +1,118 @@
+{
+  "name": "preview_frame",
+  "title": "Look at the preview",
+  "description": "Returns the frame(s) the preview shows - the composited timeline (all tracks, effects, transitions, keyframes, exactly what the user sees in the Project Monitor and what an export will contain) - as images you can look at. Give ONE of time_s / time_tc / time_frame (project frame rate, snapped to the frame grid; see set_playhead) for one frame, or `times` for up to 8 frames (a contact sheet); with no time at all the frame currently shown is returned (also while the user plays). Looking at a time moves the playhead for a moment and puts it back (restorePlayhead, default true); nothing is changed in the project, no undo step. A time argument while the user is playing fails with `busy` (reason `playing`) - the user's playback is never stopped. Works while the window is minimised or behind others. Images are scaled down to fit maxDimension (default 768, never upscaled; the preview itself may be smaller than the project canvas when the user chose half/quarter preview resolution - see previewScale) and sent as JPEG (default) or PNG; each image is a separate content item, in the order of `frames`. Errors: busy (retry later), preview_unavailable (no preview in this workspace / native video sink), timeout, too_large (ask for jpeg / a smaller maxDimension / fewer frames).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "time_s": {
+        "type": "number",
+        "description": "Timeline time in seconds (snapped to the project frame grid). Past the end: the last frame (clamped:true).",
+        "minimum": 0
+      },
+      "time_tc": {
+        "type": "string",
+        "description": "Timeline time as timecode \"HH:MM:SS:FF\" at the PROJECT frame rate (non-drop, see set_playhead)."
+      },
+      "time_frame": {
+        "type": "integer",
+        "description": "Timeline frame number at the project frame rate (0 = timeline start).",
+        "minimum": 0
+      },
+      "times": {
+        "type": "array",
+        "description": "Up to 8 frames, one image each, in this order (looked at one after another, the playhead is restored once at the end). Exclusive with the top-level time_*.",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "time_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "time_tc": {
+              "type": "string"
+            },
+            "time_frame": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "maxDimension": {
+        "type": "integer",
+        "description": "Longest image side in pixels (aspect ratio kept, never upscaled). Default 768.",
+        "minimum": 64,
+        "maximum": 3840,
+        "default": 768
+      },
+      "format": {
+        "type": "string",
+        "description": "Image format: jpeg (small, default) or png (lossless, larger).",
+        "enum": ["jpeg", "png"],
+        "default": "jpeg"
+      },
+      "quality": {
+        "type": "integer",
+        "description": "JPEG quality 1..100 (default 85); ignored for png.",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 85
+      },
+      "restorePlayhead": {
+        "type": "boolean",
+        "description": "Put the playhead back where it was after looking (default true).",
+        "default": true
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": ["frames", "fps", "format"],
+    "properties": {
+      "frames": {
+        "type": "array",
+        "description": "One entry per image, same order as the image content items.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "time_s": {"type": "number", "description": "Time of the frame shown (frame start), seconds."},
+            "time_tc": {"type": "string"},
+            "frame": {"type": "integer", "description": "Frame number looked at (after clamping)."},
+            "ptsFrame": {"type": "integer", "description": "Frame number the preview sink actually delivered (equals `frame`)."},
+            "width": {"type": "integer", "description": "Image width in pixels."},
+            "height": {"type": "integer", "description": "Image height in pixels."},
+            "canvasWidth": {"type": "integer", "description": "Project canvas width (the image is scaled to maxDimension, and the preview itself may be smaller than the canvas, see previewScale)."},
+            "canvasHeight": {"type": "integer"},
+            "clamped": {"type": "boolean", "description": "The requested time was past the end; the last frame is returned."},
+            "bytes": {"type": "integer", "description": "Encoded image size."}
+          }
+        }
+      },
+      "fps": {"type": "number", "description": "Project frame rate."},
+      "fpsText": {"type": "string"},
+      "format": {"type": "string", "enum": ["jpeg", "png"]},
+      "previewScale": {"type": "integer", "description": "1, 2 or 4: the user's preview resolution divider (the image cannot be sharper than the preview)."},
+      "limitedByPreviewScale": {"type": "boolean", "description": "previewScale > 1: frames are lower resolution than the project canvas."},
+      "glTimeline": {"type": "boolean", "description": "GPU-resident (GL) timeline mode."},
+      "readback": {"type": "string", "description": "How the pixels were read (\"gl\": GL download from the preview sink)."},
+      "playing": {"type": "boolean", "description": "The user was playing (only possible without a time argument)."},
+      "playheadRestored": {"type": "boolean", "description": "The playhead is back where it was (true when it never moved)."},
+      "restoreSkippedReason": {"type": "string", "enum": ["user_moved", "user_playing", "disabled"], "description": "Why the playhead was not put back."},
+      "revision": {"type": "integer"},
+      "revisionChanged": {"type": "boolean", "description": "The timeline was edited while looking (the frames may mix states)."}
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

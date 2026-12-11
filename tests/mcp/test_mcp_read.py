@@ -287,8 +287,8 @@ def section_no_project(c):
 def section_schemas(c, tools):
     log("== schemas of every tool")
     names = [t["name"] for t in tools]
-    check(len(names) == 27 and all(n in names for n in READ_TOOLS),
-          f"tools/list has the 9 read + 13 edit tools ({len(names)})")
+    check(len(names) == 28 and all(n in names for n in READ_TOOLS),
+          f"tools/list has the 9 read + 13 edit tools + set_playhead, keyframes, preview_frame ({len(names)})")
     for t in tools:
         strict = t["name"] in READ_TOOLS
         probs = schema_check.check_tool(t, strict=strict)

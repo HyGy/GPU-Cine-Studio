@@ -14,6 +14,7 @@
 #include "core/edit/EditCommands.h"
 
 class QTimer;
+class FrameGrabber;
 
 // Tool names + JSON arguments -> EditCommands / read handlers (MCP plan 2.6,
 // ToolRegistry v2). Used by the MCP sessions (AiControl), TestApiServer's
@@ -74,6 +75,8 @@ public:
     QJsonArray list(bool readOnlyMode = false) const;
     bool has(const QString &name) const { return m_tools.contains(name); }
     bool isReadOnly(const QString &name) const;
+    // preview_frame is moving the playhead right now (get_status).
+    bool previewProbeActive() const;
     int queueLength() const { return int(m_queue.size()) + (m_running ? 1 : 0); }
 
     // :/ai/schemas/<name>.json ({} + a warning when missing / invalid).
@@ -112,6 +115,7 @@ private:
     quint64 m_runningId = 0;
     quint64 m_nextId = 1ull << 40;   // well away from McpSession's ids
     QTimer *m_timeout = nullptr;
+    FrameGrabber *m_grabber = nullptr;
     Done m_runningDone;
 };
 

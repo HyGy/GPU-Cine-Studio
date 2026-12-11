@@ -723,7 +723,11 @@ QJsonObject EditCommands::setPlayhead(double seconds)
                      QJsonObject{{QStringLiteral("reason"), reason}, {QStringLiteral("retryAfterMs"), 250}});
     QObject *eng = timelineEngine();
     if (!eng) return error(QStringLiteral("no_project"), QStringLiteral("No timeline engine."));
-    const qint64 ms = qint64(std::llround(std::max(0.0, seconds) * 1000.0));
+    // Round UP to the millisecond (not to nearest): at 23.976/29.97/59.94 the
+    // start of frame n is fractional in ms, and rounding down would land one
+    // ms inside the PREVIOUS frame. `seconds` is the frame start (the tools
+    // snap it to the grid); the epsilon keeps exact-ms starts (25 fps ...) put.
+    const qint64 ms = qint64(std::ceil(std::max(0.0, seconds) * 1000.0 - 1e-6));
     // TimelineEngine::seek(qint64, bool fast = false): accurate seek, sets
     // the playhead at once, the frame follows when the seek lands. It never
     // changes the play state.

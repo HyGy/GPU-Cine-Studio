@@ -51,6 +51,8 @@ Rectangle {
     }
 
     property alias tracksModel: tracksModel
+    // The scrolling tracks area (tests read contentX).
+    property alias tracksFlickable: tracksContentFlickable
     property alias toolbar: timelineToolbar
     property alias clipsModel: clipsModel
     property alias clipContextMenu: clipContextMenu
@@ -3760,6 +3762,9 @@ Rectangle {
         target: timelineEngine
         function onPositionChanged() {
             if (!timelineEngine) return
+            // preview_frame (MCP) moves the playhead for a moment to read a
+            // frame and puts it back: not a user seek, never scroll for it.
+            if (timelineEngine.transientSeek) return
             if (timelineEngine.playing) {
                 // Keep the paused-seek filter below current so pausing isn't seen as a move.
                 timelineContainer.lastFollowedPositionMs = timelineEngine.position

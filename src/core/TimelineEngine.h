@@ -2,6 +2,7 @@
 #define TIMELINEENGINE_H
 
 #include <QObject>
+#include <QImage>
 #include <QQuickItem>
 #include <QString>
 #include <QList>
@@ -180,6 +181,32 @@ public:
     // first (seek(), accurate) and waits for the paused frame. Returns the
     // JSON text, "" on failure. Only with GCS_TEST_API set.
     Q_INVOKABLE QString grabCanvasFrame(const QString &outputPath);
+    // Read-only copy of the frame the preview sink holds (qml6glsink
+    // last-sample, RGBA canvas as displayed) - the body of grabCanvasFrame()
+    // without the test gate. Mapping the sample is the GL download (the one
+    // readback CPU mode allows). On failure *err is one of no_preview_sink,
+    // native_sink, not_prerolled, bad_format, map_failed. capsOut / mapUs
+    // are optional (caps string, map+copy time in microseconds). Never
+    // seeks, never touches the pipeline state; GUI thread only.
+    bool copyLastCanvasFrame(QImage *rgba, qint64 *ptsNs, QString *err, QString *capsOut = nullptr,
+                             qint64 *mapUs = nullptr) const;
+    // "" when the preview sink can deliver frames, else why not:
+    // native_sink (GCS_VIDEO_SINK=native) | no_preview_sink (no GL sink installed now,
+    // e.g. another workspace is shown).
+    QString previewSinkProblem() const;
+    // PTS (ns) of the sink's last sample without mapping it; -1 = none.
+    Q_INVOKABLE qint64 lastCanvasPtsNs() const;
+    // No commit / rebuild / seek / asset reload in flight: the preview shows
+    // the settled state of the timeline.
+    Q_INVOKABLE bool previewSettled() const;
+    // Incremented by every seek()/stepSeek() call (not by the queued
+    // replays of a seek inside the engine): "did anyone seek meanwhile".
+    Q_INVOKABLE quint64 seekSerial() const { return m_seekSerial; }
+    // Set by the preview_frame probe while it moves the playhead on its own:
+    // QML views must not follow that (TimelinePanel auto-scroll).
+    Q_PROPERTY(bool transientSeek READ transientSeek WRITE setTransientSeek NOTIFY transientSeekChanged)
+    bool transientSeek() const { return m_transientSeek; }
+    void setTransientSeek(bool on);
     bool glMode() const { return m_glMode; }
     // Project directory, used to resolve relative LUT/overlay asset paths
     // stored in a clip's effects JSON (ClipEffects::resolveAssetPath()).
@@ -323,6 +350,7 @@ signals:
     void audioLevel(const QString &trackId, double peakL, double peakR,
                     double holdL, double holdR);
     void positionChanged();
+    void transientSeekChanged();
     void canvasSizeChanged();
     void totalDurationChanged();
     void inGapChanged();
@@ -491,6 +519,8 @@ private:
     bool    m_drActive;             // Aktív-e a dead reckoning
     qint64  m_drLastPipelinePos;    // Előző pipeline query eredmény (stall detekció)
     int     m_skipSmoothingTicks;   // ASYNC_DONE után ennyi tick-ig pipeline 1:1 követés
+    quint64 m_seekSerial = 0;       // seek()/stepSeek() calls (preview_frame: "user moved meanwhile")
+    bool    m_transientSeek = false; // see transientSeek
     bool    m_isSeeking;            // Seek folyamatban: NE kérdezd a pipeline-t, pure DR
 
     // Pitivi-style async state management

@@ -499,7 +499,15 @@ void AiControl::callTool(quint64 callId, const QString &name, const QJsonObject 
     }
     // The AI pause is checked by the registry's gate (pauseGate()) when the
     // call STARTS - a call still waiting in the edit queue is refused too.
-    m_tools->call(name, args, ctx, [done](const QJsonObject &r) { done(r, {}); }, callId);
+    m_tools->call(name, args, ctx, [done](const QJsonObject &r) {
+        // A tool may hand extra MCP content items (preview_frame: images)
+        // back under "_content"; they are not part of the structured result.
+        const QString k = QStringLiteral("_content");
+        if (!r.contains(k)) { done(r, {}); return; }
+        QJsonObject plain = r;
+        plain.remove(k);
+        done(plain, r.value(k).toArray());
+    }, callId);
 }
 
 void AiControl::cancelCall(quint64 callId)
@@ -548,7 +556,8 @@ QString AiControl::instructions() const
         "23.976/29.97/30), counted from the timeline start and snapped to whole frames; results echo "
         "seconds, timecode, frame and fps. Send numbers as JSON numbers, not strings. Move the "
         "playhead with set_playhead; animate effect parameters with set_keyframes (volume is a LINEAR "
-        "gain: 1.0 = 0 dB). Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
+        "gain: 1.0 = 0 dB). To SEE the result use preview_frame (images of the composited preview: effects, "
+        "transitions and keyframes included; the playhead is put back). Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
         "expectedRevision to make an edit fail with `conflict` when the timeline changed since you "
         "read it. AI edits appear in the user's undo history as \"AI: <label>\" and can be undone "
         "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "
@@ -621,6 +630,7 @@ QJsonObject AiControl::getStatus() const
         {QStringLiteral("available"), open && eng != nullptr
                                           && (ws == QLatin1String("Editing") || ws == QLatin1String("Effects"))},
         {QStringLiteral("minimized"), m_window ? m_window->visibility() == QWindow::Minimized : false},
+        {QStringLiteral("probeActive"), m_tools && m_tools->previewProbeActive()},
     };
 
     QJsonValue busy = QJsonValue::Null;

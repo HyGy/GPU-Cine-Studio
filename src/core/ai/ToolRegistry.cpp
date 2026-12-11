@@ -3,6 +3,7 @@
 #include "TimeFmt.h"
 #include "core/FrameRate.h"
 #include "core/ProjectSettings.h"
+#include "FrameGrabber.h"
 
 #include <QDebug>
 #include <QElapsedTimer>
@@ -164,6 +165,11 @@ ToolRegistry::ToolRegistry(EditCommands *edit, QObject *parent)
 }
 
 ToolRegistry::~ToolRegistry() = default;
+
+bool ToolRegistry::previewProbeActive() const
+{
+    return m_grabber && m_grabber->active();
+}
 
 double ToolRegistry::projectFps()
 {
@@ -580,4 +586,44 @@ void ToolRegistry::registerEditTools()
         });
         poll->start();
     }, 10000);
+
+    // ---- preview_frame: look at the preview (async; Exclusive = serialised
+    // with edits and set_playhead, but readOnlyHint true: listed in read-only
+    // mode). The images travel under "_content" (AiControl moves them into
+    // the MCP result's content items).
+    m_grabber = new FrameGrabber(m_edit, this);
+    registerAsyncTool(loadSpec(S("preview_frame")), Mode::Exclusive,
+                      [this, noEdit](const QJsonObject &a, const CallContext &, Done done) {
+        if (!m_edit) { done(noEdit()); return; }
+        const double fps = projectFps();
+        FrameGrabber::Request req;
+        req.fps = fps;
+        req.maxDimension = a.contains(S("maxDimension")) ? a.value(S("maxDimension")).toInt() : 768;
+        req.format = a.contains(S("format")) ? a.value(S("format")).toString() : S("jpeg");
+        req.quality = a.contains(S("quality")) ? a.value(S("quality")).toInt() : 85;
+        req.restorePlayhead = a.value(S("restorePlayhead")).toBool(true);
+        TimeArg t;
+        QJsonObject e = resolveTime(a, S("time"), fps, &t);
+        if (!e.isEmpty()) { done(e); return; }
+        if (a.contains(S("times"))) {
+            if (t.given) {
+                done(invalid(S("Give either `times` or one of time_s / time_tc / time_frame, not both.")));
+                return;
+            }
+            const QJsonArray arr = a.value(S("times")).toArray();
+            for (int i = 0; i < arr.size(); ++i) {
+                TimeArg ti;
+                e = resolveTime(arr.at(i).toObject(), S("time"), fps, &ti, S("times[%1].").arg(i));
+                if (!e.isEmpty()) { done(e); return; }
+                if (!ti.given) {
+                    done(invalid(S("times[%1] needs one of time_s, time_tc or time_frame.").arg(i)));
+                    return;
+                }
+                req.frames.append(ti.frame);
+            }
+        } else if (t.given) {
+            req.frames.append(t.frame);
+        }
+        m_grabber->grab(req, std::move(done));
+    }, 30000);
 }
