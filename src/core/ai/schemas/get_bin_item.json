@@ -1,0 +1,212 @@
+{
+  "name": "get_bin_item",
+  "title": "Get bin item",
+  "description": "One project bin item with all cached metadata, proxy state, and the timeline clips that use it. Error not_found for an unknown itemId.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "itemId"
+    ],
+    "properties": {
+      "itemId": {
+        "type": "string",
+        "description": "Bin item id (list_bin_items, clip.sourceItemId)."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision (per window); changes with every edit and undo/redo."
+      },
+      "item": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "folder",
+              "title"
+            ]
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "video",
+              "audio",
+              "image",
+              "other",
+              "folder",
+              "title"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absolute local path (files only)."
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Enclosing folder, null at the top level."
+          },
+          "hasVideo": {
+            "type": "boolean"
+          },
+          "hasAudio": {
+            "type": "boolean"
+          },
+          "duration_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Media duration from the cached metadata, null if unknown."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Video codec (audio codec for audio files)."
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "Source file not found by the last media check."
+          },
+          "usedByClips": {
+            "type": "integer",
+            "description": "Timeline clips using this item."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "duration": {
+                "type": "string"
+              },
+              "resolution": {
+                "type": "string"
+              },
+              "frameRate": {
+                "type": "string"
+              },
+              "aspectRatio": {
+                "type": "string"
+              },
+              "videoCodec": {
+                "type": "string"
+              },
+              "audioCodec": {
+                "type": "string"
+              },
+              "bitrate": {
+                "type": "string"
+              },
+              "encoder": {
+                "type": "string"
+              },
+              "creationTime": {
+                "type": "string"
+              }
+            },
+            "description": "Raw cached metadata strings."
+          },
+          "proxy": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "status": {
+                "type": "string",
+                "description": "none, pending, generating, ready, failed ... (best variant)."
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "variants": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Timeline clip ids using this item."
+          },
+          "title": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "properties": {}
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Direct children (folders)."
+          }
+        },
+        "required": [
+          "itemId",
+          "name",
+          "kind"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "item"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "name": "get_project",
+  "title": "Project info",
+  "description": "The open project: name, file, fps (and the raw project/fps setting), canvas size, duration (end of the last clip) in seconds/frames/timecode, track and clip counts, proxy settings, decoder, GL timeline mode, unsaved changes, timeline revision. Error no_project when no project is open.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision (per window); changes with every edit and undo/redo."
+      },
+      "name": {
+        "type": "string"
+      },
+      "file": {
+        "type": "string",
+        "description": "Absolute path of the .gpucs file ('' if never saved)."
+      },
+      "location": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "fps": {
+        "type": "number",
+        "description": "Project frame rate used for frames/timecodes (30 when the setting is 'auto' and unresolved)."
+      },
+      "fpsSetting": {
+        "type": "string",
+        "description": "Raw project/fps setting, e.g. '25.00', '30000/1001', 'auto'."
+      },
+      "frameRate": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "num": {
+            "type": "integer"
+          },
+          "den": {
+            "type": "integer"
+          }
+        }
+      },
+      "width": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "Canvas width, null while 'auto'."
+      },
+      "height": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "Canvas height, null while 'auto'."
+      },
+      "duration_s": {
+        "type": "number"
+      },
+      "durationFrames": {
+        "type": "integer"
+      },
+      "duration_tc": {
+        "type": "string"
+      },
+      "trackCounts": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "video": {
+            "type": "integer"
+          },
+          "audio": {
+            "type": "integer"
+          }
+        }
+      },
+      "clipCount": {
+        "type": "integer"
+      },
+      "proxy": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "activeResolution": {
+            "type": "string"
+          },
+          "targetResolution": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          }
+        }
+      },
+      "decoder": {
+        "type": "string",
+        "description": "Project decoder setting (e.g. nvdec_h264, cpu)."
+      },
+      "glTimeline": {
+        "type": "boolean",
+        "description": "GPU-resident (GL) preview timeline active."
+      },
+      "unsaved": {
+        "type": "boolean",
+        "description": "The project has changes not saved to its file."
+      }
+    },
+    "required": [
+      "revision",
+      "name",
+      "fps",
+      "duration_s",
+      "trackCounts",
+      "clipCount",
+      "unsaved"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

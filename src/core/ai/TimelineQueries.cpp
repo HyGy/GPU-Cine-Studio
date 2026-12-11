@@ -1,0 +1,784 @@
+#include "TimelineQueries.h"
+#include "TimeFmt.h"
+#include "ToolRegistry.h"
+#include "core/BackendManager.h"
+#include "core/CacheManager.h"
+#include "core/FrameRate.h"
+#include "core/ProjectBinModel.h"
+#include "core/ProjectSettings.h"
+#include "core/edit/EditCommands.h"
+
+#include <QAbstractItemModel>
+#include <QFile>
+#include <QHash>
+#include <QJSValue>
+#include <QJsonDocument>
+#include <QMetaObject>
+#include <QQmlEngine>
+#include <QSet>
+#include <QUrl>
+#include <QVariant>
+
+#include <algorithm>
+#include <functional>
+#include <cmath>
+
+namespace {
+
+const double kEps = 1e-6;
+
+QString localPath(const QString &p)
+{
+    if (p.startsWith(QLatin1String("file:"))) return QUrl(p).toLocalFile();
+    return p;
+}
+
+QJsonValue strOrNull(const QString &s)
+{
+    return s.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(s);
+}
+
+QJsonArray parseArray(const QString &raw)
+{
+    if (raw.isEmpty()) return {};
+    return QJsonDocument::fromJson(raw.toUtf8()).array();
+}
+
+QJsonValue parseObjectOrNull(const QString &raw)
+{
+    if (raw.isEmpty()) return QJsonValue::Null;
+    const QJsonDocument d = QJsonDocument::fromJson(raw.toUtf8());
+    return d.isObject() ? QJsonValue(d.object()) : QJsonValue(QJsonValue::Null);
+}
+
+double num(const QJsonObject &o, const char *k)
+{
+    return o.value(QLatin1String(k)).toDouble();
+}
+
+QString str(const QJsonObject &o, const char *k)
+{
+    return o.value(QLatin1String(k)).toString();
+}
+
+QJsonObject notFound(const QString &what)
+{
+    return EditCommands::error(QStringLiteral("not_found"), what);
+}
+
+QJsonObject invalid(const QString &what)
+{
+    return EditCommands::error(QStringLiteral("invalid_argument"), what);
+}
+
+// nextOffset for a page.
+QJsonValue nextOffset(int offset, int returned, int total)
+{
+    return offset + returned < total ? QJsonValue(offset + returned) : QJsonValue(QJsonValue::Null);
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- model
+
+struct TimelineQueries::Model {
+    QJsonArray tracks;
+    QJsonArray clips;
+    qint64 revision = 0;
+    double fps = 30;
+    QHash<QString, int> trackIndex;          // trackId -> row
+    QHash<QString, int> clipRow;             // clipId -> index in clips
+    QHash<QString, QJsonObject> transOut;    // A clipId -> transition object
+    QHash<QString, QString> transIn;         // B clipId -> A clipId
+    QSet<QString> missingClips;              // engine/clipsModel mediaMissing
+    QSet<QString> missingItems;              // bin MissingRole
+
+    double start(const QJsonObject &c) const { return num(c, "startTime"); }
+    double end(const QJsonObject &c) const { return num(c, "startTime") + num(c, "durationSeconds"); }
+};
+
+TimelineQueries::TimelineQueries(EditCommands *edit, QQmlEngine *engine, QObject *root)
+    : m_edit(edit), m_engine(engine), m_root(root)
+{
+}
+
+QObject *TimelineQueries::timelineEngine(QObject *root)
+{
+    if (!root) return nullptr;
+    const QVariant v = root->property("timelineEngineRef");
+    if (v.userType() == qMetaTypeId<QJSValue>()) return v.value<QJSValue>().toQObject();
+    return v.value<QObject *>();
+}
+
+double TimelineQueries::projectFps(int *numOut, int *denOut)
+{
+    int n = 30, d = 1;
+    if (!FrameRate::parse(ProjectSettings::value(QStringLiteral("project/fps"), QStringLiteral("30")).toString(), n, d)) {
+        n = 30;
+        d = 1;
+    }
+    if (numOut) *numOut = n;
+    if (denOut) *denOut = d;
+    return double(n) / double(d);
+}
+
+QJsonObject TimelineQueries::loadSpec(const QString &name)
+{
+    QFile f(QStringLiteral(":/ai/schemas/%1.json").arg(name));
+    if (!f.open(QIODevice::ReadOnly)) {
+        qWarning().noquote() << "TimelineQueries: no schema file for" << name;
+        return {};
+    }
+    QJsonParseError err;
+    const QJsonDocument d = QJsonDocument::fromJson(f.readAll(), &err);
+    if (!d.isObject()) qWarning().noquote() << "TimelineQueries: bad schema file for" << name << err.errorString();
+    return d.object();
+}
+
+BackendManager *TimelineQueries::backend() const
+{
+    if (!m_engine) return nullptr;
+    // Qt 6.4: the (uri, name) overload of singletonInstance is 6.5+.
+    const int id = qmlTypeId("VideoEditor", 1, 0, "Backend");
+    if (id < 0) return nullptr;
+    return m_engine->singletonInstance<BackendManager *>(id);
+}
+
+QJsonObject TimelineQueries::guard() const
+{
+    const bool open = m_root && m_root->property("isProjectOpen").toBool();
+    if (!open || !m_edit || !m_edit->timelinePanel())
+        return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    const QString reason = m_edit->busyReason();
+    // A project that is still loading / an undo restore in progress: the
+    // model is incomplete. Anything else (drag, open dialog) does not
+    // affect what a read sees.
+    if (reason == QLatin1String("project_loading") || reason == QLatin1String("undo_restore_in_progress")
+        || reason == QLatin1String("no_project"))
+        return EditCommands::error(reason == QLatin1String("no_project") ? QStringLiteral("no_project")
+                                                                        : QStringLiteral("busy"),
+                                   QStringLiteral("The timeline is not readable right now (%1).").arg(reason),
+                                   QJsonObject{{QStringLiteral("reason"), reason},
+                                               {QStringLiteral("retryAfterMs"), 500}});
+    return {};
+}
+
+TimelineQueries::Model TimelineQueries::model() const
+{
+    Model m;
+    const QJsonObject st = m_edit->timelineState();
+    m.tracks = st.value(QStringLiteral("tracks")).toArray();
+    m.clips = st.value(QStringLiteral("clips")).toArray();
+    m.revision = m_edit->revision();
+    m.fps = projectFps();
+    for (int i = 0; i < m.tracks.size(); ++i) m.trackIndex.insert(str(m.tracks[i].toObject(), "trackId"), i);
+    for (int i = 0; i < m.clips.size(); ++i) m.clipRow.insert(str(m.clips[i].toObject(), "clipId"), i);
+
+    // Transitions live on their LEFT clip A (TimelinePanel.applyTransition):
+    // overlap [end(A) - d, end(A)], cut at overlap start + transitionCutOffset.
+    for (const QJsonValue &v : std::as_const(m.clips)) {
+        const QJsonObject a = v.toObject();
+        if (!a.value(QStringLiteral("hasTransition")).toBool()) continue;
+        const QString aId = str(a, "clipId");
+        const double d = num(a, "transitionDuration");
+        const double endA = m.end(a);
+        const double ovStart = endA - d;
+        QString bId;
+        const QString orig = str(a, "transitionOriginalBId");
+        if (!orig.isEmpty() && m.clipRow.contains(orig)) {
+            const QJsonObject b = m.clips[m.clipRow.value(orig)].toObject();
+            if (str(b, "trackId") == str(a, "trackId") && m.start(b) >= m.start(a) - kEps && m.start(b) <= endA + kEps)
+                bId = orig;
+        }
+        if (bId.isEmpty()) {
+            double best = 1e300;
+            for (const QJsonValue &w : std::as_const(m.clips)) {
+                const QJsonObject b = w.toObject();
+                if (str(b, "clipId") == aId || str(b, "trackId") != str(a, "trackId")) continue;
+                if (m.start(b) < m.start(a) - kEps || m.start(b) >= endA - kEps) continue;
+                const double dist = std::fabs(m.start(b) - ovStart);
+                if (dist < best) { best = dist; bId = str(b, "clipId"); }
+            }
+        }
+        const double cut = num(a, "transitionCutOffset");
+        QJsonObject t{
+            {QStringLiteral("transitionId"), aId},
+            {QStringLiteral("trackId"), str(a, "trackId")},
+            {QStringLiteral("fromClipId"), aId},
+            {QStringLiteral("toClipId"), strOrNull(bId)},
+            {QStringLiteral("type"), str(a, "transitionType")},
+            {QStringLiteral("start_s"), ovStart},
+            {QStringLiteral("duration_s"), d},
+            {QStringLiteral("end_s"), endA},
+            {QStringLiteral("cutOffset_s"), cut},
+            {QStringLiteral("cut_s"), ovStart + cut},
+            {QStringLiteral("start_tc"), TimeFmt::timecode(ovStart, m.fps)},
+            {QStringLiteral("end_tc"), TimeFmt::timecode(endA, m.fps)},
+        };
+        m.transOut.insert(aId, t);
+        if (!bId.isEmpty()) m.transIn.insert(bId, aId);
+    }
+
+    // mediaMissing role of the clipsModel rows (set from the engine's
+    // clipMediaMissing / cleared by MediaAvailability), not serialized.
+    if (QObject *panel = m_edit->timelinePanel()) {
+        auto *cm = qobject_cast<QAbstractItemModel *>(panel->property("clipsModel").value<QObject *>());
+        if (cm) {
+            int idRole = -1, missRole = -1;
+            const QHash<int, QByteArray> roles = cm->roleNames();
+            for (auto it = roles.begin(); it != roles.end(); ++it) {
+                if (it.value() == "clipId") idRole = it.key();
+                else if (it.value() == "mediaMissing") missRole = it.key();
+            }
+            if (idRole >= 0 && missRole >= 0) {
+                for (int r = 0; r < cm->rowCount(); ++r) {
+                    const QModelIndex ix = cm->index(r, 0);
+                    if (cm->data(ix, missRole).toBool()) m.missingClips.insert(cm->data(ix, idRole).toString());
+                }
+            }
+        }
+    }
+    if (BackendManager *b = backend()) {
+        ProjectBinModel *bin = b->projectBinModel();
+        std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
+            for (int r = 0; r < bin->rowCount(parent); ++r) {
+                const QModelIndex ix = bin->index(r, 0, parent);
+                if (bin->data(ix, ProjectBinModel::MissingRole).toBool())
+                    m.missingItems.insert(bin->data(ix, ProjectBinModel::IdRole).toString());
+                walk(ix);
+            }
+        };
+        walk(QModelIndex());
+    }
+    return m;
+}
+
+// ---------------------------------------------------------------- clip JSON
+
+
+// fields empty = all list fields; full = get_clip (effects with params + title).
+static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &m,
+                            const QSet<QString> &fields, bool effectParams, bool full)
+{
+    auto want = [&](const char *k) { return full || fields.isEmpty() || fields.contains(QLatin1String(k)); };
+    const QString id = str(c, "clipId");
+    const bool title = str(c, "clipKind") == QLatin1String("title");
+    const double s = m.start(c), d = num(c, "durationSeconds"), e = s + d;
+    const double in = num(c, "sourceOffset");
+    const qint64 sf = TimeFmt::frameOf(s, m.fps), ef = TimeFmt::frameOf(e, m.fps);
+
+    QJsonObject o{{QStringLiteral("clipId"), id}};
+    if (want("trackId")) o.insert(QStringLiteral("trackId"), str(c, "trackId"));
+    if (want("kind")) o.insert(QStringLiteral("kind"), title ? QStringLiteral("title") : QStringLiteral("media"));
+    if (want("name")) o.insert(QStringLiteral("name"), str(c, "itemName"));
+    if (want("sourceItemId")) o.insert(QStringLiteral("sourceItemId"), strOrNull(str(c, "sourceItemId")));
+    if (want("sourcePath")) o.insert(QStringLiteral("sourcePath"), title ? QJsonValue(QJsonValue::Null)
+                                                                          : strOrNull(localPath(str(c, "itemPath"))));
+    if (want("start_s")) o.insert(QStringLiteral("start_s"), s);
+    if (want("duration_s")) o.insert(QStringLiteral("duration_s"), d);
+    if (want("end_s")) o.insert(QStringLiteral("end_s"), e);
+    if (want("sourceIn_s")) o.insert(QStringLiteral("sourceIn_s"), in);
+    if (want("sourceOut_s")) o.insert(QStringLiteral("sourceOut_s"), in + d);
+    if (want("startFrame")) o.insert(QStringLiteral("startFrame"), double(sf));
+    if (want("durationFrames")) o.insert(QStringLiteral("durationFrames"), double(ef - sf));
+    if (want("endFrame")) o.insert(QStringLiteral("endFrame"), double(ef));
+    if (want("start_tc")) o.insert(QStringLiteral("start_tc"), TimeFmt::timecodeOfFrame(sf, m.fps));
+    if (want("end_tc")) o.insert(QStringLiteral("end_tc"), TimeFmt::timecodeOfFrame(ef, m.fps));
+    if (want("hasVideo")) o.insert(QStringLiteral("hasVideo"), c.value(QStringLiteral("hasVideo")).toBool());
+    if (want("hasAudio")) o.insert(QStringLiteral("hasAudio"), c.value(QStringLiteral("hasAudio")).toBool());
+    if (want("link")) {
+        const bool linked = c.value(QStringLiteral("isLinked")).toBool() && !str(c, "linkedClipId").isEmpty();
+        o.insert(QStringLiteral("link"), linked ? QJsonValue(QJsonObject{{QStringLiteral("groupId"), str(c, "linkGroupId")},
+                                                                         {QStringLiteral("clipId"), str(c, "linkedClipId")}})
+                                                : QJsonValue(QJsonValue::Null));
+    }
+    if (want("transitionOut")) {
+        const auto it = m.transOut.constFind(id);
+        QJsonValue v = QJsonValue::Null;
+        if (it != m.transOut.constEnd()) {
+            QJsonObject t = *it;
+            for (const char *k : {"trackId", "fromClipId", "cut_s", "start_tc", "end_tc"}) t.remove(QLatin1String(k));
+            v = t;
+        }
+        o.insert(QStringLiteral("transitionOut"), v);
+    }
+    if (want("transitionIn")) {
+        const auto it = m.transIn.constFind(id);
+        o.insert(QStringLiteral("transitionIn"),
+                 it == m.transIn.constEnd() ? QJsonValue(QJsonValue::Null)
+                                            : QJsonValue(QJsonObject{{QStringLiteral("transitionId"), *it},
+                                                                     {QStringLiteral("fromClipId"), *it}}));
+    }
+    if (want("effects") || effectParams) {
+        QJsonArray out;
+        for (const QJsonValue &v : parseArray(str(c, "effects"))) {
+            const QJsonObject e = v.toObject();
+            QJsonObject x = (full || effectParams) ? e : QJsonObject();
+            x.insert(QStringLiteral("id"), str(e, "id"));
+            x.insert(QStringLiteral("type"), str(e, "type"));
+            x.insert(QStringLiteral("name"), str(e, "name").isEmpty() ? str(e, "type") : str(e, "name"));
+            x.insert(QStringLiteral("enabled"), e.contains(QStringLiteral("enabled"))
+                                                    ? e.value(QStringLiteral("enabled")).toBool() : true);
+            if (full || effectParams) x.insert(QStringLiteral("params"), e.value(QStringLiteral("params")).toObject());
+            out.append(x);
+        }
+        o.insert(QStringLiteral("effects"), out);
+    }
+    if (full) o.insert(QStringLiteral("title"), title ? parseObjectOrNull(str(c, "titleParams")) : QJsonValue(QJsonValue::Null));
+    if (want("status")) {
+        const bool missing = !title && (m.missingClips.contains(id)
+                                        || (!str(c, "sourceItemId").isEmpty() && m.missingItems.contains(str(c, "sourceItemId"))));
+        o.insert(QStringLiteral("status"), QJsonObject{{QStringLiteral("mediaMissing"), missing}});
+    }
+    return o;
+}
+
+// ---------------------------------------------------------------- tools
+
+void TimelineQueries::registerTools(ToolRegistry *registry)
+{
+    struct Entry { const char *name; QJsonObject (TimelineQueries::*fn)(const QJsonObject &) const; };
+    static const Entry entries[] = {
+        {"get_project", &TimelineQueries::getProject},
+        {"list_tracks", &TimelineQueries::listTracks},
+        {"list_clips", &TimelineQueries::listClips},
+        {"get_clip", &TimelineQueries::getClip},
+        {"list_transitions", &TimelineQueries::listTransitions},
+        {"list_bin_items", &TimelineQueries::listBinItems},
+        {"get_bin_item", &TimelineQueries::getBinItem},
+        {"list_effect_types", &TimelineQueries::listEffectTypes},
+    };
+    for (const Entry &e : entries) {
+        const QJsonObject spec = loadSpec(QString::fromLatin1(e.name));
+        if (spec.isEmpty()) continue;
+        auto fn = e.fn;
+        registry->registerReadTool(spec, [this, fn](const QJsonObject &args) { return (this->*fn)(args); });
+    }
+}
+
+QJsonObject TimelineQueries::getProject(const QJsonObject &) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Model m = model();
+    int n = 30, d = 1;
+    const double fps = projectFps(&n, &d);
+    double dur = 0;
+    for (const QJsonValue &v : m.clips) dur = std::max(dur, m.end(v.toObject()));
+    int nv = 0, na = 0;
+    for (const QJsonValue &v : m.tracks) (str(v.toObject(), "type") == QLatin1String("audio") ? na : nv)++;
+
+    auto ps = [](const char *k, const QVariant &def = QVariant()) {
+        return ProjectSettings::value(QLatin1String(k), def);
+    };
+    auto dim = [&](const char *k) -> QJsonValue {
+        bool ok = false;
+        const int v = ps(k).toString().toInt(&ok);
+        return ok && v > 0 ? QJsonValue(v) : QJsonValue(QJsonValue::Null);
+    };
+    const QString loc = ps("project/location").toString();
+    const QString file = ps("project/fileName").toString();
+    QObject *eng = timelineEngine(m_root);
+    QVariant unsaved;
+    if (m_root)
+        QMetaObject::invokeMethod(m_root, "hasUnsavedChanges", Qt::DirectConnection, Q_RETURN_ARG(QVariant, unsaved));
+    if (unsaved.userType() == qMetaTypeId<QJSValue>()) unsaved = unsaved.value<QJSValue>().toVariant();
+
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("revision"), double(m.revision)},
+        {QStringLiteral("name"), ps("project/name").toString()},
+        {QStringLiteral("file"), (loc.isEmpty() || file.isEmpty()) ? QString() : loc + QLatin1Char('/') + file},
+        {QStringLiteral("location"), loc},
+        {QStringLiteral("description"), ps("project/description").toString()},
+        {QStringLiteral("fps"), fps},
+        {QStringLiteral("fpsSetting"), ps("project/fps", QStringLiteral("auto")).toString()},
+        {QStringLiteral("frameRate"), QJsonObject{{QStringLiteral("num"), n}, {QStringLiteral("den"), d}}},
+        {QStringLiteral("width"), dim("project/width")},
+        {QStringLiteral("height"), dim("project/height")},
+        {QStringLiteral("duration_s"), dur},
+        {QStringLiteral("durationFrames"), double(TimeFmt::frameOf(dur, fps))},
+        {QStringLiteral("duration_tc"), TimeFmt::timecode(dur, fps)},
+        {QStringLiteral("trackCounts"), QJsonObject{{QStringLiteral("video"), nv}, {QStringLiteral("audio"), na}}},
+        {QStringLiteral("clipCount"), int(m.clips.size())},
+        {QStringLiteral("proxy"), QJsonObject{
+             {QStringLiteral("enabled"), ps("project/proxyEnabled", false).toBool()},
+             {QStringLiteral("activeResolution"), ps("project/proxyActiveResolution", QStringLiteral("Original (no proxy)")).toString()},
+             {QStringLiteral("targetResolution"), ps("project/proxyTargetResolution", QStringLiteral("960x540")).toString()},
+             {QStringLiteral("format"), ps("project/proxyFormat", QStringLiteral("h264_intra")).toString()}}},
+        {QStringLiteral("decoder"), ps("project/decoder").toString()},
+        {QStringLiteral("glTimeline"), eng ? eng->property("glMode").toBool() : false},
+        {QStringLiteral("unsaved"), unsaved.toBool()},
+    };
+}
+
+QJsonObject TimelineQueries::listTracks(const QJsonObject &) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Model m = model();
+    QHash<QString, int> count;
+    QHash<QString, double> first, last;
+    for (const QJsonValue &v : m.clips) {
+        const QJsonObject c = v.toObject();
+        const QString t = str(c, "trackId");
+        if (!count.contains(t)) { first.insert(t, m.start(c)); last.insert(t, m.end(c)); }
+        count[t]++;
+        first[t] = std::min(first.value(t), m.start(c));
+        last[t] = std::max(last.value(t), m.end(c));
+    }
+    QJsonArray out;
+    for (int i = 0; i < m.tracks.size(); ++i) {
+        const QJsonObject t = m.tracks[i].toObject();
+        const QString id = str(t, "trackId");
+        const bool any = count.contains(id);
+        out.append(QJsonObject{
+            {QStringLiteral("trackId"), id},
+            {QStringLiteral("type"), str(t, "type")},
+            {QStringLiteral("name"), str(t, "name")},
+            {QStringLiteral("index"), i},
+            {QStringLiteral("locked"), t.value(QStringLiteral("locked")).toBool()},
+            {QStringLiteral("hidden"), t.value(QStringLiteral("hidden")).toBool()},
+            {QStringLiteral("muted"), t.value(QStringLiteral("muted")).toBool()},
+            {QStringLiteral("solo"), t.value(QStringLiteral("solo")).toBool()},
+            {QStringLiteral("volume"), t.value(QStringLiteral("volume")).toDouble(1.0)},
+            {QStringLiteral("pan"), t.value(QStringLiteral("pan")).toDouble(0.0)},
+            {QStringLiteral("disabled"), t.value(QStringLiteral("disabled")).toBool()},
+            {QStringLiteral("clipCount"), count.value(id)},
+            {QStringLiteral("start_s"), any ? QJsonValue(first.value(id)) : QJsonValue(QJsonValue::Null)},
+            {QStringLiteral("end_s"), any ? QJsonValue(last.value(id)) : QJsonValue(QJsonValue::Null)},
+        });
+    }
+    return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("revision"), double(m.revision)},
+                       {QStringLiteral("tracks"), out}};
+}
+
+namespace {
+struct Range {
+    bool hasFrom = false, hasTo = false;
+    double from = 0, to = 0;
+    bool overlaps(double s, double e) const
+    {
+        if (hasFrom && !(e > from + kEps)) return false;
+        if (hasTo && !(s < to - kEps)) return false;
+        return true;
+    }
+};
+
+// invalid_argument / not_found as {} when fine.
+QJsonObject readRange(const QJsonObject &args, Range *r)
+{
+    r->hasFrom = args.contains(QStringLiteral("from_s"));
+    r->hasTo = args.contains(QStringLiteral("to_s"));
+    r->from = args.value(QStringLiteral("from_s")).toDouble();
+    r->to = args.value(QStringLiteral("to_s")).toDouble();
+    if (r->hasFrom && r->hasTo && r->to <= r->from)
+        return invalid(QStringLiteral("to_s must be greater than from_s"));
+    return {};
+}
+} // namespace
+
+QJsonObject TimelineQueries::listClips(const QJsonObject &args) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    Range range;
+    QJsonObject e = readRange(args, &range);
+    if (!e.isEmpty()) return e;
+    const Model m = model();
+
+    const QString trackId = args.value(QStringLiteral("trackId")).toString();
+    if (args.contains(QStringLiteral("trackId")) && !m.trackIndex.contains(trackId))
+        return notFound(QStringLiteral("No track %1").arg(trackId));
+    QSet<QString> ids;
+    if (args.contains(QStringLiteral("clipIds"))) {
+        QStringList unknown;
+        for (const QJsonValue &v : args.value(QStringLiteral("clipIds")).toArray()) {
+            if (!m.clipRow.contains(v.toString())) unknown << v.toString();
+            ids.insert(v.toString());
+        }
+        if (!unknown.isEmpty())
+            return EditCommands::error(QStringLiteral("not_found"),
+                                       QStringLiteral("No clip %1").arg(unknown.join(QStringLiteral(", "))),
+                                       QJsonObject{{QStringLiteral("clipIds"), QJsonArray::fromStringList(unknown)}});
+    }
+    QSet<QString> fields;
+    bool effectParams = false;
+    for (const QJsonValue &v : args.value(QStringLiteral("fields")).toArray()) {
+        if (v.toString() == QLatin1String("effects.params")) { effectParams = true; fields.insert(QStringLiteral("effects")); }
+        else fields.insert(v.toString());
+    }
+    const int offset = args.value(QStringLiteral("offset")).toInt(0);
+    const int limit = args.value(QStringLiteral("limit")).toInt(200);
+
+    QList<int> rows;
+    for (int i = 0; i < m.clips.size(); ++i) {
+        const QJsonObject c = m.clips[i].toObject();
+        if (!trackId.isEmpty() && str(c, "trackId") != trackId) continue;
+        if (!ids.isEmpty() && !ids.contains(str(c, "clipId"))) continue;
+        if (!range.overlaps(m.start(c), m.end(c))) continue;
+        rows << i;
+    }
+    std::sort(rows.begin(), rows.end(), [&](int a, int b) {
+        const QJsonObject ca = m.clips[a].toObject(), cb = m.clips[b].toObject();
+        if (std::fabs(m.start(ca) - m.start(cb)) > kEps) return m.start(ca) < m.start(cb);
+        const int ta = m.trackIndex.value(str(ca, "trackId"), 1 << 20), tb = m.trackIndex.value(str(cb, "trackId"), 1 << 20);
+        if (ta != tb) return ta < tb;
+        return str(ca, "clipId") < str(cb, "clipId");
+    });
+    QJsonArray out;
+    for (int i = offset; i < rows.size() && out.size() < limit; ++i)
+        out.append(clipJson(m.clips[rows[i]].toObject(), m, fields, effectParams, false));
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("revision"), double(m.revision)},
+        {QStringLiteral("fps"), m.fps},
+        {QStringLiteral("total"), int(rows.size())},
+        {QStringLiteral("offset"), offset},
+        {QStringLiteral("nextOffset"), nextOffset(offset, int(out.size()), int(rows.size()))},
+        {QStringLiteral("clips"), out},
+    };
+}
+
+QJsonObject TimelineQueries::getClip(const QJsonObject &args) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Model m = model();
+    const QString id = args.value(QStringLiteral("clipId")).toString();
+    if (!m.clipRow.contains(id)) return notFound(QStringLiteral("No clip %1").arg(id));
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("revision"), double(m.revision)},
+        {QStringLiteral("fps"), m.fps},
+        {QStringLiteral("clip"), clipJson(m.clips[m.clipRow.value(id)].toObject(), m, {}, true, true)},
+    };
+}
+
+QJsonObject TimelineQueries::listTransitions(const QJsonObject &args) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    Range range;
+    QJsonObject e = readRange(args, &range);
+    if (!e.isEmpty()) return e;
+    const Model m = model();
+    const QString trackId = args.value(QStringLiteral("trackId")).toString();
+    if (args.contains(QStringLiteral("trackId")) && !m.trackIndex.contains(trackId))
+        return notFound(QStringLiteral("No track %1").arg(trackId));
+    QList<QJsonObject> list;
+    for (const QJsonObject &t : m.transOut) {
+        if (!trackId.isEmpty() && str(t, "trackId") != trackId) continue;
+        if (!range.overlaps(num(t, "start_s"), num(t, "end_s"))) continue;
+        list << t;
+    }
+    std::sort(list.begin(), list.end(), [&](const QJsonObject &a, const QJsonObject &b) {
+        if (std::fabs(num(a, "start_s") - num(b, "start_s")) > kEps) return num(a, "start_s") < num(b, "start_s");
+        const int ta = m.trackIndex.value(str(a, "trackId")), tb = m.trackIndex.value(str(b, "trackId"));
+        if (ta != tb) return ta < tb;
+        return str(a, "transitionId") < str(b, "transitionId");
+    });
+    QJsonArray out;
+    for (const QJsonObject &t : list) out.append(t);
+    return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("revision"), double(m.revision)},
+                       {QStringLiteral("transitions"), out}};
+}
+
+// ---------------------------------------------------------------- bin
+
+namespace {
+
+QJsonObject binItemJson(ProjectBinModel *bin, const QModelIndex &ix, const QJsonValue &parentId,
+                        const QHash<QString, QStringList> &clipsByItem)
+{
+    auto role = [&](int r) { return bin->data(ix, r); };
+    const QString id = role(ProjectBinModel::IdRole).toString();
+    const bool folder = role(ProjectBinModel::IsFolderRole).toBool();
+    const QString type = role(ProjectBinModel::TypeRole).toString();
+    QString kind = folder ? QStringLiteral("folder") : (type == QLatin1String("title") ? QStringLiteral("title")
+                                                                                      : QStringLiteral("file"));
+    QString mediaType = folder ? QStringLiteral("folder") : type;
+    if (!folder && type != QLatin1String("title") && type != QLatin1String("video") && type != QLatin1String("audio")
+        && type != QLatin1String("image"))
+        mediaType = QStringLiteral("other");
+
+    QJsonObject o{
+        {QStringLiteral("itemId"), id},
+        {QStringLiteral("name"), role(ProjectBinModel::NameRole).toString()},
+        {QStringLiteral("kind"), kind},
+        {QStringLiteral("mediaType"), mediaType},
+        {QStringLiteral("path"), kind == QLatin1String("file") ? strOrNull(localPath(role(ProjectBinModel::PathRole).toString()))
+                                                               : QJsonValue(QJsonValue::Null)},
+        {QStringLiteral("parentId"), parentId},
+        {QStringLiteral("hasVideo"), !folder && role(ProjectBinModel::VideoRole).toBool()},
+        {QStringLiteral("hasAudio"), !folder && role(ProjectBinModel::AudioRole).toBool()},
+        {QStringLiteral("missing"), role(ProjectBinModel::MissingRole).toBool()},
+        {QStringLiteral("usedByClips"), int(clipsByItem.value(id).size())},
+    };
+    QJsonValue dur = QJsonValue::Null, w = QJsonValue::Null, h = QJsonValue::Null, fps = QJsonValue::Null,
+               codec = QJsonValue::Null;
+    if (!folder) {
+        const double ds = TimeFmt::parseDuration(role(ProjectBinModel::DurationRole).toString());
+        if (ds >= 0) dur = ds;
+        const QStringList wh = role(ProjectBinModel::ResolutionRole).toString().split(QLatin1Char('x'));
+        bool ok1 = false, ok2 = false;
+        if (wh.size() == 2) {
+            const int wi = wh[0].trimmed().toInt(&ok1), hi = wh[1].trimmed().toInt(&ok2);
+            if (ok1 && ok2 && wi > 0 && hi > 0) { w = wi; h = hi; }
+        }
+        int n = 0, d = 0;
+        if (FrameRate::parse(role(ProjectBinModel::FrameRateRole).toString(), n, d)) fps = double(n) / double(d);
+        QString c = role(ProjectBinModel::VideoCodecRole).toString();
+        if (c.isEmpty()) c = role(ProjectBinModel::AudioCodecRole).toString();
+        if (!c.isEmpty()) codec = c;
+    }
+    o.insert(QStringLiteral("duration_s"), dur);
+    o.insert(QStringLiteral("width"), w);
+    o.insert(QStringLiteral("height"), h);
+    o.insert(QStringLiteral("fps"), fps);
+    o.insert(QStringLiteral("codec"), codec);
+    return o;
+}
+
+// clipId lists per bin item (sourceItemId; clips without one by path).
+QHash<QString, QStringList> clipsByItem(ProjectBinModel *bin, const QJsonArray &clips)
+{
+    QHash<QString, QStringList> out;
+    for (const QJsonValue &v : clips) {
+        const QJsonObject c = v.toObject();
+        QString item = str(c, "sourceItemId");
+        if (item.isEmpty() && !str(c, "itemPath").isEmpty()) item = bin->itemIdForPath(str(c, "itemPath"));
+        if (!item.isEmpty()) out[item].append(str(c, "clipId"));
+    }
+    return out;
+}
+
+} // namespace
+
+QJsonObject TimelineQueries::listBinItems(const QJsonObject &args) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    BackendManager *b = backend();
+    if (!b) return EditCommands::error(QStringLiteral("engine_error"), QStringLiteral("Project bin not available."));
+    ProjectBinModel *bin = b->projectBinModel();
+    const QHash<QString, QStringList> used = clipsByItem(bin, m_edit->timelineState().value(QStringLiteral("clips")).toArray());
+    const bool recursive = args.value(QStringLiteral("recursive")).toBool(true);
+    const int offset = args.value(QStringLiteral("offset")).toInt(0);
+    const int limit = args.value(QStringLiteral("limit")).toInt(500);
+
+    QModelIndex start;
+    if (args.contains(QStringLiteral("folderId"))) {
+        const QString fid = args.value(QStringLiteral("folderId")).toString();
+        start = bin->indexFromItemId(fid);
+        if (!start.isValid()) return notFound(QStringLiteral("No bin item %1").arg(fid));
+        if (!bin->data(start, ProjectBinModel::IsFolderRole).toBool())
+            return invalid(QStringLiteral("%1 is not a folder").arg(fid));
+    }
+
+    QJsonArray all;
+    // Pseudo groups ("Filesystem" / "Virtual") are not items: their
+    // children are top level (parentId null).
+    std::function<void(const QModelIndex &, bool)> walk = [&](const QModelIndex &parent, bool descend) {
+        const bool parentIsItem = parent.isValid() && !bin->data(parent, ProjectBinModel::PseudoRole).toBool();
+        const QJsonValue pid = parentIsItem ? QJsonValue(bin->data(parent, ProjectBinModel::IdRole).toString())
+                                            : QJsonValue(QJsonValue::Null);
+        for (int r = 0; r < bin->rowCount(parent); ++r) {
+            const QModelIndex ix = bin->index(r, 0, parent);
+            if (bin->data(ix, ProjectBinModel::PseudoRole).toBool()) { walk(ix, true); continue; }
+            all.append(binItemJson(bin, ix, pid, used));
+            if (descend && bin->data(ix, ProjectBinModel::IsFolderRole).toBool()) walk(ix, recursive);
+        }
+    };
+    walk(start, recursive || !start.isValid());
+    if (!start.isValid() && !recursive) {
+        // Top level only.
+        QJsonArray top;
+        for (const QJsonValue &v : all)
+            if (v.toObject().value(QStringLiteral("parentId")).isNull()) top.append(v);
+        all = top;
+    }
+    QJsonArray page;
+    for (int i = offset; i < all.size() && page.size() < limit; ++i) page.append(all[i]);
+    return QJsonObject{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("total"), int(all.size())},
+        {QStringLiteral("offset"), offset},
+        {QStringLiteral("nextOffset"), nextOffset(offset, int(page.size()), int(all.size()))},
+        {QStringLiteral("items"), page},
+    };
+}
+
+QJsonObject TimelineQueries::getBinItem(const QJsonObject &args) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    BackendManager *b = backend();
+    if (!b) return EditCommands::error(QStringLiteral("engine_error"), QStringLiteral("Project bin not available."));
+    ProjectBinModel *bin = b->projectBinModel();
+    const QString id = args.value(QStringLiteral("itemId")).toString();
+    const QModelIndex ix = bin->indexFromItemId(id);
+    if (!ix.isValid() || bin->data(ix, ProjectBinModel::PseudoRole).toBool())
+        return notFound(QStringLiteral("No bin item %1").arg(id));
+    const QHash<QString, QStringList> used = clipsByItem(bin, m_edit->timelineState().value(QStringLiteral("clips")).toArray());
+    const QModelIndex parent = ix.parent();
+    const bool parentIsItem = parent.isValid() && !bin->data(parent, ProjectBinModel::PseudoRole).toBool();
+    QJsonObject o = binItemJson(bin, ix, parentIsItem ? QJsonValue(bin->data(parent, ProjectBinModel::IdRole).toString())
+                                                      : QJsonValue(QJsonValue::Null), used);
+    auto role = [&](int r) { return bin->data(ix, r).toString(); };
+    const bool folder = bin->data(ix, ProjectBinModel::IsFolderRole).toBool();
+    if (!folder) {
+        o.insert(QStringLiteral("metadata"), QJsonObject{
+            {QStringLiteral("duration"), role(ProjectBinModel::DurationRole)},
+            {QStringLiteral("resolution"), role(ProjectBinModel::ResolutionRole)},
+            {QStringLiteral("frameRate"), role(ProjectBinModel::FrameRateRole)},
+            {QStringLiteral("aspectRatio"), role(ProjectBinModel::AspectRatioRole)},
+            {QStringLiteral("videoCodec"), role(ProjectBinModel::VideoCodecRole)},
+            {QStringLiteral("audioCodec"), role(ProjectBinModel::AudioCodecRole)},
+            {QStringLiteral("bitrate"), role(ProjectBinModel::BitrateRole)},
+            {QStringLiteral("encoder"), role(ProjectBinModel::EncoderRole)},
+            {QStringLiteral("creationTime"), role(ProjectBinModel::CreationTimeRole)},
+        });
+        const QString proxyPath = role(ProjectBinModel::ProxyPathRole);
+        CacheManager *cm = b->cacheManager();
+        o.insert(QStringLiteral("proxy"), QJsonObject{
+            {QStringLiteral("status"), role(ProjectBinModel::ProxyRole)},
+            {QStringLiteral("path"), strOrNull(proxyPath)},
+            {QStringLiteral("variants"), QJsonArray::fromStringList(cm ? cm->getProxyVariants(id) : QStringList())},
+        });
+    }
+    o.insert(QStringLiteral("clips"), QJsonArray::fromStringList(used.value(id)));
+    o.insert(QStringLiteral("title"), o.value(QStringLiteral("kind")).toString() == QLatin1String("title")
+                                          ? parseObjectOrNull(role(ProjectBinModel::TitleParamsRole))
+                                          : QJsonValue(QJsonValue::Null));
+    QJsonArray children;
+    for (int r = 0; folder && r < bin->rowCount(ix); ++r)
+        children.append(bin->data(bin->index(r, 0, ix), ProjectBinModel::IdRole).toString());
+    o.insert(QStringLiteral("children"), children);
+    return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("revision"), double(m_edit->revision())},
+                       {QStringLiteral("item"), o}};
+}
+
+QJsonObject TimelineQueries::listEffectTypes(const QJsonObject &args) const
+{
+    const QString media = args.value(QStringLiteral("mediaType")).toString();
+    QJsonArray out;
+    const QJsonArray cats = m_edit ? m_edit->effectCatalog() : QJsonArray();
+    for (const QJsonValue &cv : cats) {
+        const QJsonObject cat = cv.toObject();
+        for (const QJsonValue &iv : cat.value(QStringLiteral("items")).toArray()) {
+            const QJsonObject it = iv.toObject();
+            if (str(it, "type").isEmpty()) continue;   // "Titles": a clip generator, not an effect
+            if (!media.isEmpty() && str(it, "mediaType") != media) continue;
+            out.append(QJsonObject{
+                {QStringLiteral("type"), str(it, "type")},
+                {QStringLiteral("name"), str(it, "name")},
+                {QStringLiteral("category"), str(cat, "name")},
+                {QStringLiteral("group"), strOrNull(str(it, "group"))},
+                {QStringLiteral("mediaType"), str(it, "mediaType")},
+                {QStringLiteral("params"), it.value(QStringLiteral("params")).toObject()},
+            });
+        }
+    }
+    return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("effectTypes"), out}};
+}

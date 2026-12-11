@@ -17,6 +17,7 @@ class QWindow;
 class EditCommands;
 class McpSession;
 class McpSocketServer;
+class TimelineQueries;
 class ToolRegistry;
 
 // Per-instance AI control (MCP plan 2.5), QML singleton "AiControl".
@@ -52,6 +53,15 @@ class AiControl : public QObject, public ToolBackend {
     Q_PROPERTY(QString pendingClientName READ pendingClientName NOTIFY approvalChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY approvalChanged)
     Q_PROPERTY(QStringList approvedClients READ approvedClients NOTIFY approvalChanged)
+    // AI pause (user decision 2026-12-11): while paused every tool except
+    // get_status answers isError "paused"; connections stay open; a call
+    // that already started finishes (every tool step is atomic and runs
+    // to completion on the GUI thread). Resume sends
+    // notifications/tools/list_changed to every session. Per window, not
+    // persisted (a new window starts unpaused). UI: the AI indicator next
+    // to the GPU load readout + shortcut action "ai_pause".
+    Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
+    Q_PROPERTY(int clientCount READ clientCount NOTIFY clientsChanged)
 
 public:
     // args: the app's command line (for --mcp-server=on|off).
@@ -85,6 +95,16 @@ public:
 
     Q_INVOKABLE void disconnectClients();
 
+    bool paused() const { return m_paused; }
+    void setPaused(bool on);
+    Q_INVOKABLE void togglePaused() { setPaused(!m_paused); }
+    int clientCount() const { return int(clients().size()); }
+    // Test hook: the next tool call that passes the pause check switches
+    // the pause on right before its handler runs (as if the user pressed
+    // pause while that step is in flight). The step must still complete;
+    // the next call gets "paused".
+    Q_INVOKABLE void testPauseDuringNextToolCall() { m_pauseOnNextCall = true; }
+
     bool askBeforeConnect() const { return m_ask; }
     void setAskBeforeConnect(bool on);
     int askTimeoutMs() const { return m_askTimeoutMs; }
@@ -110,6 +130,7 @@ public:
 
 signals:
     void serverEnabledChanged();
+    void pausedChanged();
     void readOnlyChanged();
     void defaultsChanged();
     void askBeforeConnectChanged();
@@ -153,6 +174,10 @@ private:
     QPointer<QObject> m_root;
     QPointer<QWindow> m_window;
     ToolRegistry *m_tools = nullptr;
+    TimelineQueries *m_queries = nullptr;
+    QPointer<QQmlEngine> m_engine;
+    bool m_paused = false;
+    bool m_pauseOnNextCall = false;
     QPointer<EditCommands> m_edit;
     McpSocketServer *m_server = nullptr;
 

@@ -1,0 +1,104 @@
+{
+  "name": "list_tracks",
+  "title": "List tracks",
+  "description": "All timeline tracks top to bottom with their state (locked, hidden, muted, solo, volume, pan) and clip extent.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision (per window); changes with every edit and undo/redo."
+      },
+      "tracks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "trackId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "video",
+                "audio"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "index": {
+              "type": "integer",
+              "description": "Row in the timeline, 0 = top."
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean",
+              "description": "Video track hidden."
+            },
+            "muted": {
+              "type": "boolean",
+              "description": "Audio track muted."
+            },
+            "solo": {
+              "type": "boolean"
+            },
+            "volume": {
+              "type": "number",
+              "description": "Audio track volume 0..4 (1 = unity)."
+            },
+            "pan": {
+              "type": "number",
+              "description": "-1..1"
+            },
+            "disabled": {
+              "type": "boolean"
+            },
+            "clipCount": {
+              "type": "integer"
+            },
+            "start_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Start of the first clip, null when empty."
+            },
+            "end_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "End of the last clip, null when empty."
+            }
+          },
+          "required": [
+            "trackId",
+            "type",
+            "index",
+            "clipCount"
+          ]
+        }
+      }
+    },
+    "required": [
+      "revision",
+      "tracks"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

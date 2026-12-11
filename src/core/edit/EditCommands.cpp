@@ -183,6 +183,17 @@ QJsonObject EditCommands::Snapshot::clip(const QString &clipId) const
     return {};
 }
 
+QJsonObject EditCommands::timelineState() const
+{
+    const Snapshot s = snapshot();
+    return QJsonObject{{QStringLiteral("tracks"), s.tracks}, {QStringLiteral("clips"), s.clips}};
+}
+
+void EditCommands::setEffectCatalog(const QVariant &categories)
+{
+    m_effectCatalog = QJsonArray::fromVariantList(plain(categories).toList());
+}
+
 QJsonObject EditCommands::error(const QString &code, const QString &message, const QJsonObject &details)
 {
     QJsonObject e{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};

@@ -98,6 +98,7 @@ set(SOURCES
     src/core/edit/EditCommands.cpp
     src/core/ai/ToolRegistry.cpp
     src/core/ai/AiControl.cpp
+    src/core/ai/TimelineQueries.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -139,6 +140,7 @@ set(HEADERS
     src/core/edit/EditCommands.h
     src/core/ai/ToolRegistry.h
     src/core/ai/AiControl.h
+    src/core/ai/TimelineQueries.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
@@ -161,6 +163,9 @@ add_library(gcs_mcp_common STATIC
     src/core/ai/McpRelay.cpp
     src/core/ai/McpRelay.h
     src/core/ai/ToolCall.h
+    src/core/ai/SchemaCheck.cpp
+    src/core/ai/SchemaCheck.h
+    src/core/ai/TimeFmt.h
 )
 target_include_directories(gcs_mcp_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(gcs_mcp_common PUBLIC Qt6::Core Qt6::Network)
@@ -168,6 +173,7 @@ target_link_libraries(gcs_mcp_common PUBLIC Qt6::Core Qt6::Network)
 # Qt resources
 set(RESOURCES
     src/resources.qrc
+    src/core/ai/schemas.qrc
 )
 
 # Executable

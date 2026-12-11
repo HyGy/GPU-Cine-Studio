@@ -671,6 +671,9 @@ ApplicationWindow {
         case "quit":
             root.close()
             return
+        case "ai_pause":
+            AiControl.togglePaused()
+            return
         }
 
         // "editing" scope: the dispatcher only gets here while the
@@ -1973,6 +1976,15 @@ ApplicationWindow {
                         GpuMonitor.setActiveDecoder(Backend.preferredDecoder)
                     }
                 }
+            }
+
+            // AI control indicator + pause button (AiControl; next to the
+            // GPU load readout).
+            AiStatusIndicator {
+                id: aiStatusIndicator
+                anchors.right: gpuLoadLabel.left
+                anchors.rightMargin: gpuLoadLabel.visible ? 12 : 0
+                anchors.verticalCenter: parent.verticalCenter
             }
 
             // Workspace buttons

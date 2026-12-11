@@ -1,7 +1,10 @@
 #include "AiControl.h"
 #include "McpSession.h"
 #include "McpSocketServer.h"
+#include "TimeFmt.h"
+#include "TimelineQueries.h"
 #include "ToolRegistry.h"
+#include "core/BackendManager.h"
 #include "core/ProjectSettings.h"
 #include "core/edit/EditCommands.h"
 
@@ -12,6 +15,7 @@
 #include <QJSValue>
 #include <QLoggingCategory>
 #include <QMetaProperty>
+#include <QQmlEngine>
 #include <QSettings>
 #include <QUuid>
 #include <QWindow>
@@ -63,6 +67,8 @@ AiControl::AiControl(const QStringList &args, QObject *parent)
 
 AiControl::~AiControl()
 {
+    delete m_queries;
+    m_queries = nullptr;
     if (!m_shutdown) {
         m_shutdown = true;
         m_discoveryTimer.stop();
@@ -79,7 +85,7 @@ qint64 AiControl::pid() const
 
 void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *tools, EditCommands *edit)
 {
-    Q_UNUSED(engine)
+    m_engine = engine;
     m_root = rootObject;
     m_window = qobject_cast<QWindow *>(rootObject);
     m_tools = tools;
@@ -88,11 +94,13 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
 
     if (m_tools) {
         m_tools->registerReadTool(Mcp::getStatusToolSpec(), [this](const QJsonObject &args) {
-            if (!args.isEmpty())
-                return EditCommands::error(QStringLiteral("invalid_argument"),
-                                           QStringLiteral("get_status takes no arguments"));
+            Q_UNUSED(args)   // {} enforced by the inputSchema (ToolRegistry)
             return getStatus();
         });
+        // Timeline / project / bin read tools (slice 3).
+        delete m_queries;
+        m_queries = new TimelineQueries(edit, engine, rootObject);
+        m_queries->registerTools(m_tools);
     }
     if (m_window) {
         connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
@@ -138,6 +146,17 @@ void AiControl::setReadOnly(bool on)
     emit readOnlyChanged();
     if (m_server) m_server->notifyToolsChanged();
     scheduleDiscoveryWrite();
+}
+
+void AiControl::setPaused(bool on)
+{
+    if (on == m_paused) return;
+    m_paused = on;
+    qCInfo(lcMcp).noquote() << "AI control" << (on ? "paused by the user" : "resumed by the user");
+    emit pausedChanged();
+    // Resume: tell every client it may continue (the paused error asked it
+    // to wait for this notification).
+    if (!on && m_server) m_server->notifyToolsChanged();
 }
 
 bool AiControl::enableForNewWindows() const
@@ -465,6 +484,22 @@ void AiControl::callTool(quint64 callId, const QString &name, const QJsonObject 
              {});
         return;
     }
+    if (m_paused && name != QLatin1String("get_status")) {
+        done(EditCommands::error(
+                 QStringLiteral("paused"),
+                 QStringLiteral("The user paused AI control of this GPU Cine Studio window. Do not retry now and do "
+                                "not work around it: wait for notifications/tools/list_changed (sent when the user "
+                                "resumes), then continue. get_status still works and reports paused:true."),
+                 QJsonObject{{QStringLiteral("paused"), true}}),
+             {});
+        return;
+    }
+    if (m_pauseOnNextCall && name != QLatin1String("get_status")) {
+        // Test hook: the pause arrives while this step is in flight; the
+        // step still runs to completion below.
+        m_pauseOnNextCall = false;
+        setPaused(true);
+    }
     EditContext ec;
     ec.source = ctx.source;
     ec.clientName = ctx.clientName;
@@ -494,7 +529,8 @@ QString AiControl::instructions() const
         "expectedRevision to make an edit fail with `conflict` when the timeline changed since you "
         "read it. AI edits appear in the user's undo history as \"AI: <label>\" and can be undone "
         "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "
-        "details.retryAfterMs. Error `approval_pending`: the user has not allowed this client in the app "
+        "details.retryAfterMs. Error `paused`: the user paused AI control - stop and wait for "
+        "notifications/tools/list_changed before calling tools again. Error `approval_pending`: the user has not allowed this client in the app "
         "window yet - tell the user, then retry after notifications/tools/list_changed. Read before you edit.");
 }
 
@@ -514,17 +550,48 @@ QJsonObject AiControl::getStatus() const
     if (open) {
         project.insert(QStringLiteral("name"), projectName());
         project.insert(QStringLiteral("path"), projectPath());
-    }
-
-    QJsonObject playback{{QStringLiteral("playing"), false}, {QStringLiteral("position_s"), 0.0}};
-    if (m_root) {
-        const QVariant v = m_root->property("timelineEngineRef");
-        QObject *eng = v.userType() == qMetaTypeId<QJSValue>() ? v.value<QJSValue>().toQObject() : v.value<QObject *>();
-        if (eng) {
-            playback.insert(QStringLiteral("playing"), eng->property("playing").toBool());
-            playback.insert(QStringLiteral("position_s"), eng->property("position").toLongLong() / 1000.0);
+        // main.qml's own check (the same one the quit/close guard uses):
+        // compares the serialized project against the last saved state.
+        QVariant unsaved;
+        if (m_root && QMetaObject::invokeMethod(m_root, "hasUnsavedChanges", Qt::DirectConnection,
+                                                Q_RETURN_ARG(QVariant, unsaved))) {
+            if (unsaved.userType() == qMetaTypeId<QJSValue>()) unsaved = unsaved.value<QJSValue>().toVariant();
+            project.insert(QStringLiteral("unsaved"), unsaved.toBool());
         }
     }
+
+    const double fps = TimelineQueries::projectFps();
+    QObject *eng = TimelineQueries::timelineEngine(m_root);
+    double pos = 0;
+    QJsonObject playback{{QStringLiteral("playing"), false}};
+    if (eng) {
+        playback.insert(QStringLiteral("playing"), eng->property("playing").toBool());
+        pos = eng->property("position").toLongLong() / 1000.0;
+    }
+    playback.insert(QStringLiteral("position_s"), pos);
+    playback.insert(QStringLiteral("positionFrame"), double(TimeFmt::frameOf(pos, fps)));
+    playback.insert(QStringLiteral("position_tc"), TimeFmt::timecode(pos, fps));
+
+    // The decoder actually in use is the top bar's choice
+    // (Backend.preferredDecoder); "cpu" = CPU mode (no GPU anywhere).
+    QString decoder;
+    if (m_engine) {
+        const int id = qmlTypeId("VideoEditor", 1, 0, "Backend");
+        if (id >= 0)
+            if (auto *b = m_engine->singletonInstance<BackendManager *>(id)) decoder = b->preferredDecoder();
+    }
+    if (decoder.isEmpty()) decoder = ProjectSettings::value(QStringLiteral("project/decoder")).toString();
+    QJsonObject mode{
+        {QStringLiteral("glTimeline"), eng ? eng->property("glMode").toBool() : false},
+        {QStringLiteral("decoder"), decoder},
+        {QStringLiteral("cpuOnly"), decoder == QLatin1String("cpu")},
+    };
+    const QString ws = m_root ? m_root->property("currentWorkspace").toString() : QString();
+    QJsonObject preview{
+        {QStringLiteral("available"), open && eng != nullptr
+                                          && (ws == QLatin1String("Editing") || ws == QLatin1String("Effects"))},
+        {QStringLiteral("minimized"), m_window ? m_window->visibility() == QWindow::Minimized : false},
+    };
 
     QJsonValue busy = QJsonValue::Null;
     if (m_edit) {
@@ -551,15 +618,23 @@ QJsonObject AiControl::getStatus() const
                                             {QStringLiteral("gstreamer"), gst},
                                             {QStringLiteral("qt"), QString::fromLatin1(qVersion())}}},
         {QStringLiteral("approval"), m_ask ? QStringLiteral("allowed") : QStringLiteral("not_required")},
+        {QStringLiteral("paused"), m_paused},
         {QStringLiteral("aiControl"), QJsonObject{{QStringLiteral("readOnly"), m_readOnly},
+                                                  {QStringLiteral("paused"), m_paused},
                                                   {QStringLiteral("clients"), QJsonArray::fromStringList(clients())}}},
         {QStringLiteral("project"), project},
-        {QStringLiteral("workspace"), m_root ? m_root->property("currentWorkspace").toString() : QString()},
+        {QStringLiteral("workspace"), ws},
         {QStringLiteral("busy"), QJsonObject{{QStringLiteral("reason"), busy}}},
         {QStringLiteral("playback"), playback},
         {QStringLiteral("revision"), double(m_edit ? m_edit->revision() : 0)},
+        {QStringLiteral("mode"), mode},
+        {QStringLiteral("preview"), preview},
         {QStringLiteral("otherInstances"), others},
     };
+    if (m_paused)
+        r.insert(QStringLiteral("message"),
+                 QStringLiteral("The user paused AI control of this window. Every tool except get_status returns "
+                                "`paused`; wait for notifications/tools/list_changed."));
     if (!others.isEmpty())
         r.insert(QStringLiteral("hint"),
                  QStringLiteral("This client controls pid %1 only. Start the client with `gpu-cine-studio --mcp --pid N` "

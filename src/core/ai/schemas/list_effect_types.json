@@ -1,0 +1,77 @@
+{
+  "name": "list_effect_types",
+  "title": "List effect types",
+  "description": "Effects that add_effect / set_clip_effects accept: type, display name, group, media type (video effects only on video tracks, audio effects only on audio tracks) and default parameters.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "mediaType": {
+        "type": "string",
+        "enum": [
+          "video",
+          "audio"
+        ],
+        "description": "Only this media type."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "effectTypes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "group": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mediaType": {
+              "type": "string",
+              "enum": [
+                "video",
+                "audio"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {},
+              "description": "Parameter name -> default value."
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "mediaType",
+            "params"
+          ]
+        }
+      }
+    },
+    "required": [
+      "effectTypes"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

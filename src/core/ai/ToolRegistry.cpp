@@ -1,4 +1,7 @@
 #include "ToolRegistry.h"
+#include "SchemaCheck.h"
+
+#include <QDebug>
 
 #include <QStringList>
 #include <functional>
@@ -185,6 +188,11 @@ void ToolRegistry::registerReadTool(const QJsonObject &spec, ReadHandler handler
     if (!ann.contains(QStringLiteral("openWorldHint"))) ann.insert(QStringLiteral("openWorldHint"), false);
     s.insert(QStringLiteral("annotations"), ann);
     const QString name = s.value(QStringLiteral("name")).toString();
+    for (const char *k : {"inputSchema", "outputSchema"}) {
+        if (!s.contains(QLatin1String(k))) continue;
+        const QString e = SchemaCheck::checkSubset(s.value(QLatin1String(k)).toObject());
+        if (!e.isEmpty()) qWarning().noquote() << "ToolRegistry:" << name << k << "outside the schema subset:" << e;
+    }
     for (ReadTool &t : m_readTools) {
         if (t.spec.value(QStringLiteral("name")).toString() == name) {
             t = ReadTool{s, std::move(handler)};
@@ -214,6 +222,10 @@ QJsonObject ToolRegistry::call(const QString &name, const QJsonObject &args, con
 {
     for (const ReadTool &t : m_readTools) {
         if (t.spec.value(QStringLiteral("name")).toString() != name) continue;
+        // Strict arguments from the tool's inputSchema (unknown keys, types,
+        // enum, min/max) before the handler sees them.
+        const QString err = SchemaCheck::validate(t.spec.value(QStringLiteral("inputSchema")).toObject(), args);
+        if (!err.isEmpty()) return EditCommands::error(QStringLiteral("invalid_argument"), err);
         return t.handler(args);
     }
     for (const Tool &t : tools()) {

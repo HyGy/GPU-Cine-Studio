@@ -1,0 +1,93 @@
+// SchemaCheck (src/core/ai/SchemaCheck.h): argument validation against the
+// tool input schemas, and every shipped schema stays inside the subset.
+#include <QtTest>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+
+#include "core/ai/McpCommon.h"
+#include "core/ai/SchemaCheck.h"
+
+namespace {
+QJsonObject j(const char *s)
+{
+    return QJsonDocument::fromJson(QByteArray(s)).object();
+}
+QJsonValue v(const char *s)
+{
+    return QJsonDocument::fromJson(QByteArray("[") + s + "]").array().at(0);
+}
+}
+
+class TstSchemaCheck : public QObject {
+    Q_OBJECT
+private slots:
+    void validateArgs()
+    {
+        const QJsonObject s = j(R"({"type":"object","additionalProperties":false,"required":["clipId"],
+            "properties":{"clipId":{"type":"string"},
+                          "limit":{"type":"integer","minimum":1,"maximum":1000},
+                          "from_s":{"type":"number","minimum":0},
+                          "fields":{"type":"array","minItems":1,"items":{"type":"string","enum":["a","b"]}},
+                          "opt":{"type":["string","null"]}}})");
+        QCOMPARE(SchemaCheck::validate(s, v(R"({"clipId":"x"})")), QString());
+        QCOMPARE(SchemaCheck::validate(s, v(R"({"clipId":"x","limit":5,"from_s":1.5,"fields":["b"],"opt":null})")), QString());
+        QVERIFY(SchemaCheck::validate(s, v(R"({})")).contains("clipId is required"));
+        const QString unk = SchemaCheck::validate(s, v(R"({"clipId":"x","bogus":1})"));
+        QVERIFY2(unk.contains("'bogus'") && unk.contains("limit"), qPrintable(unk));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":1})")).contains("clipId must be a string"));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":"x","limit":2.5})")).contains("integer"));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":"x","limit":0})")).contains(">= 1"));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":"x","limit":1001})")).contains("<= 1000"));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":"x","from_s":-1})")).contains(">= 0"));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":"x","fields":[]})")).contains("at least 1"));
+        const QString en = SchemaCheck::validate(s, v(R"({"clipId":"x","fields":["a","c"]})"));
+        QVERIFY2(en.contains("fields[1]") && en.contains("one of: a, b"), qPrintable(en));
+        QVERIFY(SchemaCheck::validate(s, v(R"({"clipId":"x","opt":3})")).contains("string or null"));
+        QVERIFY(SchemaCheck::validate(s, v(R"([1])")).contains("must be an object"));
+    }
+    void subset()
+    {
+        QCOMPARE(SchemaCheck::checkSubset(j(R"({"type":"object","properties":{"a":{"type":"string"}},"required":["a"]})")), QString());
+        QVERIFY(!SchemaCheck::checkSubset(j(R"({"type":"object","properties":{"a":{"$ref":"#/x"}}})")).isEmpty());
+        QVERIFY(!SchemaCheck::checkSubset(j(R"({"type":"object","oneOf":[]})")).isEmpty());
+        QVERIFY(!SchemaCheck::checkSubset(j(R"({"type":"string","format":"uri"})")).isEmpty());
+        QVERIFY(!SchemaCheck::checkSubset(j(R"({"type":"object","required":["b"],"properties":{}})")).isEmpty());
+        QVERIFY(!SchemaCheck::checkSubset(j(R"({"type":"widget"})")).isEmpty());
+        QVERIFY(!SchemaCheck::checkSubset(j(R"({"type":"integer","default":1.5})")).isEmpty());
+    }
+    // Every shipped read-tool schema file + get_status: inputSchema closed
+    // (additionalProperties false), outputSchema open, both in the subset,
+    // annotations readOnly.
+    void shippedSchemas()
+    {
+        QDir d(QStringLiteral(GCS_SOURCE_DIR "/src/core/ai/schemas"));
+        const QStringList files = d.entryList({QStringLiteral("*.json")}, QDir::Files);
+        QVERIFY(files.size() >= 8);
+        QList<QJsonObject> specs{Mcp::getStatusToolSpec()};
+        for (const QString &f : files) {
+            QFile file(d.filePath(f));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QJsonParseError err;
+            const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
+            QVERIFY2(doc.isObject(), qPrintable(f + ": " + err.errorString()));
+            QCOMPARE(doc.object().value("name").toString() + ".json", f);
+            specs << doc.object();
+        }
+        for (const QJsonObject &s : specs) {
+            const QString n = s.value("name").toString();
+            const QJsonObject in = s.value("inputSchema").toObject();
+            const QJsonObject out = s.value("outputSchema").toObject();
+            QVERIFY2(!s.value("description").toString().isEmpty(), qPrintable(n));
+            QCOMPARE(in.value("type").toString(), QStringLiteral("object"));
+            QVERIFY2(in.value("additionalProperties") == QJsonValue(false), qPrintable(n));
+            QVERIFY2(out.value("additionalProperties") == QJsonValue(true), qPrintable(n));
+            QVERIFY2(SchemaCheck::checkSubset(in).isEmpty(), qPrintable(n + ": " + SchemaCheck::checkSubset(in)));
+            QVERIFY2(SchemaCheck::checkSubset(out).isEmpty(), qPrintable(n + ": " + SchemaCheck::checkSubset(out)));
+            QCOMPARE(s.value("annotations").toObject().value("readOnlyHint").toBool(), true);
+        }
+    }
+};
+
+QTEST_GUILESS_MAIN(TstSchemaCheck)
+#include "tst_schemacheck.moc"

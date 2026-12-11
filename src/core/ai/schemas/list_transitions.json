@@ -1,0 +1,111 @@
+{
+  "name": "list_transitions",
+  "title": "List transitions",
+  "description": "Transitions (clip overlaps with a dissolve/crossfade/wipe) sorted by time. A transition belongs to its left clip: transitionId == fromClipId.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "trackId": {
+        "type": "string",
+        "description": "Only this track."
+      },
+      "from_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Only items that overlap [from_s, to_s) (seconds)."
+      },
+      "to_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "End of the range (exclusive), seconds."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision (per window); changes with every edit and undo/redo."
+      },
+      "transitions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "transitionId": {
+              "type": "string",
+              "description": "Id of the transition = the clipId of its LEFT (outgoing) clip, which carries it."
+            },
+            "trackId": {
+              "type": "string"
+            },
+            "fromClipId": {
+              "type": "string",
+              "description": "Outgoing (left) clip."
+            },
+            "toClipId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Incoming (right) clip, null if it could not be resolved."
+            },
+            "type": {
+              "type": "string",
+              "description": "dissolve, crossfade or a wipe name."
+            },
+            "start_s": {
+              "type": "number",
+              "description": "Overlap start."
+            },
+            "duration_s": {
+              "type": "number"
+            },
+            "end_s": {
+              "type": "number",
+              "description": "Overlap end = end of the left clip."
+            },
+            "cutOffset_s": {
+              "type": "number",
+              "description": "Cut point offset from start_s."
+            },
+            "cut_s": {
+              "type": "number",
+              "description": "Cut point (start_s + cutOffset_s)."
+            },
+            "start_tc": {
+              "type": "string"
+            },
+            "end_tc": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "transitionId",
+            "trackId",
+            "fromClipId",
+            "toClipId",
+            "type",
+            "start_s",
+            "duration_s",
+            "end_s"
+          ]
+        }
+      }
+    },
+    "required": [
+      "revision",
+      "transitions"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

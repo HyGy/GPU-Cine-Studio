@@ -90,6 +90,17 @@ def main():
     b_win = B.window_id()
     A_win = A.window_id()
     check(active_window() == b_win, "B is the active window")
+    # A processes losing activation asynchronously (its activeFocusItem
+    # goes to none a moment after B is active): wait for a stable state.
+    wait_until(lambda: A.eval("root.active") is False, 10, "A inactive")
+    prev = [None]
+
+    def stable():
+        cur = focus_state(A)
+        same = cur == prev[0]
+        prev[0] = cur
+        return same
+    wait_until(stable, 10, "A's focus state settled", poll=0.5)
     focus_a = focus_state(A)
 
     # ---- 1 pending
@@ -124,7 +135,7 @@ def main():
     A.exec("AiControl.allowPending(); return true;")
     r1.wait_notification(LIST_CHANGED, timeout=5, after_count=lc)
     check(True, "list_changed after Allow")
-    check(len(r1.list_tools()) == 14, "all 14 tools after Allow")
+    check(len(r1.list_tools()) == 22, "all 22 tools after Allow")
     data, is_err, _ = r1.call_tool("undo")
     check(err_code(data) not in ("approval_pending", "instance_changed") and err_code(data) == "no_project",
           f"tools work after Allow ({err_code(data)})")
@@ -139,7 +150,7 @@ def main():
     # ---- 4 reconnect same name
     log("== 4: same client name again")
     r3 = relay("--pid", str(A.pid), name="claude-x")
-    check(len(r3.list_tools()) == 14, "claude-x reconnect: all tools at once, not asked again")
+    check(len(r3.list_tools()) == 22, "claude-x reconnect: all tools at once, not asked again")
     check(A.eval("AiControl.pendingCount") == 1, "no new prompt")
 
     # ---- 5 deny
@@ -183,11 +194,13 @@ def main():
     log("== 7: askBeforeConnect off, read-only")
     A.exec("AiControl.askBeforeConnect = false; return true;")
     r6 = relay("--pid", str(A.pid), name="new-name")
-    check(len(r6.list_tools()) == 14 and A.eval("AiControl.pendingCount") == 0, "ask off: no prompt")
+    check(len(r6.list_tools()) == 22 and A.eval("AiControl.pendingCount") == 0, "ask off: no prompt")
     lc = r6.notification_count(LIST_CHANGED)
     A.exec("AiControl.readOnly = true; return true;")
     r6.wait_notification(LIST_CHANGED, timeout=5, after_count=lc)
-    check([t["name"] for t in r6.list_tools()] == ["get_status"], "read-only: edit tools hidden")
+    ro_tools = r6.list_tools()
+    check(len(ro_tools) == 9 and all(t["annotations"]["readOnlyHint"] for t in ro_tools)
+          and "get_status" in [t["name"] for t in ro_tools], "read-only: edit tools hidden, the 9 read tools stay")
     data, is_err, _ = r6.call_tool("undo")
     check(is_err and err_code(data) == "denied", "read-only: edit -> denied")
     A.exec("AiControl.readOnly = false; return true;")

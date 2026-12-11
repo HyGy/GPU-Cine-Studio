@@ -108,6 +108,10 @@ Rectangle {
         ] }
     ]
 
+    // The MCP read tool list_effect_types serves this catalog (EditCommands
+    // keeps a copy; src/core/ai/TimelineQueries.cpp).
+    Component.onCompleted: Edit.setEffectCatalog(root.categories)
+
     property string searchText: ""
     // name -> bool. Absent (undefined) means "expanded" (the default) -
     // see expanded() below. Plain JS object, not a ListModel - mutating

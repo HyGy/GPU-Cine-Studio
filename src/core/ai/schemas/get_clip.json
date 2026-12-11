@@ -1,0 +1,249 @@
+{
+  "name": "get_clip",
+  "title": "Get clip",
+  "description": "One clip with everything: timing (seconds, frames, timecode), source, link, transitions, the full effect stack with parameters, and title parameters for title clips. Error not_found for an unknown clipId.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "clipId"
+    ],
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "Clip id from list_clips."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision (per window); changes with every edit and undo/redo."
+      },
+      "fps": {
+        "type": "number"
+      },
+      "clip": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clipId": {
+            "type": "string",
+            "description": "Clip id (stable; use it in edit tools)."
+          },
+          "trackId": {
+            "type": "string",
+            "description": "Track id, e.g. V1, A2."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "media",
+              "title"
+            ],
+            "description": "media = file-backed clip, title = generated text clip."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name (source file name or title text)."
+          },
+          "sourceItemId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Project bin item the clip comes from (get_bin_item), null for titles / unknown."
+          },
+          "sourcePath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absolute local path of the source media, null for titles."
+          },
+          "start_s": {
+            "type": "number",
+            "description": "Timeline start, seconds."
+          },
+          "duration_s": {
+            "type": "number",
+            "description": "Length on the timeline, seconds."
+          },
+          "end_s": {
+            "type": "number",
+            "description": "Timeline end (exclusive), seconds."
+          },
+          "sourceIn_s": {
+            "type": "number",
+            "description": "Source in-point (seconds from the media start)."
+          },
+          "sourceOut_s": {
+            "type": "number",
+            "description": "Source out-point = sourceIn_s + duration_s."
+          },
+          "startFrame": {
+            "type": "integer",
+            "description": "round(start_s * fps)."
+          },
+          "durationFrames": {
+            "type": "integer",
+            "description": "endFrame - startFrame."
+          },
+          "endFrame": {
+            "type": "integer",
+            "description": "round(end_s * fps)."
+          },
+          "start_tc": {
+            "type": "string",
+            "description": "Start timecode HH:MM:SS:FF (non-drop, project fps)."
+          },
+          "end_tc": {
+            "type": "string",
+            "description": "End timecode HH:MM:SS:FF."
+          },
+          "hasVideo": {
+            "type": "boolean"
+          },
+          "hasAudio": {
+            "type": "boolean"
+          },
+          "link": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Linked A/V partner, null when not linked.",
+            "properties": {
+              "groupId": {
+                "type": "string"
+              },
+              "clipId": {
+                "type": "string"
+              }
+            }
+          },
+          "transitionOut": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Transition at this clip's END into the next clip (list_transitions), null if none.",
+            "properties": {
+              "transitionId": {
+                "type": "string"
+              },
+              "toClipId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string"
+              },
+              "duration_s": {
+                "type": "number"
+              },
+              "cutOffset_s": {
+                "type": "number"
+              },
+              "start_s": {
+                "type": "number"
+              },
+              "end_s": {
+                "type": "number"
+              }
+            }
+          },
+          "transitionIn": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Transition at this clip's START (from the previous clip), null if none.",
+            "properties": {
+              "transitionId": {
+                "type": "string"
+              },
+              "fromClipId": {
+                "type": "string"
+              }
+            }
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "params": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {},
+                  "description": "Effect parameters (list_clips: only with fields 'effects.params')."
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "enabled"
+              ]
+            },
+            "description": "Effect stack in order (id, type, name, enabled; params only with fields 'effects.params' or in get_clip)."
+          },
+          "title": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "properties": {},
+            "description": "Title parameters (text, font-desc, color, xpos, ypos, ...) - get_clip only, null for media clips."
+          },
+          "status": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "mediaMissing": {
+                "type": "boolean",
+                "description": "The source file was not found (last media check / engine)."
+              }
+            },
+            "description": "Clip health as last known (no disk access)."
+          }
+        },
+        "required": [
+          "clipId"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "clip"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

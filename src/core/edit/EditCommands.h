@@ -100,6 +100,17 @@ public:
     static QJsonObject error(const QString &code, const QString &message,
                              const QJsonObject &details = {});
 
+    // --- read access for the MCP read tools (src/core/ai/TimelineQueries) ---
+    // The model as serializeTimelineState() returns it: {tracks: [...],
+    // clips: [...]} (empty when no timeline). Never changes anything.
+    QJsonObject timelineState() const;
+    QObject *timelinePanel() const { return m_panel.data(); }
+    QObject *workspace() const { return m_workspace.data(); }
+    // EffectBrowserPanel.qml's preset catalog (its `categories`), handed
+    // over once at creation (list_effect_types).
+    Q_INVOKABLE void setEffectCatalog(const QVariant &categories);
+    QJsonArray effectCatalog() const { return m_effectCatalog; }
+
 signals:
     void attachedChanged();
     // After every call that changed the timeline (for the live view / AI log).
@@ -128,6 +139,7 @@ private:
 
     QPointer<QObject> m_panel;
     QPointer<QObject> m_workspace;
+    QJsonArray m_effectCatalog;
 };
 
 #endif // EDITCOMMANDS_H

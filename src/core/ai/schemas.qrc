@@ -1,0 +1,13 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/ai">
+        <file>schemas/get_bin_item.json</file>
+        <file>schemas/get_clip.json</file>
+        <file>schemas/get_project.json</file>
+        <file>schemas/list_bin_items.json</file>
+        <file>schemas/list_clips.json</file>
+        <file>schemas/list_effect_types.json</file>
+        <file>schemas/list_tracks.json</file>
+        <file>schemas/list_transitions.json</file>
+    </qresource>
+</RCC>

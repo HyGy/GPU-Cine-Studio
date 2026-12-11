@@ -1,0 +1,161 @@
+{
+  "name": "list_bin_items",
+  "title": "List project bin",
+  "description": "Project bin items (media files, folders, titles) in tree order with cached metadata; no disk access. folderId lists one folder (recursive by default). Paging like list_clips.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "folderId": {
+        "type": "string",
+        "description": "Only this folder's contents."
+      },
+      "recursive": {
+        "type": "boolean",
+        "default": true,
+        "description": "Include sub-folders' contents."
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "default": 0
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "default": 500
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "total": {
+        "type": "integer"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "nextOffset": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "itemId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "file",
+                "folder",
+                "title"
+              ]
+            },
+            "mediaType": {
+              "type": "string",
+              "enum": [
+                "video",
+                "audio",
+                "image",
+                "other",
+                "folder",
+                "title"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Absolute local path (files only)."
+            },
+            "parentId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Enclosing folder, null at the top level."
+            },
+            "hasVideo": {
+              "type": "boolean"
+            },
+            "hasAudio": {
+              "type": "boolean"
+            },
+            "duration_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Media duration from the cached metadata, null if unknown."
+            },
+            "width": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "fps": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "codec": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Video codec (audio codec for audio files)."
+            },
+            "missing": {
+              "type": "boolean",
+              "description": "Source file not found by the last media check."
+            },
+            "usedByClips": {
+              "type": "integer",
+              "description": "Timeline clips using this item."
+            }
+          },
+          "required": [
+            "itemId",
+            "name",
+            "kind",
+            "parentId"
+          ]
+        }
+      }
+    },
+    "required": [
+      "total",
+      "offset",
+      "nextOffset",
+      "items"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

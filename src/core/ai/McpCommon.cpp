@@ -389,23 +389,54 @@ QJsonArray shapeToolList(const QJsonArray &tools, const QString &version)
 
 QJsonObject getStatusToolSpec()
 {
-    return QJsonObject{
-        {QStringLiteral("name"), QStringLiteral("get_status")},
-        {QStringLiteral("title"), QStringLiteral("App status")},
-        {QStringLiteral("description"),
-         QStringLiteral("Status of the GPU Cine Studio window this client controls: app version and pid, "
-                        "whether a project is open, workspace, playback position, timeline revision, "
-                        "busy reason, AI control state, and the other running windows (pid, project; "
-                        "start the client with `gpu-cine-studio --mcp --pid N` to work on one of those). "
-                        "Works with no project open and when no window is reachable (appReachable:false).")},
-        {QStringLiteral("inputSchema"), QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
-                                                    {QStringLiteral("properties"), QJsonObject{}},
-                                                    {QStringLiteral("additionalProperties"), false}}},
-        {QStringLiteral("annotations"), QJsonObject{{QStringLiteral("readOnlyHint"), true},
-                                                    {QStringLiteral("destructiveHint"), false},
-                                                    {QStringLiteral("idempotentHint"), true},
-                                                    {QStringLiteral("openWorldHint"), false}}},
-    };
+    // Raw JSON so the schema reads like the schema files in
+    // src/core/ai/schemas/ (the relay, which has no app resources, needs
+    // this one too). The output is the app's result when a window is
+    // reachable, or the relay's {appReachable:false, reason, ...}.
+    static const QJsonObject spec = QJsonDocument::fromJson(R"JSON({
+  "name": "get_status",
+  "title": "App status",
+  "description": "Status of the GPU Cine Studio window this client controls: app version and pid, whether a project is open (and has unsaved changes), workspace, playback position (seconds + timecode), timeline revision, busy reason, preview/decoder mode, AI control state (paused, read-only, clients), and the other running windows (pid, project; start the client with `gpu-cine-studio --mcp --pid N` to work on one of those). Always callable, also while the user has paused AI control (paused:true) and when no window is reachable (appReachable:false).",
+  "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": ["appReachable"],
+    "properties": {
+      "appReachable": {"type": "boolean"},
+      "reason": {"type": "string", "description": "Why no window is reachable (relay only)."},
+      "paused": {"type": "boolean", "description": "The user paused AI control of this window: every other tool returns error `paused` until notifications/tools/list_changed."},
+      "app": {"type": "object", "additionalProperties": true, "properties": {
+        "name": {"type": "string"}, "version": {"type": "string"}, "pid": {"type": "integer"},
+        "gstreamer": {"type": "string"}, "qt": {"type": "string"}}},
+      "approval": {"type": "string", "enum": ["pending", "allowed", "not_required"]},
+      "aiControl": {"type": "object", "additionalProperties": true, "properties": {
+        "readOnly": {"type": "boolean"}, "paused": {"type": "boolean"},
+        "clients": {"type": "array", "items": {"type": "string"}}}},
+      "project": {"type": "object", "additionalProperties": true, "properties": {
+        "open": {"type": "boolean"}, "name": {"type": "string"}, "path": {"type": "string"},
+        "unsaved": {"type": "boolean"}}},
+      "workspace": {"type": "string"},
+      "busy": {"type": "object", "additionalProperties": true, "properties": {
+        "reason": {"type": ["string", "null"]}}},
+      "playback": {"type": "object", "additionalProperties": true, "properties": {
+        "playing": {"type": "boolean"}, "position_s": {"type": "number"},
+        "position_tc": {"type": "string"}, "positionFrame": {"type": "integer"}}},
+      "revision": {"type": "integer"},
+      "mode": {"type": "object", "additionalProperties": true, "properties": {
+        "glTimeline": {"type": "boolean"}, "decoder": {"type": "string"}, "cpuOnly": {"type": "boolean"}}},
+      "preview": {"type": "object", "additionalProperties": true, "properties": {
+        "available": {"type": "boolean"}, "minimized": {"type": "boolean"}}},
+      "otherInstances": {"type": "array", "items": {"type": "object", "additionalProperties": true, "properties": {
+        "pid": {"type": "integer"}, "projectName": {"type": "string"}, "lastActive": {"type": "string"}}}},
+      "runningInstances": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+      "hint": {"type": "string"},
+      "message": {"type": "string"}
+    }
+  },
+  "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+})JSON").object();
+    return spec;
 }
 
 QString sanitizeClientName(const QString &name)
