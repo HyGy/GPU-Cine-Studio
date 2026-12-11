@@ -388,6 +388,17 @@ void BackendManager::logOperation(const QString &action, const QVariantMap &deta
 {
     if (!m_debugLoggingEnabled) return;
 
+    // Size cap: past 20 MB the file becomes operation_log.txt.1 (replacing
+    // the previous .1), so the log can never exceed ~40 MB on disk.
+    static constexpr qint64 kMaxLogBytes = 20 * 1024 * 1024;
+    {
+        const QString path = getOperationLogPath();
+        if (QFileInfo(path).size() > kMaxLogBytes) {
+            QFile::remove(path + QStringLiteral(".1"));
+            QFile::rename(path, path + QStringLiteral(".1"));
+        }
+    }
+
     QFile file(getOperationLogPath());
     if (!file.open(QIODevice::Append | QIODevice::Text)) {
         qWarning() << "logOperation: could not open" << file.fileName() << "for append";
