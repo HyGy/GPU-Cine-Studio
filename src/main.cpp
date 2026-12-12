@@ -37,6 +37,8 @@
 #include "core/gl/gstglcurves.h"
 #include "core/gl/gstglbrightcontrast.h"
 #include "core/gl/gstglchroma.h"
+#include "core/gl/gstglbalance.h"
+#include "core/gl/gstglgamma.h"
 #include "ui/VideoOutput.h"
 
 #include <QSocketNotifier>
@@ -224,6 +226,14 @@ int main(int argc, char *argv[]) {
     // "brightness"/"contrast" registry entries in GL timeline mode.
     if (!gst_gl_bright_contrast_register()) {
         fprintf(stderr, "warning: could not register gccbc; GPU brightness/contrast unavailable\n");
+    }
+    // "gccbalance"/"gccgamma": GPU ports of videobalance/gamma ("colorbalance"
+    // and "gamma" registry entries, GL timeline mode; CPU fallback otherwise).
+    if (!gst_gl_balance_register()) {
+        fprintf(stderr, "warning: could not register gccbalance; GPU color balance unavailable (CPU fallback)\n");
+    }
+    if (!gst_gl_gamma_register()) {
+        fprintf(stderr, "warning: could not register gccgamma; GPU gamma unavailable (CPU fallback)\n");
     }
     // "gccchroma" GPU chroma key (select0r + alpha0ps shrink) - used by the
     // "colorkey" registry entry in GL timeline mode; falls back to the CPU chain.

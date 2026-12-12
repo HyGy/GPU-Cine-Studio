@@ -19,8 +19,19 @@
  *   R (sanity reference, no GL at all):
  *      appsrc ! <cpu> ! videoconvert ! RGBA ! appsink
  *
- * Comparisons printed: A-B (the only one the --bar applies to), A-R, A-C
- * (today's preview vs export), B-C (GPU preview vs export).
+ *   E (export effect, but converted to RGBA by the GL converter, so the
+ *      conversion differences cancel against B and B-E isolates the effect):
+ *      appsrc ! <export> ! glupload ! glcolorconvert ! gldownload ! RGBA
+ *   N (neutral baseline, no effect: the GPU chain's own colour conversions):
+ *      appsrc ! glupload ! glcolorconvert ! glcolorconvert ! gldownload
+ *
+ * Comparisons printed (A-E: today's wrapped preview vs the CPU effect on the
+ * native frame, GL-converted): A-B, A-R, A-C (today's preview vs export), B-C (GPU
+ * preview vs export), B-E (GPU preview vs the CPU effect on the native frame,
+ * same colour converter), B-N (GPU chain vs the same chain without the effect).
+ * --bar applies to ONE of A-B..B-C (--bar-cmp, default A-B); B-N is only
+ * checked (with --bar) at neutral points, where it must be identical in every
+ * channel: a neutral effect must not change a single value.
  *
  * The element whose properties are swept must be named "effect0" in both
  * <cpu> and <gpu> (same convention as ClipEffects' registry). Keyframes
@@ -34,8 +45,9 @@
  * Usage (see run.sh for real examples):
  *   equiv [--cpu DESC] [--gpu DESC] [--export DESC] [--ref]
  *         [--input cube|pattern:WxH[:alpha]|file:PATH[:N[:FORMAT]]]...
- *         [--sweep colorbalance|gamma] [--point "k=v,k=v"]...
+ *         [--sweep colorbalance|colorbalance-lite|gamma] [--point "k=v,k=v"]...
  *         [--kf "prop=t:v;t:v"] [--pts "0,1.5,3,1,4"] [--bar colorbalance|gamma|none]
+ *         [--bar-cmp A-B|A-R|A-C|B-C|B-E] [--bar-max N] [--bar-mean X] [--bar-p999 N] [--auto-cs]
  *
  * Output: one line per (input, point, pts, comparison) with per-channel
  * max / mean abs / 99.9th percentile abs diff and the worst pixel, then a
@@ -58,6 +70,8 @@
 #include "gstglcurves.h"
 #include "gstglbrightcontrast.h"
 #include "gstglchroma.h"
+#include "gstglbalance.h"
+#include "gstglgamma.h"
 
 /* ------------------------------------------------------------------ input */
 
@@ -266,7 +280,7 @@ path_open (Path * p, const char *label, const char *chain, const Image * im)
   g_object_set (p->src, "caps", im->caps, NULL);
   p->sink = gst_bin_get_by_name (GST_BIN (p->pipe), "sink");
   p->effect = gst_bin_get_by_name (GST_BIN (p->pipe), "effect0");
-  if (!p->effect) {
+  if (!p->effect && strcmp (label, "N") != 0) {
     g_printerr ("%s: no element named effect0 in '%s'\n", label, chain);
     return FALSE;
   }
@@ -413,6 +427,7 @@ typedef struct
   double bias[4];               /* mean signed difference first - second */
   int p999[4];
   int wx, wy, wdiff;
+  guint64 over2;                /* pixels with any RGB channel off by > 2 */
   guint8 win[4], wa[4], wb[4];
 } Stats;
 
@@ -462,6 +477,13 @@ compare (GstSample * sa, GstSample * sb, const Image * in, Stats * st)
         if (d > worst)
           worst = d;
       }
+      {
+        int w3 = 0;
+        for (int c = 0; c < 3; c++)
+          w3 = MAX (w3, abs ((int) ra[x * 4 + c] - (int) rb[x * 4 + c]));
+        if (w3 > 2)
+          st->over2++;
+      }
       if (worst > st->wdiff) {
         st->wdiff = worst;
         st->wx = x;
@@ -494,6 +516,10 @@ compare (GstSample * sa, GstSample * sb, const Image * in, Stats * st)
 typedef enum
 { BAR_NONE, BAR_COLOR } Bar;
 
+static double bar_mean = 0.25; /* RGB mean abs diff limit */
+static int bar_max = 2;         /* RGB max abs diff limit */
+static int bar_p999 = -1;       /* >=0: RGB p99.9 <= N replaces the max<=2 test */
+
 /* colorbalance/gamma bar (plan step 3): RGB max<=2, mean<=0.25, alpha
  * identical; a neutral point must be identical in every channel. */
 static gboolean
@@ -506,7 +532,8 @@ passes (const Stats * st, Bar bar, gboolean neutral)
   if (neutral)
     return st->max[0] == 0 && st->max[1] == 0 && st->max[2] == 0;
   for (int c = 0; c < 3; c++)
-    if (st->max[c] > 2 || st->mean[c] > 0.25)
+    if ((bar_p999 >= 0 ? st->p999[c] > bar_p999 : st->max[c] > bar_max)
+        || st->mean[c] > bar_mean)
       return FALSE;
   return TRUE;
 }
@@ -555,8 +582,26 @@ sweep_points (const char *which, GPtrArray * pts)
           for (int d = 0; d < 4; d++)
             g_ptr_array_add (pts, g_strdup_printf ("contrast=%g,saturation=%g,"
                     "hue=%g,brightness=%g", cs[a], ss[b], hs[c], bs[d]));
+  } else if (g_strcmp0 (which, "colorbalance-lite") == 0) {
+    /* ~30 points: neutral, each parameter at both ends and next to neutral,
+     * a few combinations (the full sweep takes minutes on 16M-pixel inputs) */
+    g_ptr_array_add (pts, g_strdup (""));
+    const double br[] = { -1, -0.3, 0.01, 0.3, 1 }, ct[] = { 0, 0.5, 0.99, 1.5, 2 },
+        hu[] = { -1, -0.5, -0.01, 0.01, 0.5, 1 }, sa[] = { 0, 0.5, 0.99, 1.01, 1.5, 2 };
+    for (guint i = 0; i < G_N_ELEMENTS (br); i++)
+      g_ptr_array_add (pts, g_strdup_printf ("brightness=%g", br[i]));
+    for (guint i = 0; i < G_N_ELEMENTS (ct); i++)
+      g_ptr_array_add (pts, g_strdup_printf ("contrast=%g", ct[i]));
+    for (guint i = 0; i < G_N_ELEMENTS (hu); i++)
+      g_ptr_array_add (pts, g_strdup_printf ("hue=%g", hu[i]));
+    for (guint i = 0; i < G_N_ELEMENTS (sa); i++)
+      g_ptr_array_add (pts, g_strdup_printf ("saturation=%g", sa[i]));
+    g_ptr_array_add (pts, g_strdup ("contrast=1.5,saturation=1.4,hue=0.2,brightness=-0.1"));
+    g_ptr_array_add (pts, g_strdup ("contrast=0.6,saturation=0.5,hue=-0.7,brightness=0.3"));
+    g_ptr_array_add (pts, g_strdup ("contrast=2,saturation=2,hue=1,brightness=1"));
+    g_ptr_array_add (pts, g_strdup ("contrast=0,saturation=0,hue=0.5,brightness=-1"));
   } else if (g_strcmp0 (which, "gamma") == 0) {
-    const double gs[] = { 0.01, 0.1, 0.5, 0.99, 1, 1.01, 2, 5, 10 };
+    const double gs[] = { 0.01, 0.1, 0.3, 0.5, 0.7, 0.99, 1, 1.01, 1.4, 2, 2.2, 5, 10 };
     for (guint i = 0; i < G_N_ELEMENTS (gs); i++)
       g_ptr_array_add (pts, g_strdup_printf ("gamma=%g", gs[i]));
   } else {
@@ -609,8 +654,8 @@ print_line (const char *cmp, const Image * in, const char *point, double t,
   for (int c = 0; c < 4; c++)
     printf (" | %c max %3d mean %6.3f bias %+6.3f p99.9 %3d", ch[c],
         st->max[c], st->mean[c], st->bias[c], st->p999[c]);
-  printf (" | worst (%d,%d) in=%d,%d,%d,%d a=%d,%d,%d,%d b=%d,%d,%d,%d",
-      st->wx, st->wy, st->win[0], st->win[1], st->win[2], st->win[3],
+  printf (" | n>2 %" G_GUINT64_FORMAT " | worst (%d,%d) in=%d,%d,%d,%d a=%d,%d,%d,%d b=%d,%d,%d,%d",
+      st->over2, st->wx, st->wy, st->win[0], st->win[1], st->win[2], st->win[3],
       st->wa[0], st->wa[1], st->wa[2], st->wa[3], st->wb[0], st->wb[1],
       st->wb[2], st->wb[3]);
   printf (" | %s\n", bar == BAR_NONE ? "-" : ok ? "PASS" : "FAIL");
@@ -621,7 +666,8 @@ int
 main (int argc, char **argv)
 {
   gchar *cpu = NULL, *gpu = NULL, *exp_desc = NULL, *sweep = NULL, *kf = NULL,
-      *pts_s = NULL, *bar_s = NULL;
+      *pts_s = NULL, *bar_s = NULL, *bar_cmp_s = NULL;
+  gboolean auto_cs = FALSE;
   gchar **inputs = NULL, **points = NULL;
   gboolean ref = FALSE;
   GOptionEntry entries[] = {
@@ -634,7 +680,12 @@ main (int argc, char **argv)
     {"point", 0, 0, G_OPTION_ARG_STRING_ARRAY, &points, "extra parameter point k=v,k=v", "P"},
     {"kf", 0, 0, G_OPTION_ARG_STRING, &kf, "keyframes prop=t:v;t:v on effect0", "SPEC"},
     {"pts", 0, 0, G_OPTION_ARG_STRING, &pts_s, "frame PTS list in seconds (default 0)", "LIST"},
-    {"bar", 0, 0, G_OPTION_ARG_STRING, &bar_s, "A-B acceptance bar: colorbalance | gamma | none", "NAME"},
+    {"bar", 0, 0, G_OPTION_ARG_STRING, &bar_s, "acceptance bar: colorbalance | gamma | none", "NAME"},
+    {"bar-cmp", 0, 0, G_OPTION_ARG_STRING, &bar_cmp_s, "comparison the bar applies to: A-B (default) | A-R | A-C | B-C | B-E", "CMP"},
+    {"bar-mean", 0, 0, G_OPTION_ARG_DOUBLE, &bar_mean, "bar: RGB mean abs diff limit (default 0.25)", "X"},
+    {"bar-max", 0, 0, G_OPTION_ARG_INT, &bar_max, "bar: RGB max abs diff limit (default 2)", "N"},
+    {"bar-p999", 0, 0, G_OPTION_ARG_INT, &bar_p999, "bar: RGB p99.9 <= N instead of max <= 2 (real footage)", "N"},
+    {"auto-cs", 0, 0, G_OPTION_ARG_NONE, &auto_cs, "set effect0's source-colorimetry from the input's caps (like ClipEffects)", NULL},
     {NULL}
   };
   GError *err = NULL;
@@ -658,6 +709,8 @@ main (int argc, char **argv)
   gst_gl_curves_register ();
   gst_gl_bright_contrast_register ();
   gst_gl_chroma_register ();
+  gst_gl_balance_register ();
+  gst_gl_gamma_register ();
 
   kf_label = kf;
   Bar bar = (bar_s && g_strcmp0 (bar_s, "none") != 0) ? BAR_COLOR : BAR_NONE;
@@ -684,9 +737,9 @@ main (int argc, char **argv)
   }
 
   enum
-  { PA, PB, PC, PR, NPATHS };
+  { PA, PB, PC, PR, PN, PE, NPATHS };
   gchar *chains[NPATHS] = { NULL };
-  static const char *labels[NPATHS] = { "A", "B", "C", "R" };
+  static const char *labels[NPATHS] = { "A", "B", "C", "R", "N", "E" };
   if (cpu)
     chains[PA] = g_strdup_printf ("glupload ! glcolorconvert ! gldownload ! "
         "video/x-raw,format=RGBA ! %s ! glupload ! glcolorconvert ! gldownload",
@@ -698,12 +751,22 @@ main (int argc, char **argv)
     chains[PC] = g_strdup_printf ("%s ! videoconvert", exp_desc);
   if (ref)
     chains[PR] = g_strdup_printf ("%s ! videoconvert", cpu);
+  if (exp_desc && (gpu || cpu))
+    chains[PE] = g_strdup_printf ("%s ! glupload ! glcolorconvert ! gldownload",
+        exp_desc);
+  if (gpu)
+    chains[PN] = g_strdup ("glupload ! glcolorconvert ! glcolorconvert ! "
+        "gldownload");
   /* {first, second, bar applies} */
-  static const int cmps[][2] = { {PA, PB}, {PA, PR}, {PA, PC}, {PB, PC} };
-  static const char *cmp_names[] = { "A-B", "A-R", "A-C", "B-C" };
+  static const int cmps[][2] = { {PA, PB}, {PA, PR}, {PA, PC}, {PB, PC}, {PB, PE}, {PA, PE}, {PB, PN} };
+  static const char *cmp_names[] = { "A-B", "A-R", "A-C", "B-C", "B-E", "A-E", "B-N" };
   int ncmp = G_N_ELEMENTS (cmps);
-  int failures = 0, compared[4] = { 0 };
-  Stats worst[4];
+  int failures = 0, compared[7] = { 0 };
+  Stats worst[7];
+  int bar_idx = 0;
+  for (int c = 0; bar_cmp_s && c < 5; c++)
+    if (g_strcmp0 (bar_cmp_s, cmp_names[c]) == 0)
+      bar_idx = c;
   memset (worst, 0, sizeof (worst));
 
   const char *default_inputs[] = { "cube", NULL };
@@ -722,17 +785,29 @@ main (int argc, char **argv)
         continue;
       if (!path_open (&path[k], labels[k], chains[k], &im))
         return 2;
-      if (kf && !attach_kf (path[k].effect, kf)) {
+      if (auto_cs && path[k].effect && g_object_class_find_property
+          (G_OBJECT_GET_CLASS (path[k].effect), "source-colorimetry")) {
+        GstVideoInfo vi;
+        gchar *cs = NULL;
+        if (gst_video_info_from_caps (&vi, im.caps))
+          cs = GST_VIDEO_INFO_IS_RGB (&vi) ? g_strdup ("rgb") :
+              gst_video_colorimetry_to_string (&vi.colorimetry);
+        g_printerr ("path %s: source-colorimetry=%s\n", labels[k], cs);
+        if (cs)
+          g_object_set (path[k].effect, "source-colorimetry", cs, NULL);
+        g_free (cs);
+      }
+      if (kf && path[k].effect && !attach_kf (path[k].effect, kf)) {
         g_printerr ("cannot attach keyframes %s to path %s\n", kf, labels[k]);
         return 2;
       }
-      if (!any)
+      if (!any && path[k].effect)
         any = path[k].effect;
     }
     for (guint i = 0; i < pts->len; i++) {
       const char *point = g_ptr_array_index (pts, i);
       for (int k = 0; k < NPATHS; k++)
-        if (chains[k] && !apply_point (path[k].effect, point))
+        if (chains[k] && path[k].effect && !apply_point (path[k].effect, point))
           return 2;
       gboolean neutral = !kf && is_neutral (any, point);
       for (guint t_i = 0; t_i < times->len; t_i++) {
@@ -742,6 +817,20 @@ main (int argc, char **argv)
         for (int k = 0; k < NPATHS; k++)
           if (chains[k] && !(out[k] = path_run (&path[k], &im, ts)))
             return 2;
+        if (g_getenv ("GCS_EQUIV_DUMP")) {      /* debugging: raw RGBA of every path */
+          for (int k = 0; k < NPATHS; k++) {
+            if (!out[k])
+              continue;
+            GstMapInfo mi;
+            gchar *fn = g_strdup_printf ("%s/%s_%u.rgba", g_getenv ("GCS_EQUIV_DUMP"),
+                labels[k], i);
+            if (gst_buffer_map (gst_sample_get_buffer (out[k]), &mi, GST_MAP_READ)) {
+              g_file_set_contents (fn, (const gchar *) mi.data, mi.size, NULL);
+              gst_buffer_unmap (gst_sample_get_buffer (out[k]), &mi);
+            }
+            g_free (fn);
+          }
+        }
         for (int c = 0; c < ncmp; c++) {
           int a = cmps[c][0], b = cmps[c][1];
           if (!out[a] || !out[b])
@@ -749,8 +838,23 @@ main (int argc, char **argv)
           Stats st;
           if (!compare (out[a], out[b], &im, &st))
             return 2;
-          Bar cbar = c == 0 ? bar : BAR_NONE;
-          gboolean ok = passes (&st, cbar, neutral);
+          Bar cbar = c == bar_idx ? bar : BAR_NONE;
+          gboolean ok;
+          if (c == 6 && !neutral)       /* B-N only means something at neutral */
+            continue;
+          if (c == 6) {         /* B-N: identical at a neutral point */
+            cbar = bar;
+            ok = !neutral || bar == BAR_NONE || (st.max[0] == 0 &&
+                st.max[1] == 0 && st.max[2] == 0 && st.max[3] == 0);
+            if (!neutral)
+              cbar = BAR_NONE;
+          } else {
+            /* Only A-B (both sides GL/RGBA) promises a byte-identical neutral
+             * point; B-N checks the GPU effect's own neutrality. B-C and the
+             * others cross glcolorconvert vs videoconvert, which differ at
+             * neutral already. */
+            ok = passes (&st, cbar, neutral && c == 0);
+          }
           print_line (cmp_names[c], &im, point, t, &st, ok, cbar);
           compared[c]++;
           if (!ok)
@@ -778,11 +882,12 @@ main (int argc, char **argv)
       continue;
     printf ("SUMMARY %s: %d comparisons%s; worst max R/G/B/A %d/%d/%d/%d, "
         "worst mean %.3f/%.3f/%.3f/%.3f\n", cmp_names[c], compared[c],
-        c == 0 && bar != BAR_NONE ? "" : " (no bar)", worst[c].max[0],
+        (c == bar_idx || c == 6) && bar != BAR_NONE ? "" : " (no bar)", worst[c].max[0],
         worst[c].max[1], worst[c].max[2], worst[c].max[3], worst[c].mean[0],
         worst[c].mean[1], worst[c].mean[2], worst[c].mean[3]);
   }
-  if (bar != BAR_NONE && compared[0])
-    printf ("BAR A-B: %d of %d over the bar\n", failures, compared[0]);
+  if (bar != BAR_NONE && compared[bar_idx])
+    printf ("BAR %s (+B-N at neutral points): %d over the bar of %d\n",
+        cmp_names[bar_idx], failures, compared[bar_idx]);
   return failures ? 1 : 0;
 }

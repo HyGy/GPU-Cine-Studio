@@ -107,6 +107,8 @@ set(SOURCES
     src/core/gl/gstgllut3d.c
     src/core/gl/gstglcurves.c
     src/core/gl/gstglbrightcontrast.c
+    src/core/gl/gstglbalance.c
+    src/core/gl/gstglgamma.c
     src/core/gl/gstglchroma.c
     src/ui/VideoOutput.cpp
 )
@@ -151,6 +153,9 @@ set(HEADERS
     src/core/gl/gstgllut3d.h
     src/core/gl/gstglcurves.h
     src/core/gl/gstglbrightcontrast.h
+    src/core/gl/gstglbalance.h
+    src/core/gl/gstglgamma.h
+    src/core/gl/gstglyuvcommon.h
     src/core/gl/gstglchroma.h
     src/ui/VideoOutput.h
 )

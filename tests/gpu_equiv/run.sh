@@ -5,6 +5,8 @@
 #   tests/gpu_equiv/run.sh BACKEND [equiv args...]
 #     BACKEND  gpu       real GPU, desktop OpenGL (the app's usual API)
 #              gpu-gles  real GPU, OpenGL ES
+#              gpu-nvidia  NVIDIA EGL only (glvnd vendor 10_nvidia)
+#              gpu-mesa    Mesa EGL on the hardware render node (Intel/AMD iGPU)
 #              llvmpipe  Mesa software rasterizer
 #
 # Examples:
@@ -38,9 +40,11 @@ export GST_GL_WINDOW=surfaceless GST_GL_PLATFORM=egl
 case "$BACKEND" in
     gpu)      export GST_GL_API=opengl3 ;;
     gpu-gles) export GST_GL_API=gles2 ;;
+    gpu-nvidia) export GST_GL_API=opengl3 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json ;;
+    gpu-mesa)  export GST_GL_API=opengl3 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json ;;
     llvmpipe) export GST_GL_API=opengl3 LIBGL_ALWAYS_SOFTWARE=1
               export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json ;;
-    *) echo "usage: $0 gpu|gpu-gles|llvmpipe [equiv args...]" >&2; exit 2 ;;
+    *) echo "usage: $0 gpu|gpu-gles|gpu-nvidia|gpu-mesa|llvmpipe [equiv args...]" >&2; exit 2 ;;
 esac
 echo "=== equiv: GStreamer $("$GST_PREFIX/bin/gst-inspect-1.0" --version | sed -n 2p), backend $BACKEND ==="
 exec "$BIN" "$@"

@@ -10,6 +10,8 @@
 #include <QDebug>
 #include <cmath>
 #include <gst/controller/gstinterpolationcontrolsource.h>
+#include <gst/video/video.h>
+#include <gst/pbutils/pbutils.h>
 
 namespace ClipEffects {
 
@@ -36,13 +38,30 @@ struct RegistryEntry {
     // these params (nullptr = always). false -> wrapped CPU chain; `why`
     // is logged once per type.
     bool (*glEligible)(const QJsonObject &params, const QString &projectDir, QString *why) = nullptr;
+    // Optional: called right after ges_effect_new() when (and only when) the
+    // GPU chain was built, before the effect is added to the clip - for
+    // per-clip configuration the GL element cannot find out itself.
+    void (*glSetup)(GESClip *clip, GESEffect *effect) = nullptr;
 };
+
+// Declared here, defined below setChildPropertyFromVariant() (needs it).
+void setSourceColorimetry(GESClip *clip, GESEffect *effect);
 
 const QHash<QString, RegistryEntry> &registry()
 {
     static const QHash<QString, RegistryEntry> table = {
-        { "colorbalance", { "videobalance name=effect0" } },
-        { "gamma",        { "gamma name=effect0" } },
+        // GL mode: "gccbalance"/"gccgamma" (src/core/gl/gstglbalance.c,
+        // gstglgamma.c) reproduce the CPU elements on the GPU. They are told
+        // the clip's own colorimetry (glSetup) because the CPU elements work
+        // on the decoder's raw Y/Cb/Cr codes. Same property names/ranges,
+        // so saved projects and keyframes carry over unchanged. Default ON (user decision 2026-12-12; verified on NVIDIA + Intel,
+        // AMD untested). Kill switch: GCS_GPU_EFFECTS=-colorbalance,-gamma.
+        { "colorbalance", { "videobalance name=effect0",
+                            "glcolorconvert ! gccbalance name=effect0 ! glcolorconvert",
+                            false, /*gpuDefault*/ true, nullptr, setSourceColorimetry } },
+        { "gamma",        { "gamma name=effect0",
+                            "glcolorconvert ! gccgamma name=effect0 ! glcolorconvert",
+                            false, /*gpuDefault*/ true, nullptr, setSourceColorimetry } },
         // GPU 3D LUT - see src/core/gl/gstgllut3d.c for the "gcclut3d"
         // element itself. glupload/gldownload bracket it so the chain
         // accepts/returns ordinary system-memory buffers like every other
@@ -281,6 +300,76 @@ bool setChildPropertyFromVariant(GESTimelineElement *element, const QString &pro
     g_value_unset(&gval);
     if (child) g_object_unref(child);
     return ok;
+}
+
+// The colorimetry the clip's frames have when they reach glcolorconvert in the
+// GL source chain (glupload ! glcolorconvert ! glcolorscale), as the string
+// "gccbalance"/"gccgamma" expect: the CPU videobalance/gamma elements work on
+// the decoder's raw codes (matrix + range of the SOURCE), the GL ones see RGBA
+// and need the matrix to get the codes back. "rgb" = the source is RGB (images,
+// non-URI clips) - the CPU elements then use their fixed BT.601 integer maths.
+// The asset is the clip's CURRENT one, i.e. the proxy when one is in use
+// (proxies are written as bt709 / 1:4:0:0, see ProxyGenerator).
+// Ownership: ges_extractable_get_asset and ges_uri_clip_asset_get_info are
+// transfer none; gst_discoverer_info_get_video_streams and
+// gst_discoverer_stream_info_get_caps are transfer full.
+QByteArray sourceColorimetryFor(GESClip *clip)
+{
+    GESAsset *asset = ges_extractable_get_asset(GES_EXTRACTABLE(clip));    // transfer none
+    if (!asset || !GES_IS_URI_CLIP_ASSET(asset)) return "rgb";
+    GESUriClipAsset *ua = GES_URI_CLIP_ASSET(asset);
+    if (ges_uri_clip_asset_is_image(ua)) return "rgb";
+    GstDiscovererInfo *info = ges_uri_clip_asset_get_info(ua);             // transfer none
+    if (!info) return "bt709";
+
+    QByteArray result = "bt709";
+    GList *vids = gst_discoverer_info_get_video_streams(info);             // transfer full
+    if (vids) {
+        GstCaps *caps = gst_discoverer_stream_info_get_caps(GST_DISCOVERER_STREAM_INFO(vids->data)); // transfer full
+        if (caps && gst_caps_get_size(caps) > 0) {
+            const GstStructure *st = gst_caps_get_structure(caps, 0);
+            const gchar *name = gst_structure_get_name(st);
+            int w = 0, h = 0;
+            gst_structure_get_int(st, "width", &w);
+            gst_structure_get_int(st, "height", &h);
+            const gchar *cs = gst_structure_get_string(st, "colorimetry");
+            GstVideoColorimetry ci;
+            bool raw = g_str_equal(name, "video/x-raw");
+            bool isRgb = false;
+            if (raw) {
+                const gchar *fmt = gst_structure_get_string(st, "format");
+                GstVideoFormat vf = fmt ? gst_video_format_from_string(fmt) : GST_VIDEO_FORMAT_UNKNOWN;
+                const GstVideoFormatInfo *fi = vf != GST_VIDEO_FORMAT_UNKNOWN ? gst_video_format_get_info(vf) : nullptr;
+                isRgb = fi && GST_VIDEO_FORMAT_INFO_IS_RGB(fi);
+            }
+            if (isRgb) {
+                result = "rgb";
+            } else if (cs && gst_video_colorimetry_from_string(&ci, cs)) {
+                gchar *norm = gst_video_colorimetry_to_string(&ci);        // transfer full
+                if (norm) result = norm;
+                g_free(norm);
+            } else if (w > 0 && h > 0) {
+                // No colorimetry in the caps: the same size-based default
+                // GStreamer's own video info applies downstream.
+                GstVideoInfo vi;
+                if (gst_video_info_set_format(&vi, GST_VIDEO_FORMAT_I420, w, h)) {
+                    gchar *norm = gst_video_colorimetry_to_string(&vi.colorimetry);
+                    if (norm) result = norm;
+                    g_free(norm);
+                }
+            }
+        }
+        if (caps) gst_caps_unref(caps);
+    }
+    gst_discoverer_stream_info_list_free(vids);
+    return result;
+}
+
+void setSourceColorimetry(GESClip *clip, GESEffect *effect)
+{
+    const QByteArray cs = sourceColorimetryFor(clip);
+    setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), QStringLiteral("source-colorimetry"),
+                                QString::fromLatin1(cs));
 }
 
 // Metadata key used to find an already-applied effect again later by its
@@ -649,6 +738,7 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
             qWarning() << "ClipEffects: ges_effect_new failed for" << type << "(" << binDesc << ")";
             continue;
         }
+        if (qstrcmp(path, "gpu") == 0 && it->glSetup) it->glSetup(clip, effect);
 
         QString id = obj.value("id").toString();
         ges_meta_container_set_string(GES_META_CONTAINER(effect), kEffectIdMetaKey, id.toUtf8().constData());
