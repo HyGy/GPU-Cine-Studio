@@ -387,7 +387,11 @@ QString BackendManager::getOperationLogPath() const
 void BackendManager::logOperation(const QString &action, const QVariantMap &details)
 {
     if (!m_debugLoggingEnabled) return;
+    logOperationAlways(action, details);
+}
 
+void BackendManager::logOperationAlways(const QString &action, const QVariantMap &details)
+{
     // Size cap: past 20 MB the file becomes operation_log.txt.1 (replacing
     // the previous .1), so the log can never exceed ~40 MB on disk.
     static constexpr qint64 kMaxLogBytes = 20 * 1024 * 1024;

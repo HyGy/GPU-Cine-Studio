@@ -105,6 +105,7 @@ set(SOURCES
     src/core/ai/FrameGrabber.cpp
     src/core/ai/AiControl.cpp
     src/core/ai/TimelineQueries.cpp
+    src/core/ai/MediaTools.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -157,6 +158,7 @@ set(HEADERS
     src/core/ai/FrameEncode.h
     src/core/ai/AiControl.h
     src/core/ai/TimelineQueries.h
+    src/core/ai/MediaTools.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h

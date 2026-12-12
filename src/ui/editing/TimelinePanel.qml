@@ -2088,6 +2088,181 @@ Rectangle {
                  type: "transform", enabled: true, params: r }
     }
 
+    // Places a Project Bin item on the timeline as ONE undo step ("Add
+    // clip"). Extracted from TimelineDropArea.onDropped so the drag-and-drop
+    // and EditCommands.addClip() (MCP add_clip) share one code path. The
+    // CALLER validates (tracks, overlap, locks) and picks the tracks.
+    //   o: {sourceItemId, itemName, itemPath, clipKind ("title" | ""),
+    //       titleParams, videoTrackId (the main track: video, or an audio
+    //       track for audio-only media), audioTrackId ("" = no linked
+    //       audio), startTime, durationSeconds, sourceOffset (default 0),
+    //       hasAudio / hasVideo (fallbacks when there is no sourceItemId),
+    //       logKind ("drop" = the UI's operation-log names)}
+    // Returns {videoClipId, audioClipId, clipId} ("" when not created).
+    function placeBinClip(o) {
+        beginUndoableEdit()
+        var sourceItemId = o.sourceItemId || ""
+        var videoTrackId = o.videoTrackId
+        var audioTrackId = o.audioTrackId || ""
+        var dropTime = o.startTime
+        var ds = o.durationSeconds
+        var offset = o.sourceOffset || 0
+        var ui = (o.logKind === "drop")
+        // Live lookup at placement time (not a drag-start snapshot).
+        var hasAudioTrack = sourceItemId ? Backend.projectBinModel.itemHasAudio(sourceItemId) : (o.hasAudio !== false)
+        var hasVideoTrack = sourceItemId ? Backend.projectBinModel.itemHasVideo(sourceItemId) : (o.hasVideo !== false)
+
+        // Unique ids even for two placements within one millisecond.
+        var timestamp = Date.now()
+        while (findClipRowById("clip_v_" + timestamp) >= 0 || findClipRowById("clip_a_" + timestamp) >= 0
+               || findClipRowById("title_" + timestamp) >= 0)
+            timestamp++
+
+        var waveformPath = ""
+        if (sourceItemId && Backend.cacheManager.isWaveformReady(sourceItemId))
+            waveformPath = Backend.cacheManager.getWaveformPath(sourceItemId)
+
+        var targetTrackType = getTrackType(videoTrackId)
+        var res = { videoClipId: "", audioClipId: "", clipId: "" }
+
+        if (o.clipKind === "title") {
+            // TITLE bin item: a generated clip with no file behind it, so no
+            // V+A split and no link group. The params are a STAMPED COPY of
+            // the bin item's params as of this placement - editing the bin
+            // entry afterwards deliberately does not reach back into clips
+            // already placed.
+            var titleClipId = "title_" + timestamp
+            var titleLabel = (o.itemName || "Title").substring(0, 24)
+            var titleJson = o.titleParams || Backend.defaultTitleParams(titleLabel)
+            // Every clip is sourced from a Project Bin item. Dragged FROM
+            // the bin it exists already; dragged from the Effects panel's
+            // "Titles" entry there is none yet, so mint one here (it lands in
+            // the "Virtual" pseudo-folder).
+            var titleItemId = sourceItemId
+            if (!titleItemId && Backend.projectBinModel.addTitleItem)
+                titleItemId = Backend.projectBinModel.addTitleItem(titleLabel, titleJson) || ""
+            clipsModel.append({
+                clipId: titleClipId,
+                trackId: videoTrackId,
+                itemName: titleLabel,
+                itemPath: "",
+                startTime: dropTime,
+                durationSeconds: ds,
+                hasVideo: true,
+                hasAudio: false,
+                sourceOffset: 0,
+                hasTransition: false,
+                linkGroupId: "",
+                linkedClipId: "",
+                isLinked: false,
+                sourceItemId: titleItemId,
+                waveformPath: "",
+                clipKind: "title",
+                titleParams: titleJson
+            })
+            Backend.logOperation(ui ? "title_drop" : "mcp_add_title", {
+                clipId: titleClipId, trackId: videoTrackId,
+                startTime: dropTime, durationSeconds: ds, itemName: titleLabel,
+                binItemId: titleItemId
+            })
+            res.videoClipId = titleClipId
+            res.clipId = titleClipId
+        } else if (targetTrackType === "audio") {
+            // Audio track: single audio-only clip
+            var audioOnlyClipId = "clip_a_" + timestamp
+            clipsModel.append({
+                clipId: audioOnlyClipId,
+                trackId: videoTrackId,
+                itemName: o.itemName,
+                itemPath: o.itemPath,
+                startTime: dropTime,
+                durationSeconds: ds,
+                hasVideo: false,
+                hasAudio: true,
+                sourceOffset: offset,
+                hasTransition: false,
+                linkGroupId: "",
+                linkedClipId: "",
+                isLinked: false,
+                sourceItemId: sourceItemId,
+                waveformPath: waveformPath
+            })
+            Backend.logOperation(ui ? "clip_drop" : "mcp_add_clip", {
+                clipId: audioOnlyClipId, trackId: videoTrackId,
+                startTime: dropTime, durationSeconds: ds, itemName: o.itemName
+            })
+            res.audioClipId = audioOnlyClipId
+            res.clipId = audioOnlyClipId
+        } else {
+            // Video track: video + audio split with linked pair
+            var videoClipId = "clip_v_" + timestamp
+            var audioClipId = "clip_a_" + timestamp
+            var linkGroupId = "link_" + timestamp
+            var canCreateAudioClip = audioTrackId !== "" && hasAudioTrack && hasVideoTrack
+
+            // (No video-ness gate: audio-only items have no resolution, so
+            // they yield null; a still image has one.)
+            var videoFitJson = ""
+            var fitFx = defaultFitEffectFor(sourceItemId)
+            if (fitFx) videoFitJson = JSON.stringify([fitFx])
+
+            clipsModel.append({
+                clipId: videoClipId,
+                trackId: videoTrackId,
+                itemName: o.itemName,
+                itemPath: o.itemPath,
+                startTime: dropTime,
+                durationSeconds: ds,
+                hasVideo: true,
+                hasAudio: false,
+                sourceOffset: offset,
+                hasTransition: false,
+                linkGroupId: canCreateAudioClip ? linkGroupId : "",
+                linkedClipId: canCreateAudioClip ? audioClipId : "",
+                isLinked: canCreateAudioClip,
+                sourceItemId: sourceItemId,
+                waveformPath: "",
+                // Project "Clip fitting" default (null = nothing to add).
+                effects: videoFitJson
+            })
+            res.videoClipId = videoClipId
+            res.clipId = videoClipId
+
+            if (canCreateAudioClip) {
+                clipsModel.append({
+                    clipId: audioClipId,
+                    trackId: audioTrackId,
+                    itemName: o.itemName + " (Audio)",
+                    itemPath: o.itemPath,
+                    startTime: dropTime,
+                    durationSeconds: ds,
+                    hasVideo: false,
+                    hasAudio: true,
+                    sourceOffset: offset,
+                    hasTransition: false,
+                    linkGroupId: linkGroupId,
+                    linkedClipId: videoClipId,
+                    isLinked: true,
+                    sourceItemId: sourceItemId,
+                    waveformPath: waveformPath
+                })
+                res.audioClipId = audioClipId
+            }
+
+            Backend.logOperation(ui ? "clip_drop" : "mcp_add_clip", {
+                videoClipId: videoClipId, videoTrack: videoTrackId,
+                audioClipId: canCreateAudioClip ? audioClipId : "",
+                audioTrack: canCreateAudioClip ? audioTrackId : "",
+                startTime: dropTime, durationSeconds: ds, itemName: o.itemName
+            })
+        }
+
+        if (updateTimelineEngine) updateTimelineEngine()
+        Qt.callLater(checkAllClipNeighbors)
+        commitUndoableEdit("Add clip")
+        return res
+    }
+
     // ---------------------------------------------------------------
     // TITLE (text) CLIPS
     //

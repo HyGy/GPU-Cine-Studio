@@ -529,6 +529,179 @@ QJsonObject EditCommands::trimToPlayhead(const QString &side, const EditContext 
     return res;
 }
 
+// ---------------------------------------------------------------- add clip
+
+namespace {
+
+struct Occupied {
+    QString clipId, trackId;
+    qint64 start = 0, end = 0;   // frames, [start, end)
+};
+
+QJsonObject frameTimes(qint64 frame, double fps, const QString &base)
+{
+    return QJsonObject{{base + QStringLiteral("_s"), TimeFmt::secondsOfFrame(frame, fps)},
+                       {base + QStringLiteral("_tc"), TimeFmt::timecodeOfFrame(frame, fps)},
+                       {base + QStringLiteral("_frame"), double(frame)}};
+}
+
+} // namespace
+
+QJsonObject EditCommands::addClip(const AddClipSpec &spec, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const double fps = spec.fps > 0 ? spec.fps : 30.0;
+    const Snapshot before = snapshot();
+
+    const QJsonObject mainTrack = before.track(spec.trackId);
+    if (mainTrack.isEmpty())
+        return error(QStringLiteral("not_found"), QStringLiteral("No track %1").arg(spec.trackId));
+    const QString mainType = mainTrack.value(QStringLiteral("type")).toString();
+    QJsonArray warnings;
+
+    // Which tracks get a clip: the main one, plus the linked audio track for
+    // video media that has audio (what the drop does).
+    QString videoTrack = spec.trackId, audioTrack;   // audioTrack "" = no audio clip
+    if (spec.isTitle) {
+        if (mainType != QLatin1String("video"))
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("A title goes on a video track; %1 is an audio track.").arg(spec.trackId));
+    } else if (mainType == QLatin1String("audio")) {
+        if (spec.hasVideo)
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("%1 is an audio track but the media has a picture; use a video track (its audio "
+                                        "part follows on the matching audio track).").arg(spec.trackId));
+        if (!spec.audioTrackId.isEmpty())
+            warnings.append(QStringLiteral("audioTrackId ignored: the media is audio only and goes on trackId."));
+    } else {
+        if (!spec.hasVideo)
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("The media is audio only; use an audio track, not %1.").arg(spec.trackId));
+        if (spec.hasAudio) {
+            QString at = spec.audioTrackId;
+            if (at.isEmpty()) {
+                // Same pairing as the drop (getCorrespondingAudioTrack), but
+                // WITHOUT its "first audio track" fallback: never silently another track.
+                if (spec.trackId.startsWith(QLatin1Char('V')))
+                    at = QStringLiteral("A") + spec.trackId.mid(1);
+                if (before.trackRow(at) < 0)
+                    return error(QStringLiteral("invalid_argument"),
+                                 QStringLiteral("The media has audio but there is no audio track %1 matching %2; give "
+                                                "audioTrackId or add the track first.")
+                                     .arg(at.isEmpty() ? QStringLiteral("(none)") : at, spec.trackId));
+            }
+            const QJsonObject atTrack = before.track(at);
+            if (atTrack.isEmpty())
+                return error(QStringLiteral("not_found"), QStringLiteral("No track %1").arg(at));
+            if (atTrack.value(QStringLiteral("type")).toString() != QLatin1String("audio"))
+                return error(QStringLiteral("invalid_argument"),
+                             QStringLiteral("audioTrackId %1 is not an audio track.").arg(at));
+            audioTrack = at;
+        } else if (!spec.audioTrackId.isEmpty()) {
+            warnings.append(QStringLiteral("audioTrackId ignored: the media has no audio."));
+        }
+    }
+
+    QStringList involved{spec.trackId};
+    if (!audioTrack.isEmpty()) involved << audioTrack;
+    for (const QString &t : std::as_const(involved)) {
+        if (before.track(t).value(QStringLiteral("locked")).toBool())
+            return error(QStringLiteral("track_locked"), QStringLiteral("Track %1 is locked.").arg(t),
+                         QJsonObject{{QStringLiteral("trackId"), t}});
+    }
+    if (spec.startFrame < 0 || spec.durationFrames < 1)
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("start must be >= 0 and the duration > 0."));
+
+    // Empty space only: nothing on any involved track may overlap [start, end).
+    const qint64 s = spec.startFrame, e = spec.startFrame + spec.durationFrames;
+    QList<Occupied> occ;
+    for (const QJsonValue &v : before.clips) {
+        const QJsonObject c = v.toObject();
+        const QString tid = c.value(QStringLiteral("trackId")).toString();
+        if (!involved.contains(tid)) continue;
+        Occupied o;
+        o.clipId = c.value(QStringLiteral("clipId")).toString();
+        o.trackId = tid;
+        o.start = TimeFmt::frameOf(c.value(QStringLiteral("startTime")).toDouble(), fps);
+        o.end = o.start + std::max<qint64>(1, TimeFmt::frameOf(c.value(QStringLiteral("durationSeconds")).toDouble(), fps));
+        occ.append(o);
+    }
+    std::sort(occ.begin(), occ.end(), [](const Occupied &a, const Occupied &b) { return a.start < b.start; });
+    QJsonArray conflictIds, conflicts;
+    for (const Occupied &o : std::as_const(occ)) {
+        if (o.start < e && o.end > s) {
+            conflictIds.append(o.clipId);
+            QJsonObject c{{QStringLiteral("clipId"), o.clipId}, {QStringLiteral("trackId"), o.trackId}};
+            const QJsonObject st = frameTimes(o.start, fps, QStringLiteral("start")), en = frameTimes(o.end, fps, QStringLiteral("end"));
+            for (auto it = st.begin(); it != st.end(); ++it) c.insert(it.key(), it.value());
+            for (auto it = en.begin(); it != en.end(); ++it) c.insert(it.key(), it.value());
+            conflicts.append(c);
+        }
+    }
+    if (!conflictIds.isEmpty()) {
+        // First free gap at/after the requested start (on all involved
+        // tracks), and the earliest start where the whole clip fits.
+        qint64 gapStart = s;
+        for (const Occupied &o : std::as_const(occ))
+            if (o.start <= gapStart && o.end > gapStart) gapStart = o.end;   // sorted by start: chains forward
+        qint64 gapEnd = -1;   // -1 = open ended
+        for (const Occupied &o : std::as_const(occ))
+            if (o.start >= gapStart) { gapEnd = o.start; break; }
+        qint64 cursor = s;
+        for (const Occupied &o : std::as_const(occ)) {
+            if (o.end <= cursor) continue;
+            if (o.start >= cursor + spec.durationFrames) break;
+            cursor = std::max(cursor, o.end);
+        }
+        QJsonObject gap = frameTimes(gapStart, fps, QStringLiteral("start"));
+        if (gapEnd >= 0) {
+            const QJsonObject en = frameTimes(gapEnd, fps, QStringLiteral("end"));
+            for (auto it = en.begin(); it != en.end(); ++it) gap.insert(it.key(), it.value());
+            gap.insert(QStringLiteral("length_s"), TimeFmt::secondsOfFrame(gapEnd - gapStart, fps));
+        } else {
+            gap.insert(QStringLiteral("end_s"), QJsonValue(QJsonValue::Null));
+            gap.insert(QStringLiteral("length_s"), QJsonValue(QJsonValue::Null));
+        }
+        QJsonObject details{{QStringLiteral("clipIds"), conflictIds},
+                            {QStringLiteral("conflicts"), conflicts},
+                            {QStringLiteral("tracks"), QJsonArray::fromStringList(involved)},
+                            {QStringLiteral("freeGap"), gap},
+                            {QStringLiteral("nextFitStart"), frameTimes(cursor, fps, QStringLiteral("start"))}};
+        return error(QStringLiteral("overlap"),
+                     QStringLiteral("The space is not empty: %1 overlap(s) on %2. add_clip only places into empty "
+                                    "space; use details.nextFitStart, or free the space first.")
+                         .arg(conflictIds.size()).arg(involved.join(QLatin1Char('/'))),
+                     details);
+    }
+
+    QVariantMap o;
+    o.insert(QStringLiteral("sourceItemId"), spec.binItemId);
+    o.insert(QStringLiteral("itemName"), spec.itemName);
+    o.insert(QStringLiteral("itemPath"), spec.itemPath);
+    o.insert(QStringLiteral("clipKind"), spec.isTitle ? QStringLiteral("title") : QString());
+    o.insert(QStringLiteral("titleParams"), spec.titleParams);
+    o.insert(QStringLiteral("videoTrackId"), videoTrack);
+    o.insert(QStringLiteral("audioTrackId"), audioTrack);
+    o.insert(QStringLiteral("startTime"), TimeFmt::secondsOfFrame(spec.startFrame, fps));
+    o.insert(QStringLiteral("durationSeconds"), double(spec.durationFrames) / fps);
+    o.insert(QStringLiteral("sourceOffset"), TimeFmt::secondsOfFrame(spec.inPointFrame, fps));
+    o.insert(QStringLiteral("hasAudio"), spec.hasAudio);
+    o.insert(QStringLiteral("hasVideo"), spec.hasVideo);
+    QVariant ret;
+    QJsonObject res = run("placeBinClip", {o}, ctx, before, &ret);
+    if (!res.value(QStringLiteral("ok")).toBool()) return res;
+    const QVariantMap rm = plain(ret).toMap();
+    res.insert(QStringLiteral("videoClipId"), rm.value(QStringLiteral("videoClipId")).toString());
+    res.insert(QStringLiteral("audioClipId"), rm.value(QStringLiteral("audioClipId")).toString());
+    res.insert(QStringLiteral("audioTrackId"), rm.value(QStringLiteral("audioClipId")).toString().isEmpty()
+                                                    ? QString() : (mainType == QLatin1String("audio") ? spec.trackId : audioTrack));
+    QJsonArray w = res.value(QStringLiteral("warnings")).toArray();
+    for (const QJsonValue &x : std::as_const(warnings)) w.append(x);
+    res.insert(QStringLiteral("warnings"), w);
+    return res;
+}
+
 // ---------------------------------------------------------------- tracks
 
 QJsonObject EditCommands::addTrack(const QString &type, const QString &name, const EditContext &ctx)

@@ -1,0 +1,238 @@
+{
+  "name": "add_clip",
+  "title": "Add a clip from the bin",
+  "description": "Places a project bin item on the timeline, into EMPTY space only (error `overlap` when any clip is in the way; details.clipIds lists them, details.freeGap the next free gap and details.nextFitStart the earliest start where it fits on the involved tracks - nothing is moved, nothing is trimmed). Give binItemId, trackId and exactly ONE start form (start_s / start_tc / start_frame); optional inPoint_* and duration_* (default: the rest of the media; images and titles 5 s). Video media with audio on a video track becomes a LINKED video + audio pair like the drag-and-drop: the audio part goes to audioTrackId, else ONLY to the matching track (V1 -> A1); if that range is occupied the whole call fails with `overlap` (never another track). Locked track -> `track_locked`; video media on an audio track -> invalid_argument. Atomic: on any error nothing is placed. One undo step \"AI: Add clip\"; returns videoClipId / audioClipId. Video / audio whose length is not known yet (just imported) -> `busy` reason metadata_pending, or pass duration_*.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "binItemId": {
+        "type": "string",
+        "description": "Project bin item to place: a video, audio or image file, or a title item (list_bin_items gives the ids; import_media adds files)."
+      },
+      "trackId": {
+        "type": "string",
+        "description": "Track for the clip (Track id from list_tracks, e.g. \"V1\"). Video, image and title media go on a video track; audio-only media on an audio track."
+      },
+      "audioTrackId": {
+        "type": "string",
+        "description": "Only for video media WITH audio on a video track: the audio track for its linked audio clip. Default: the matching track (V1 -> A1, as in the drag-and-drop); there is never a silent fallback to another track."
+      },
+      "start_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Where the clip starts (REQUIRED, exactly one of start_s / start_tc / start_frame), in seconds from the timeline start (e.g. 12.5). Snapped to the nearest frame of the project frame rate."
+      },
+      "start_tc": {
+        "type": "string",
+        "description": "Where the clip starts (REQUIRED, exactly one of start_s / start_tc / start_frame), as a timecode \"HH:MM:SS:FF\" at the PROJECT frame rate (get_status playback.fps - never assume 23.976, 29.97 or 30), non-drop: FF counts frames 00..fps-1."
+      },
+      "start_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Where the clip starts (REQUIRED, exactly one of start_s / start_tc / start_frame), as a frame number at the project frame rate (frame = round(seconds * fps))."
+      },
+      "inPoint_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Where in the source media the clip starts (optional, default 0; video / audio files only; exactly one form), in seconds from the timeline start (e.g. 12.5). Snapped to the nearest frame of the project frame rate."
+      },
+      "inPoint_tc": {
+        "type": "string",
+        "description": "Where in the source media the clip starts (optional, default 0; video / audio files only; exactly one form), as a timecode \"HH:MM:SS:FF\" at the PROJECT frame rate (get_status playback.fps - never assume 23.976, 29.97 or 30), non-drop: FF counts frames 00..fps-1."
+      },
+      "inPoint_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Where in the source media the clip starts (optional, default 0; video / audio files only; exactly one form), as a frame number at the project frame rate (frame = round(seconds * fps))."
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Clip length (optional; exactly one form). Default: the rest of the media after inPoint; images and titles 5 s. in seconds from the timeline start (e.g. 12.5). Snapped to the nearest frame of the project frame rate."
+      },
+      "duration_tc": {
+        "type": "string",
+        "description": "Clip length (optional; exactly one form). Default: the rest of the media after inPoint; images and titles 5 s. as a timecode \"HH:MM:SS:FF\" at the PROJECT frame rate (get_status playback.fps - never assume 23.976, 29.97 or 30), non-drop: FF counts frames 00..fps-1."
+      },
+      "duration_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Clip length (optional; exactly one form). Default: the rest of the media after inPoint; images and titles 5 s. as a frame number at the project frame rate (frame = round(seconds * fps))."
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "insert_empty"
+        ],
+        "description": "Placement mode. Only \"insert_empty\" (default): the clip goes into EMPTY space; fails with `overlap` when anything is there. Reserved for more modes."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "binItemId",
+      "trackId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "videoClipId": {
+        "type": "string",
+        "description": "Id of the new video / title clip (\"\" for audio-only media)."
+      },
+      "audioClipId": {
+        "type": "string",
+        "description": "Id of the new audio clip, linked to the video clip for a pair (\"\" when none)."
+      },
+      "audioTrackId": {
+        "type": "string",
+        "description": "The track the audio clip went to (\"\" when none)."
+      },
+      "start_s": {
+        "type": "number",
+        "description": "Clip start, seconds (on the frame grid)."
+      },
+      "start_tc": {
+        "type": "string",
+        "description": "Clip start, HH:MM:SS:FF at the project fps."
+      },
+      "start_frame": {
+        "type": "integer",
+        "description": "Clip start, frame number."
+      },
+      "duration_s": {
+        "type": "number",
+        "description": "Clip length, seconds (on the frame grid)."
+      },
+      "duration_tc": {
+        "type": "string",
+        "description": "Clip length, HH:MM:SS:FF at the project fps."
+      },
+      "duration_frame": {
+        "type": "integer",
+        "description": "Clip length, frame number."
+      },
+      "inPoint_s": {
+        "type": "number",
+        "description": "Source in point, seconds (on the frame grid)."
+      },
+      "inPoint_tc": {
+        "type": "string",
+        "description": "Source in point, HH:MM:SS:FF at the project fps."
+      },
+      "inPoint_frame": {
+        "type": "integer",
+        "description": "Source in point, frame number."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Project frame rate used for frames/timecodes."
+      },
+      "fpsText": {
+        "type": "string",
+        "description": "The same frame rate as text."
+      },
+      "snappedFrom": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "The requested seconds of start_s / duration_s / inPoint_s that were not on the frame grid."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

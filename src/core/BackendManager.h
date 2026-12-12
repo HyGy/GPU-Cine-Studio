@@ -302,6 +302,9 @@ public:
     // values). No-op if debugLoggingEnabled is false, so call sites don't
     // need to guard it themselves.
     Q_INVOKABLE void logOperation(const QString &action, const QVariantMap &details);
+    // Same file and format, but written even when debug logging is off: for
+    // actions that must always leave a trace (AI media imports).
+    void logOperationAlways(const QString &action, const QVariantMap &details);
 
     // Default titleParams JSON blob for a new title clip. Lives in C++
     // (TitleClips::defaultParamsJson) so the preview/export application

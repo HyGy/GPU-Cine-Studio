@@ -19,6 +19,7 @@ class EditCommands;
 class McpSession;
 class McpSocketServer;
 class TimelineQueries;
+class MediaTools;
 class ToolRegistry;
 
 // Per-instance AI control (MCP plan 2.5), QML singleton "AiControl".
@@ -199,6 +200,7 @@ private:
     QPointer<QWindow> m_window;
     ToolRegistry *m_tools = nullptr;
     TimelineQueries *m_queries = nullptr;
+    MediaTools *m_media = nullptr;
     QPointer<QQmlEngine> m_engine;
     bool m_paused = false;
     bool m_pauseOnNextCall = false;

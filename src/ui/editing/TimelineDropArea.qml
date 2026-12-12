@@ -275,170 +275,27 @@ DropArea {
         }
 
         if (md["application/x-video-clip"]) {
-            timeline.beginUndoableEdit()
             var cd = JSON.parse(md["application/x-video-clip"])
-            var ds = timeline.durationToSeconds(cd.duration)
-            var sourceItemId = cd.itemId || ""
-            // Live lookup at drop time (not the drag-start snapshot) - see
-            // the matching comment in onEntered above.
-            var hasAudioTrack = sourceItemId ? Backend.projectBinModel.itemHasAudio(sourceItemId) : (cd.hasAudio !== false)
-            var hasVideoTrack = sourceItemId ? Backend.projectBinModel.itemHasVideo(sourceItemId) : (cd.hasVideo !== false)
-
-            var timestamp = Date.now()
-
-            // Get waveform path from CacheManager if available
-            var waveformPath = ""
-            if (sourceItemId && Backend.cacheManager.isWaveformReady(sourceItemId)) {
-                waveformPath = Backend.cacheManager.getWaveformPath(sourceItemId)
-            }
-
-            var targetTrackType = timeline.getTrackType(previewVideoTrackId)
-
-            if (cd.clipKind === "title") {
-                // TITLE bin item: a generated clip with no file behind
-                // it, so no V+A split and no link group. The params are
-                // a STAMPED COPY of the bin item's params as of this
-                // drop - editing the bin entry afterwards deliberately
-                // does not reach back into clips already placed (same
-                // as a media file's metadata, which is read when used,
-                // not live-bound).
-                var titleClipId = "title_" + timestamp
-                var titleLabel = (cd.itemName || "Title").substring(0, 24)
-                var titleJson = cd.titleParams || Backend.defaultTitleParams(titleLabel)
-                // Every clip on the timeline is sourced from a Project
-                // Bin item; a title is no different, it just has no file
-                // behind it. Dragged FROM the bin, that item already
-                // exists (sourceItemId above); dragged from the Effects
-                // panel's "Titles" entry there is none yet, so mint one
-                // here (it lands in the "Virtual" pseudo-folder) - the
-                // bin-creation + place-a-clip pair collapsed into the
-                // single drag gesture.
-                var titleItemId = sourceItemId
-                if (!titleItemId && Backend.projectBinModel.addTitleItem)
-                    titleItemId = Backend.projectBinModel.addTitleItem(titleLabel, titleJson) || ""
-                clips.append({
-                    clipId: titleClipId,
-                    trackId: previewVideoTrackId,
-                    itemName: titleLabel,
-                    itemPath: "",
-                    startTime: dropTime,
-                    durationSeconds: ds,
-                    hasVideo: true,
-                    hasAudio: false,
-                    sourceOffset: 0,
-                    hasTransition: false,
-                    linkGroupId: "",
-                    linkedClipId: "",
-                    isLinked: false,
-                    // The backing bin item. titleParams below stays a
-                    // STAMPED COPY of it as of this drop (see above) -
-                    // the id records provenance, it is not a live bind.
-                    sourceItemId: titleItemId,
-                    waveformPath: "",
-                    clipKind: "title",
-                    titleParams: titleJson
-                })
-                Backend.logOperation("title_drop", {
-                    clipId: titleClipId, trackId: previewVideoTrackId,
-                    startTime: dropTime, durationSeconds: ds, itemName: titleLabel,
-                    binItemId: titleItemId
-                })
-            } else if (targetTrackType === "audio") {
-                // Audio track: single audio-only clip
-                var audioOnlyClipId = "clip_a_" + timestamp
-                clips.append({
-                    clipId: audioOnlyClipId,
-                    trackId: previewVideoTrackId,
-                    itemName: cd.itemName,
-                    itemPath: cd.itemPath,
-                    startTime: dropTime,
-                    durationSeconds: ds,
-                    hasVideo: false,
-                    hasAudio: true,
-                    sourceOffset: 0,
-                    hasTransition: false,
-                    linkGroupId: "",
-                    linkedClipId: "",
-                    isLinked: false,
-                    sourceItemId: sourceItemId,
-                    waveformPath: waveformPath
-                })
-                Backend.logOperation("clip_drop", {
-                    clipId: audioOnlyClipId, trackId: previewVideoTrackId,
-                    startTime: dropTime, durationSeconds: ds, itemName: cd.itemName
-                })
-            } else {
-                // Video track: video + audio split with linked pair
-                var videoClipId = "clip_v_" + timestamp
-                var audioClipId = "clip_a_" + timestamp
-                var linkGroupId = "link_" + timestamp
-
-                var canCreateAudioClip = previewAudioTrackId &&
-                                         hasAudioTrack &&
-                                         hasVideoTrack
-
-                // (No video-ness gate: audio-only items have no resolution, so
-                // they yield null; a still image has one.)
-                var videoFitJson = ""
-                var fitFx = timeline.defaultFitEffectFor(sourceItemId)
-                if (fitFx) videoFitJson = JSON.stringify([fitFx])
-
-                clips.append({
-                    clipId: videoClipId,
-                    trackId: previewVideoTrackId,
-                    itemName: cd.itemName,
-                    itemPath: cd.itemPath,
-                    startTime: dropTime,
-                    durationSeconds: ds,
-                    hasVideo: true,
-                    hasAudio: false,
-                    sourceOffset: 0,
-                    hasTransition: false,
-                    linkGroupId: canCreateAudioClip ? linkGroupId : "",
-                    linkedClipId: canCreateAudioClip ? audioClipId : "",
-                    isLinked: canCreateAudioClip,
-                    sourceItemId: sourceItemId,
-                    waveformPath: "",
-                    // Project "Clip fitting" default (null = nothing to
-                    // add: size unknown or identical to GES's own fit).
-                    effects: videoFitJson
-                })
-
-                if (canCreateAudioClip) {
-                    clips.append({
-                        clipId: audioClipId,
-                        trackId: previewAudioTrackId,
-                        itemName: cd.itemName + " (Audio)",
-                        itemPath: cd.itemPath,
-                        startTime: dropTime,
-                        durationSeconds: ds,
-                        hasVideo: false,
-                        hasAudio: true,
-                        sourceOffset: 0,
-                        hasTransition: false,
-                        linkGroupId: linkGroupId,
-                        linkedClipId: videoClipId,
-                        isLinked: true,
-                        sourceItemId: sourceItemId,
-                        waveformPath: waveformPath
-                    })
-                }
-
-                Backend.logOperation("clip_drop", {
-                    videoClipId: videoClipId, videoTrack: previewVideoTrackId,
-                    audioClipId: canCreateAudioClip ? audioClipId : "",
-                    audioTrack: canCreateAudioClip ? previewAudioTrackId : "",
-                    startTime: dropTime, durationSeconds: ds, itemName: cd.itemName
-                })
-            }
-
-            if (timeline.updateTimelineEngine) {
-                timeline.updateTimelineEngine()
-            }
-
+            // The placement itself (title / audio-only / video + linked
+            // audio, ONE undo step "Add clip") lives in
+            // TimelinePanel.placeBinClip() - shared with the MCP add_clip
+            // tool, so the drop and the tool can never diverge.
+            timeline.placeBinClip({
+                sourceItemId: cd.itemId || "",
+                itemName: cd.itemName,
+                itemPath: cd.itemPath,
+                clipKind: cd.clipKind || "",
+                titleParams: cd.titleParams || "",
+                videoTrackId: previewVideoTrackId,
+                audioTrackId: previewAudioTrackId,
+                startTime: dropTime,
+                durationSeconds: timeline.durationToSeconds(cd.duration),
+                sourceOffset: 0,
+                hasAudio: cd.hasAudio,
+                hasVideo: cd.hasVideo,
+                logKind: "drop"
+            })
             drop.accept(Qt.CopyAction)
-            Qt.callLater(timeline.checkAllClipNeighbors)
-            timeline.commitUndoableEdit("Add clip")
         }
     }
 

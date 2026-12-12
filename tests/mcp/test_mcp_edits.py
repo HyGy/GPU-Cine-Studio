@@ -8,7 +8,7 @@ Run: tests/mcp/run_mcp_test.sh test_mcp_edits.py
 Everything goes through the stdio relay (`gpu-cine-studio --mcp`) with
 typed JSON arguments, numbers as numbers (the way Claude sends them):
 
-  1  schemas: 29 tools, every edit tool typed (no `properties: {}`), strict
+  1  schemas: 31 tools, every edit tool typed (no `properties: {}`), strict
      subset, described, expectedRevision everywhere
   2  strictness: "0.5" for a number, a JSON-encoded object, unknown /
      missing arguments, ranges -> invalid_argument with a helpful message,
@@ -63,7 +63,7 @@ READ_TOOLS = {"get_status", "get_project", "list_tracks", "list_clips", "get_cli
               "get_timeline"}
 EDIT_TOOLS = {"set_clip_effects", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
-              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes"}
+              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "import_media"}
 
 
 def check(cond, what):
@@ -181,7 +181,7 @@ def click_item(inst, expr, what):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 29, f"29 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
+    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 31, f"31 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})
@@ -694,8 +694,8 @@ def section_empty_env(E):
         info = r.initialize(name="empty-env")
         tools = r.list_tools()
         data, is_err, _ = r.call_tool("get_status")
-        check(info.get("serverInfo") and len(tools) == 29 and not is_err and data["project"]["open"] is True,
-              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 29 tools, get_status")
+        check(info.get("serverInfo") and len(tools) == 31 and not is_err and data["project"]["open"] is True,
+              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 31 tools, get_status")
     finally:
         r.close()
     rp = subprocess.run(["readelf", "-d", mcp_env.APP_BIN], capture_output=True, text=True).stdout

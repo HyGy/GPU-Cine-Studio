@@ -83,6 +83,32 @@ public:
     // active track or all tracks (Split All mode), current ripple mode.
     QJsonObject trimToPlayhead(const QString &side, const EditContext &ctx = {});
 
+    // Places a Project Bin item on EMPTY timeline space as ONE undo step
+    // ("Add clip"): a linked V+A pair for video media with audio (as the
+    // drag-and-drop does), a single clip otherwise. Everything is validated
+    // before anything is placed (atomic). The bin lookup is the caller's
+    // (MediaTools); this does the track / lock / overlap checks and calls
+    // TimelinePanel.placeBinClip() (the same function the drop uses).
+    struct AddClipSpec {
+        QString binItemId;
+        QString itemName;
+        QString itemPath;           // as stored in the bin (file:// URL)
+        bool isTitle = false;
+        QString titleParams;        // titles: the bin item's params JSON
+        bool hasVideo = true;
+        bool hasAudio = false;
+        QString trackId;            // main track
+        QString audioTrackId;       // "" = the matching track of trackId (V1 -> A1)
+        qint64 startFrame = 0;
+        qint64 durationFrames = 1;
+        qint64 inPointFrame = 0;
+        double fps = 30;
+    };
+    // Errors: not_found (track), invalid_argument (track type), track_locked,
+    // overlap (details: clipIds, conflicts, freeGap, nextFitStart),
+    // no_project / busy. Result adds videoClipId / audioClipId / audioTrackId.
+    QJsonObject addClip(const AddClipSpec &spec, const EditContext &ctx = {});
+
     // --- tracks ---
     QJsonObject addTrack(const QString &type, const QString &name, const EditContext &ctx = {});
     // includeLinked: also every track linked to them through clip links
@@ -149,6 +175,9 @@ public:
 
     static QJsonObject error(const QString &code, const QString &message,
                              const QJsonObject &details = {});
+    // no_project / busy error, or {} when edits are allowed (what every
+    // edit method checks first); for tools implemented outside this class.
+    QJsonObject readyError() const { return guard(); }
 
     // --- read access for the MCP read tools (src/core/ai/TimelineQueries) ---
     // The model as serializeTimelineState() returns it: {tracks: [...],

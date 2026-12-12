@@ -273,6 +273,10 @@ public:
     // backfill check (proxy_build_plan.md Part J.2) uses to bridge that
     // gap and query CacheManager::getProxyStatus() for it.
     Q_INVOKABLE QString itemIdForPath(const QString &path) const;
+    // True iff the file NAME is video/audio/image media (what a bulk folder
+    // import takes; sidecars like .srt/.xmp are not). Public for the MCP
+    // import_media pre-scan; the bin's own import uses the same test.
+    bool isSupportedMediaFile(const QString &fileName) const;
     // Manual escape hatch for the (rare) case a cached-but-wrong result
     // needs to be forced to re-extract without waiting for the file size
     // to change - e.g. a replaced file that happens to be byte-identical
@@ -388,10 +392,6 @@ private:
     QString extractFileName(const QString &filePath) const;
     QString detectFileType(const QString &fileName) const;
     bool isVideoFile(const QString &fileName) const;
-    // True iff detectFileType() classifies the name as video/audio/image -
-    // i.e. something worth putting in the bin. Keeps sidecars (.srt,
-    // .xmp, .THM, ...) out of a bulk folder import.
-    bool isSupportedMediaFile(const QString &fileName) const;
     // Post-insert bookkeeping shared by addFile() and the bulk importer:
     // itemAdded, metadata extraction, waveform/cache registration. Must
     // be called AFTER endInsertRows() (a bulk import inserts many rows in

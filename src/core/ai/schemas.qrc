@@ -1,6 +1,7 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/ai">
+        <file>schemas/add_clip.json</file>
         <file>schemas/add_effect.json</file>
         <file>schemas/add_track.json</file>
         <file>schemas/delete_clips.json</file>
@@ -10,6 +11,7 @@
         <file>schemas/get_project.json</file>
         <file>schemas/get_timeline.json</file>
         <file>schemas/get_undo_history.json</file>
+        <file>schemas/import_media.json</file>
         <file>schemas/list_bin_items.json</file>
         <file>schemas/list_clips.json</file>
         <file>schemas/list_effect_types.json</file>
