@@ -12,7 +12,8 @@ class QQmlEngine;
 class ToolRegistry;
 
 // MCP read tools over the timeline, the project and the project bin (MCP
-// phase 2 slice 3): get_project, list_tracks, list_clips, get_clip,
+// phase 2 slice 3): get_project, get_timeline (compact whole timeline,
+// helpers in TimelineCompact.h), list_tracks, list_clips, get_clip,
 // list_transitions, list_bin_items, get_bin_item, list_effect_types.
 // Schemas: src/core/ai/schemas/<tool>.json (qrc :/ai/schemas/), the single
 // source of truth for arguments (ToolRegistry validates them) and results.
@@ -27,7 +28,7 @@ class TimelineQueries {
 public:
     TimelineQueries(EditCommands *edit, QQmlEngine *engine, QObject *root);
 
-    // Loads the schema files and registers the eight tools.
+    // Loads the schema files and registers the nine tools.
     void registerTools(ToolRegistry *registry);
 
     // Shared with get_status (AiControl).
@@ -39,6 +40,7 @@ public:
     static QJsonObject loadSpec(const QString &name);
 
     QJsonObject getProject(const QJsonObject &args) const;
+    QJsonObject getTimeline(const QJsonObject &args) const;
     QJsonObject listTracks(const QJsonObject &args) const;
     QJsonObject listClips(const QJsonObject &args) const;
     QJsonObject getClip(const QJsonObject &args) const;

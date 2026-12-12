@@ -1,0 +1,207 @@
+{
+  "name": "get_timeline",
+  "title": "Whole timeline (compact)",
+  "description": "The ENTIRE timeline in ONE compact JSON read - prefer it for a full overview or review; use list_clips / get_clip / list_keyframes only for details. Contains the project (fps, size, duration), all tracks with their state, ALL clips grouped per track in time order as compact ARRAY ROWS (cell meanings in `columns`), transitions, effects per clip, titles (text plus the style keys that differ from a new title's defaults) and a media table (bin items referenced by id from the clip rows, each path once).\nTIME: `timeUnit` (default frames at the project fps) applies to the ROW times - clip start / dur / end / in, transition start / dur / cut, media dur, project duration - and to KEYFRAME times inside effect params (timeline position). Effect parameter VALUES are always in their native unit and never converted (e.g. a fade in/out of 1.04 is seconds, volume is a linear gain). `fps` and `fpsText` are echoed once - never assume 24 for 23.976 or 30 for 29.97. `in` (source offset) and media `dur` are in PROJECT-fps units even when the source file has another frame rate (e.g. a 30 fps source on a 23.976 project; the media row's own `fps` is the source's). Frames count from the timeline start; `timecode` values are non-drop HH:MM:SS:FF. `withEnd` adds an `end` column.\nROWS: a row may be SHORTER than the header - missing trailing cells are null/none, never 'unknown'. In particular `name` (last cell) is left out when it equals the media file name (or the title text), `link` when the clip is unlinked. Flags: V video, A audio, T title clip, M media missing. Tracks list every track with muted/hidden/locked/solo/volume; `pan` and `disabled` appear only when not default (0 / false); first/last clip times per track are in list_tracks. A track's `clipCount` is the track's TOTAL, not the rows on this page. Tracks outside the filter have no `clips` key.\nOPTIONS: `include` picks the optional parts (default: effects, titles, transitions, media; `keyframes` replaces keyframe COUNTS by the full keyframe lists). Filters: `trackId` / `trackIds`, time range [from, to) (each exactly one of *_s, *_tc, *_frame). PAGING over the clips (track order, then start time): `hasMore` is true whenever `nextOffset` is not null - continue with offset = nextOffset. `truncated` is true only when the byte cap `maxBytes` (default and hard maximum 200000) cut the page; `note` then says how to continue. `revision` changes with every edit and undo/redo.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "time_format": {
+        "type": "string",
+        "enum": [
+          "frames",
+          "seconds",
+          "timecode"
+        ],
+        "default": "frames",
+        "description": "Unit of every time value in the result: frames (integers at the project fps, the most compact; default), seconds (numbers, microsecond precision) or timecode (non-drop HH:MM:SS:FF strings at the project fps)."
+      },
+      "include": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "effects",
+            "keyframes",
+            "titles",
+            "transitions",
+            "media"
+          ]
+        },
+        "maxItems": 5,
+        "description": "Optional parts to return (clips and tracks always come). Default: effects, titles, transitions, media. effects = per-clip effect list (animated params as a keyframe count), keyframes = effects with the full keyframe lists (implies effects), titles = text of title clips, transitions = transitions between clips, media = the table of source files. [] returns tracks and clip rows only."
+      },
+      "trackId": {
+        "type": "string",
+        "description": "Only the clips of this track (e.g. V1); the track list still shows every track. Merged with trackIds."
+      },
+      "trackIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 100,
+        "description": "Only the clips of these tracks (union with trackId; unknown ids -> not_found)."
+      },
+      "from_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Start of the time range, seconds: only clips that overlap [from, to). Give only one of from_s, from_tc, from_frame."
+      },
+      "from_tc": {
+        "type": "string",
+        "description": "Start of the time range as a timecode HH:MM:SS:FF at the project fps."
+      },
+      "from_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Start of the time range as a frame number at the project fps."
+      },
+      "to_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "End of the time range (exclusive), seconds. Give only one of to_s, to_tc, to_frame."
+      },
+      "to_tc": {
+        "type": "string",
+        "description": "End of the time range as a timecode HH:MM:SS:FF at the project fps."
+      },
+      "to_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "End of the time range as a frame number at the project fps."
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "default": 0,
+        "description": "Paging start (index in the track-ordered clip sequence)."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20000,
+        "default": 20000,
+        "description": "Most clips to return (the size cap may cut earlier)."
+      },
+      "maxBytes": {
+        "type": "integer",
+        "minimum": 2000,
+        "maximum": 200000,
+        "default": 200000,
+        "description": "Size cap of the result in bytes of compact JSON (default and maximum 200000); lower it to get smaller pages."
+      },
+      "withEnd": {
+        "type": "boolean",
+        "default": false,
+        "description": "Add an `end` column (start + dur, in timeUnit) after `dur` in the clip rows - useful in timecode mode, where only start and dur are given by default."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision (per window); changes with every edit and undo/redo."
+      },
+      "timeUnit": {
+        "type": "string",
+        "enum": [
+          "frames",
+          "seconds",
+          "timecode"
+        ],
+        "description": "Unit of ALL time values in this result."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Project frame rate (frames per second, e.g. 23.976023976023978 or 29.97002997002997)."
+      },
+      "fpsText": {
+        "type": "string",
+        "description": "The frame rate as text, e.g. '23.976' or '24' - read it before interpreting frames."
+      },
+      "project": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "name, width, height, duration (end of the last clip, in timeUnit), trackCount, clipCount (all clips of the project)."
+      },
+      "columns": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Cell names of the array rows: clips (id, start, dur, [end with withEnd], in = source offset, src = media id or null, flags, link = linked clip id, name = only when it differs from the media file name / title text), transitions, effects, media. Rows may be shorter than the header (missing trailing cells = null). Flags: V video, A audio, T title, M media missing."
+      },
+      "tracks": {
+        "type": "array",
+        "description": "Every track in model order: {id, index, type, name, muted, hidden, locked, solo, volume (linear gain), clipCount (the track's total), clips: [rows]; pan / disabled only when non-default}. `clips` is missing when the page holds none of the track's clips.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "transitions": {
+        "type": "array",
+        "description": "Rows [from, to, start, dur, type, cut]: a transition from clip `from` into clip `to` (null when unknown); start = where the overlap begins, cut = the cut point. Only those whose from-clip is on this page.",
+        "items": {
+          "type": "array"
+        }
+      },
+      "effects": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "clipId -> list of effect rows [id, type, enabled, params]; params keep their native units. An animated parameter is {keyframes: count} (or {keyframes: [[time, value], ...]} with include keyframes; times are timeline positions in timeUnit, values native)."
+      },
+      "titles": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "clipId -> {text, plus only the style keys that differ from a new title's defaults (font-desc, color, outline-color, foreground-color (ARGB numbers), draw-shadow, shaded-background, halignment, valignment, xpos, ypos)}."
+      },
+      "media": {
+        "type": "array",
+        "description": "Rows [id, path, type, dur, fps, width, height, missing, hasVideo, hasAudio] of the source files the returned clips use (dur in timeUnit at the PROJECT fps; fps is the source's own).",
+        "items": {
+          "type": "array"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "description": "Clips matching the filters (all pages)."
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "returned": {
+        "type": "integer",
+        "description": "Clips in this response."
+      },
+      "nextOffset": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "Offset of the next page, null on the last page."
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "True only when the byte cap (maxBytes) cut the page short; see hasMore for 'more clips follow'."
+      },
+      "note": {
+        "type": "string",
+        "description": "Present when hasMore: what ended the page and how to continue."
+      },
+      "hasMore": {
+        "type": "boolean",
+        "description": "True whenever nextOffset is not null (the byte cap or `limit` ended the page before the last clip)."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

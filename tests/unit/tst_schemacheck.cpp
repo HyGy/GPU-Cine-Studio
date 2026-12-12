@@ -58,7 +58,7 @@ private slots:
     }
     // Every shipped read-tool schema file + get_status: inputSchema closed
     // (additionalProperties false), outputSchema open, both in the subset,
-    // annotations: the 11 read tools readOnly, the 16 edit tools typed.
+    // annotations: the 13 read tools readOnly, the 16 edit tools typed.
     void shippedSchemas()
     {
         QDir d(QStringLiteral(GCS_SOURCE_DIR "/src/core/ai/schemas"));
@@ -107,10 +107,11 @@ private slots:
         for (const QJsonObject &s : specs)
             if (s.value("annotations").toObject().value("readOnlyHint").toBool()) ro << s.value("name").toString();
         ro.sort();
-        QCOMPARE(ro, (QStringList{"get_bin_item", "get_clip", "get_project", "get_status", "get_undo_history",
+        QCOMPARE(ro, (QStringList{"get_bin_item", "get_clip", "get_project", "get_status", "get_timeline",
+                                  "get_undo_history",
                                   "list_bin_items", "list_clips", "list_effect_types", "list_keyframes",
                                   "list_tracks", "list_transitions", "preview_frame"}));
-        QCOMPARE(specs.size(), 28);
+        QCOMPARE(specs.size(), 29);
     }
 };
 

@@ -39,7 +39,7 @@ import schema_check  # noqa: E402
 
 FAILS = []
 PASSES = [0]
-READ_TOOLS = ["get_status", "get_project", "list_tracks", "list_clips", "get_clip", "list_transitions",
+READ_TOOLS = ["get_status", "get_project", "get_timeline", "list_tracks", "list_clips", "get_clip", "list_transitions",
               "list_bin_items", "get_bin_item", "list_effect_types"]
 P = "root.timelinePanelRef"
 
@@ -278,7 +278,7 @@ def section_no_project(c):
     check(not is_err and data["project"]["open"] is False, "get_status works without a project")
     check(data.get("paused") is False and data["playback"].get("position_tc") == "00:00:00:00",
           f"get_status paused:false, position_tc ({data['playback'].get('position_tc')})")
-    for name, args in [("get_project", {}), ("list_tracks", {}), ("list_clips", {}), ("get_clip", {"clipId": "x"}),
+    for name, args in [("get_project", {}), ("get_timeline", {}), ("list_tracks", {}), ("list_clips", {}), ("get_clip", {"clipId": "x"}),
                        ("list_transitions", {}), ("list_bin_items", {}), ("get_bin_item", {"itemId": "x"})]:
         data, is_err = call(c, name, args)
         check(is_err and err_code(data) == "no_project", f"{name} without a project -> no_project ({err_code(data)})")
@@ -287,8 +287,8 @@ def section_no_project(c):
 def section_schemas(c, tools):
     log("== schemas of every tool")
     names = [t["name"] for t in tools]
-    check(len(names) == 28 and all(n in names for n in READ_TOOLS),
-          f"tools/list has the 9 read + 13 edit tools + set_playhead, keyframes, preview_frame ({len(names)})")
+    check(len(names) == 29 and all(n in names for n in READ_TOOLS),
+          f"tools/list has the 10 read + 13 edit tools + set_playhead, keyframes, preview_frame ({len(names)})")
     for t in tools:
         strict = t["name"] in READ_TOOLS
         probs = schema_check.check_tool(t, strict=strict)

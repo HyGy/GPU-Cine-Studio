@@ -1,5 +1,7 @@
 #include "TimelineQueries.h"
+#include "TimeArgs.h"
 #include "TimeFmt.h"
+#include "TimelineCompact.h"
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
 #include "core/CacheManager.h"
@@ -10,11 +12,13 @@
 #include "core/edit/EffectParamInfo.h"
 
 #include <QAbstractItemModel>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QHash>
 #include <QJSValue>
 #include <QJsonDocument>
 #include <QMetaObject>
+#include <QDebug>
 #include <QQmlEngine>
 #include <QSet>
 #include <QUrl>
@@ -341,6 +345,7 @@ void TimelineQueries::registerTools(ToolRegistry *registry)
     struct Entry { const char *name; QJsonObject (TimelineQueries::*fn)(const QJsonObject &) const; };
     static const Entry entries[] = {
         {"get_project", &TimelineQueries::getProject},
+        {"get_timeline", &TimelineQueries::getTimeline},
         {"list_tracks", &TimelineQueries::listTracks},
         {"list_clips", &TimelineQueries::listClips},
         {"get_clip", &TimelineQueries::getClip},
@@ -758,6 +763,390 @@ QJsonObject TimelineQueries::getBinItem(const QJsonObject &args) const
     o.insert(QStringLiteral("children"), children);
     return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("revision"), double(m_edit->revision())},
                        {QStringLiteral("item"), o}};
+}
+
+// ---------------------------------------------------------------- get_timeline
+
+namespace {
+
+using namespace TimelineCompact;
+
+// Effects of a clip as compact rows [id, type, enabled, params]. Animated
+// parameters ({kf:[{t,v}]}, t = clip media time) become {keyframes: count}
+// or, with `full`, {keyframes: [[timelineTime, value], ...]}.
+QJsonArray compactEffects(const QJsonObject &c, double fps, Unit unit, bool full)
+{
+    const QString raw = str(c, "effects");
+    if (raw.isEmpty()) return {};
+    const double start = num(c, "startTime"), src = num(c, "sourceOffset");
+    QJsonArray out;
+    for (const QJsonValue &v : parseArray(raw)) {
+        const QJsonObject e = v.toObject();
+        QJsonObject params;
+        const QJsonObject in = e.value(QStringLiteral("params")).toObject();
+        for (auto it = in.begin(); it != in.end(); ++it) {
+            const QJsonObject o = it.value().toObject();
+            if (!it.value().isObject() || !o.contains(QStringLiteral("kf"))) {
+                params.insert(it.key(), it.value());
+                continue;
+            }
+            const QJsonArray kf = o.value(QStringLiteral("kf")).toArray();
+            if (!full) {
+                params.insert(it.key(), QJsonObject{{QStringLiteral("keyframes"), int(kf.size())}});
+                continue;
+            }
+            QList<QPair<double, double>> pts;
+            for (const QJsonValue &k : kf)
+                pts.append({k.toObject().value(QStringLiteral("t")).toDouble(), k.toObject().value(QStringLiteral("v")).toDouble()});
+            std::sort(pts.begin(), pts.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+            QJsonArray arr;
+            for (const auto &p : std::as_const(pts))
+                arr.append(QJsonArray{timeValue(start + (p.first - src), fps, unit), p.second});
+            params.insert(it.key(), QJsonObject{{QStringLiteral("keyframes"), arr}});
+        }
+        QJsonArray row{str(e, "id"), str(e, "type"),
+                       e.contains(QStringLiteral("enabled")) ? e.value(QStringLiteral("enabled")).toBool() : true};
+        if (!params.isEmpty()) row.append(params);
+        out.append(row);
+    }
+    return out;
+}
+
+// A title clip as {text, ...style keys that differ from the defaults of a
+// new title (TitleClips::defaultParamsJson)}.
+QJsonObject compactTitle(const QJsonObject &tp)
+{
+    static const QJsonObject defaults{
+        {QStringLiteral("font-desc"), QStringLiteral("Sans Bold 36")},
+        {QStringLiteral("color"), double(0xFFFFFFFFu)},
+        {QStringLiteral("outline-color"), double(0xFF000000u)},
+        {QStringLiteral("foreground-color"), 0.0},
+        {QStringLiteral("draw-shadow"), true},
+        {QStringLiteral("shaded-background"), false},
+        {QStringLiteral("halignment"), QStringLiteral("position")},
+        {QStringLiteral("valignment"), QStringLiteral("position")},
+        {QStringLiteral("xpos"), 0.5},
+        {QStringLiteral("ypos"), 0.5},
+    };
+    QJsonObject o{{QStringLiteral("text"), tp.value(QStringLiteral("text")).toString()}};
+    for (auto it = tp.begin(); it != tp.end(); ++it) {
+        if (it.key() == QLatin1String("text")) continue;
+        if (defaults.contains(it.key()) && defaults.value(it.key()) == it.value()) continue;
+        o.insert(it.key(), it.value());
+    }
+    return o;
+}
+
+QString baseName(const QString &path)
+{
+    const int i = path.lastIndexOf(QLatin1Char('/'));
+    return i < 0 ? path : path.mid(i + 1);
+}
+
+} // namespace
+
+QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
+{
+    QElapsedTimer timer;
+    timer.start();
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const double fps = projectFps();
+
+    // ---- arguments
+    McpTime::TimeArg fromT, toT;
+    QJsonObject e = McpTime::resolveTime(args, QStringLiteral("from"), fps, &fromT);
+    if (!e.isEmpty()) return e;
+    e = McpTime::resolveTime(args, QStringLiteral("to"), fps, &toT);
+    if (!e.isEmpty()) return e;
+    Range range;
+    range.hasFrom = fromT.given;
+    range.hasTo = toT.given;
+    range.from = fromT.seconds;
+    range.to = toT.seconds;
+    if (range.hasFrom && range.hasTo && toT.frame <= fromT.frame)
+        return invalid(QStringLiteral("The end of the range (to_*) must be after its start (from_*)."));
+    Unit unit = Unit::Frames;
+    if (args.contains(QStringLiteral("time_format")) && !parseUnit(str(args, "time_format"), &unit))
+        return invalid(QStringLiteral("time_format must be frames, seconds or timecode"));
+    bool wantFx = true, wantKf = false, wantTitles = true, wantTrans = true, wantMedia = true;
+    if (args.contains(QStringLiteral("include"))) {
+        wantFx = wantKf = wantTitles = wantTrans = wantMedia = false;
+        for (const QJsonValue &v : args.value(QStringLiteral("include")).toArray()) {
+            const QString k = v.toString();
+            if (k == QLatin1String("effects")) wantFx = true;
+            else if (k == QLatin1String("keyframes")) wantKf = true;
+            else if (k == QLatin1String("titles")) wantTitles = true;
+            else if (k == QLatin1String("transitions")) wantTrans = true;
+            else if (k == QLatin1String("media")) wantMedia = true;
+        }
+        if (wantKf) wantFx = true;
+    }
+    const bool withEnd = args.value(QStringLiteral("withEnd")).toBool(false);
+    const int offset = args.value(QStringLiteral("offset")).toInt(0);
+    const int limit = args.value(QStringLiteral("limit")).toInt(20000);
+    const qint64 maxBytes = args.contains(QStringLiteral("maxBytes")) ? qint64(args.value(QStringLiteral("maxBytes")).toDouble())
+                                                                       : qint64(200000);
+
+    const Model m = model();
+    // trackId and trackIds merge (union); unknown ids -> not_found.
+    QSet<QString> trackFilter;
+    QStringList unknownTracks;
+    auto addTrack = [&](const QString &t) {
+        if (!m.trackIndex.contains(t)) unknownTracks << t;
+        trackFilter.insert(t);
+    };
+    if (args.contains(QStringLiteral("trackId"))) addTrack(args.value(QStringLiteral("trackId")).toString());
+    for (const QJsonValue &v : args.value(QStringLiteral("trackIds")).toArray()) addTrack(v.toString());
+    if (!unknownTracks.isEmpty())
+        return EditCommands::error(QStringLiteral("not_found"),
+                                   QStringLiteral("No track %1").arg(unknownTracks.join(QStringLiteral(", "))),
+                                   QJsonObject{{QStringLiteral("trackIds"), QJsonArray::fromStringList(unknownTracks)}});
+
+    // ---- clips per track, in time order
+    const int nTracks = int(m.tracks.size());
+    QList<QList<int>> perTrack(nTracks);
+    QList<int> trackTotal(nTracks, 0);
+    double dur = 0;
+    for (int i = 0; i < m.clips.size(); ++i) {
+        const QJsonObject c = m.clips[i].toObject();
+        dur = std::max(dur, m.end(c));
+        const int ti = m.trackIndex.value(str(c, "trackId"), -1);
+        if (ti < 0) continue;
+        ++trackTotal[ti];
+        if (!trackFilter.isEmpty() && !trackFilter.contains(str(c, "trackId"))) continue;
+        if (!range.overlaps(m.start(c), m.end(c))) continue;
+        perTrack[ti].append(i);
+    }
+    QList<QPair<int, int>> seq;   // (track, clip index in m.clips)
+    for (int ti = 0; ti < nTracks; ++ti) {
+        QList<int> &rows = perTrack[ti];
+        std::sort(rows.begin(), rows.end(), [&](int a, int b) {
+            const QJsonObject ca = m.clips[a].toObject(), cb = m.clips[b].toObject();
+            if (std::fabs(m.start(ca) - m.start(cb)) > kEps) return m.start(ca) < m.start(cb);
+            return str(ca, "clipId") < str(cb, "clipId");
+        });
+        for (int r : std::as_const(rows)) seq.append({ti, r});
+    }
+    const int total = int(seq.size());
+
+    // ---- static parts
+    auto ps = [](const char *k) { return ProjectSettings::value(QLatin1String(k)); };
+    auto dim = [&](const char *k) -> QJsonValue {
+        bool ok = false;
+        const int v = ps(k).toString().toInt(&ok);
+        return ok && v > 0 ? QJsonValue(v) : QJsonValue(QJsonValue::Null);
+    };
+    QJsonObject columns{
+        {QStringLiteral("clips"), withEnd ? QJsonArray{QStringLiteral("id"), QStringLiteral("start"), QStringLiteral("dur"),
+                                                       QStringLiteral("end"), QStringLiteral("in"), QStringLiteral("src"),
+                                                       QStringLiteral("flags"), QStringLiteral("link"), QStringLiteral("name")}
+                                          : QJsonArray{QStringLiteral("id"), QStringLiteral("start"), QStringLiteral("dur"),
+                                                       QStringLiteral("in"), QStringLiteral("src"), QStringLiteral("flags"),
+                                                       QStringLiteral("link"), QStringLiteral("name")}},
+    };
+    if (wantTrans)
+        columns.insert(QStringLiteral("transitions"),
+                       QJsonArray{QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("start"),
+                                  QStringLiteral("dur"), QStringLiteral("type"), QStringLiteral("cut")});
+    if (wantFx)
+        columns.insert(QStringLiteral("effects"), QJsonArray{QStringLiteral("id"), QStringLiteral("type"),
+                                                             QStringLiteral("enabled"), QStringLiteral("params")});
+    if (wantMedia)
+        columns.insert(QStringLiteral("media"),
+                       QJsonArray{QStringLiteral("id"), QStringLiteral("path"), QStringLiteral("type"),
+                                  QStringLiteral("dur"), QStringLiteral("fps"), QStringLiteral("width"),
+                                  QStringLiteral("height"), QStringLiteral("missing"), QStringLiteral("hasVideo"),
+                                  QStringLiteral("hasAudio")});
+    columns.insert(QStringLiteral("flags"), QStringLiteral("V video, A audio, T title clip, M media missing"));
+    QJsonObject project{
+        {QStringLiteral("name"), ps("project/name").toString()},
+        {QStringLiteral("width"), dim("project/width")},
+        {QStringLiteral("height"), dim("project/height")},
+        {QStringLiteral("duration"), timeValue(dur, fps, unit)},
+        {QStringLiteral("trackCount"), nTracks},
+        {QStringLiteral("clipCount"), int(m.clips.size())},
+    };
+    QJsonArray tracksMeta;
+    for (int i = 0; i < nTracks; ++i) {
+        const QJsonObject t = m.tracks[i].toObject();
+        QJsonObject o{
+            {QStringLiteral("id"), str(t, "trackId")},
+            {QStringLiteral("index"), i},
+            {QStringLiteral("type"), str(t, "type")},
+            {QStringLiteral("name"), str(t, "name")},
+            {QStringLiteral("muted"), t.value(QStringLiteral("muted")).toBool()},
+            {QStringLiteral("hidden"), t.value(QStringLiteral("hidden")).toBool()},
+            {QStringLiteral("locked"), t.value(QStringLiteral("locked")).toBool()},
+            {QStringLiteral("solo"), t.value(QStringLiteral("solo")).toBool()},
+            {QStringLiteral("volume"), t.value(QStringLiteral("volume")).toDouble(1.0)},
+            {QStringLiteral("clipCount"), trackTotal[i]},
+        };
+        if (t.value(QStringLiteral("pan")).toDouble(0.0) != 0.0) o.insert(QStringLiteral("pan"), t.value(QStringLiteral("pan")).toDouble());
+        if (t.value(QStringLiteral("disabled")).toBool()) o.insert(QStringLiteral("disabled"), true);
+        tracksMeta.append(o);
+    }
+
+    // Everything but the rows, plus slack for the keys that appear later
+    // (`clips` per track, `note`, ...), is reserved up front.
+    QJsonObject skeleton{
+        {QStringLiteral("ok"), true}, {QStringLiteral("revision"), double(m.revision)},
+        {QStringLiteral("timeUnit"), unitName(unit)}, {QStringLiteral("fps"), fps}, {QStringLiteral("fpsText"), McpTime::fpsText(fps)},
+        {QStringLiteral("project"), project}, {QStringLiteral("columns"), columns}, {QStringLiteral("tracks"), tracksMeta},
+        {QStringLiteral("total"), total}, {QStringLiteral("offset"), offset}, {QStringLiteral("returned"), total},
+        {QStringLiteral("nextOffset"), total}, {QStringLiteral("truncated"), false}, {QStringLiteral("hasMore"), false},
+    };
+    const qint64 reserve = jsonSize(skeleton) + 14 * nTracks + 600;
+    SizeBudget budget(maxBytes, reserve);
+
+    // ---- rows
+    BackendManager *b = backend();
+    ProjectBinModel *bin = b ? b->projectBinModel() : nullptr;
+    QHash<QString, int> mediaSeen;       // media id -> row
+    QJsonArray mediaRows;
+    QHash<QString, QString> pathIds;     // clips without a bin item: path -> synthetic id
+    const QHash<QString, QStringList> noUsed;
+    QList<QJsonArray> trackRows(nTracks);
+    QJsonObject effects, titles;
+    QJsonArray transitions;
+
+    int returned = 0;
+    bool capped = false;
+    int idx = offset;
+    for (; idx < total && returned < limit; ++idx) {
+        const int ti = seq[idx].first;
+        const QJsonObject c = m.clips[seq[idx].second].toObject();
+        const QString id = str(c, "clipId");
+        const bool title = str(c, "clipKind") == QLatin1String("title");
+        const double s = m.start(c), d = num(c, "durationSeconds");
+        const qint64 sf = TimeFmt::frameOf(s, fps), ef = TimeFmt::frameOf(s + d, fps);
+
+        // media reference
+        QString src;
+        bool synthetic = false;     // no bin item: "p<n>" per distinct path
+        QJsonArray newMedia;
+        const QString path = title ? QString() : localPath(str(c, "itemPath"));
+        bool missing = false;
+        if (!title) {
+            const QString itemId = str(c, "sourceItemId");
+            missing = m.missingClips.contains(id) || (!itemId.isEmpty() && m.missingItems.contains(itemId));
+            src = itemId;
+            if (src.isEmpty() && bin && !str(c, "itemPath").isEmpty()) src = bin->itemIdForPath(str(c, "itemPath"));
+            if (src.isEmpty() && !path.isEmpty()) {
+                const auto it = pathIds.constFind(path);
+                synthetic = true;
+                src = it != pathIds.constEnd() ? *it : QStringLiteral("p%1").arg(pathIds.size() + 1);
+                if (!wantMedia) { src.clear(); synthetic = false; }
+            }
+            if (!src.isEmpty() && !mediaSeen.contains(src) && wantMedia) {
+                QJsonObject it;
+                const QModelIndex ix = bin ? bin->indexFromItemId(src) : QModelIndex();
+                if (ix.isValid()) it = binItemJson(bin, ix, QJsonValue(), noUsed);
+                const QJsonValue mdur = it.value(QStringLiteral("duration_s"));
+                newMedia = QJsonArray{
+                    src, it.isEmpty() ? strOrNull(path) : it.value(QStringLiteral("path")),
+                    it.isEmpty() ? QJsonValue(QJsonValue::Null) : it.value(QStringLiteral("mediaType")),
+                    mdur.isDouble() ? timeValue(mdur.toDouble(), fps, unit) : QJsonValue(QJsonValue::Null),
+                    it.value(QStringLiteral("fps")), it.value(QStringLiteral("width")), it.value(QStringLiteral("height")),
+                    it.isEmpty() ? missing : it.value(QStringLiteral("missing")).toBool(),
+                    it.isEmpty() ? c.value(QStringLiteral("hasVideo")).toBool() : it.value(QStringLiteral("hasVideo")).toBool(),
+                    it.isEmpty() ? c.value(QStringLiteral("hasAudio")).toBool() : it.value(QStringLiteral("hasAudio")).toBool()};
+            }
+        }
+        QString name = str(c, "itemName");
+        QString titleText;
+        QJsonObject titleOut;
+        if (title) {
+            const QJsonObject tp = parseObjectOrNull(str(c, "titleParams")).toObject();
+            titleText = tp.value(QStringLiteral("text")).toString();
+            titleOut = compactTitle(tp);
+            if (name == titleText) name.clear();
+        } else if (!path.isEmpty() && baseName(path) == name) {
+            name.clear();
+        }
+        const bool linked = c.value(QStringLiteral("isLinked")).toBool() && !str(c, "linkedClipId").isEmpty();
+        QJsonArray cells{id, timeValue(s, fps, unit), durationValue(sf, ef, d, fps, unit)};
+        if (withEnd) cells.append(timeValue(s + d, fps, unit));
+        for (const QJsonValue &v : QJsonArray{timeValue(num(c, "sourceOffset"), fps, unit),
+            src.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(src),
+            flagString(c.value(QStringLiteral("hasVideo")).toBool(), c.value(QStringLiteral("hasAudio")).toBool(), title, missing),
+            linked ? QJsonValue(str(c, "linkedClipId")) : QJsonValue(QJsonValue::Null), name})
+            cells.append(v);
+        QJsonArray row = trimRow(cells);
+        qint64 cost = jsonSize(row) + 1;
+
+        QJsonArray fx;
+        if (wantFx) {
+            fx = compactEffects(c, fps, unit, wantKf);
+            if (!fx.isEmpty()) cost += jsonSize(id) + 2 + jsonSize(fx);
+        }
+        if (wantTitles && title) cost += jsonSize(id) + 2 + jsonSize(titleOut);
+        QJsonArray trow;
+        if (wantTrans) {
+            const auto it = m.transOut.constFind(id);
+            if (it != m.transOut.constEnd()) {
+                const QJsonObject &t = *it;
+                const double ts = num(t, "start_s");
+                trow = QJsonArray{id, t.value(QStringLiteral("toClipId")), timeValue(ts, fps, unit),
+                                  durationValue(TimeFmt::frameOf(ts, fps), TimeFmt::frameOf(num(t, "end_s"), fps),
+                                                num(t, "duration_s"), fps, unit),
+                                  str(t, "type"), timeValue(num(t, "cut_s"), fps, unit)};
+                cost += jsonSize(trow) + 1;
+            }
+        }
+        if (!newMedia.isEmpty()) cost += jsonSize(newMedia) + 1;
+        if (!budget.tryAdd(cost)) { capped = true; break; }
+
+        if (!newMedia.isEmpty()) {
+            mediaSeen.insert(src, int(mediaRows.size()));
+            mediaRows.append(newMedia);
+        }
+        if (synthetic && !pathIds.contains(path)) pathIds.insert(path, src);
+        trackRows[ti].append(row);
+        if (!fx.isEmpty()) effects.insert(id, fx);
+        if (wantTitles && title) titles.insert(id, titleOut);
+        if (!trow.isEmpty()) transitions.append(trow);
+        ++returned;
+    }
+    const int next = offset + returned;
+    const bool more = next < total;
+
+    QJsonArray tracksOut;
+    for (int i = 0; i < nTracks; ++i) {
+        QJsonObject t = tracksMeta[i].toObject();
+        if (!trackRows[i].isEmpty()) t.insert(QStringLiteral("clips"), trackRows[i]);
+        tracksOut.append(t);
+    }
+    QJsonObject out{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("revision"), double(m.revision)},
+        {QStringLiteral("timeUnit"), unitName(unit)},
+        {QStringLiteral("fps"), fps},
+        {QStringLiteral("fpsText"), McpTime::fpsText(fps)},
+        {QStringLiteral("project"), project},
+        {QStringLiteral("columns"), columns},
+        {QStringLiteral("tracks"), tracksOut},
+        {QStringLiteral("total"), total},
+        {QStringLiteral("offset"), offset},
+        {QStringLiteral("returned"), returned},
+        {QStringLiteral("nextOffset"), more ? QJsonValue(next) : QJsonValue(QJsonValue::Null)},
+        {QStringLiteral("truncated"), capped},
+        {QStringLiteral("hasMore"), more},
+    };
+    if (wantTrans) out.insert(QStringLiteral("transitions"), transitions);
+    if (wantFx) out.insert(QStringLiteral("effects"), effects);
+    if (wantTitles) out.insert(QStringLiteral("titles"), titles);
+    if (wantMedia) out.insert(QStringLiteral("media"), mediaRows);
+    if (more)
+        out.insert(QStringLiteral("note"),
+                   capped ? QStringLiteral("Output limited to %1 bytes: returned clips %2..%3 of %4. Call again with offset=%3 "
+                                           "(or narrow with trackId / from_* / to_*, or drop include parts) to get the rest.")
+                                .arg(maxBytes).arg(offset).arg(next).arg(total)
+                          : QStringLiteral("Returned clips %1..%2 of %3 (limit %4). Call again with offset=%2 for the rest.")
+                                .arg(offset).arg(next).arg(total).arg(limit));
+    qInfo().noquote() << QStringLiteral("get_timeline: %1 of %2 clips, ~%3 bytes, %4 ms")
+                             .arg(returned).arg(total).arg(budget.used()).arg(timer.elapsed());
+    return out;
 }
 
 QJsonObject TimelineQueries::listEffectTypes(const QJsonObject &args) const
