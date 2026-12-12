@@ -384,6 +384,12 @@ gst_gl_gcc_overlay_upload (GstGLGccOverlay * self, GstGLContext * context)
 /* render                                                              */
 /* ------------------------------------------------------------------ */
 
+static inline gint
+gcc_overlay_d2i (gdouble d)
+{
+  return (gint) CLAMP (d, -1073741824.0, 1073741823.0);
+}
+
 static gboolean
 gst_gl_gcc_overlay_filter_texture (GstGLFilter * filter, GstGLMemory * in,
     GstGLMemory * out)
@@ -440,14 +446,18 @@ gst_gl_gcc_overlay_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   /* the CPU element's own position maths (gst_gdk_pixbuf_overlay_update_composition) */
   width = ow ? ow : self->tex_w;
   height = oh ? oh : self->tex_h;
+  /* double arithmetic + clamp: extreme offsets/sizes must not overflow int */
   if (mode == GCC_OVERLAY_POS_ABSOLUTE) {
-    x = off_x + (rel_x * width) + (coef_x * vw);
-    y = off_y + (rel_y * height) + (coef_y * vh);
+    x = gcc_overlay_d2i ((gdouble) off_x + (rel_x * width) + (coef_x * vw));
+    y = gcc_overlay_d2i ((gdouble) off_y + (rel_y * height) + (coef_y * vh));
   } else {
-    x = off_x < 0 ? vw + off_x - width + (rel_x * vw) : off_x + (rel_x * vw);
-    y = off_y < 0 ? vh + off_y - height + (rel_y * vh) : off_y + (rel_y * vh);
+    x = gcc_overlay_d2i (off_x < 0 ?
+        (gdouble) vw + off_x - width + (rel_x * vw) : off_x + (rel_x * vw));
+    y = gcc_overlay_d2i (off_y < 0 ?
+        (gdouble) vh + off_y - height + (rel_y * vh) : off_y + (rel_y * vh));
   }
-  if (enabled && (x + width <= 0 || y + height <= 0 || x >= vw || y >= vh))
+  if (enabled && ((gint64) x + width <= 0 || (gint64) y + height <= 0 ||
+          x >= vw || y >= vh))
     enabled = FALSE;
   scaled = width != self->tex_w || height != self->tex_h;
   /* x/y increments of gst_video_blend_scale_linear_RGBA (16.16 fixed point) */
