@@ -12,11 +12,13 @@
 #include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJSValue>
 #include <QLoggingCategory>
 #include <QMetaProperty>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QUuid>
 #include <QWindow>
@@ -320,6 +322,36 @@ void AiControl::setAskTimeoutMs(int ms)
 QString AiControl::pendingClientName() const
 {
     return m_prompts.isEmpty() ? QString() : m_prompts.first().clientName;
+}
+
+void AiControl::forgetApprovals()
+{
+    if (m_approvedNames.isEmpty()) return;
+    m_approvedNames.clear();
+    emit approvalChanged();
+}
+
+QString AiControl::binaryPath()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (!appImage.isEmpty() && QFile::exists(appImage)) return appImage;
+    return QCoreApplication::applicationFilePath();
+}
+
+QString AiControl::clientCommand()
+{
+    QString p = binaryPath();
+    if (p.contains(QRegularExpression(QStringLiteral("[^A-Za-z0-9_./+:@%-]"))))
+        p = QLatin1Char('\'') + QString(p).replace(QLatin1Char('\''), QStringLiteral("'\\''")) + QLatin1Char('\'');
+    return QStringLiteral("claude mcp add --scope local gpu-cine-studio -- %1 --mcp").arg(p);
+}
+
+QString AiControl::clientJson()
+{
+    const QByteArray q = QJsonDocument(QJsonArray{binaryPath()}).toJson(QJsonDocument::Compact);
+    // q is ["<path>"]; strip the brackets to get the quoted, escaped string.
+    return QStringLiteral("{\"command\": %1, \"args\": [\"--mcp\"]}")
+        .arg(QString::fromUtf8(q.mid(1, q.size() - 2)));
 }
 
 QStringList AiControl::approvedClients() const

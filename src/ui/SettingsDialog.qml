@@ -26,7 +26,8 @@ Window {
     id: settingsWindow
     title: "Settings — GPU Cine Studio"
     width: 780
-    height: 600
+    // Tall enough for the AI page's copy boxes; never taller than the screen.
+    height: Math.min(720, Screen.desktopAvailableHeight - 60)
     minimumWidth: 520
     minimumHeight: 360
     visible: false
@@ -61,6 +62,40 @@ Window {
         sidebar.currentIndex = 6
         show()
         raise()
+    }
+
+    // Opens the dialog on the AI page (sidebar index 7).
+    function showAiPage() {
+        sidebar.currentIndex = 7
+        show()
+        raise()
+    }
+
+    // Test/automation helper: the item with this objectName anywhere below
+    // the AI page (walks children and Flickable content items).
+    function findAiItem(name, node) {
+        node = node || aiPageRoot
+        if (node.objectName === name) return node
+        var kids = []
+        if (node.children) for (var i = 0; i < node.children.length; i++) kids.push(node.children[i])
+        if (node.contentItem && node.contentItem !== node) kids.push(node.contentItem)
+        for (var j = 0; j < kids.length; j++) {
+            var r = findAiItem(name, kids[j])
+            if (r) return r
+        }
+        return null
+    }
+
+    // Scrolls the AI page so the named item is fully visible (automation).
+    function revealAiItem(name) {
+        var it = findAiItem(name)
+        if (!it) return false
+        var f = aiScroll.contentItem
+        var y = it.mapToItem(aiCol, 0, 0).y
+        if (y < f.contentY) f.contentY = Math.max(0, y - 8)
+        else if (y + it.height > f.contentY + f.height)
+            f.contentY = Math.min(f.contentHeight - f.height, y + it.height - f.height + 8)
+        return true
     }
 
     function refreshLogInfo() {
@@ -162,6 +197,7 @@ Window {
                 SidebarButton { width: 140; text: "Playback"; current: sidebar.currentIndex === 4; onClicked: sidebar.currentIndex = 4 }
                 SidebarButton { width: 140; text: "Editing"; current: sidebar.currentIndex === 5; onClicked: sidebar.currentIndex = 5 }
                 SidebarButton { objectName: "settingsCodecsTab"; width: 140; text: "Codecs"; current: sidebar.currentIndex === 6; onClicked: sidebar.currentIndex = 6 }
+                SidebarButton { objectName: "settingsAiTab"; width: 140; text: "AI"; current: sidebar.currentIndex === 7; onClicked: sidebar.currentIndex = 7 }
             }
 
             Rectangle {
@@ -896,6 +932,225 @@ Window {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // --- AI (MCP) ---
+                // Everything here drives the AiControl singleton
+                // (src/core/ai/AiControl.h); keys: ai/enableForNewWindows,
+                // ai/readOnlyForNewWindows, ai/askBeforeConnect.
+                Item {
+                    id: aiPageRoot
+                    objectName: "aiSettingsPage"
+                    ScrollView {
+                        id: aiScroll
+                        anchors.fill: parent
+                        contentWidth: availableWidth
+                        clip: true
+                        ScrollBar.vertical.policy: ScrollBar.AlwaysOn
+
+                        ColumnLayout {
+                            id: aiCol
+                            // Leave room for the always-visible scrollbar.
+                            width: aiScroll.availableWidth - 16
+                            spacing: 10
+
+                            component AiSwitch: CheckBox {
+                                id: aiSw
+                                Layout.fillWidth: true
+                                topPadding: 0
+                                bottomPadding: 0
+                                implicitHeight: 26
+                                contentItem: Label {
+                                    text: aiSw.text
+                                    color: aiSw.enabled ? settingsWindow.colorText : settingsWindow.colorSubText
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    verticalAlignment: Text.AlignVCenter
+                                    leftPadding: aiSw.indicator.width + aiSw.spacing
+                                }
+                            }
+
+                            component AiHeading: Label {
+                                color: settingsWindow.colorText
+                                font.pixelSize: 13
+                                font.bold: true
+                                Layout.topMargin: 6
+                            }
+
+                            // Read-only monospace box + Copy button.
+                            component CopyBox: ColumnLayout {
+                                id: cb
+                                property string boxName: ""
+                                property string value: ""
+                                property bool copied: false
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: boxText.implicitHeight + 14
+                                    color: settingsWindow.colorPanel
+                                    border.color: settingsWindow.colorBorder
+                                    radius: 3
+                                    TextEdit {
+                                        id: boxText
+                                        objectName: cb.boxName
+                                        anchors.fill: parent
+                                        anchors.margins: 7
+                                        readOnly: true
+                                        selectByMouse: true
+                                        wrapMode: TextEdit.WrapAnywhere
+                                        text: cb.value
+                                        color: settingsWindow.colorText
+                                        font.family: "Monospace"
+                                        font.pixelSize: 11
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Button {
+                                        objectName: cb.boxName + "Copy"
+                                        text: "Copy"
+                                        onClicked: {
+                                            Codecs.copyToClipboard(cb.value)
+                                            cb.copied = true
+                                            copiedReset.restart()
+                                        }
+                                    }
+                                    Label {
+                                        objectName: cb.boxName + "Copied"
+                                        text: cb.copied ? "Copied to clipboard" : ""
+                                        color: "#6cc070"
+                                        font.pixelSize: 11
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Timer { id: copiedReset; interval: 2000; onTriggered: cb.copied = false }
+                                }
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: settingsWindow.colorSubText
+                                font.pixelSize: 11
+                                text: "AI (MCP) access lets an AI assistant such as Claude Code read and edit the project open in this window, "
+                                      + "through a local connection on this computer only (no network port). Every edit is an undo step. "
+                                      + "Note: tool results can contain absolute file paths (project, media and cache folders), and these are sent to the AI client "
+                                      + "and, if it uses a cloud model, to that provider."
+                            }
+
+                            AiHeading { text: "Access" }
+                            AiSwitch {
+                                id: aiMasterSwitch
+                                objectName: "aiMasterSwitch"
+                                text: "Enable AI (MCP) access"
+                                checked: AiControl.enableForNewWindows
+                                onToggled: {
+                                    AiControl.enableForNewWindows = checked
+                                    // The master switch also governs this window.
+                                    AiControl.serverEnabled = checked
+                                }
+                            }
+                            AiSwitch {
+                                id: aiWindowSwitch
+                                objectName: "aiWindowSwitch"
+                                text: "MCP server for this window"
+                                enabled: AiControl.enableForNewWindows
+                                checked: AiControl.serverEnabled
+                                onToggled: AiControl.serverEnabled = checked
+                            }
+                            AiSwitch {
+                                objectName: "aiAskSwitch"
+                                text: "Ask before an AI client connects"
+                                checked: AiControl.askBeforeConnect
+                                onToggled: AiControl.askBeforeConnect = checked
+                            }
+                            AiSwitch {
+                                objectName: "aiReadOnlySwitch"
+                                text: "Read-only mode (hide edit tools)"
+                                checked: AiControl.readOnly
+                                onToggled: {
+                                    AiControl.readOnly = checked
+                                    AiControl.readOnlyForNewWindows = checked
+                                }
+                            }
+
+                            AiHeading { text: "This window" }
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 12
+                                rowSpacing: 4
+                                Label { text: "Process ID"; color: settingsWindow.colorSubText; font.pixelSize: 11 }
+                                Label { objectName: "aiPidText"; text: String(AiControl.pid); color: settingsWindow.colorText; font.pixelSize: 11 }
+                                Label { text: "Socket"; color: settingsWindow.colorSubText; font.pixelSize: 11; Layout.alignment: Qt.AlignTop }
+                                Label {
+                                    objectName: "aiSocketText"
+                                    Layout.fillWidth: true
+                                    text: AiControl.socketPath !== "" ? AiControl.socketPath : "(server off)"
+                                    color: settingsWindow.colorText
+                                    font.pixelSize: 11
+                                    font.family: "Monospace"
+                                    wrapMode: Text.WrapAnywhere
+                                }
+                                Label { text: "Clients"; color: settingsWindow.colorSubText; font.pixelSize: 11; Layout.alignment: Qt.AlignTop }
+                                Label {
+                                    objectName: "aiClientsText"
+                                    Layout.fillWidth: true
+                                    text: AiControl.clientCount + " of 4 connected"
+                                          + (AiControl.clientCount > 0 ? ": " + AiControl.clients.join(", ") : "")
+                                    color: settingsWindow.colorText
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Label { text: "Approved"; color: settingsWindow.colorSubText; font.pixelSize: 11; Layout.alignment: Qt.AlignTop }
+                                Label {
+                                    objectName: "aiApprovedText"
+                                    Layout.fillWidth: true
+                                    text: AiControl.approvedClients.length > 0 ? AiControl.approvedClients.join(", ") : "none (this run)"
+                                    color: settingsWindow.colorText
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            RowLayout {
+                                spacing: 10
+                                Button {
+                                    objectName: "aiDisconnectAll"
+                                    text: "Disconnect all"
+                                    enabled: AiControl.clientCount > 0
+                                    onClicked: AiControl.disconnectClients()
+                                }
+                                Button {
+                                    objectName: "aiForgetApprovals"
+                                    text: "Forget approvals"
+                                    enabled: AiControl.approvedClients.length > 0
+                                    onClicked: AiControl.forgetApprovals()
+                                }
+                            }
+
+                            AiHeading { text: "Connect Claude Code" }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: settingsWindow.colorSubText
+                                font.pixelSize: 11
+                                text: "Run this once in a terminal. With --scope local the connection is available only in the project folder you run it from."
+                            }
+                            CopyBox { boxName: "aiCommandBox"; value: AiControl.clientCommand }
+
+                            AiHeading { text: "Other MCP clients" }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: settingsWindow.colorSubText
+                                font.pixelSize: 11
+                                text: "Configuration for any client that starts MCP servers from a command:"
+                            }
+                            CopyBox { boxName: "aiJsonBox"; value: AiControl.clientJson }
+                            Item { Layout.preferredHeight: 4 }
                         }
                     }
                 }

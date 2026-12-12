@@ -44,6 +44,11 @@ class AiControl : public QObject, public ToolBackend {
     Q_PROPERTY(QString discoveryPath READ discoveryPath NOTIFY stateChanged)
     Q_PROPERTY(QStringList clients READ clients NOTIFY clientsChanged)
     Q_PROPERTY(qint64 pid READ pid CONSTANT)
+    // Settings > AI: the program path an MCP client must launch (AppImage
+    // path when running from one) and ready-to-copy client configurations.
+    Q_PROPERTY(QString binaryPath READ binaryPath CONSTANT)
+    Q_PROPERTY(QString clientCommand READ clientCommand CONSTANT)
+    Q_PROPERTY(QString clientJson READ clientJson CONSTANT)
     // Connection approval: ask the user before a new client (by
     // clientInfo.name) may use this window. Persisted ai/askBeforeConnect
     // (default true); GCS_MCP_ASK=0|1 overrides it for this run.
@@ -97,6 +102,12 @@ public:
     QString discoveryPath() const { return m_discoveryPath; }
     QStringList clients() const;
     qint64 pid() const;
+    static QString binaryPath();
+    static QString clientCommand();
+    static QString clientJson();
+    // Settings > AI: drop the remembered "allow" answers (the next connect
+    // of every client name asks again). Connected clients stay connected.
+    Q_INVOKABLE void forgetApprovals();
 
     Q_INVOKABLE void disconnectClients();
 
