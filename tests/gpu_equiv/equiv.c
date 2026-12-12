@@ -72,6 +72,7 @@
 #include "gstglchroma.h"
 #include "gstglbalance.h"
 #include "gstglgamma.h"
+#include "gstgloverlay.h"
 
 /* ------------------------------------------------------------------ input */
 
@@ -610,19 +611,27 @@ sweep_points (const char *which, GPtrArray * pts)
   }
 }
 
-/* A point is neutral when every k=v sets the property's default. */
+/* --neutral POINT: points that are neutral although they are not property
+ * defaults (e.g. "alpha=0" for an overlay). */
+static gchar **neutral_points;
+
+/* A point is neutral when every k=v sets the property's default. A string
+ * property (location) never counts as the default. */
 static gboolean
 is_neutral (GstElement * effect, const char *point)
 {
   if (!point || !*point)
     return TRUE;
+  for (gchar ** n = neutral_points; n && *n; n++)
+    if (g_strcmp0 (*n, point) == 0)
+      return TRUE;
   gboolean neutral = TRUE;
   gchar **kvs = split_point (point);
   for (gchar ** kv = kvs; *kv && neutral; kv++) {
     gchar **pair = g_strsplit (*kv, "=", 2);
     GParamSpec *s = pair[0] ? g_object_class_find_property (G_OBJECT_GET_CLASS
         (effect), pair[0]) : NULL;
-    if (!s || !pair[1]) {
+    if (!s || !pair[1] || G_TYPE_FUNDAMENTAL (s->value_type) == G_TYPE_STRING) {
       neutral = FALSE;
     } else {
       GValue v = G_VALUE_INIT;
@@ -678,6 +687,7 @@ main (int argc, char **argv)
     {"input", 0, 0, G_OPTION_ARG_STRING_ARRAY, &inputs, "cube | pattern:WxH[:alpha] | file:PATH[:N[:FORMAT]]", "SPEC"},
     {"sweep", 0, 0, G_OPTION_ARG_STRING, &sweep, "built-in sweep: colorbalance | gamma", "NAME"},
     {"point", 0, 0, G_OPTION_ARG_STRING_ARRAY, &points, "extra parameter point k=v,k=v", "P"},
+    {"neutral", 0, 0, G_OPTION_ARG_STRING_ARRAY, &neutral_points, "point string to treat as neutral (must equal the input exactly)", "P"},
     {"kf", 0, 0, G_OPTION_ARG_STRING, &kf, "keyframes prop=t:v;t:v on effect0", "SPEC"},
     {"pts", 0, 0, G_OPTION_ARG_STRING, &pts_s, "frame PTS list in seconds (default 0)", "LIST"},
     {"bar", 0, 0, G_OPTION_ARG_STRING, &bar_s, "acceptance bar: colorbalance | gamma | none", "NAME"},
@@ -711,6 +721,7 @@ main (int argc, char **argv)
   gst_gl_chroma_register ();
   gst_gl_balance_register ();
   gst_gl_gamma_register ();
+  gst_gl_overlay_register ();
 
   kf_label = kf;
   Bar bar = (bar_s && g_strcmp0 (bar_s, "none") != 0) ? BAR_COLOR : BAR_NONE;

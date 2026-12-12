@@ -64,6 +64,10 @@ pkg_check_modules(GST REQUIRED
 )
 message(STATUS "GStreamer ${GST_gstreamer-1.0_VERSION} headers/libs from: ${GST_LIBRARY_DIRS}")
 
+# gdk-pixbuf: image decoding of the "gccoverlay" GPU image overlay
+# (src/core/gl/gstgloverlay.c) - the same decoder gst's gdkpixbufoverlay uses.
+pkg_check_modules(GDKPIXBUF REQUIRED gdk-pixbuf-2.0)
+
 # Source files
 set(SOURCES
     src/main.cpp
@@ -109,6 +113,7 @@ set(SOURCES
     src/core/gl/gstglbrightcontrast.c
     src/core/gl/gstglbalance.c
     src/core/gl/gstglgamma.c
+    src/core/gl/gstgloverlay.c
     src/core/gl/gstglchroma.c
     src/ui/VideoOutput.cpp
 )
@@ -155,6 +160,7 @@ set(HEADERS
     src/core/gl/gstglbrightcontrast.h
     src/core/gl/gstglbalance.h
     src/core/gl/gstglgamma.h
+    src/core/gl/gstgloverlay.h
     src/core/gl/gstglyuvcommon.h
     src/core/gl/gstglchroma.h
     src/ui/VideoOutput.h
@@ -202,6 +208,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${GST_INCLUDE_DIRS}
+    ${GDKPIXBUF_INCLUDE_DIRS}
 )
 
 # Link libraries
@@ -216,11 +223,13 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::DBus
     ${CMAKE_DL_LIBS}
     ${GST_LIBRARIES}
+    ${GDKPIXBUF_LIBRARIES}
 )
 
 # Add GStreamer library directories
 target_link_directories(${PROJECT_NAME} PRIVATE
     ${GST_LIBRARY_DIRS}
+    ${GDKPIXBUF_LIBRARY_DIRS}
 )
 
 # A private GStreamer prefix (GCS_GST_PREFIX): its libraries carry no
@@ -265,7 +274,7 @@ set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_CONTACT "your-email@example.com")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "GPU Cine Studio - Hardware-accelerated video editor")
 set(CPACK_PACKAGE_DESCRIPTION "A lightweight video editor with NVIDIA/Intel/AMD GPU hardware acceleration support for decoding and encoding.")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6core6, libqt6widgets6, libqt6qml6, libqt6dbus6, libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-gl, frei0r-plugins")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6core6, libqt6widgets6, libqt6qml6, libqt6dbus6, libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-gl, frei0r-plugins, libgdk-pixbuf-2.0-0")
 # frei0r-plugins: provides the actual frei0r .so effect libraries (incl.
 # select0r, used by the "colorkey" ClipEffects type via gst-plugins-bad's
 # frei0r wrapper, gstreamer1.0-plugins-bad's libgstfrei0r.so - that wrapper

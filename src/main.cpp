@@ -39,6 +39,7 @@
 #include "core/gl/gstglchroma.h"
 #include "core/gl/gstglbalance.h"
 #include "core/gl/gstglgamma.h"
+#include "core/gl/gstgloverlay.h"
 #include "ui/VideoOutput.h"
 
 #include <QSocketNotifier>
@@ -234,6 +235,11 @@ int main(int argc, char *argv[]) {
     }
     if (!gst_gl_gamma_register()) {
         fprintf(stderr, "warning: could not register gccgamma; GPU gamma unavailable (CPU fallback)\n");
+    }
+    // "gccoverlay": GPU image overlay ("imageoverlay" registry entry, GL
+    // timeline mode; CPU gdkpixbufoverlay otherwise / if this is missing).
+    if (!gst_gl_overlay_register()) {
+        fprintf(stderr, "warning: could not register gccoverlay; GPU image overlay unavailable (CPU fallback)\n");
     }
     // "gccchroma" GPU chroma key (select0r + alpha0ps shrink) - used by the
     // "colorkey" registry entry in GL timeline mode; falls back to the CPU chain.

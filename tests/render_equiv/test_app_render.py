@@ -66,8 +66,32 @@ def wait_until(pred, timeout, what):
     raise TimeoutError(what)
 
 
+def write_overlay_png(path, w=160, h=100):
+    """RGBA PNG with a horizontal alpha ramp over coloured diagonal stripes
+    (no PIL dependency): the image of c1's imageoverlay effect."""
+    import struct
+    import zlib
+    rows = b""
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            stripe = ((x + y) // 10) % 3
+            rgb = [(230, 40, 40), (40, 200, 60), (50, 80, 230)][stripe]
+            row += bytes(rgb) + bytes([x * 255 // (w - 1)])
+        rows += bytes(row)
+
+    def chunk(t, data):
+        c = struct.pack(">I", len(data)) + t + data
+        return c + struct.pack(">I", zlib.crc32(t + data) & 0xffffffff)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 def make_project(d):
     os.makedirs(d, exist_ok=True)
+    overlay_png = os.path.join(d, "overlay.png")
+    write_overlay_png(overlay_png)
     for f in os.listdir(d):
         if ".autosave" in f:
             os.remove(os.path.join(d, f))
@@ -85,7 +109,11 @@ def make_project(d):
 
     fx = lambda t, p: json.dumps([{"id": "fx_" + t, "type": t, "name": t, "enabled": True, "params": p}])
     clips = [
-        clip("c1", "V1", "pic.mp4", 0.0, 4.0),
+        # imageoverlay: gccoverlay in GL mode (upscaled 160x100 -> 200x120 with a
+        # global alpha), gdkpixbufoverlay in CPU mode
+        clip("c1", "V1", "pic.mp4", 0.0, 4.0, 0.0,
+             fx("imageoverlay", {"location": overlay_png, "alpha": 0.8, "offset-x": 40, "offset-y": 30,
+                                 "overlay-width": 200, "overlay-height": 120})),
         clip("c2", "V1", "bars.mp4", 4.0, 4.0, 0.0, fx("brightness", {"brightness": 0.6})),
         clip("c3", "V1", "full.mp4", 8.0, 4.0, 0.0, fx("colorbalance", {"saturation": 1.4, "brightness": 0.05})),
         clip("c4", "V1", "rot.mp4", 12.0, 4.0, 0.0, fx("gamma", {"gamma": 1.3})),

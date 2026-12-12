@@ -84,7 +84,14 @@ const QHash<QString, RegistryEntry> &registry()
         // for its exact format.
         { "curves",       { "glupload ! glcolorconvert ! gcccurves name=effect0 ! glcolorconvert ! gldownload",
                             "glcolorconvert ! gcccurves name=effect0 ! glcolorconvert" } },
-        { "imageoverlay", { "gdkpixbufoverlay name=effect0" } },
+        // GL mode: "gccoverlay" (src/core/gl/gstgloverlay.c) is a GPU port of
+        // gdkpixbufoverlay (same decoder, properties and blend arithmetic;
+        // bit-identical to the CPU element on RGBA frames, measured with
+        // tests/gpu_equiv). The overlayImageUsable() guard below applies to
+        // both paths. Kill switch: GCS_GPU_EFFECTS=-imageoverlay.
+        { "imageoverlay", { "gdkpixbufoverlay name=effect0",
+                            "glcolorconvert ! gccoverlay name=effect0 ! glcolorconvert",
+                            false, /*gpuDefault*/ true } },
         // Chroma/color key - the REAL frei0r "select0r" filter (Kdenlive's
         // "Chroma Key: Advanced (Colour Selection)"), via gst-plugins-bad's
         // frei0r wrapper (libgstfrei0r.so, part of gstreamer1.0-plugins-bad,
@@ -866,10 +873,12 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
                   QVector<LiveOp> &ops)
 {
     // Only real top effects: transform/fade live on the clip's own source
-    // element (keyframe time base 0, applyFade's own ramp), an image
-    // overlay's location must be checked before it reaches the element
-    // (overlayImageUsable), unknown types are not built at all.
-    if (!registry().contains(type) || type == QLatin1String("imageoverlay")) return false;
+    // element (keyframe time base 0, applyFade's own ramp), unknown types are
+    // not built at all. An image overlay is live for its numeric/enum params;
+    // its location is a path param (below) and must pass overlayImageUsable
+    // via the rebuild path, and an overlay that is not built (no usable
+    // image) has no element, so canApplyLive() refuses it -> rebuild.
+    if (!registry().contains(type)) return false;
     QSet<QString> keys;
     for (auto it = pa.begin(); it != pa.end(); ++it) keys.insert(it.key());
     for (auto it = pb.begin(); it != pb.end(); ++it) keys.insert(it.key());
@@ -890,6 +899,10 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
             op.keyframesJson = QString::fromUtf8(QJsonDocument(vb.toObject()).toJson(QJsonDocument::Compact));
         } else if (vb.isDouble() || vb.isBool()) {
             op.kind = LiveOp::SetParam;
+            op.value = vb.toVariant();
+        } else if (vb.isString() && type == QLatin1String("imageoverlay")
+                   && k == QLatin1String("positioning-mode")) {
+            op.kind = LiveOp::SetParam;     // enum nick, handled by setChildPropertyFromVariant
             op.value = vb.toVariant();
         } else {
             return false;   // strings (curve points, ...), arrays, objects
