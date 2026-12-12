@@ -472,6 +472,8 @@ ApplicationWindow {
                 hasTransition: clip.hasTransition || false,
                 transitionDuration: clip.transitionDuration || 0,
                 transitionType: clip.transitionType || "",
+                transitionBorder: clip.transitionBorder || 0,
+                transitionInvert: clip.transitionInvert || false,
                 effects: clip.effects || "",
                 // Title clips have no itemPath at all, so without these
                 // two the export path can't tell them apart from a

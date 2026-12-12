@@ -56,6 +56,20 @@ Item {
         }
         typeCombo.currentIndex = idx
     }
+    // Softness / direction apply to wipes only (a dissolve has no edge).
+    readonly property bool isWipe: info !== null && info.isVideo
+                                   && info.type !== "crossfade" && info.type !== "dissolve"
+    // Softness is shown in percent of the wipe range: 0 = hard edge, 100 = the
+    // whole range is a soft edge. Stored as GES "border" (0..65536).
+    function syncWipeParams() {
+        if (!info) return
+        if (!softSlider.pressed) softSlider.value = Math.round(info.border * 100 / 65536)
+        invertCheck.checked = info.invert
+    }
+    function commitWipeParams() {
+        if (!info || !isWipe) return
+        timelinePanel.setTransitionParamsById(transId, softSlider.value * 65536 / 100, invertCheck.checked)
+    }
     function syncFields() {
         if (!info) { secField.text = ""; frameField.text = ""; return }
         secField.text = info.duration.toFixed(2)
@@ -71,13 +85,14 @@ Item {
 
     onInfoChanged: {
         syncType()
+        syncWipeParams()
         if (!busy) syncFields()
         // The transition is gone (removed, undone, clip deleted): drop the
         // selection once the dust of a multi-step model edit has settled.
         if (transId !== "" && info === null) goneTimer.restart()
     }
-    onTransIdChanged: { syncType(); syncFields() }
-    Component.onCompleted: { syncType(); syncFields() }
+    onTransIdChanged: { syncType(); syncFields(); syncWipeParams() }
+    Component.onCompleted: { syncType(); syncFields(); syncWipeParams() }
 
     Timer {
         id: goneTimer
@@ -168,6 +183,30 @@ Item {
                 color: "#999999"
                 font.pixelSize: 11
                 wrapMode: Text.WordWrap
+            }
+
+            Label { text: "Softness"; color: "#cccccc"; visible: panel.isWipe }
+            RowLayout {
+                visible: panel.isWipe
+                spacing: 8
+                Slider {
+                    id: softSlider
+                    objectName: "transitionSoftness"
+                    Layout.fillWidth: true
+                    from: 0; to: 100; stepSize: 1
+                    // one undoable edit per drag: committed on release (or per
+                    // key step), not per mouse move
+                    onMoved: if (!pressed) panel.commitWipeParams()
+                    onPressedChanged: if (!pressed) panel.commitWipeParams()
+                }
+                Label { text: Math.round(softSlider.value) + " %"; color: "#cccccc"; Layout.preferredWidth: 40 }
+            }
+            CheckBox {
+                id: invertCheck
+                objectName: "transitionInvert"
+                visible: panel.isWipe
+                text: "Reverse direction"
+                onToggled: panel.commitWipeParams()
             }
 
             Label { text: "Duration"; color: "#cccccc" }

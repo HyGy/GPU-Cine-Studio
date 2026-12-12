@@ -454,6 +454,8 @@ Rectangle {
             trackId: a.trackId,
             isVideo: a.trackId.startsWith("V"),
             type: a.transitionType || "crossfade",
+            border: a.transitionBorder || 0,
+            invert: a.transitionInvert || false,
             duration: ctx.duration,
             range: transitionDurationRange(ownerClipId),
             clipAName: a.itemName || "?",
@@ -877,6 +879,25 @@ Rectangle {
         if (updateTimelineEngine) updateTimelineEngine()
         Backend.logOperation("transition_type_change", { clipId: clipId, trackId: cd.trackId, type: type })
         commitUndoableEdit("Change transition type")
+    }
+    // Wipe softness (GES "border", 0 = hard edge) and direction (GES
+    // "invert") of an EXISTING transition. Both go through the engine's live
+    // path (a property write on the live transition element, no timeline
+    // rebuild). The linked audio row's transition (a crossfade) has no
+    // such parameters, so only the video row is touched.
+    function setTransitionParamsById(clipId, border, invert) {
+        var row = findClipRowById(clipId)
+        if (row < 0) return
+        var cd = clipsModel.get(row)
+        if (!cd.hasTransition || !cd.trackId.startsWith("V")) return
+        var b = Math.max(0, Math.min(65536, Math.round(border)))
+        if ((cd.transitionBorder || 0) === b && (cd.transitionInvert || false) === invert) return
+        beginUndoableEdit()
+        clipsModel.setProperty(row, "transitionBorder", b)
+        clipsModel.setProperty(row, "transitionInvert", invert)
+        if (updateTimelineEngine) updateTimelineEngine()
+        Backend.logOperation("transition_params_change", { clipId: clipId, trackId: cd.trackId, border: b, invert: invert })
+        commitUndoableEdit("Change transition softness/direction")
     }
     // Shared by TimelineTransition.qml's type picker and (for the
     // common ones) its own label text - the full set this app can
@@ -1749,7 +1770,7 @@ Rectangle {
         var out = []
         for (var i = 0; i < clipsModel.count; i++) {
             var c = clipsModel.get(i)
-            out.push({
+            var o = {
                 clipId: c.clipId, trackId: c.trackId,
                 itemName: c.itemName, itemPath: c.itemPath,
                 startTime: c.startTime, durationSeconds: c.durationSeconds,
@@ -1767,7 +1788,12 @@ Rectangle {
                 sourceItemId: c.sourceItemId || "", waveformPath: c.waveformPath || "",
                 effects: c.effects || "",
                 clipKind: c.clipKind || "", titleParams: c.titleParams || ""
-            })
+            }
+            // wipe softness/direction: only stored when not the default, so
+            // projects/snapshots without them are unchanged
+            if (c.transitionBorder) o.transitionBorder = c.transitionBorder
+            if (c.transitionInvert) o.transitionInvert = true
+            out.push(o)
         }
         return out
     }
@@ -2660,6 +2686,8 @@ Rectangle {
                     hasTransition: c.hasTransition || false,
                     transitionDuration: c.transitionDuration || 0,
                     transitionType: c.transitionType || "",
+                    transitionBorder: c.transitionBorder || 0,
+                    transitionInvert: c.transitionInvert || false,
                     transitionCutOffset: c.transitionCutOffset !== undefined ? c.transitionCutOffset : (c.transitionDuration || 0) / 2.0,
                     transitionOriginalBId: c.transitionOriginalBId || "",
                     transitionOriginalStartB: c.transitionOriginalStartB || 0,
@@ -3311,6 +3339,8 @@ Rectangle {
             var origHasTransition = (cd.hasTransition === true)
             var origTransitionDuration = cd.transitionDuration || 0
             var origTransitionType = cd.transitionType || ""
+            var origTransitionBorder = cd.transitionBorder || 0
+            var origTransitionInvert = cd.transitionInvert || false
             var origTransitionCutOffset = cd.transitionCutOffset !== undefined ? cd.transitionCutOffset : origTransitionDuration / 2.0
             var origTransitionOriginalBId = cd.transitionOriginalBId || ""
             var origTransitionOriginalStartB = cd.transitionOriginalStartB || 0
@@ -3345,6 +3375,8 @@ Rectangle {
             var origLinkedHasTransition = linkedClipData ? (linkedClipData.hasTransition === true) : false
             var origLinkedTransitionDuration = linkedClipData ? (linkedClipData.transitionDuration || 0) : 0
             var origLinkedTransitionType = linkedClipData ? (linkedClipData.transitionType || "") : ""
+            var origLinkedTransitionBorder = linkedClipData ? (linkedClipData.transitionBorder || 0) : 0
+            var origLinkedTransitionInvert = linkedClipData ? (linkedClipData.transitionInvert || false) : false
             var origLinkedTransitionCutOffset = linkedClipData
                 ? (linkedClipData.transitionCutOffset !== undefined ? linkedClipData.transitionCutOffset : origLinkedTransitionDuration / 2.0)
                 : 0
@@ -3389,6 +3421,8 @@ Rectangle {
                     hasTransition: origHasTransition,
                     transitionDuration: origHasTransition ? origTransitionDuration : 0,
                     transitionType: origHasTransition ? origTransitionType : "",
+                    transitionBorder: origHasTransition ? origTransitionBorder : 0,
+                    transitionInvert: origHasTransition ? origTransitionInvert : false,
                     transitionCutOffset: origHasTransition ? origTransitionCutOffset : 0,
                     transitionOriginalBId: origHasTransition ? origTransitionOriginalBId : "",
                     transitionOriginalStartB: origHasTransition ? origTransitionOriginalStartB : 0,
@@ -3428,6 +3462,8 @@ Rectangle {
                     hasTransition: origLinkedHasTransition,
                     transitionDuration: origLinkedHasTransition ? origLinkedTransitionDuration : 0,
                     transitionType: origLinkedHasTransition ? origLinkedTransitionType : "",
+                    transitionBorder: origLinkedHasTransition ? origLinkedTransitionBorder : 0,
+                    transitionInvert: origLinkedHasTransition ? origLinkedTransitionInvert : false,
                     transitionCutOffset: origLinkedHasTransition ? origLinkedTransitionCutOffset : 0,
                     transitionOriginalBId: origLinkedHasTransition ? origLinkedTransitionOriginalBId : "",
                     transitionOriginalStartB: origLinkedHasTransition ? origLinkedTransitionOriginalStartB : 0,
@@ -3482,6 +3518,8 @@ Rectangle {
                     hasTransition: origHasTransition,
                     transitionDuration: origHasTransition ? origTransitionDuration : 0,
                     transitionType: origHasTransition ? origTransitionType : "",
+                    transitionBorder: origHasTransition ? origTransitionBorder : 0,
+                    transitionInvert: origHasTransition ? origTransitionInvert : false,
                     transitionCutOffset: origHasTransition ? origTransitionCutOffset : 0,
                     transitionOriginalBId: origHasTransition ? origTransitionOriginalBId : "",
                     transitionOriginalStartB: origHasTransition ? origTransitionOriginalStartB : 0,

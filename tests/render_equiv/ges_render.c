@@ -27,6 +27,30 @@
  *                         filter (same as GCS_RENDER_TAP in the app)
  *     --cancel-ms N       set the pipeline to NULL after N ms (cancel path)
  *     --repeat N          build/run/destroy N times (leak/refcount checks)
+ *     --wipe NICK         transition between the first two --clip s (GES
+ *                         nick: crossfade, bar-wipe-lr, clock-cw12, ...;
+ *                         a number is the vtype value). The clips overlap by
+ *                         --overlap seconds (default 1.6, 40 frames at 25 fps:
+ *                         transition frames 60..99).
+ *     --wipe-mode explicit|app|app-twice|auto
+ *                         explicit: the transition clip is created with its
+ *                         vtype and added (the pending_type path, the
+ *                         transition is built as a wipe); app (default):
+ *                         auto-transition (a crossfade), then vtype set, then
+ *                         commit - what TimelineEngine/RenderEngine do;
+ *                         app-twice: like app, then a second vtype change
+ *                         (to --wipe2) after the timeline was committed, to
+ *                         exercise the in-place switch
+ *                         auto: the auto-transition's own crossfade, vtype never
+ *                         set (what a plain dissolve does in the app)
+ *     --wipe2 NICK        second type for app-twice
+ *     --late-type NICK    set the transition's vtype only after the pipeline
+ *                         reached PAUSED, i.e. on an already built transition
+ *                         element (in-place switch; today's libges refuses
+ *                         crossfade -> wipe there: RESULT wipe ... REFUSED)
+ *     --invert 0|1        the transition's "invert" child property (GES
+ *                         default: 1) / --border N the "border" one
+ *     --list-types        print "TYPE value nick" for every GES transition type
  *
  * Exit 0 = EOS reached (or cancelled as asked), 1 = error, 2 = usage.
  * Prints "RESULT ..." lines for the driver script.
@@ -35,6 +59,7 @@
 #include <gst/video/video.h>
 #include <gst/pbutils/encoding-profile.h>
 #include <ges/ges.h>
+#include "gstglwipe.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +71,9 @@ typedef struct {
   GHashTable *tap_frames;
   gboolean gl, filter;
   gint cw, ch, ow, oh, fps_n, fps_d, cancel_ms, repeat;
+  const gchar *wipe, *wipe2, *wipe_mode, *late_type;
+  gdouble overlap;
+  gint wipe_invert, wipe_border;
 } Opts;
 
 typedef struct {
@@ -249,6 +277,93 @@ make_filter (const gchar * fmt)
 }
 
 static gboolean
+parse_vtype (const gchar * nick, GESVideoStandardTransitionType * out)
+{
+  GEnumClass *k = g_type_class_ref (GES_VIDEO_STANDARD_TRANSITION_TYPE_TYPE);
+  GEnumValue *v = g_enum_get_value_by_nick (k, nick);
+
+  if (!v && nick[0] >= '0' && nick[0] <= '9')
+    v = g_enum_get_value (k, atoi (nick));
+  g_type_class_unref (k);
+  if (!v)
+    return FALSE;
+  *out = v->value;
+  return TRUE;
+}
+
+/* the "invert"/"border" child properties of every video transition */
+static void
+set_wipe_children (GESTimeline * tl, Opts * o)
+{
+  GList *l, *layers = ges_timeline_get_layers (tl);
+
+  for (l = layers; l; l = l->next) {
+    GList *c, *clips = ges_layer_get_clips (l->data);
+
+    for (c = clips; c; c = c->next) {
+      GESTrackElement *el;
+
+      if (!GES_IS_TRANSITION_CLIP (c->data))
+        continue;
+      el = ges_clip_find_track_element (c->data, NULL, GES_TYPE_VIDEO_TRANSITION);
+      if (!el)
+        continue;
+      if (o->wipe_invert >= 0) {
+        GValue v = G_VALUE_INIT;
+
+        g_value_init (&v, G_TYPE_BOOLEAN);
+        g_value_set_boolean (&v, o->wipe_invert);
+        if (!ges_timeline_element_set_child_property (GES_TIMELINE_ELEMENT (el),
+                "invert", &v))
+          g_print ("RESULT wipe invert child property not settable\n");
+      }
+      if (o->wipe_border >= 0) {
+        GValue v = G_VALUE_INIT;
+
+        g_value_init (&v, G_TYPE_INT);
+        g_value_set_int (&v, o->wipe_border);
+        if (!ges_timeline_element_set_child_property (GES_TIMELINE_ELEMENT (el),
+                "border", &v))
+          g_print ("RESULT wipe border child property not settable\n");
+      }
+      gst_object_unref (el);
+    }
+    g_list_free_full (clips, gst_object_unref);
+  }
+  g_list_free_full (layers, gst_object_unref);
+}
+
+/* sets vtype on every transition clip, the way GesTransitions.cpp does */
+static void
+set_wipe_vtype (GESTimeline * tl, const gchar * nick, gboolean report)
+{
+  GESVideoStandardTransitionType t;
+  GList *l, *layers = ges_timeline_get_layers (tl);
+
+  if (!parse_vtype (nick, &t)) {
+    g_printerr ("unknown transition type %s\n", nick);
+    exit (2);
+  }
+  for (l = layers; l; l = l->next) {
+    GList *c, *clips = ges_layer_get_clips (l->data);
+
+    for (c = clips; c; c = c->next) {
+      GESVideoStandardTransitionType got = 0;
+
+      if (!GES_IS_TRANSITION_CLIP (c->data))
+        continue;
+      g_object_set (c->data, "vtype", t, NULL);
+      g_object_get (c->data, "vtype", &got, NULL);
+      if (report)
+        g_print ("RESULT wipe vtype requested %d (%s) now %d -> %s\n", t, nick,
+            got, got == t ? "applied" : "REFUSED");
+    }
+    g_list_free_full (clips, gst_object_unref);
+  }
+  g_list_free_full (layers, gst_object_unref);
+}
+
+static gboolean
 run_once (Opts * o)
 {
   Run r = { o, NULL, FALSE, FALSE, NULL };
@@ -277,10 +392,32 @@ run_once (Opts * o)
   gst_caps_unref (caps);
 
   layer = ges_timeline_append_layer (tl);
+  if (o->wipe)
+    ges_layer_set_auto_transition (layer, strcmp (o->wipe_mode, "explicit"));
   for (i = 0; i < o->clips->len; i++) {
     if (!add_clip (layer, g_ptr_array_index (o->clips, i), t, &d, o->effect))
       return FALSE;
     t += d;
+    if (o->wipe && i < 1) {
+      GstClockTime ov = (GstClockTime) (o->overlap * GST_SECOND);
+
+      if (!strcmp (o->wipe_mode, "explicit")) {
+        GESVideoStandardTransitionType vt;
+        GESTransitionClip *tc;
+
+        if (!parse_vtype (o->wipe, &vt)) {
+          g_printerr ("unknown transition type %s\n", o->wipe);
+          return FALSE;
+        }
+        /* the vtype is known before the transition is added */
+        tc = ges_transition_clip_new (vt);
+        ges_timeline_element_set_start (GES_TIMELINE_ELEMENT (tc), t - ov);
+        ges_timeline_element_set_duration (GES_TIMELINE_ELEMENT (tc), ov);
+        if (!ges_layer_add_clip (layer, GES_CLIP (tc)))
+          g_printerr ("RESULT wipe transition clip not added\n");
+      }
+      t -= ov;
+    }
   }
   if (o->overlays->len) {
     GESLayer *l2 = ges_timeline_append_layer (tl);
@@ -303,6 +440,16 @@ run_once (Opts * o)
       t2 += d;
     }
   }
+  ges_timeline_commit_sync (tl);
+  if (o->wipe && strcmp (o->wipe_mode, "explicit") &&
+      strcmp (o->wipe_mode, "auto"))
+    set_wipe_vtype (tl, o->wipe, TRUE);
+  if (o->wipe && !strcmp (o->wipe_mode, "app-twice") && o->wipe2) {
+    ges_timeline_commit_sync (tl);
+    set_wipe_vtype (tl, o->wipe2, TRUE);
+  }
+  if (o->wipe)
+    set_wipe_children (tl, o);
   ges_timeline_commit_sync (tl);
   g_setenv ("GES_GL_MODE", "0", TRUE);
 
@@ -385,6 +532,14 @@ run_once (Opts * o)
   gst_bus_add_watch (bus, bus_cb, &r);
   if (o->cancel_ms > 0)
     g_timeout_add (o->cancel_ms, cancel_cb, &r);
+  if (o->late_type) {
+    GstState st;
+
+    gst_element_set_state (r.pipeline, GST_STATE_PAUSED);
+    gst_element_get_state (r.pipeline, &st, NULL, 30 * GST_SECOND);
+    g_print ("RESULT late: pipeline in %s\n", gst_element_state_get_name (st));
+    set_wipe_vtype (tl, o->late_type, TRUE);
+  }
   if (gst_element_set_state (r.pipeline, GST_STATE_PLAYING) ==
       GST_STATE_CHANGE_FAILURE) {
     g_print ("RESULT error state change failure\n");
@@ -408,6 +563,9 @@ main (int argc, char **argv)
 
   gst_init (&argc, &argv);
   ges_init ();
+  /* the patched libges uses gccwipe for its transitions when it is registered */
+  if (!getenv ("RE_NO_GCCWIPE"))
+    gst_gl_wipe_register ();
   o.clips = g_ptr_array_new ();
   o.overlays = g_ptr_array_new ();
   o.container = "mkv";
@@ -420,7 +578,20 @@ main (int argc, char **argv)
   o.fps_n = 25;
   o.fps_d = 1;
   o.repeat = 1;
+  o.wipe_mode = "app";
+  o.overlap = 1.6;
+  o.wipe_invert = -1;
+  o.wipe_border = -1;
   o.tap_frames = g_hash_table_new (NULL, NULL);
+  for (i = 1; i < argc; i++)
+    if (!strcmp (argv[i], "--list-types")) {
+      GEnumClass *k = g_type_class_ref (GES_VIDEO_STANDARD_TRANSITION_TYPE_TYPE);
+      guint j;
+
+      for (j = 0; j < k->n_values; j++)
+        g_print ("TYPE %d %s\n", k->values[j].value, k->values[j].value_nick);
+      return 0;
+    }
   for (i = 1; i < argc; i++) {
     const gchar *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
 #define ARG(n) (!strcmp (a, n) && v && ++i)
@@ -465,6 +636,20 @@ main (int argc, char **argv)
       o.cancel_ms = atoi (v);
     else if (ARG ("--repeat"))
       o.repeat = atoi (v);
+    else if (ARG ("--wipe"))
+      o.wipe = v;
+    else if (ARG ("--late-type"))
+      o.late_type = v;
+    else if (ARG ("--wipe2"))
+      o.wipe2 = v;
+    else if (ARG ("--wipe-mode"))
+      o.wipe_mode = v;
+    else if (ARG ("--overlap"))
+      o.overlap = g_ascii_strtod (v, NULL);
+    else if (ARG ("--invert"))
+      o.wipe_invert = atoi (v);
+    else if (ARG ("--border"))
+      o.wipe_border = atoi (v);
     else {
       g_printerr ("bad argument %s\n", a);
       return 2;

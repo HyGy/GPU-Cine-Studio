@@ -766,6 +766,17 @@ static QString wipeNickFor(const QVariantMap &clipMap)
     return type;
 }
 
+// The softness/direction ("border"/"invert") a wipe clip asks for, as one
+// comparable string; kept next to wipeNick in m_appliedClips so a change that
+// the live path (tryApplyLiveTransitionChanges) did not take is not silently
+// ignored by the incremental fast path.
+static QString wipeParamsFor(const QVariantMap &clipMap)
+{
+    if (!clipMap.value("hasTransition", false).toBool()) return QString();
+    return QString::number(qMax(0, clipMap.value("transitionBorder", 0).toInt())) + QLatin1Char(':')
+           + (clipMap.value("transitionInvert", false).toBool() ? QLatin1Char('1') : QLatin1Char('0'));
+}
+
 void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuration)
 {
     QString clipId = clipMap["clipId"].toString();
@@ -852,6 +863,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
             appliedFields["clipKind"] = clipKind;
             appliedFields["titleParams"] = titleParams;
             appliedFields["wipeNick"] = wipeNickFor(clipMap);
+            appliedFields["wipeParams"] = wipeParamsFor(clipMap);
             m_appliedClips.insert(clipId, appliedFields);
         }
         return;
@@ -1006,6 +1018,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                     QString effectsJson = clipMap.value("effects", "").toString();
                     appliedFields["effects"] = effectsJson;
                     appliedFields["wipeNick"] = wipeNickFor(clipMap);
+                    appliedFields["wipeParams"] = wipeParamsFor(clipMap);
                     m_appliedClips.insert(clipId, appliedFields);
 
                     // Effects are applied to the just-created GESClip, not
@@ -1472,6 +1485,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     // with no teardown, so they need neither the commit-pending deferral nor
     // the rebuild below. Anything it cannot handle falls through unchanged.
     if (tryApplyLiveEffectChanges(clips)) return;
+    // Same for a wipe's softness/direction (border/invert).
+    if (tryApplyLiveTransitionChanges(clips)) return;
 
     // A previous commit has NOT been confirmed by GES yet (its "commited"
     // signal has not fired on the streaming thread). Everything below this
@@ -1689,7 +1704,9 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                         // only ever set by applyTransitionTypes() on the
                         // full-rebuild path below, so a fast-path apply
                         // would leave the live transition at its old shape.
-                        applied.value("wipeNick").toString() != wipeNickFor(m);
+                        applied.value("wipeNick").toString() != wipeNickFor(m) ||
+                        // Same for the wipe softness/direction.
+                        applied.value("wipeParams").toString() != wipeParamsFor(m);
                     if (coreChanged) {
                         qDebug() << "setClips: [fast path diag] bailing - clipId" << cid
                                  << "core field mismatch. applied:" << applied
@@ -2368,9 +2385,12 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
             double startSec = cm.value("startTime").toDouble();
             double durSec = cm.value("durationSeconds").toDouble();
             GstClockTime endNs = TimeConv::secToNs(startSec + durSec);
-            pending.append({ cm.value("trackId").toString(), endNs, type });
+            pending.append({ cm.value("trackId").toString(), endNs, type,
+                             (uint) qMax(0, cm.value("transitionBorder", 0).toInt()),
+                             cm.value("transitionInvert", false).toBool() });
         }
         GesTransitions::applyTransitionTypes(m_layers, pending);
+        GesTransitions::applyTransitionParams(m_layers, pending);
     }
 
     } // end if (!tookIncrementalFastPath) - full teardown+rebuild path
@@ -4456,6 +4476,74 @@ void TimelineEngine::setMasterVolume(double volume)
     GstElement *mv = gst_bin_get_by_name(GST_BIN(af), "gcsmastervol");
     if (mv) { g_object_set(mv, "volume", volume, nullptr); gst_object_unref(mv); }
     gst_object_unref(af);
+}
+
+// A wipe's softness ("border") / direction ("invert") edited alone: set on the
+// live transition element, no teardown. Anything else that differs between the
+// two clip lists, or a transition it cannot find, returns false and the normal
+// rebuild applies the values (addClipToGES()/setClips() pending list).
+bool TimelineEngine::tryApplyLiveTransitionChanges(const QVariantList &clips)
+{
+    if (!m_pipeline || !m_timeline || !m_hasAppliedClips) return false;
+    if (!(canvasFor(clips) == m_builtCanvas)) return false;
+    if (clips.size() != m_lastAppliedClips.size()) return false;
+
+    QVector<GesTransitions::PendingTransition> pending;
+    QStringList cids;
+    for (int i = 0; i < clips.size(); ++i) {
+        QVariantMap a = m_lastAppliedClips[i].toMap();
+        QVariantMap b = clips[i].toMap();
+        const QVariant ba = a.take("transitionBorder"), bb = b.take("transitionBorder");
+        const QVariant ia = a.take("transitionInvert"), ib = b.take("transitionInvert");
+        if (a != b) return false;
+        if (ba.toInt() == bb.toInt() && ia.toBool() == ib.toBool()) continue;
+        // Only wipes have these parameters; for a dissolve the change is
+        // inert and needs no GES write (it is remembered in the clip list).
+        const QString cid = b.value("clipId").toString();
+        if (cid.isEmpty() || !m_appliedClips.contains(cid)) return false;
+        if (m_appliedClips.value(cid).value("wipeNick").toString() != wipeNickFor(b)) return false;
+        if (wipeNickFor(b).isEmpty()) { cids.append(cid); continue; }
+        const double endSec = b.value("startTime").toDouble() + b.value("durationSeconds").toDouble();
+        pending.append({ b.value("trackId").toString(), TimeConv::secToNs(endSec), wipeNickFor(b),
+                         (uint) qMax(0, bb.toInt()), ib.toBool() });
+        cids.append(cid);
+    }
+    if (cids.isEmpty()) return false;
+    if (!pending.isEmpty() && GesTransitions::applyTransitionParams(m_layers, pending) != pending.size()) {
+        qWarning() << "setClips: live transition update failed - full rebuild";
+        return false;
+    }
+
+    for (const QString &cid : std::as_const(cids)) {
+        for (const QVariant &cv : clips) {
+            const QVariantMap m = cv.toMap();
+            if (m.value("clipId").toString() != cid) continue;
+            QVariantMap applied = m_appliedClips.value(cid);
+            applied["wipeParams"] = wipeParamsFor(m);
+            m_appliedClips.insert(cid, applied);
+            break;
+        }
+    }
+    m_lastAppliedClips = clips;
+    if (m_hasPendingClips) {
+        m_hasPendingClips = false;
+        m_pendingClips.clear();
+        m_pendingClipsTimer->stop();
+    }
+    for (const QVariant &cv : clips) {
+        const QVariantMap m = cv.toMap();
+        const QString cid = m.value("clipId").toString();
+        QString path = m.value("itemPath").toString();
+        if (path.startsWith("file://")) path = path.mid(7);
+        if (!cid.isEmpty() && !path.isEmpty() && m_assetFailures.contains(path)) emit clipMediaMissing(cid);
+    }
+    ++m_liveTransitionUpdates;
+    qDebug() << "setClips: live transition update -" << cids.size() << "transition(s), no teardown";
+    // A paused pipeline shows the new value only after a flushing seek to
+    // the same position (same as the live effect params).
+    if (!m_playing && m_totalDuration > 0) seek(m_position);
+    emit timelineReady();
+    return true;
 }
 
 bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)

@@ -50,3 +50,80 @@ Then install libges atomically (write a temp file next to the installed
 library and `mv` it over it; never overwrite a library a running process has
 mapped). The app side is src/core/GlTimeline.h (GCS_GL_TIMELINE=0 turns GL
 mode off).
+
+## ges-gl-mode.patch.new  (PENDING: GPU wipes with `gccwipe`)
+
+A revision of `ges-gl-mode.patch`: the same patch plus a few lines in
+`ges-video-transition.c` (`diff ges-gl-mode.patch ges-gl-mode.patch.new` is
+about 65 lines). `scripts/build-gstreamer.sh` only applies `*.patch`, so this
+file is ignored until the swap below replaces `ges-gl-mode.patch` with it.
+
+What it changes: in GL mode, when the application has registered the element
+`gccwipe` (src/core/gl/gstglwipe.c, the GPU version of `smptealpha`), every
+video transition - wipes AND dissolves - gets `gccwipe` on its B side and
+nothing on its A side, all in GL memory. Until now every GL-mode transition ran
+`gldownload ! videoconvert ! smptealpha ! glupload` on both sides, on the CPU,
+even a plain dissolve. (The old patch's `gl_fade` shortcut for dissolves never
+triggered, because GES creates a transition's element before it assigns the
+transition type, and it refused fade -> wipe changes; this patch removes that
+dead code.) When `gccwipe` is not registered, or in CPU mode, nothing changes:
+the CPU bracket with upstream `smptealpha` is used as before.
+
+The `gccwipe` contract the patch relies on (the interface of `smptealpha`, so
+the existing driving code in `ges-video-transition.c` is unchanged):
+
+- Properties `type` (int, smptealpha's numbering), `invert`, `border`,
+  `depth` (1..23) and `position` (controllable, synced on the buffer's STREAM
+  time). `priv->smpte` stays a borrowed pointer exactly as for smptealpha (the
+  bin owns the element; the patch adds no ref/unref); the `invert`/`border`
+  children properties and the `position` control source work unchanged. B's
+  position runs 1 -> 0, A is not driven (it has no element: an exact copy).
+- `position` 0 (dissolves, the end of a wipe) is an exact copy of the input
+  (RGB and alpha bit-identical). A dissolve resets B's type to bar-wipe-lr so
+  this also holds after an in-place wipe -> dissolve change.
+- Border 0 (all the application ever sets): alpha and RGB are bit-identical to
+  smptealpha's, for all 62 wipe types, both invert settings, every position and
+  any size (tests/wipe_equiv, tests/render_equiv/wipe_matrix.py). Border > 0:
+  float arithmetic, within 1 level of alpha.
+- One deliberate deviation: smptealpha's mask drawing (gst-plugins-good smpte/)
+  never writes the last row of the mask for 27 of the 64 types (barndoor-v/h
+  also the last column at odd sizes), so on the CPU path that 1-pixel line shows
+  uninitialised heap memory, different every run. gccwipe fills those pixels
+  from their neighbour.
+- Fade <-> wipe type changes on a live transition are plain type/position
+  changes (the old "a fade transition cannot be turned into a wipe" refusal is
+  gone with the dead `gl_fade` code).
+
+Swap procedure (by hand; close every running GPU Cine Studio first, a running
+process keeps the old libges mapped; the new libges needs an application build
+that registers `gccwipe`, i.e. one built from a tree with src/core/gl/gstglwipe.c):
+
+    cd gstreamer/src
+    git apply --reverse ../../patches/ges-gl-mode.patch
+    git apply ../../patches/ges-gl-mode.patch.new
+    ninja -C build subprojects/gst-editing-services/ges/libges-1.0.so.0.2808.0
+    L=../install/lib/x86_64-linux-gnu
+    cp $L/libges-1.0.so.0.2808.0 $L/libges-1.0.so.0.2808.0.old        # backup
+    cp build/subprojects/gst-editing-services/ges/libges-1.0.so.0.2808.0 $L/.libges.new
+    mv $L/.libges.new $L/libges-1.0.so.0.2808.0                        # atomic
+    cd ../.. && mv patches/ges-gl-mode.patch.new patches/ges-gl-mode.patch
+
+Then rebuild the app (./build.sh) and start it. Do not move a staging prefix
+into place (plugin paths are compiled into it).
+
+Rollback (if the new libges misbehaves; close every app instance first):
+
+    cd gstreamer/src
+    git apply --reverse ../../patches/ges-gl-mode.patch          # the new one, now in place
+    git -C ../.. show <commit before the swap>:patches/ges-gl-mode.patch | git apply
+    L=../install/lib/x86_64-linux-gnu
+    cp $L/libges-1.0.so.0.2808.0.old $L/.libges.back
+    mv $L/.libges.back $L/libges-1.0.so.0.2808.0                 # atomic, never cp over a mapped .so
+    cd ../.. && git checkout <commit before the swap> -- patches/ges-gl-mode.patch
+
+`libges-1.0.so.0.2808.0.old` is the backup the swap made (the old library
+itself, so the rollback needs no rebuild); the two patch commands only bring the
+source tree back in line with it. Do not delete the .old file before the new
+library has proven itself. An app built from the new tree also starts with the
+old libges: `gccwipe` is then simply unused (transitions use the CPU bracket
+again).

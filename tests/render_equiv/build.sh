@@ -17,6 +17,8 @@ esac
 mkdir -p "$RE_OUT"
 PKGS="gstreamer-1.0 gstreamer-base-1.0 gstreamer-video-1.0 gstreamer-pbutils-1.0 gst-editing-services-1.0"
 # shellcheck disable=SC2046
-cc -O2 -g -Wall -o "$RE_OUT/ges_render" "$RE_DIR/ges_render.c" $(pkg-config --cflags --libs $PKGS) \
+GL="$RE_ROOT/src/core/gl"
+cc -O2 -g -Wall -o "$RE_OUT/ges_render" "$RE_DIR/ges_render.c" "$GL/gstglwipe.c" "$GL"/wipemask/*.c -I"$GL" \
+    $(pkg-config --cflags --libs $PKGS gstreamer-gl-1.0) -lm \
     -Wl,-rpath,"$(pkg-config --variable=libdir gstreamer-1.0)"
 echo "built $RE_OUT/ges_render against $(pkg-config --modversion gstreamer-1.0) ($GST_PREFIX)"

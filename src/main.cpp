@@ -39,6 +39,7 @@
 #include "core/gl/gstglchroma.h"
 #include "core/gl/gstglbalance.h"
 #include "core/gl/gstglgamma.h"
+#include "core/gl/gstglwipe.h"
 #include "core/gl/gstgloverlay.h"
 #include "ui/VideoOutput.h"
 
@@ -245,6 +246,12 @@ int main(int argc, char *argv[]) {
     // "colorkey" registry entry in GL timeline mode; falls back to the CPU chain.
     if (!gst_gl_chroma_register()) {
         fprintf(stderr, "warning: could not register gccchroma; GPU chroma key unavailable (CPU fallback)\n");
+    }
+    // "gccwipe": GPU smptealpha for GL-mode transitions (GES, patched, builds
+    // its wipe/dissolve alpha with it when present; the CPU smptealpha
+    // bracket is used otherwise).
+    if (!gst_gl_wipe_register()) {
+        fprintf(stderr, "warning: could not register gccwipe; GL transitions use the CPU wipe bracket\n");
     }
 
     // Spike: force-load the "qml6" GStreamer plugin NOW, before the QML

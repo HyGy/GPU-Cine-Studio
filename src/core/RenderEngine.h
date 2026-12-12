@@ -45,6 +45,8 @@ public:
         bool hasTransition;
         double transitionDuration;
         QString transitionType;
+        uint transitionBorder = 0;      // wipe softness (GES "border")
+        bool transitionInvert = false;  // wipe direction (GES "invert")
         QString effects;
         // "" / "media" = file-backed clip; "title" = generated text clip
         // (no itemPath at all). titleParams is a JSON object string of

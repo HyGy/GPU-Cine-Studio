@@ -220,6 +220,9 @@ TimelineQueries::Model TimelineQueries::model() const
             {QStringLiteral("start_tc"), TimeFmt::timecode(ovStart, m.fps)},
             {QStringLiteral("end_tc"), TimeFmt::timecode(endA, m.fps)},
         };
+        // Wipe softness / direction, only when not the default (additive).
+        if (num(a, "transitionBorder") > 0) t.insert(QStringLiteral("border"), int(num(a, "transitionBorder")));
+        if (a.value(QStringLiteral("transitionInvert")).toBool()) t.insert(QStringLiteral("invert"), true);
         m.transOut.insert(aId, t);
         if (!bId.isEmpty()) m.transIn.insert(bId, aId);
     }

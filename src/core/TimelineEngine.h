@@ -530,6 +530,8 @@ private:
     bool m_nextSeekScrub = false;   // The queued seek is a frame step (arm the audio scrub tap when it runs)
     bool m_refreshSeekAfterCommit = false;   // live effect toggle while paused: re-seek once its commit lands
     bool tryApplyLiveEffectChanges(const QVariantList &clips);
+    bool tryApplyLiveTransitionChanges(const QVariantList &clips);
+    quint64 m_liveTransitionUpdates = 0;
     quint64 m_fullRebuilds = 0;        // commitStats(): setClips() outcomes
     quint64 m_fastPathUpdates = 0;
     quint64 m_liveEffectUpdates = 0;

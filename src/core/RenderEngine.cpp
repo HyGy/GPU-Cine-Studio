@@ -996,9 +996,10 @@ bool RenderJob::start()
             const QString &type = clip.transitionType;
             if (type.isEmpty() || type == QLatin1String("crossfade") || type == QLatin1String("dissolve")) continue;
             GstClockTime endNs = TimeConv::secToNs(clip.startTime + clip.durationSeconds);
-            pending.append({ clip.trackId, endNs, type });
+            pending.append({ clip.trackId, endNs, type, clip.transitionBorder, clip.transitionInvert });
         }
         GesTransitions::applyTransitionTypes(layers, pending);
+        GesTransitions::applyTransitionParams(layers, pending);
     }
 
     if (!ges_timeline_commit_sync(timeline)) {
@@ -1422,6 +1423,8 @@ int RenderEngine::startRender(const QString &outputPath,
         clip.hasTransition = m.value("hasTransition", false).toBool();
         clip.transitionDuration = m.value("transitionDuration", 0.0).toDouble();
         clip.transitionType = m.value("transitionType", "").toString();
+        clip.transitionBorder = (uint) qMax(0, m.value("transitionBorder", 0).toInt());
+        clip.transitionInvert = m.value("transitionInvert", false).toBool();
         clip.effects = m.value("effects", "").toString();
         clip.clipKind = m.value("clipKind", "").toString();
         clip.titleParams = m.value("titleParams", "").toString();

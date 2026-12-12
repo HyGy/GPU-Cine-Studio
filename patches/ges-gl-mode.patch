@@ -1957,10 +1957,10 @@ index d213915..1341da9 100644
  static gboolean
  _lookup_child (GESTimelineElement * object,
 diff --git a/subprojects/gst-editing-services/ges/ges-video-transition.c b/subprojects/gst-editing-services/ges/ges-video-transition.c
-index ba06a01..c2fcd16 100644
+index ba06a01..a7da709 100644
 --- a/subprojects/gst-editing-services/ges/ges-video-transition.c
 +++ b/subprojects/gst-editing-services/ges/ges-video-transition.c
-@@ -11,147 +11,166 @@
+@@ -11,147 +11,173 @@
   * but WITHOUT ANY WARRANTY; without even the implied warranty of
   * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
   * Library General Public License for more details.
@@ -2011,8 +2011,15 @@ index ba06a01..c2fcd16 100644
  
    /* so we can support changing between wipes */
    GstElement *smpte;
-+  gboolean gl_fade;
 +  gboolean gl_mode;
++  /* GL mode with the "gccwipe" element (GPU smptealpha, shipped by the
++   * application) available: every transition, wipes AND dissolves, gets it
++   * on the B side. gl_wipe_elem is that element between create_element() and
++   * link_element_to_mixer_with_smpte() (still floating there, the bin sinks
++   * it exactly like it sinks a smptealpha created in that function); it is
++   * not a reference we hold. */
++  gboolean gl_wipe;
++  GstElement *gl_wipe_elem;
  
    GstPad *mixer_sink;
  
@@ -2127,7 +2134,7 @@ index ba06a01..c2fcd16 100644
     *
     * This value represents the border width of the transition.
     *
-@@ -166,457 +185,639 @@ ges_video_transition_class_init (GESVideoTransitionClass * klass)
+@@ -166,457 +192,655 @@ ges_video_transition_class_init (GESVideoTransitionClass * klass)
     * GESVideoTransition:type:
     *
     * The #GESVideoStandardTransitionType currently applied on the object
@@ -2414,8 +2421,7 @@ index ba06a01..c2fcd16 100644
  {
    GstElement *topbin, *iconva, *iconvb;
    GstElement *mixer = NULL;
-+  gboolean gl_mode, gl_fade;
-+  GESVideoStandardTransitionType initial_type;
++  gboolean gl_mode;
    GstPad *sinka_target, *sinkb_target, *src_target, *sinka, *sinkb, *src;
    GESVideoTransition *self;
    GESVideoTransitionPrivate *priv;
@@ -2434,17 +2440,17 @@ index ba06a01..c2fcd16 100644
  
 -  iconva = gst_element_factory_make ("videoconvert", "tr-csp-a");
 -  iconvb = gst_element_factory_make ("videoconvert", "tr-csp-b");
-+  initial_type = priv->pending_type ? priv->pending_type : priv->type;
 +  gl_mode = ges_track_element_is_gl (object);
 +  priv->gl_mode = gl_mode;
-+  gl_fade = gl_mode &&
-+      (initial_type == GES_VIDEO_STANDARD_TRANSITION_TYPE_CROSSFADE ||
-+      initial_type == GES_VIDEO_STANDARD_TRANSITION_TYPE_FADE_IN);
-+  priv->gl_fade = gl_fade;
++  /* "gccwipe" does the wipe alpha on the GPU, bit-exact to smptealpha (see
++   * patches/README.md): with it, no transition leaves GL memory and a wipe
++   * <-> fade switch is just a type/position change. Without the element
++   * everything below is the CPU-bracket behaviour. */
++  priv->gl_wipe_elem = gl_mode ? gst_element_factory_make ("gccwipe", NULL) : NULL;
++  priv->gl_wipe = priv->gl_wipe_elem != NULL;
 +
-+  if (gl_fade) {
-+    /* Pure fades are plain alpha blends done by glvideomixer: no CPU
-+     * conversion nor smptealpha, frames never leave GL memory. */
++  if (priv->gl_wipe) {
++    /* No CPU conversion nor smptealpha: frames never leave GL memory. */
 +    iconva = gst_element_factory_make ("identity", "tr-csp-a");
 +    iconvb = gst_element_factory_make ("identity", "tr-csp-b");
 +  } else if (gl_mode) {
@@ -2479,7 +2485,7 @@ index ba06a01..c2fcd16 100644
 -      mixer, GES_VIDEO_STANDARD_TRANSITION_TYPE_BAR_WIPE_LR, &priv->smpte,
 -      priv, &priv->mixer_ghostb);
 +      mixer, GES_VIDEO_STANDARD_TRANSITION_TYPE_BAR_WIPE_LR,
-+      gl_fade ? NULL : &priv->smpte, priv, &priv->mixer_ghostb);
++      &priv->smpte, priv, &priv->mixer_ghostb);
    g_object_set (priv->mixer_sinka, "zorder", 0, NULL);
    g_object_set (priv->mixer_sinkb, "zorder", 1, NULL);
    gst_util_set_object_arg (G_OBJECT (priv->mixer_sinka), "operator",
@@ -2565,9 +2571,7 @@ index ba06a01..c2fcd16 100644
  {
    GstPad *srcpad, *mixerpad;
 -  GstElement *smptealpha = gst_element_factory_make ("smptealpha", NULL);
-+  GstElement *smptealpha;
-+  GstElement *last;
- 
+-
 -  g_object_set (G_OBJECT (smptealpha),
 -      "type", (gint) type, "invert", (gboolean) priv->pending_inverted,
 -      "border", priv->pending_border_value, NULL);
@@ -2578,9 +2582,30 @@ index ba06a01..c2fcd16 100644
 -  /* crack */
 -  if (smpteref) {
 -    *smpteref = smptealpha;
-+  if (priv->gl_fade) {
-+    /* GL fade: nothing between the (identity) input and the mixer. */
++  GstElement *smptealpha;
++  GstElement *last;
++
++  if (priv->gl_wipe && !smpteref) {
++    /* The A side of a gccwipe transition (which stays at position 0, an
++     * exact copy): nothing between the (identity) input and the mixer. */
 +    last = element;
++  } else if (priv->gl_wipe) {
++    /* B side: gccwipe, the GPU smptealpha, driven through priv->smpte
++     * exactly like smptealpha below (type/invert/border here, position by
++     * the control source). Frames stay in GL memory. */
++    smptealpha = priv->gl_wipe_elem;
++    priv->gl_wipe_elem = NULL;
++    g_object_set (G_OBJECT (smptealpha),
++        "type", (gint) type, "invert", (gboolean) priv->pending_inverted,
++        "border", priv->pending_border_value, NULL);
++    gst_bin_add (bin, smptealpha);
++
++    fast_element_link (element, smptealpha);
++
++    if (smpteref) {
++      *smpteref = smptealpha;
++    }
++    last = smptealpha;
 +  } else {
 +    smptealpha = gst_element_factory_make ("smptealpha", NULL);
 +    g_object_set (G_OBJECT (smptealpha),
@@ -2721,14 +2746,6 @@ index ba06a01..c2fcd16 100644
      return TRUE;
    }
  
-+  if (priv->gl_fade &&
-+      type != GES_VIDEO_STANDARD_TRANSITION_TYPE_CROSSFADE &&
-+      type != GES_VIDEO_STANDARD_TRANSITION_TYPE_FADE_IN) {
-+    GST_WARNING_OBJECT (self, "GL mode: a fade transition cannot be turned "
-+        "into a wipe without recreating it");
-+    return FALSE;
-+  }
-+
    ges_video_transition_update_control_sources (self, type);
  
    priv->type = type;
@@ -2738,6 +2755,13 @@ index ba06a01..c2fcd16 100644
 -  if (!is_fade) {
 +  if (!is_fade && priv->smpte) {
      g_object_set (priv->smpte, "type", (gint) type, NULL);
++  } else if (is_fade && priv->gl_wipe && priv->smpte) {
++    /* A dissolve runs gccwipe at position 0, which is only an exact copy for
++     * a mask without out-of-range values; bar-wipe-lr (the type it was
++     * created with) is such a mask, a previous wipe type may not be (e.g.
++     * iris-rect, whose inverted mask has -1 pixels). */
++    g_object_set (priv->smpte, "type",
++        (gint) GES_VIDEO_STANDARD_TRANSITION_TYPE_BAR_WIPE_LR, NULL);
    }
  
    gst_util_set_object_arg (G_OBJECT (priv->mixer_sinka), "operator",

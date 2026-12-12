@@ -19,6 +19,11 @@ struct PendingTransition {
     QString trackId;
     GstClockTime endTime; // absolute end of clip A == where the GES auto-transition clip ends
     QString gesNick;      // "crossfade"/"dissolve", or a GESVideoStandardTransitionType nick
+    // Wipe softness (GES "border", 0 = hard edge, in 1/65536 of the wipe
+    // range) and direction (GES "invert", false = the type's normal
+    // direction). Only meaningful for wipes; applyTransitionParams().
+    uint border = 0;
+    bool invert = false;
 };
 
 // Resolves a GES transition-type nick to its enum value. Empty, unknown,
@@ -43,6 +48,16 @@ GESVideoStandardTransitionType nickToType(const QString &nick);
 void applyTransitionTypes(const QMap<QString, GESLayer *> &layers,
                            const QVector<PendingTransition> &pending,
                            GstClockTime toleranceNs = 40 * GST_MSECOND);
+
+// Sets the "border" and "invert" child properties of the video transition
+// clip that matches each `pending` entry (same (trackId, end) match as
+// applyTransitionTypes()). Plain live property writes on the existing
+// transition element: no clip is recreated, so it is also the in-place path
+// for editing a transition's softness/direction. Returns how many
+// transition clips were matched and set.
+int applyTransitionParams(const QMap<QString, GESLayer *> &layers,
+                          const QVector<PendingTransition> &pending,
+                          GstClockTime toleranceNs = 40 * GST_MSECOND);
 
 } // namespace GesTransitions
 

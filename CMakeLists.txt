@@ -115,6 +115,10 @@ set(SOURCES
     src/core/gl/gstglgamma.c
     src/core/gl/gstgloverlay.c
     src/core/gl/gstglchroma.c
+    src/core/gl/gstglwipe.c
+    src/core/gl/wipemask/gstmask.c
+    src/core/gl/wipemask/barboxwipes.c
+    src/core/gl/wipemask/paint.c
     src/ui/VideoOutput.cpp
 )
 
@@ -163,6 +167,7 @@ set(HEADERS
     src/core/gl/gstgloverlay.h
     src/core/gl/gstglyuvcommon.h
     src/core/gl/gstglchroma.h
+    src/core/gl/gstglwipe.h
     src/ui/VideoOutput.h
 )
 

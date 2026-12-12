@@ -58,6 +58,16 @@
               "type": "string",
               "description": "dissolve, crossfade or a wipe name."
             },
+            "border": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65536,
+              "description": "Wipe softness (0 = hard edge, 65536 = the whole wipe range is soft). Only present when not 0."
+            },
+            "invert": {
+              "type": "boolean",
+              "description": "True when the wipe runs in the reverse direction. Only present when true."
+            },
             "start_s": {
               "type": "number",
               "description": "Overlap start."

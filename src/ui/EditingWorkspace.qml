@@ -144,6 +144,8 @@ Item {
                 hasTransition: clip.hasTransition || false,
                 transitionDuration: clip.transitionDuration || 0,
                 transitionType: clip.transitionType || "",
+                transitionBorder: clip.transitionBorder || 0,
+                transitionInvert: clip.transitionInvert || false,
                 effects: clip.effects || "",
                 clipKind: clip.clipKind || "",
                 titleParams: clip.titleParams || ""
@@ -207,6 +209,8 @@ Item {
                 hasTransition: clip.hasTransition || false, // Mentésnél is tároljuk
                 transitionDuration: clip.transitionDuration || 0,
                 transitionType: clip.transitionType || "",
+                transitionBorder: clip.transitionBorder || 0,
+                transitionInvert: clip.transitionInvert || false,
                 transitionCutOffset: clip.transitionCutOffset !== undefined ? clip.transitionCutOffset : (clip.transitionDuration || 0) / 2.0,
                 transitionOriginalBId: clip.transitionOriginalBId || "",
                 transitionOriginalStartB: clip.transitionOriginalStartB || 0,
@@ -322,6 +326,8 @@ Item {
                         hasTransition: clip.hasTransition || false,
                         transitionDuration: clip.transitionDuration || 0,
                         transitionType: clip.transitionType || "",
+                        transitionBorder: clip.transitionBorder || 0,
+                        transitionInvert: clip.transitionInvert || false,
                         transitionCutOffset: clip.transitionCutOffset !== undefined ? clip.transitionCutOffset : (clip.transitionDuration || 0) / 2.0,
                         transitionOriginalBId: clip.transitionOriginalBId || "",
                         transitionOriginalStartB: clip.transitionOriginalStartB || 0,
