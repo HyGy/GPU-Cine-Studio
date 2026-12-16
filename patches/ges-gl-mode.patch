@@ -1,8 +1,8 @@
 diff --git a/subprojects/gst-editing-services/ges/ges-internal.h b/subprojects/gst-editing-services/ges/ges-internal.h
-index a57bf01..4d896f4 100644
+index a57bf01..9e415ec 100644
 --- a/subprojects/gst-editing-services/ges/ges-internal.h
 +++ b/subprojects/gst-editing-services/ges/ges-internal.h
-@@ -382,100 +382,108 @@ G_GNUC_INTERNAL void ges_base_xml_formatter_add_source          (GESBaseXmlForma
+@@ -382,100 +382,114 @@ G_GNUC_INTERNAL void ges_base_xml_formatter_add_source          (GESBaseXmlForma
                                                                   const gchar * track_id,
                                                                   GstStructure *children_properties,
                                                                   GstStructure *properties,
@@ -57,6 +57,12 @@ index a57bf01..4d896f4 100644
 +ges_get_compositor_factory_for_mode                       (gboolean gl);
 +G_GNUC_INTERNAL gboolean
 +ges_gl_mode_requested                                     (void);
++G_GNUC_INTERNAL gint
++ges_track_get_preview_divisor                             (GESTrack * track);
++G_GNUC_INTERNAL void
++ges_preview_divide_size                                   (gint divisor, gint * width, gint * height);
++G_GNUC_INTERNAL GstCaps *
++ges_track_get_output_caps                                 (GESTrack * track);
 +G_GNUC_INTERNAL gboolean
 +ges_track_is_gl                                           (GESTrack * track);
 +G_GNUC_INTERNAL gboolean
@@ -1250,10 +1256,10 @@ index bfd8fbe..c8e1037 100644
  G_END_DECLS
 \ No newline at end of file
 diff --git a/subprojects/gst-editing-services/ges/ges-track.c b/subprojects/gst-editing-services/ges/ges-track.c
-index 54a6b68..d3e96f5 100644
+index 54a6b68..10b2fd8 100644
 --- a/subprojects/gst-editing-services/ges/ges-track.c
 +++ b/subprojects/gst-editing-services/ges/ges-track.c
-@@ -38,100 +38,101 @@
+@@ -38,126 +38,129 @@
   * its #GESTimelineElement:duration.
   *
   * For most users, it will usually be sufficient to add newly created
@@ -1305,6 +1311,7 @@ index 54a6b68..d3e96f5 100644
  
    GstCaps *caps;
 +  gboolean gl_mode;
++  gint preview_divisor;         /* GESTrack:preview-divisor, 1 = full size */
    GstCaps *restriction_caps;
  
    GstElement *composition;      /* The composition associated with this track */
@@ -1331,6 +1338,7 @@ index 54a6b68..d3e96f5 100644
    ARG_DURATION,
    ARG_MIXING,
    ARG_ID,
++  ARG_PREVIEW_DIVISOR,
    ARG_LAST,
    TRACK_ELEMENT_ADDED,
    TRACK_ELEMENT_REMOVED,
@@ -1355,7 +1363,451 @@ index 54a6b68..d3e96f5 100644
  static void
  add_trackelement_to_list_foreach (GESTrackElement * trackelement, GList ** list)
  {
-@@ -833,100 +834,101 @@ ges_track_class_init (GESTrackClass * klass)
+   gst_object_ref (trackelement);
+   *list = g_list_prepend (*list, trackelement);
+ }
+ 
+ static Gap *
+ gap_new (GESTrack * track, GstClockTime start, GstClockTime duration)
+ {
+   GstElement *nlesrc, *elem;
+ 
+   Gap *new_gap;
+ 
+   nlesrc = gst_element_factory_make ("nlesource", NULL);
+   elem = track->priv->create_element_for_gaps (track);
+   if (G_UNLIKELY (gst_bin_add (GST_BIN (nlesrc), elem) == FALSE)) {
+     GST_WARNING_OBJECT (track, "Could not create gap filler");
+ 
+     if (nlesrc)
+       gst_object_unref (nlesrc);
+ 
+     if (elem)
+       gst_object_unref (elem);
+ 
+     return NULL;
+   }
+ 
+   if (G_UNLIKELY (ges_nle_composition_add_object (track->priv->composition,
+@@ -329,100 +332,159 @@ _ghost_nlecomposition_srcpad (GESTrack * track)
+   gst_object_unref (capsfilter_sink);
+   gst_object_unref (pad);
+ 
+   capsfilter_src = gst_element_get_static_pad (priv->capsfilter, "src");
+   /* ghost the pad */
+   priv->srcpad = gst_ghost_pad_new ("src", capsfilter_src);
+   gst_object_unref (capsfilter_src);
+   gst_pad_set_active (priv->srcpad, TRUE);
+   gst_element_add_pad (GST_ELEMENT (track), priv->srcpad);
+ 
+   GST_DEBUG ("done");
+ }
+ 
+ static void
+ composition_duration_cb (GstElement * composition,
+     GParamSpec * arg G_GNUC_UNUSED, GESTrack * track)
+ {
+   guint64 duration;
+ 
+   g_object_get (composition, "duration", &duration, NULL);
+ 
+   if (track->priv->duration != duration) {
+     GST_DEBUG_OBJECT (track,
+         "composition duration : %" GST_TIME_FORMAT " current : %"
+         GST_TIME_FORMAT, GST_TIME_ARGS (duration),
+         GST_TIME_ARGS (track->priv->duration));
+ 
+     /* FIXME: here the duration is set to the duration of the composition,
+      * but elsewhere it is set to the duration of the timeline. Are these
+      * always the same? */
+     track->priv->duration = duration;
+ 
+     g_object_notify_by_pspec (G_OBJECT (track), properties[ARG_DURATION]);
+   }
+ }
+ 
+ static void
+ composition_commited_cb (GstElement * composition, gboolean changed,
+     GESTrack * self)
+ {
+   g_signal_emit (self, ges_track_signals[COMMITED], 0);
+ }
+ 
+ /* Internal */
+ GstElement *
+ ges_track_get_composition (GESTrack * track)
+ {
+   return track->priv->composition;
+ }
+ 
++gint
++ges_track_get_preview_divisor (GESTrack * track)
++{
++  return track->priv->preview_divisor;
++}
++
++/* The one place that defines the reduced preview size, so that sources,
++ * transitions and the track agree on it (even sizes, for 4:2:0). */
++void
++ges_preview_divide_size (gint divisor, gint * width, gint * height)
++{
++  if (divisor <= 1 || *width <= 0 || *height <= 0)
++    return;
++
++  *width = MAX (2, (*width / divisor) & ~1);
++  *height = MAX (2, (*height / divisor) & ~1);
++}
++
++/* The restriction caps with the size the track really outputs: reduced by
++ * GESTrack:preview-divisor. The restriction caps themselves always hold the
++ * project size, which positions and sizes of clips refer to. */
++GstCaps *
++ges_track_get_output_caps (GESTrack * track)
++{
++  GESTrackPrivate *priv = track->priv;
++  GstCaps *caps;
++  guint i;
++
++  if (!priv->restriction_caps)
++    return NULL;
++  if (priv->preview_divisor <= 1)
++    return gst_caps_ref (priv->restriction_caps);
++
++  caps = gst_caps_copy (priv->restriction_caps);
++  for (i = 0; i < gst_caps_get_size (caps); i++) {
++    GstStructure *s = gst_caps_get_structure (caps, i);
++    gint w, h;
++
++    if (gst_structure_get_int (s, "width", &w)
++        && gst_structure_get_int (s, "height", &h)) {
++      ges_preview_divide_size (priv->preview_divisor, &w, &h);
++      gst_structure_set (s, "width", G_TYPE_INT, w, "height", G_TYPE_INT, h,
++          NULL);
++    }
++  }
++
++  return caps;
++}
++
++static void
++ges_track_apply_output_caps (GESTrack * track)
++{
++  GstCaps *caps = ges_track_get_output_caps (track);
++
++  g_object_set (track->priv->capsfilter, "caps", caps, NULL);
++  if (caps)
++    gst_caps_unref (caps);
++}
++
+ void
+ ges_track_set_smart_rendering (GESTrack * track, gboolean rendering_smartly)
+ {
+   GESTrackPrivate *priv = track->priv;
+ 
+   g_object_set (priv->capsfilter, "caps",
+       rendering_smartly ? NULL : priv->restriction_caps, NULL);
+ }
+ 
+ /* FIXME: Find out how to avoid doing this "hack" using the GDestroyNotify
+  * function pointer in the trackelements_by_start GSequence
+  *
+  * Remove @object from @track, but keeps it in the sequence this is needed
+  * when finalizing as we can not change a GSequence at the same time we are
+  * accessing it
+  */
+ static gboolean
+ remove_object_internal (GESTrack * track, GESTrackElement * object,
+     gboolean emit, GError ** error)
+ {
+   GESTrackPrivate *priv;
+   GstElement *nleobject;
+ 
+   GST_DEBUG_OBJECT (track, "object:%p", object);
+ 
+   priv = track->priv;
+ 
+   if (G_UNLIKELY (ges_track_element_get_track (object) != track)) {
+     GST_WARNING_OBJECT (track, "Object belongs to another track");
+     return FALSE;
+   }
+ 
+   if (!ges_track_element_set_track (object, NULL, error)) {
+     GST_INFO_OBJECT (track, "Failed to unset the track for %" GES_FORMAT,
+         GES_ARGS (object));
+     return FALSE;
+   }
+   ges_timeline_element_set_timeline (GES_TIMELINE_ELEMENT (object), NULL);
+ 
+   if ((nleobject = ges_track_element_get_nleobject (object))) {
+     GST_DEBUG ("Removing NleObject '%s' from composition '%s'",
+         GST_ELEMENT_NAME (nleobject), GST_ELEMENT_NAME (priv->composition));
+ 
+     if (!ges_nle_composition_remove_object (priv->composition, nleobject)) {
+       GST_WARNING_OBJECT (track, "Failed to remove nleobject from composition");
+       return FALSE;
+     }
+   }
+ 
+   if (emit)
+@@ -502,127 +564,141 @@ ges_track_handle_message (GstBin * bin, GstMessage * message)
+ 
+         gst_structure_get (s, "collection", GST_TYPE_STREAM_COLLECTION,
+             &collection, NULL);
+ 
+         ges_track_select_subtimeline_streams (track, collection,
+             GST_ELEMENT (GST_MESSAGE_SRC (message)));
+         gst_object_unref (collection);
+ 
+         GST_INFO_OBJECT (bin,
+             "Handled ges-timeline-collection message, dropping");
+ 
+         gst_message_unref (message);
+         return;
+       }
+ 
+       break;
+     }
+     default:
+       break;
+   }
+ 
+   GST_BIN_CLASS (ges_track_parent_class)->handle_message (bin, message);
+ }
+ 
+ /* GObject virtual methods */
+ static void
+ ges_track_get_property (GObject * object, guint property_id,
+     GValue * value, GParamSpec * pspec)
+ {
+   GESTrack *track = GES_TRACK (object);
+ 
+   switch (property_id) {
+     case ARG_CAPS:
+       gst_value_set_caps (value, track->priv->caps);
+       break;
+     case ARG_TYPE:
+       g_value_set_flags (value, track->type);
+       break;
+     case ARG_DURATION:
+       g_value_set_uint64 (value, track->priv->duration);
+       break;
+     case ARG_RESTRICTION_CAPS:
+       gst_value_set_caps (value, track->priv->restriction_caps);
+       break;
+     case ARG_MIXING:
+       g_value_set_boolean (value, track->priv->mixing);
+       break;
+     case ARG_ID:
+       g_object_get_property (G_OBJECT (track->priv->composition), "id", value);
+       break;
++    case ARG_PREVIEW_DIVISOR:
++      g_value_set_int (value, track->priv->preview_divisor);
++      break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+   }
+ }
+ 
+ static void
+ ges_track_set_property (GObject * object, guint property_id,
+     const GValue * value, GParamSpec * pspec)
+ {
+   GESTrack *track = GES_TRACK (object);
+ 
+   switch (property_id) {
+     case ARG_CAPS:
+       ges_track_set_caps (track, gst_value_get_caps (value));
+       break;
+     case ARG_TYPE:
+       track->type = g_value_get_flags (value);
+       break;
+     case ARG_RESTRICTION_CAPS:
+       ges_track_set_restriction_caps (track, gst_value_get_caps (value));
+       break;
+     case ARG_MIXING:
+       ges_track_set_mixing (track, g_value_get_boolean (value));
+       break;
+     case ARG_ID:
+       g_object_set_property (G_OBJECT (track->priv->composition), "id", value);
+       break;
++    case ARG_PREVIEW_DIVISOR:
++      if (track->type != GES_TRACK_TYPE_VIDEO || !track->priv->gl_mode
++          || track->priv->preview_divisor == g_value_get_int (value))
++        break;
++      track->priv->preview_divisor = g_value_get_int (value);
++      if (track->priv->restriction_caps) {
++        ges_track_apply_output_caps (track);
++        /* sources and transitions take both from the track in their handler */
++        g_object_notify (G_OBJECT (track), "restriction-caps");
++      }
++      break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+   }
+ }
+ 
+ static void
+ ges_track_dispose (GObject * object)
+ {
+   GESTrack *track = (GESTrack *) object;
+   GESTrackPrivate *priv = track->priv;
+ 
+   /* Remove all TrackElements and drop our reference */
+   g_hash_table_unref (priv->trackelements_iter);
+   g_sequence_foreach (track->priv->trackelements_by_start,
+       (GFunc) dispose_trackelements_foreach, track);
+   g_sequence_free (priv->trackelements_by_start);
+   g_list_free_full (priv->gaps, (GDestroyNotify) free_gap);
+   ges_nle_object_commit (track->priv->composition, TRUE);
+ 
+   gst_clear_object (&track->priv->mixing_operation);
+   if (priv->composition) {
+     gst_element_remove_pad (GST_ELEMENT (track), priv->srcpad);
+     gst_bin_remove (GST_BIN (object), priv->composition);
+     priv->composition = NULL;
+   }
+ 
+   if (priv->caps) {
+     gst_caps_unref (priv->caps);
+     priv->caps = NULL;
+   }
+ 
+   if (priv->restriction_caps) {
+     gst_caps_unref (priv->restriction_caps);
+     priv->restriction_caps = NULL;
+   }
+ 
+   G_OBJECT_CLASS (ges_track_parent_class)->dispose (object);
+ }
+ 
+ static void
+ ges_track_finalize (GObject * object)
+ {
+   G_OBJECT_CLASS (ges_track_parent_class)->finalize (object);
+ }
+ 
+ static void
+ ges_track_constructed (GObject * object)
+ {
+   GESTrack *self = GES_TRACK (object);
+   gchar *componame = NULL;
+@@ -713,100 +789,115 @@ ges_track_class_init (GESTrackClass * klass)
+   object_class->constructed = ges_track_constructed;
+ 
+   /**
+    * GESTrack:caps:
+    *
+    * The capabilities used to choose the output of the #GESTrack's
+    * elements. Internally, this is used to select output streams when
+    * several may be available, by determining whether its #GstPad is
+    * compatible (see #NleObject:caps for #nlecomposition). As such,
+    * this is used as a weaker indication of the desired output type of the
+    * track, **before** the #GESTrack:restriction-caps is applied.
+    * Therefore, this should be set to a *generic* superset of the
+    * #GESTrack:restriction-caps, such as "video/x-raw(ANY)". In addition,
+    * it should match with the track's #GESTrack:track-type.
+    *
+    * Note that when you set this property, the #GstCapsFeatures of all its
+    * #GstStructure-s will be automatically set to #GST_CAPS_FEATURES_ANY.
+    *
+    * Once a track has been added to a #GESTimeline, you should not change
+    * this.
+    *
+    * Default value: #GST_CAPS_ANY.
+    */
+   properties[ARG_CAPS] = g_param_spec_boxed ("caps", "Caps",
+       "Caps used to choose the output stream",
+       GST_TYPE_CAPS,
+       G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
+   g_object_class_install_property (object_class, ARG_CAPS,
+       properties[ARG_CAPS]);
+ 
+   /**
+    * GESTrack:restriction-caps:
+    *
+    * The capabilities that specifies the final output format of the
+    * #GESTrack. For example, for a video track, it would specify the
+    * height, width, framerate and other properties of the stream.
+    *
+    * You may change this property after the track has been added to a
+    * #GESTimeline, but it must remain compatible with the track's
+    * #GESTrack:caps.
+    *
+    * Default value: #GST_CAPS_ANY.
+    */
+   properties[ARG_RESTRICTION_CAPS] =
+       g_param_spec_boxed ("restriction-caps", "Restriction caps",
+       "Caps used as a final filter on the output stream", GST_TYPE_CAPS,
+       G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+   g_object_class_install_property (object_class, ARG_RESTRICTION_CAPS,
+       properties[ARG_RESTRICTION_CAPS]);
+ 
++  /**
++   * GESTrack:preview-divisor:
++   *
++   * Local patch, GL mode video tracks only: composite everything at 1/N of the
++   * size in #GESTrack:restriction-caps, scaling each source down right after
++   * it is decoded. Clip positions and sizes keep referring to the
++   * restriction caps. Do a flushing seek after changing it.
++   */
++  properties[ARG_PREVIEW_DIVISOR] =
++      g_param_spec_int ("preview-divisor", "Preview divisor",
++      "Composite at 1/N of the restriction caps size (GL mode video tracks)",
++      1, 16, 1, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
++  g_object_class_install_property (object_class, ARG_PREVIEW_DIVISOR,
++      properties[ARG_PREVIEW_DIVISOR]);
++
+   /**
+    * GESTrack:duration:
+    *
+    * Current duration of the track
+    *
+    * Default value: O
+    */
+   /* FIXME: is duration the duration of the timeline or the duration of
+    * the underlying composition? */
+   properties[ARG_DURATION] = g_param_spec_uint64 ("duration", "Duration",
+       "The current duration of the track", 0, G_MAXUINT64, GST_SECOND,
+       G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+   g_object_class_install_property (object_class, ARG_DURATION,
+       properties[ARG_DURATION]);
+ 
+   /**
+    * GESTrack:track-type:
+    *
+    * The track type of the track. This controls the type of
+    * #GESTrackElement-s that can be added to the track. This should
+    * match with the track's #GESTrack:caps.
+    *
+    * Once a track has been added to a #GESTimeline, you should not change
+    * this.
+    */
+   properties[ARG_TYPE] = g_param_spec_flags ("track-type", "TrackType",
+       "Type of stream the track outputs",
+       GES_TYPE_TRACK_TYPE, GES_TRACK_TYPE_CUSTOM,
+       G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
+   g_object_class_install_property (object_class, ARG_TYPE,
+       properties[ARG_TYPE]);
+ 
+   /**
+    * GESTrack:mixing:
+    *
+    * Whether the track should support the mixing of #GESLayer data, such
+    * as composing the video data of each layer (when part of the video
+    * data is transparent, the next layer will become visible) or adding
+    * together the audio data. As such, for audio and video tracks, you'll
+    * likely want to keep this set to %TRUE.
+    */
+   properties[ARG_MIXING] = g_param_spec_boolean ("mixing", "Mixing",
+       "Whether layer mixing is activated on the track or not",
+       TRUE,
+       G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_EXPLICIT_NOTIFY |
+       G_PARAM_STATIC_STRINGS);
+   g_object_class_install_property (object_class, ARG_MIXING,
+       properties[ARG_MIXING]);
+ 
+   /**
+@@ -833,100 +924,102 @@ ges_track_class_init (GESTrackClass * klass)
     * Will be emitted after a track element is added to the track.
     */
    ges_track_signals[TRACK_ELEMENT_ADDED] =
@@ -1407,6 +1859,7 @@ index 54a6b68..d3e96f5 100644
    self->priv->gaps = NULL;
    self->priv->mixing = TRUE;
 +  self->priv->gl_mode = ges_gl_mode_requested ();
++  self->priv->preview_divisor = 1;
    self->priv->restriction_caps = NULL;
    self->priv->last_gap_disabled = TRUE;
  
@@ -1457,7 +1910,110 @@ index 54a6b68..d3e96f5 100644
        track = GES_TRACK (ges_video_track_new ());
        ges_track_set_caps (track, caps);
  
-@@ -1343,100 +1345,106 @@ ges_track_remove_element_full (GESTrack * track, GESTrackElement * object,
+@@ -1007,101 +1100,101 @@ ges_track_set_caps (GESTrack * track, const GstCaps * caps)
+   gint i;
+ 
+   g_return_if_fail (GES_IS_TRACK (track));
+   CHECK_THREAD (track);
+ 
+   GST_DEBUG ("track:%p, caps:%" GST_PTR_FORMAT, track, caps);
+   g_return_if_fail (GST_IS_CAPS (caps));
+ 
+   priv = track->priv;
+ 
+   if (priv->caps)
+     gst_caps_unref (priv->caps);
+   priv->caps = gst_caps_copy (caps);
+ 
+   for (i = 0; i < (int) gst_caps_get_size (priv->caps); i++)
+     gst_caps_set_features (priv->caps, i, gst_caps_features_new_any ());
+ 
+   g_object_set (priv->composition, "caps", caps, NULL);
+   /* FIXME : update all trackelements ? */
+ }
+ 
+ /**
+  * ges_track_set_restriction_caps:
+  * @track: A #GESTrack
+  * @caps: The new restriction-caps for @track
+  *
+  * Sets the #GESTrack:restriction-caps for the track.
+  *
+  * > **NOTE**: Restriction caps are **not** taken into account when
+  * > using #GESPipeline:mode=#GES_PIPELINE_MODE_SMART_RENDER.
+  */
+ void
+ ges_track_set_restriction_caps (GESTrack * track, const GstCaps * caps)
+ {
+   GESTrackPrivate *priv;
+ 
+   g_return_if_fail (GES_IS_TRACK (track));
+   CHECK_THREAD (track);
+ 
+   GST_DEBUG ("track:%p, restriction caps:%" GST_PTR_FORMAT, track, caps);
+   g_return_if_fail (GST_IS_CAPS (caps));
+ 
+   priv = track->priv;
+ 
+   if (priv->restriction_caps)
+     gst_caps_unref (priv->restriction_caps);
+   priv->restriction_caps = gst_caps_copy (caps);
+ 
+   if (!track->priv->timeline ||
+       !ges_timeline_get_smart_rendering (track->priv->timeline))
+-    g_object_set (priv->capsfilter, "caps", caps, NULL);
++    ges_track_apply_output_caps (track);
+ 
+   g_object_notify (G_OBJECT (track), "restriction-caps");
+ }
+ 
+ /**
+  * ges_track_update_restriction_caps:
+  * @track: A #GESTrack
+  * @caps: The caps to update the restriction-caps with
+  *
+  * Updates the #GESTrack:restriction-caps of the track using the fields
+  * found in the given caps. Each of the #GstStructure-s in @caps is
+  * compared against the existing structure with the same index in the
+  * current #GESTrack:restriction-caps. If there is no corresponding
+  * existing structure at that index, then the new structure is simply
+  * copied to that index. Otherwise, any fields in the new structure are
+  * copied into the existing structure. This will replace existing values,
+  * and may introduce new ones, but any fields 'missing' in the new
+  * structure are left unchanged in the existing structure.
+  *
+  * For example, if the existing #GESTrack:restriction-caps are
+  * "video/x-raw, width=480, height=360", and the updating caps is
+  * "video/x-raw, format=I420, width=500; video/x-bayer, width=400", then
+  * the new #GESTrack:restriction-caps after calling this will be
+  * "video/x-raw, width=500, height=360, format=I420; video/x-bayer,
+  * width=400".
+  */
+ void
+ ges_track_update_restriction_caps (GESTrack * self, const GstCaps * caps)
+ {
+   guint i;
+   GstCaps *new_restriction_caps;
+ 
+   g_return_if_fail (GES_IS_TRACK (self));
+   CHECK_THREAD (self);
+ 
+   if (!self->priv->restriction_caps) {
+     ges_track_set_restriction_caps (self, caps);
+     return;
+   }
+ 
+   new_restriction_caps = gst_caps_copy (self->priv->restriction_caps);
+   for (i = 0; i < gst_caps_get_size (caps); i++) {
+     GstStructure *new = gst_caps_get_structure (caps, i);
+ 
+     if (gst_caps_get_size (new_restriction_caps) > i) {
+       GstStructure *original = gst_caps_get_structure (new_restriction_caps, i);
+       gst_structure_foreach_id_str (new,
+           (GstStructureForeachIdStrFunc) update_field, original);
+     } else
+       gst_caps_append_structure (new_restriction_caps,
+@@ -1343,100 +1436,106 @@ ges_track_remove_element_full (GESTrack * track, GESTrackElement * object,
    g_return_val_if_fail (!error || !*error, FALSE);
  
    if (!track->priv->timeline
@@ -2043,10 +2599,17 @@ index dd96004..48795cc 100644
    return ret;
  }
 diff --git a/subprojects/gst-editing-services/ges/ges-video-source.c b/subprojects/gst-editing-services/ges/ges-video-source.c
-index d213915..1341da9 100644
+index d213915..1632033 100644
 --- a/subprojects/gst-editing-services/ges/ges-video-source.c
 +++ b/subprojects/gst-editing-services/ges/ges-video-source.c
-@@ -73,150 +73,200 @@ G_DEFINE_ABSTRACT_TYPE_WITH_CODE (GESVideoSource, ges_video_source,
+@@ -66,157 +66,213 @@ ges_extractable_interface_init (GESExtractableInterface * iface)
+ 
+   parent_extractable_iface = g_type_interface_peek_parent (iface);
+ }
+ 
+ G_DEFINE_ABSTRACT_TYPE_WITH_CODE (GESVideoSource, ges_video_source,
+     GES_TYPE_SOURCE, G_ADD_PRIVATE (GESVideoSource)
+     G_IMPLEMENT_INTERFACE (GES_TYPE_EXTRACTABLE,
          ges_extractable_interface_init));
  
  /* TrackElement VMethods */
@@ -2090,7 +2653,8 @@ index d213915..1341da9 100644
      gboolean needs_converters)
  {
    GESTrackElement *trksrc = GES_TRACK_ELEMENT (self);
-   GstElement *positioner, *videoflip, *capsfilter, *videorate;
+-  GstElement *positioner, *videoflip, *capsfilter, *videorate;
++  GstElement *positioner, *videoflip, *capsfilter, *videorate, *gl_convert;
    const gchar *positioner_props[]
        = { "alpha", "posx", "fposx", "posy", "fposy", "width", "fwidth",
      "height", "fheight", "operator", "zorder", NULL
@@ -2115,8 +2679,14 @@ index d213915..1341da9 100644
 +     * is a CPU one); scaling and positioning are done by glvideomixer from
 +     * the framepositioner meta. */
 +    g_ptr_array_add (elements, gst_element_factory_make ("glupload", NULL));
-+    g_ptr_array_add (elements, gst_element_factory_make ("glcolorconvert",
-+            NULL));
++    gl_convert = gst_element_factory_make ("glcolorconvert", NULL);
++    g_ptr_array_add (elements, gl_convert);
++    /* Reduced size preview (GESTrack:preview-divisor): scale in the very
++     * first render pass, if this glcolorconvert can (local patch). Otherwise
++     * the glcolorscale below does it. */
++    if (gl_convert && g_object_class_find_property (G_OBJECT_GET_CLASS
++            (gl_convert), "downscale"))
++      GST_FRAME_POSITIONNER (positioner)->gl_converter = gl_convert;
 +    /* The GL twin of the CPU chain's videoflip: applies the
 +     * image-orientation tag (phone footage) before the size is pinned.
 +     * A pass-through (no render pass) for the identity orientation.
@@ -2258,7 +2828,7 @@ index d213915..1341da9 100644
  static gboolean
  _lookup_child (GESTimelineElement * object,
 diff --git a/subprojects/gst-editing-services/ges/ges-video-transition.c b/subprojects/gst-editing-services/ges/ges-video-transition.c
-index ba06a01..a7da709 100644
+index ba06a01..92346c2 100644
 --- a/subprojects/gst-editing-services/ges/ges-video-transition.c
 +++ b/subprojects/gst-editing-services/ges/ges-video-transition.c
 @@ -11,147 +11,173 @@
@@ -2686,7 +3256,7 @@ index ba06a01..a7da709 100644
 +    return;
 +
 +  if (track)
-+    g_object_get (track, "restriction-caps", &caps, NULL);
++    caps = ges_track_get_output_caps (track);
 +
 +  GST_DEBUG_OBJECT (self, "Setting transition output capsfilter caps to %"
 +      GST_PTR_FORMAT, caps);
@@ -3263,3 +3833,552 @@ index e251f5f..44973f7 100644
  }
  
  static void
+diff --git a/subprojects/gst-editing-services/ges/gstframepositioner.c b/subprojects/gst-editing-services/ges/gstframepositioner.c
+index 96368aa..e6fefb5 100644
+--- a/subprojects/gst-editing-services/ges/gstframepositioner.c
++++ b/subprojects/gst-editing-services/ges/gstframepositioner.c
+@@ -294,210 +294,231 @@ reposition_properties (GstFramePositioner * pos, gint old_track_width,
+           G_OBJECT_TYPE_NAME (binding));
+ 
+       goto next;
+     }
+ 
+     g_object_get (binding, "control_source", &source, NULL);
+     if (!source || !GST_IS_TIMED_VALUE_CONTROL_SOURCE (source)) {
+       GST_FIXME_OBJECT (pos, "Implement support for control source type: %s",
+           source ? G_OBJECT_TYPE_NAME (source) : "NULL");
+ 
+       goto next;
+     }
+ 
+     values =
+         gst_timed_value_control_source_list_control_points
+         (GST_TIMED_VALUE_CONTROL_SOURCE (source), &n_values);
+ 
+     if (!values)
+       goto next;
+ 
+     g_object_get (binding, "absolute", &absolute, NULL);
+ 
+     for (gsize j = 0; j < n_values; j++) {
+       GstTimedValue *value = &values[j];
+ 
+       gst_timed_value_control_source_set (source, value->timestamp,
+           value->value * d.track_value / d.old_track_value);
+     }
+ 
+     g_free (values);
+ 
+   next:
+     gst_clear_object (&source);
+     gst_object_unref (binding);
+   }
+ }
+ 
+ static void
+ gst_frame_positioner_update_properties (GstFramePositioner * pos,
+     gboolean track_mixing, gint old_track_width, gint old_track_height)
+ {
+   GstCaps *caps;
+ 
+   if (pos->capsfilter == NULL)
+     return;
+ 
+   caps = gst_caps_from_string ("video/x-raw(ANY)");
+ 
+   if (pos->track_width && pos->track_height &&
+       (!track_mixing || !scales_downstream (pos))) {
+-    gst_caps_set_simple (caps, "width", G_TYPE_INT,
+-        pos->track_width, "height", G_TYPE_INT, pos->track_height, NULL);
++    gint w = pos->track_width, h = pos->track_height;
++
++    ges_preview_divide_size (pos->preview_divisor, &w, &h);
++    gst_caps_set_simple (caps, "width", G_TYPE_INT, w, "height", G_TYPE_INT, h,
++        NULL);
+   }
+ 
+   if (pos->par_n != -1)
+     gst_caps_set_simple (caps, "pixel-aspect-ratio", GST_TYPE_FRACTION,
+         pos->par_n, pos->par_d, NULL);
+ 
+   if (!pos->track_width || !pos->track_height) {
+     GST_INFO_OBJECT (pos, "Track doesn't have a proper size, not "
+         "positioning the source");
+     goto done;
+   } else if (auto_position (pos))
+     goto done;
+ 
+   if (!old_track_height || !old_track_width) {
+     GST_DEBUG_OBJECT (pos, "No old track size, can not properly reposition");
+     goto done;
+   }
+ 
+   if ((!pos->natural_width || !pos->natural_height) &&
+       (!pos->width || !pos->height)) {
+     GST_DEBUG_OBJECT (pos, "No natural aspect ratio and no user set "
+         " image size, can't not reposition.");
+     goto done;
+   }
+ 
+   if (gst_util_fraction_compare (old_track_width, old_track_height,
+           pos->track_width, pos->track_height)) {
+     GST_INFO_OBJECT (pos, "Not repositioning as track size change didn't"
+         " keep the same aspect ratio (previous %dx%d("
+         "ratio=%f), new: %dx%d(ratio=%f)",
+         old_track_width, old_track_height,
+         (gdouble) old_track_width / (gdouble) old_track_height,
+         pos->track_width, pos->track_height,
+         (gdouble) pos->track_width / (gdouble) pos->track_height);
+     goto done;
+   }
+ 
+   reposition_properties (pos, old_track_width, old_track_height);
+ 
+ done:
+   if (scales_downstream (pos) && pos->natural_width && pos->natural_height) {
++    gint w = pos->natural_width, h = pos->natural_height;
++
+     GST_DEBUG_OBJECT (pos,
+         "Forcing natural width in source make downstream scaling work");
+-    gst_caps_set_simple (caps, "width", G_TYPE_INT, pos->natural_width,
+-        "height", G_TYPE_INT, pos->natural_height, NULL);
++    ges_preview_divide_size (pos->preview_divisor, &w, &h);
++    gst_caps_set_simple (caps, "width", G_TYPE_INT, w,
++        "height", G_TYPE_INT, h, NULL);
++    if (pos->gl_converter)
++      g_object_set (pos->gl_converter, "downscale-min-width", w,
++          "downscale-min-height", h, "downscale", pos->preview_divisor, NULL);
+   }
+ 
+   if (pos->fps_n != -1) {
+     GstElement *timeffect_capsfilter = get_last_time_effect_filter (pos);
+ 
+     if (timeffect_capsfilter) {
+       GstCaps *timeffect_caps =
+           gst_caps_new_simple ("video/x-raw", "framerate", GST_TYPE_FRACTION,
+           pos->fps_n, pos->fps_d, NULL);
+       gst_caps_set_features_simple (timeffect_caps,
+           gst_caps_features_new_any ());
+ 
+       GST_DEBUG_OBJECT (pos,
+           "Setting framerate on source last timne effect capsfilter");
+       g_object_set (timeffect_capsfilter, "caps", timeffect_caps, NULL);
+     } else {
+       GST_DEBUG_OBJECT (pos, "Setting framerate on source capsfilter");
+       gst_caps_set_simple (caps, "framerate", GST_TYPE_FRACTION, pos->fps_n,
+           pos->fps_d, NULL);
+     }
+   }
+ 
+   GST_DEBUG_OBJECT (pos, "setting caps %" GST_PTR_FORMAT, caps);
+ 
+   g_object_set (pos->capsfilter, "caps", caps, NULL);
+ 
+   gst_caps_unref (caps);
+ }
+ 
+ static void
+ sync_properties_from_track (GstFramePositioner * pos, GESTrack * track)
+ {
+   gint width, height;
+   gint old_track_width, old_track_height;
+   GstCaps *caps;
+ 
+   g_object_get (track, "restriction-caps", &caps, NULL);
+ 
+   width = height = 0;
+ 
+   if (caps && gst_caps_get_size (caps) > 0) {
+     GstStructure *structure;
+ 
+     structure = gst_caps_get_structure (caps, 0);
+     if (!gst_structure_get_int (structure, "width", &width))
+       width = 0;
+     if (!gst_structure_get_int (structure, "height", &height))
+       height = 0;
+     if (!gst_structure_get_fraction (structure, "framerate", &(pos->fps_n),
+             &(pos->fps_d)))
+       pos->fps_n = -1;
+ 
+     if (!gst_structure_get_fraction (structure, "pixel-aspect-ratio",
+             &(pos->par_n), &(pos->par_d)))
+       pos->par_n = -1;
+   }
+ 
+   old_track_width = pos->track_width;
+   old_track_height = pos->track_height;
+ 
+   pos->track_width = width;
+   pos->track_height = height;
+ 
++  {
++    gint w = width, h = height;
++    gint divisor = ges_track_get_preview_divisor (track);
++
++    ges_preview_divide_size (divisor, &w, &h);
++    GST_OBJECT_LOCK (pos);
++    pos->preview_divisor = divisor;
++    pos->preview_scale_x = width > 0 ? (gdouble) w / width : 1.0;
++    pos->preview_scale_y = height > 0 ? (gdouble) h / height : 1.0;
++    GST_OBJECT_UNLOCK (pos);
++  }
++
+   GST_DEBUG_OBJECT (pos, "syncing framerate from caps : %d/%d", pos->fps_n,
+       pos->fps_d);
+   if (caps)
+     gst_caps_unref (caps);
+ 
+   gst_frame_positioner_update_properties (pos, ges_track_get_mixing (track),
+       old_track_width, old_track_height);
+ }
+ 
+ static void
+ _track_restriction_changed_cb (GESTrack * track, GParamSpec * arg G_GNUC_UNUSED,
+     GstFramePositioner * pos)
+ {
+   sync_properties_from_track (pos, track);
+ }
+ 
+ static void
+ set_track (GstFramePositioner * pos)
+ {
+   GESTrack *new_track;
+ 
+   if (pos->current_track) {
+     g_signal_handlers_disconnect_by_func (pos->current_track,
+         (GCallback) _track_restriction_changed_cb, pos);
+     g_object_weak_unref (G_OBJECT (pos->current_track),
+         (GWeakNotify) _weak_notify_cb, pos);
+   }
+ 
+   new_track = ges_track_element_get_track (pos->track_source);
+   if (new_track) {
+     pos->current_track = new_track;
+     g_object_weak_ref (G_OBJECT (new_track), (GWeakNotify) _weak_notify_cb,
+         pos);
+     GST_DEBUG_OBJECT (pos, "connecting to track : %p", pos->current_track);
+ 
+     g_signal_connect (pos->current_track, "notify::restriction-caps",
+         (GCallback) _track_restriction_changed_cb, pos);
+     sync_properties_from_track (pos, pos->current_track);
+   } else {
+     pos->current_track = NULL;
+   }
+ }
+ 
+ static void
+ _track_changed_cb (GESTrackElement * trksrc, GParamSpec * arg G_GNUC_UNUSED,
+     GstFramePositioner * pos)
+ {
+   set_track (pos);
+ }
+ 
+@@ -715,100 +736,103 @@ gst_frame_positioner_class_init (GstFramePositionerClass * klass)
+    * Set to 0 if size is not mandatory, will be set to height of the current track.
+    */
+   properties[PROP_FHEIGHT] =
+       g_param_spec_float ("fheight", "fheight", "height of the source in float",
+       0, MAX_PIXELS, 0,
+       G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE | G_PARAM_LAX_VALIDATION |
+       G_PARAM_STATIC_STRINGS);
+ 
+   /**
+    * gesframepositioner:operator:
+    *
+    * The blending operator for the source.
+    */
+   if (operator_gtype != G_TYPE_NONE) {
+     properties[PROP_OPERATOR] =
+         g_param_spec_enum ("operator", "Operator",
+         "Blending operator to use for blending this pad over the previous ones",
+         operator_gtype, default_operator_value,
+         (G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE |
+             GST_PARAM_CONDITIONALLY_AVAILABLE | G_PARAM_STATIC_STRINGS));
+   } else {
+     n_pspecs--;
+   }
+ 
+   g_object_class_install_properties (gobject_class, n_pspecs, properties);
+ 
+   gst_element_class_set_static_metadata (GST_ELEMENT_CLASS (klass),
+       "frame positioner", "Metadata",
+       "This element provides with tagging facilities",
+       "mduponchelle1@gmail.com");
+ }
+ 
+ static void
+ gst_frame_positioner_init (GstFramePositioner * framepositioner)
+ {
+   int default_operator_value;
+   gst_compositor_operator_get_type_and_default_value (&default_operator_value);
+ 
+   framepositioner->alpha = 1.0;
+   framepositioner->posx = 0.0;
+   framepositioner->posy = 0.0;
+   framepositioner->zorder = 0;
+   framepositioner->width = 0;
+   framepositioner->height = 0;
+   framepositioner->operator = default_operator_value;
+   framepositioner->fps_n = -1;
+   framepositioner->fps_d = -1;
+   framepositioner->track_width = 0;
+   framepositioner->track_height = 0;
+   framepositioner->capsfilter = NULL;
++  framepositioner->gl_converter = NULL;
++  framepositioner->preview_divisor = 1;
++  framepositioner->preview_scale_x = framepositioner->preview_scale_y = 1.0;
+   framepositioner->track_source = NULL;
+   framepositioner->current_track = NULL;
+   framepositioner->scale_in_compositor = TRUE;
+ 
+   framepositioner->par_n = -1;
+   framepositioner->par_d = 1;
+ }
+ 
+ void
+ gst_frame_positioner_set_property (GObject * object, guint property_id,
+     const GValue * value, GParamSpec * pspec)
+ {
+   GstFramePositioner *framepositioner = GST_FRAME_POSITIONNER (object);
+   gboolean track_mixing = TRUE;
+ 
+   if (framepositioner->current_track)
+     track_mixing = ges_track_get_mixing (framepositioner->current_track);
+ 
+ 
+   GST_OBJECT_LOCK (framepositioner);
+   switch (property_id) {
+     case PROP_ALPHA:
+       framepositioner->alpha = g_value_get_double (value);
+       break;
+     case PROP_POSX:
+       framepositioner->posx = g_value_get_int (value);
+       framepositioner->user_positioned = TRUE;
+       break;
+     case PROP_FPOSX:
+       framepositioner->posx = g_value_get_float (value);
+       framepositioner->user_positioned = TRUE;
+       break;
+     case PROP_POSY:
+       framepositioner->posy = g_value_get_int (value);
+       framepositioner->user_positioned = TRUE;
+       break;
+     case PROP_FPOSY:
+       framepositioner->posy = g_value_get_float (value);
+       framepositioner->user_positioned = TRUE;
+       break;
+     case PROP_ZORDER:
+       framepositioner->zorder = g_value_get_uint (value);
+       break;
+     case PROP_WIDTH:
+       framepositioner->user_positioned = TRUE;
+       framepositioner->width = g_value_get_int (value);
+       gst_frame_positioner_update_properties (framepositioner, track_mixing,
+           0, 0);
+       break;
+     case PROP_FWIDTH:
+@@ -876,101 +900,106 @@ gst_frame_positioner_get_property (GObject * object, guint property_id,
+       }
+       break;
+     case PROP_FWIDTH:
+       if (pos->scale_in_compositor) {
+         g_value_set_float (value, pos->width);
+       } else {
+         real_width = pos->width > 0 ? pos->width : pos->track_width;
+         g_value_set_float (value, real_width);
+       }
+       break;
+     case PROP_HEIGHT:
+       if (pos->scale_in_compositor) {
+         g_value_set_int (value, round (pos->height));
+       } else {
+         real_height = pos->height > 0 ? pos->height : pos->track_height;
+         g_value_set_int (value, round (real_height));
+       }
+       break;
+     case PROP_FHEIGHT:
+       if (pos->scale_in_compositor) {
+         g_value_set_float (value, pos->height);
+       } else {
+         real_height = pos->height > 0 ? pos->height : pos->track_height;
+         g_value_set_float (value, real_height);
+       }
+       break;
+     case PROP_OPERATOR:
+       g_value_set_enum (value, pos->operator);
+       break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+       break;
+   }
+ }
+ 
+ static GstFlowReturn
+ gst_frame_positioner_transform_ip (GstBaseTransform * trans, GstBuffer * buf)
+ {
+   GESFrameCompositionMeta *meta;
+   GstFramePositioner *framepositioner = GST_FRAME_POSITIONNER (trans);
+   GstClockTime timestamp = GST_BUFFER_PTS (buf);
+ 
+   if (GST_CLOCK_TIME_IS_VALID (timestamp)) {
+     gst_object_sync_values (GST_OBJECT (trans), timestamp);
+   }
+ 
+   meta = ges_buffer_add_frame_composition_meta (buf);
+ 
+   GST_OBJECT_LOCK (framepositioner);
+   meta->alpha = framepositioner->alpha;
+-  meta->posx = framepositioner->posx;
+-  meta->posy = framepositioner->posy;
++  meta->posx = framepositioner->posx * framepositioner->preview_scale_x;
++  meta->posy = framepositioner->posy * framepositioner->preview_scale_y;
+   meta->width = framepositioner->width;
+   meta->height = framepositioner->height;
++  /* <= 0 means "the frame's own size" */
++  if (meta->width > 0)
++    meta->width *= framepositioner->preview_scale_x;
++  if (meta->height > 0)
++    meta->height *= framepositioner->preview_scale_y;
+   meta->zorder = framepositioner->zorder;
+   meta->operator = framepositioner->operator;
+   GST_OBJECT_UNLOCK (framepositioner);
+ 
+   return GST_FLOW_OK;
+ }
+ 
+ gboolean
+ gst_frame_positioner_check_can_add_binding (GstFramePositioner * self,
+     const gchar * property_name)
+ {
+   gint i = 0;
+   const gchar *checked_prop = NULL;
+   const gchar *props[][2] = {
+     {"posx", "fposx"},
+     {"posy", "fposy"},
+     {"width", "fwidth"},
+     {"height", "fheight"},
+   };
+ 
+ 
+   for (i = 0; i < G_N_ELEMENTS (props); i++) {
+     if (!g_strcmp0 (property_name, props[i][0])) {
+       checked_prop = props[i][1];
+       break;
+     } else if (!g_strcmp0 (property_name, props[i][1])) {
+       checked_prop = props[i][0];
+       break;
+     }
+   }
+ 
+   if (!checked_prop)
+     return TRUE;
+ 
+   GstControlBinding *b =
+       gst_object_get_control_binding (GST_OBJECT (self), checked_prop);
+   if (b) {
+     gst_object_unref (b);
+     GST_WARNING_OBJECT (self,
+         "Can't add control binding for %s as %s already has one", property_name,
+         checked_prop);
+ 
+     return FALSE;
+   }
+ 
+   return TRUE;
+ }
+diff --git a/subprojects/gst-editing-services/ges/gstframepositioner.h b/subprojects/gst-editing-services/ges/gstframepositioner.h
+index 7ed985a..e25fa95 100644
+--- a/subprojects/gst-editing-services/ges/gstframepositioner.h
++++ b/subprojects/gst-editing-services/ges/gstframepositioner.h
+@@ -1,84 +1,91 @@
+ /* GStreamer
+  * Copyright (C) 2013 Mathieu Duponchelle <mduponchelle1@gmail.com>
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+  * License as published by the Free Software Foundation; either
+  * version 2 of the License, or (at your option) any later version.
+  *
+  * This library is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * Library General Public License for more details.
+  *
+  * You should have received a copy of the GNU Library General Public
+  * License along with this library; if not, write to the
+  * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+  * Boston, MA 02110-1301, USA.
+  */
+ 
+ #ifndef _GST_FRAME_POSITIONNER_H_
+ #define _GST_FRAME_POSITIONNER_H_
+ 
+ #include <gst/base/gstbasetransform.h>
+ #include <ges/ges-track-element.h>
+ #include <ges/ges-track.h>
+ 
+ G_BEGIN_DECLS
+ 
+ #define GST_TYPE_FRAME_POSITIONNER   (gst_frame_positioner_get_type())
+ #define GST_FRAME_POSITIONNER(obj)   (G_TYPE_CHECK_INSTANCE_CAST((obj),GST_TYPE_FRAME_POSITIONNER,GstFramePositioner))
+ #define GST_FRAME_POSITIONNER_CLASS(klass)   (G_TYPE_CHECK_CLASS_CAST((klass),GST_TYPE_FRAME_POSITIONNER,GstFramePositionerClass))
+ #define GST_IS_FRAME_POSITIONNER(obj)   (G_TYPE_CHECK_INSTANCE_TYPE((obj),GST_TYPE_FRAME_POSITIONNER))
+ #define GST_IS_FRAME_POSITIONNER_CLASS(obj)   (G_TYPE_CHECK_CLASS_TYPE((klass),GST_TYPE_FRAME_POSITIONNER))
+ 
+ typedef struct _GstFramePositioner GstFramePositioner;
+ typedef struct _GstFramePositionerClass GstFramePositionerClass;
+ 
+ struct _GstFramePositioner
+ {
+   GstBaseTransform base_framepositioner;
+ 
+   GstElement *capsfilter;
++  GstElement *gl_converter;     /* does the preview downscale, or NULL */
+ 
+   GESTrackElement *track_source;
+   GESTrack *current_track;
+ 
+   gboolean scale_in_compositor;
+   gdouble alpha;
+   gdouble posx;
+   gdouble posy;
+   guint zorder;
+   gdouble width;
+   gdouble height;
+   gint operator;
+   gint natural_width;
+   gint natural_height;
+   gint track_width;
+   gint track_height;
+   gint fps_n;
+   gint fps_d;
+ 
+   gint par_n;
+   gint par_d;
+ 
+   gboolean user_positioned;
+ 
++  /* GESTrack:preview-divisor and the exact output/track size ratios; all
++   * positions above stay in track (project) coordinates */
++  gint preview_divisor;
++  gdouble preview_scale_x;
++  gdouble preview_scale_y;
++
+   /*  This should never be made public, no padding needed */
+ };
+ 
+ struct _GstFramePositionerClass
+ {
+   GstBaseTransformClass base_framepositioner_class;
+ };
+ 
+ G_GNUC_INTERNAL gboolean gst_frame_positioner_check_can_add_binding (GstFramePositioner *self, const gchar *property_name);
+ G_GNUC_INTERNAL GType gst_compositor_operator_get_type_and_default_value (int *default_operator_value);
+ G_GNUC_INTERNAL void ges_frame_positioner_set_source_and_filter (GstFramePositioner *pos,
+ 						  GESTrackElement *trksrc,
+ 						  GstElement *capsfilter);
+ G_GNUC_INTERNAL GType gst_frame_positioner_get_type (void);
+ 
+ G_END_DECLS
+ 
+ #endif

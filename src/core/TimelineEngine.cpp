@@ -505,6 +505,7 @@ void TimelineEngine::createPipeline()
     m_timeline = ges_timeline_new_audio_video();
 
     ges_pipeline_set_mode(m_pipeline, GES_PIPELINE_MODE_PREVIEW);
+    g_signal_connect(m_pipeline, "deep-element-added", G_CALLBACK(onDeepElementAdded), this);
 
     // Auto-transition bekapcsolása a TIMELINE szinten (mint Pitivi-ben)
     g_object_set(m_timeline, "auto-transition", TRUE, NULL);
@@ -517,6 +518,9 @@ void TimelineEngine::createPipeline()
         qDebug() << "Track mixing enabled for track type:" << track->type;
     }
     g_list_free_full(tracks, gst_object_unref);
+
+    // A rebuilt pipeline keeps the preview scale the combo box shows.
+    if (m_previewScale > 1) applyEarlyPreviewScale();
 
     // Layereket a setClips() hozza létre dinamikusan a trackId-k alapján.
     // Alapértelmezett V1, V2, A1, A2 layerek, ha nincs még klip.
@@ -616,6 +620,7 @@ void TimelineEngine::destroyPipeline()
     if (m_scrub) { m_scrub->detach(); m_scrub->shutdown(); }
 
     if (m_pipeline) {
+        g_signal_handlers_disconnect_by_data(m_pipeline, this);
         // Bus watch és sync handler eltávolítása ELŐBB, különben
         // a GSource referenciát tart a GLib main context-ben
         // és megakadályozza a clean exit-et.
@@ -664,6 +669,7 @@ void TimelineEngine::destroyPipeline()
     // without this it could survive into a later, unrelated edit and fire
     // play() out of nowhere.
     m_resumePlayAfterDecoderChange = false;
+    m_resumePlayAfterRescale = false;
     m_playRequestedAfterCommit = false;
 
     // A snapshot taken against the OLD pipeline must never be replayed into
@@ -2506,6 +2512,7 @@ void TimelineEngine::play() {
         return;
     }
     m_playRequestedAfterCommit = false;
+    m_resumePlayAfterRescale = false;
     if (m_scrub) m_scrub->disarm();   // no scrub grain over the start of playback
 
     GstState current;
@@ -2536,6 +2543,7 @@ void TimelineEngine::play() {
 void TimelineEngine::pause() {
     if (!m_pipeline) return;
     qDebug() << "pause(): Pausing playback at position:" << m_position;
+    m_resumePlayAfterRescale = false;
     if (!videoOutputReady()) {
         // No video output yet (GL item not installed / no native window).
         // Taking the pipeline to PAUSED now would make GES/playsink
@@ -3240,9 +3248,70 @@ void TimelineEngine::setDecoderPreference(const QString &decoder) {
     emit decoderPreferenceApplied();
 }
 
+// Elements with sizes in project pixels have to know that the preview
+// composites smaller frames. GES builds (and re-adds) them on its own
+// threads, so they are caught here rather than where the effect is created.
+void TimelineEngine::onDeepElementAdded(GstBin *, GstBin *, GstElement *element, gpointer self) {
+    GstElementFactory *f = gst_element_get_factory(element);
+    if (f && g_strcmp0(GST_OBJECT_NAME(f), "gccoverlay") == 0)
+        g_object_set(element, "preview-divisor", static_cast<TimelineEngine *>(self)->m_previewScale.load(), nullptr);
+}
+
+// GL mode: the video track composites at 1/N, each source being scaled in the
+// first render pass after its decoder ("preview-divisor",
+// patches/ges-gl-mode.patch). Clip transforms stay in project pixels.
+// false: not GL mode, or a GES without the patch.
+bool TimelineEngine::hasEarlyPreviewScale() const {
+    if (!m_glMode || !m_timeline || !m_pipeline) return false;
+    return g_object_class_find_property(G_OBJECT_CLASS(g_type_class_peek(GES_TYPE_TRACK)), "preview-divisor") != nullptr;
+}
+
+bool TimelineEngine::applyEarlyPreviewScale() {
+    if (!hasEarlyPreviewScale()) return false;
+    const int divisor = m_previewScale;
+    bool applied = false;
+    GList *tracks = ges_timeline_get_tracks(m_timeline);
+    for (GList *t = tracks; t; t = t->next) {
+        if (GES_TRACK(t->data)->type != GES_TRACK_TYPE_VIDEO) continue;
+        g_object_set(t->data, "preview-divisor", divisor, nullptr);
+        applied = true;
+    }
+    g_list_free_full(tracks, gst_object_unref);
+    if (!applied) return false;
+
+    GstIterator *it = gst_bin_iterate_all_by_element_factory_name(GST_BIN(m_pipeline), "gccoverlay");
+    gst_iterator_foreach(it, [](const GValue *v, gpointer n) {
+        g_object_set(g_value_get_object(v), "preview-divisor", GPOINTER_TO_INT(n), nullptr);
+    }, GINT_TO_POINTER(divisor));
+    gst_iterator_free(it);
+    return true;
+}
+
 void TimelineEngine::setPreviewScale(int denominator) {
     if (!m_pipeline) return;
     if (denominator < 1) denominator = 1;
+
+    if (hasEarlyPreviewScale()) {
+        if (m_previewScale == denominator) return;
+        // Nothing may be streaming while the sizes change: the elements would
+        // negotiate against a mix of old and new ones and stop with
+        // not-negotiated (seen when switching during playback).
+        const bool resume = m_playing || m_resumePlayAfterRescale;
+        const qint64 position = m_position;
+        const bool restart = quiesceToReady("preview scale change");
+        m_previewScale = denominator;
+        applyEarlyPreviewScale();
+        qDebug() << "setPreviewScale: compositing at 1/" << denominator;
+        if (!restart) return;
+        if (m_playing) {
+            m_playing = false;
+            m_positionTimer->stop();
+            emit playingChanged();
+        }
+        seek(position);   // wakes the pipeline up, then seeks
+        m_resumePlayAfterRescale = resume;
+        return;
+    }
 
     // playbin (which GESPipeline wraps) supports changing "video-filter"
     // at runtime and relinks its internal video path itself - no need to
@@ -3457,6 +3526,10 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             engine->m_nextSeek = -1;  // Töröljük ELŐTTE, hogy ne legyen végtelen ciklus
             engine->m_nextSeekScrub = false;
             engine->seekImpl(seekPos, seekFast, seekScrub, true);
+        } else if (engine->m_resumePlayAfterRescale && !engine->m_isSeeking) {
+            engine->m_resumePlayAfterRescale = false;
+            qDebug() << "ASYNC_DONE: resuming playback after the preview scale change";
+            QMetaObject::invokeMethod(engine, [engine]() { engine->play(); }, Qt::QueuedConnection);
         }
 
         // A clip list that setClips() held back because an async operation

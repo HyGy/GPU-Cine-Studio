@@ -1,0 +1,393 @@
+diff --git a/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.c b/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.c
+index 5efaea4..0ba2453 100644
+--- a/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.c
++++ b/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.c
+@@ -42,176 +42,319 @@ GST_ELEMENT_REGISTER_DEFINE_WITH_CODE (glcolorconvert, "glcolorconvert",
+ 
+ static gboolean gst_gl_color_convert_element_gl_set_caps (GstGLBaseFilter *
+     base_filter, GstCaps * in_caps, GstCaps * out_caps);
+ static GstCaps *gst_gl_color_convert_element_transform_caps (GstBaseTransform *
+     bt, GstPadDirection direction, GstCaps * caps, GstCaps * filter);
+ static gboolean gst_gl_color_convert_element_get_unit_size (GstBaseTransform *
+     trans, GstCaps * caps, gsize * size);
+ static gboolean gst_gl_color_convert_element_filter_meta (GstBaseTransform *
+     trans, GstQuery * query, GType api, const GstStructure * params);
+ static gboolean gst_gl_color_convert_element_decide_allocation (GstBaseTransform
+     * trans, GstQuery * query);
+ static GstFlowReturn
+ gst_gl_color_convert_element_prepare_output_buffer (GstBaseTransform * bt,
+     GstBuffer * inbuf, GstBuffer ** outbuf);
+ static GstFlowReturn gst_gl_color_convert_element_transform (GstBaseTransform *
+     bt, GstBuffer * inbuf, GstBuffer * outbuf);
+ static GstCaps *gst_gl_color_convert_element_fixate_caps (GstBaseTransform * bt,
+     GstPadDirection direction, GstCaps * caps, GstCaps * othercaps);
+ static gboolean
+ gst_gl_color_convert_transform_meta (GstBaseTransform * bt,
+     GstBuffer * outbuf, GstMeta * meta, GstBuffer * inbuf);
+ static GstStateChangeReturn
+ gst_gl_color_convert_element_change_state (GstElement * element,
+     GstStateChange transition);
+ 
+ static GstStaticPadTemplate gst_gl_color_convert_element_src_pad_template =
+ GST_STATIC_PAD_TEMPLATE ("src",
+     GST_PAD_SRC,
+     GST_PAD_ALWAYS,
+     GST_STATIC_CAPS (GST_GL_COLOR_CONVERT_VIDEO_CAPS));
+ 
+ static GstStaticPadTemplate gst_gl_color_convert_element_sink_pad_template =
+ GST_STATIC_PAD_TEMPLATE ("sink",
+     GST_PAD_SINK,
+     GST_PAD_ALWAYS,
+     GST_STATIC_CAPS (GST_GL_COLOR_CONVERT_VIDEO_CAPS));
+ 
+ static void
+ gst_gl_color_convert_element_gl_stop (GstGLBaseFilter * filter)
+ {
+   GstGLColorConvertElement *convert = GST_GL_COLOR_CONVERT_ELEMENT (filter);
+ 
+   if (convert->convert) {
+     gst_object_unref (convert->convert);
+     convert->convert = NULL;
+   }
+ 
+   GST_GL_BASE_FILTER_CLASS (parent_class)->gl_stop (filter);
+ }
+ 
++/* Local patch: "downscale" = N makes the conversion pass itself write a frame
++ * of 1/N size, so a preview does not have to write (and then read again) the
++ * full size one. The divisor is lowered for a source that would otherwise end
++ * up smaller than downscale-min-width x -height (in either orientation). */
++enum
++{
++  PROP_0,
++  PROP_DOWNSCALE,
++  PROP_DOWNSCALE_MIN_WIDTH,
++  PROP_DOWNSCALE_MIN_HEIGHT,
++};
++
++static void
++gst_gl_color_convert_element_downscale_size (GstGLColorConvertElement * self,
++    gint * width, gint * height)
++{
++  gint d, min_w, min_h;
++
++  GST_OBJECT_LOCK (self);
++  d = self->downscale;
++  min_w = self->downscale_min_width;
++  min_h = self->downscale_min_height;
++  GST_OBJECT_UNLOCK (self);
++
++  /* + 1: the sizes are rounded down to even */
++  while (d > 1 && (MAX (*width, *height) / d + 1 < MAX (min_w, min_h)
++          || MIN (*width, *height) / d + 1 < MIN (min_w, min_h)))
++    d--;
++  if (d <= 1)
++    return;
++
++  *width = MAX (2, (*width / d) & ~1);
++  *height = MAX (2, (*height / d) & ~1);
++}
++
++static void
++gst_gl_color_convert_element_set_property (GObject * object, guint prop_id,
++    const GValue * value, GParamSpec * pspec)
++{
++  GstGLColorConvertElement *self = GST_GL_COLOR_CONVERT_ELEMENT (object);
++  gint v = g_value_get_int (value), *field;
++
++  switch (prop_id) {
++    case PROP_DOWNSCALE:
++      field = &self->downscale;
++      break;
++    case PROP_DOWNSCALE_MIN_WIDTH:
++      field = &self->downscale_min_width;
++      break;
++    case PROP_DOWNSCALE_MIN_HEIGHT:
++      field = &self->downscale_min_height;
++      break;
++    default:
++      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
++      return;
++  }
++
++  GST_OBJECT_LOCK (self);
++  if (*field == v) {
++    GST_OBJECT_UNLOCK (self);
++    return;
++  }
++  *field = v;
++  GST_OBJECT_UNLOCK (self);
++  gst_base_transform_reconfigure_src (GST_BASE_TRANSFORM (self));
++}
++
++static void
++gst_gl_color_convert_element_get_property (GObject * object, guint prop_id,
++    GValue * value, GParamSpec * pspec)
++{
++  GstGLColorConvertElement *self = GST_GL_COLOR_CONVERT_ELEMENT (object);
++
++  switch (prop_id) {
++    case PROP_DOWNSCALE:
++      g_value_set_int (value, self->downscale);
++      break;
++    case PROP_DOWNSCALE_MIN_WIDTH:
++      g_value_set_int (value, self->downscale_min_width);
++      break;
++    case PROP_DOWNSCALE_MIN_HEIGHT:
++      g_value_set_int (value, self->downscale_min_height);
++      break;
++    default:
++      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
++      break;
++  }
++}
++
+ static void
+ gst_gl_color_convert_element_class_init (GstGLColorConvertElementClass * klass)
+ {
+   GstGLBaseFilterClass *filter_class = GST_GL_BASE_FILTER_CLASS (klass);
+   GstBaseTransformClass *bt_class = GST_BASE_TRANSFORM_CLASS (klass);
+   GstElementClass *element_class = GST_ELEMENT_CLASS (klass);
+ 
++  G_OBJECT_CLASS (klass)->set_property =
++      gst_gl_color_convert_element_set_property;
++  G_OBJECT_CLASS (klass)->get_property =
++      gst_gl_color_convert_element_get_property;
++  g_object_class_install_property (G_OBJECT_CLASS (klass), PROP_DOWNSCALE,
++      g_param_spec_int ("downscale", "Downscale",
++          "Divide the frame size by this while converting (1 = keep the size)",
++          1, 16, 1, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
++  g_object_class_install_property (G_OBJECT_CLASS (klass),
++      PROP_DOWNSCALE_MIN_WIDTH, g_param_spec_int ("downscale-min-width",
++          "Downscale minimum width",
++          "Use a smaller divisor rather than going below this width", 0,
++          G_MAXINT, 0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
++  g_object_class_install_property (G_OBJECT_CLASS (klass),
++      PROP_DOWNSCALE_MIN_HEIGHT, g_param_spec_int ("downscale-min-height",
++          "Downscale minimum height",
++          "Use a smaller divisor rather than going below this height", 0,
++          G_MAXINT, 0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
++
+   bt_class->transform_caps = gst_gl_color_convert_element_transform_caps;
+   bt_class->get_unit_size = gst_gl_color_convert_element_get_unit_size;
+   bt_class->filter_meta = gst_gl_color_convert_element_filter_meta;
+   bt_class->decide_allocation = gst_gl_color_convert_element_decide_allocation;
+   bt_class->prepare_output_buffer =
+       gst_gl_color_convert_element_prepare_output_buffer;
+   bt_class->transform = gst_gl_color_convert_element_transform;
+   bt_class->fixate_caps = gst_gl_color_convert_element_fixate_caps;
+   bt_class->transform_meta = gst_gl_color_convert_transform_meta;
+ 
+   bt_class->passthrough_on_same_caps = TRUE;
+ 
+   element_class->change_state = gst_gl_color_convert_element_change_state;
+ 
+   gst_element_class_add_static_pad_template (element_class,
+       &gst_gl_color_convert_element_src_pad_template);
+   gst_element_class_add_static_pad_template (element_class,
+       &gst_gl_color_convert_element_sink_pad_template);
+ 
+   gst_element_class_set_static_metadata (element_class,
+       "OpenGL color converter", "Filter/Converter/Video",
+       "Converts between color spaces using OpenGL shaders",
+       "Matthew Waters <matthew@centricular.com>");
+ 
+   filter_class->gl_stop = gst_gl_color_convert_element_gl_stop;
+   filter_class->gl_set_caps = gst_gl_color_convert_element_gl_set_caps;
+ }
+ 
+ static void
+ gst_gl_color_convert_element_init (GstGLColorConvertElement * convert)
+ {
++  convert->downscale = 1;
+   gst_base_transform_set_prefer_passthrough (GST_BASE_TRANSFORM (convert),
+       TRUE);
+ }
+ 
+ static gboolean
+ gst_gl_color_convert_element_gl_set_caps (GstGLBaseFilter * base_filter,
+     GstCaps * in_caps, GstCaps * out_caps)
+ {
+   GstGLColorConvertElement *convert =
+       GST_GL_COLOR_CONVERT_ELEMENT (base_filter);
+ 
+   if (!convert->convert && base_filter->context)
+     convert->convert = gst_gl_color_convert_new (base_filter->context);
+ 
+   if (!gst_gl_color_convert_set_caps (convert->convert, in_caps, out_caps))
+     return FALSE;
+ 
+   return TRUE;
+ }
+ 
+ static GstCaps *
+ gst_gl_color_convert_element_transform_caps (GstBaseTransform * bt,
+     GstPadDirection direction, GstCaps * caps, GstCaps * filter)
+ {
+   GstGLColorConvertElement *convert = GST_GL_COLOR_CONVERT_ELEMENT (bt);
+   GstGLBaseFilter *base_filter = GST_GL_BASE_FILTER (bt);
+   GstGLContext *context;
+   GstCaps *ret;
++  gint downscale;
+ 
+   if (base_filter->display && !gst_gl_base_filter_find_gl_context (base_filter))
+     return gst_caps_new_empty ();
+ 
+   context = gst_gl_base_filter_get_gl_context (base_filter);
+ 
+   if (!convert->convert && context)
+     convert->convert = gst_gl_color_convert_new (context);
+ 
+-  ret = gst_gl_color_convert_transform_caps (context, direction, caps, filter);
++  GST_OBJECT_LOCK (convert);
++  downscale = convert->downscale;
++  GST_OBJECT_UNLOCK (convert);
++
++  if (downscale > 1) {
++    guint i;
++
++    ret = gst_gl_color_convert_transform_caps (context, direction, caps, NULL);
++    ret = gst_caps_make_writable (ret);
++    for (i = 0; i < gst_caps_get_size (ret); i++) {
++      GstStructure *s = gst_caps_get_structure (ret, i);
++      gint w, h;
++
++      if (direction == GST_PAD_SINK && gst_structure_get_int (s, "width", &w)
++          && gst_structure_get_int (s, "height", &h)) {
++        gst_gl_color_convert_element_downscale_size (convert, &w, &h);
++        gst_structure_set (s, "width", G_TYPE_INT, w, "height", G_TYPE_INT, h,
++            NULL);
++      } else {
++        /* which input size gives this output depends on the input */
++        gst_structure_set (s, "width", GST_TYPE_INT_RANGE, 1, G_MAXINT,
++            "height", GST_TYPE_INT_RANGE, 1, G_MAXINT, NULL);
++      }
++    }
++    if (filter) {
++      GstCaps *tmp =
++          gst_caps_intersect_full (filter, ret, GST_CAPS_INTERSECT_FIRST);
++      gst_caps_unref (ret);
++      ret = tmp;
++    }
++  } else {
++    ret =
++        gst_gl_color_convert_transform_caps (context, direction, caps, filter);
++  }
+ 
+   gst_clear_object (&context);
+ 
+   return ret;
+ }
+ 
+ static gboolean
+ gst_gl_color_convert_element_get_unit_size (GstBaseTransform * trans,
+     GstCaps * caps, gsize * size)
+ {
+   gboolean ret = FALSE;
+   GstVideoInfo info;
+ 
+   ret = gst_video_info_from_caps (&info, caps);
+   if (ret)
+     *size = GST_VIDEO_INFO_SIZE (&info);
+ 
+   return TRUE;
+ }
+ 
+ static gboolean
+ gst_gl_color_convert_element_filter_meta (GstBaseTransform * trans,
+     GstQuery * query, GType api, const GstStructure * params)
+ {
+   /* propose all metadata upstream */
+   return TRUE;
+ }
+ 
+ static gboolean
+ gst_gl_color_convert_element_decide_allocation (GstBaseTransform * trans,
+     GstQuery * query)
+ {
+   GstGLColorConvertElement *convert = GST_GL_COLOR_CONVERT_ELEMENT (trans);
+ 
+   /* get gl context */
+   if (!GST_BASE_TRANSFORM_CLASS (parent_class)->decide_allocation (trans,
+           query))
+     return FALSE;
+ 
+   if (!gst_gl_color_convert_decide_allocation (convert->convert, query))
+     return FALSE;
+ 
+   return TRUE;
+ }
+ 
+ static GstFlowReturn
+ gst_gl_color_convert_element_prepare_output_buffer (GstBaseTransform * bt,
+     GstBuffer * inbuf, GstBuffer ** outbuf)
+ {
+   GstGLColorConvertElement *convert = GST_GL_COLOR_CONVERT_ELEMENT (bt);
+diff --git a/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.h b/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.h
+index 211871a..902f4ba 100644
+--- a/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.h
++++ b/subprojects/gst-plugins-base/ext/gl/gstglcolorconvertelement.h
+@@ -1,57 +1,63 @@
+ /*
+  * GStreamer
+  * Copyright (C) 2012 Matthew Waters <ystree00@gmail.com>
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+  * License as published by the Free Software Foundation; either
+  * version 2 of the License, or (at your option) any later version.
+  *
+  * This library is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * Library General Public License for more details.
+  *
+  * You should have received a copy of the GNU Library General Public
+  * License along with this library; if not, write to the
+  * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+  * Boston, MA 02110-1301, USA.
+  */
+ 
+ #ifndef __GST_GL_COLOR_CONVERT_ELEMENT_H__
+ #define __GST_GL_COLOR_CONVERT_ELEMENT_H__
+ 
+ #include <gst/video/video.h>
+ #include <gst/gstmemory.h>
+ 
+ #include <gst/gl/gstgl_fwd.h>
+ 
+ G_BEGIN_DECLS
+ 
+ GType gst_gl_color_convert_element_get_type (void);
+ #define GST_TYPE_GL_COLOR_CONVERT_ELEMENT (gst_gl_color_convert_element_get_type())
+ #define GST_GL_COLOR_CONVERT_ELEMENT(obj) (G_TYPE_CHECK_INSTANCE_CAST((obj),GST_TYPE_GL_COLOR_CONVERT_ELEMENT,GstGLColorConvertElement))
+ #define GST_GL_COLOR_CONVERT_ELEMENT_CLASS(klass) (G_TYPE_CHECK_CLASS_CAST((klass),GST_TYPE_GL_DISPLAY,GstGLColorConvertElementClass))
+ #define GST_IS_GL_COLOR_CONVERT_ELEMENT(obj) (G_TYPE_CHECK_INSTANCE_TYPE((obj),GST_TYPE_GL_COLOR_CONVERT_ELEMENT))
+ #define GST_IS_GL_COLOR_CONVERT_ELEMENT_CLASS(klass) (G_TYPE_CHECK_CLASS_TYPE((klass),GST_TYPE_GL_COLOR_CONVERT_ELEMENT))
+ #define GST_GL_COLOR_CONVERT_ELEMENT_CAST(obj) ((GstGLColorConvertElement*)(obj))
+ 
+ typedef struct _GstGLColorConvertElement GstGLColorConvertElement;
+ typedef struct _GstGLColorConvertElementClass GstGLColorConvertElementClass;
+ typedef struct _GstGLColorConvertElementPrivate GstGLColorConvertElementPrivate;
+ 
+ struct _GstGLColorConvertElement
+ {
+   GstGLBaseFilter        parent;
+ 
+   GstGLColorConvert *convert;
++
++  /* Local patch: downscale while converting, see the properties. Protected by
++   * the object lock */
++  gint downscale;
++  gint downscale_min_width;
++  gint downscale_min_height;
+ };
+ 
+ struct _GstGLColorConvertElementClass
+ {
+   GstGLBaseFilterClass object_class;
+ };
+ 
+ G_END_DECLS
+ 
+ #endif /* __GST_GL_COLOR_CONVERT_ELEMENT_H__ */

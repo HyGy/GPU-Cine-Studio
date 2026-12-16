@@ -161,3 +161,26 @@ answers the caps query a VA decoder makes while decodebin has it unlinked
 the decoder picks system memory before it is linked and stays there.
 
 Install `libgstgl-1.0.so.0.2808.0` the same atomic way as libges.
+
+## glcolorconvert-downscale.patch  (gst-plugins-base, ext/gl) + preview-divisor in ges-gl-mode.patch
+
+Early downscale for the Half / Quarter preview. The frame used to be scaled
+after everything was composited at full size, so Half cost more than Full.
+
+- `glcolorconvert` gets `downscale` = N (and `downscale-min-width/-height`, so
+  a small proxy is not shrunk below what is needed): the YUV -> RGBA pass writes
+  a 1/N size frame. N = 1, the default, is upstream behaviour.
+- `GESTrack:preview-divisor` (GL mode video tracks, default 1): the track and
+  its transitions output 1/N of the restriction caps, each source converts at
+  1/N of its natural size. The frame positioner keeps project coordinates and
+  scales only what it writes into each buffer's composition meta, so mixers,
+  saved transforms and keyframes need no change.
+- Change it only while nothing is streaming (the app goes through READY):
+  otherwise elements negotiate against a mix of sizes and stop with
+  not-negotiated.
+- Exports never set it. Full size output is byte-identical to before.
+- Without the patches the app scales after compositing, as before.
+
+Test: `tests/render_equiv/test_app_preview_scale.py`.
+
+Install `libgstopengl.so` (in `gstreamer-1.0/`) the same atomic way.

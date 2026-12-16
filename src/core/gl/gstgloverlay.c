@@ -25,6 +25,7 @@
  * Never calls set_passthrough: without an image the shader copies the frame.
  */
 
+#include <math.h>
 #include "gstgloverlay.h"
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -74,6 +75,7 @@ enum
   PROP_OVERLAY_WIDTH,
   PROP_OVERLAY_HEIGHT,
   PROP_ALPHA,
+  PROP_PREVIEW_DIVISOR,
 };
 
 struct _GstGLGccOverlay
@@ -88,6 +90,7 @@ struct _GstGLGccOverlay
   gint offset_x, offset_y;
   gdouble relative_x, relative_y, coef_x, coef_y;
   gint overlay_width, overlay_height;
+  gint preview_divisor;
   gdouble alpha;
   guint8 *pixels;               /* decoded RGBA, tightly packed, or NULL */
   gint img_w, img_h;
@@ -402,7 +405,7 @@ gst_gl_gcc_overlay_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   gint mode, off_x, off_y, ow, oh, x, y, width, height;
   gdouble rel_x, rel_y, coef_x, coef_y, alpha;
   gboolean enabled;
-  gint galpha;
+  gint galpha, divisor;
   gint xinc = 0, yinc = 0;
   gboolean scaled;
 
@@ -440,12 +443,23 @@ gst_gl_gcc_overlay_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   ow = self->overlay_width;
   oh = self->overlay_height;
   alpha = self->alpha;
+  divisor = self->preview_divisor;
   g_mutex_unlock (&self->lock);
 
   enabled = self->img_tex != 0 && alpha != 0.0;
   /* the CPU element's own position maths (gst_gdk_pixbuf_overlay_update_composition) */
   width = ow ? ow : self->tex_w;
   height = oh ? oh : self->tex_h;
+  /* Reduced size preview: the frame is 1/N size here, while the sizes and
+   * offsets are in full size pixels. */
+  if (divisor > 1) {
+    off_x = (gint) round ((gdouble) off_x / divisor);
+    off_y = (gint) round ((gdouble) off_y / divisor);
+    if (width > 0)
+      width = MAX (1, (gint) round ((gdouble) width / divisor));
+    if (height > 0)
+      height = MAX (1, (gint) round ((gdouble) height / divisor));
+  }
   /* double arithmetic + clamp: extreme offsets/sizes must not overflow int */
   if (mode == GCC_OVERLAY_POS_ABSOLUTE) {
     x = gcc_overlay_d2i ((gdouble) off_x + (rel_x * width) + (coef_x * vw));
@@ -584,6 +598,9 @@ gst_gl_gcc_overlay_set_property (GObject * object, guint prop_id,
     case PROP_OVERLAY_HEIGHT:
       self->overlay_height = g_value_get_int (value);
       break;
+    case PROP_PREVIEW_DIVISOR:
+      self->preview_divisor = g_value_get_int (value);
+      break;
     case PROP_ALPHA:
       self->alpha = g_value_get_double (value);
       break;
@@ -631,6 +648,9 @@ gst_gl_gcc_overlay_get_property (GObject * object, guint prop_id,
       break;
     case PROP_OVERLAY_HEIGHT:
       g_value_set_int (value, self->overlay_height);
+      break;
+    case PROP_PREVIEW_DIVISOR:
+      g_value_set_int (value, self->preview_divisor);
       break;
     case PROP_ALPHA:
       g_value_set_double (value, self->alpha);
@@ -701,6 +721,10 @@ gst_gl_gcc_overlay_class_init (GstGLGccOverlayClass * klass)
   g_object_class_install_property (gobject_class, PROP_ALPHA,
       g_param_spec_double ("alpha", "Alpha", "Global alpha of overlay image",
           0.0, 1.0, 1.0, ctl));
+  g_object_class_install_property (gobject_class, PROP_PREVIEW_DIVISOR,
+      g_param_spec_int ("preview-divisor", "Preview divisor",
+          "The incoming frame is 1/N of the size the pixel properties refer to",
+          1, 16, 1, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
   g_object_class_install_property (gobject_class, PROP_POSITIONING_MODE,
       g_param_spec_enum ("positioning-mode", "Positioning mode",
           "Positioning mode of offset-x and offset-y properties",
@@ -735,6 +759,7 @@ gst_gl_gcc_overlay_init (GstGLGccOverlay * self)
   g_mutex_init (&self->lock);
   self->positioning_mode = GCC_OVERLAY_POS_RELATIVE_TO_EDGES;
   self->alpha = 1.0;
+  self->preview_divisor = 1;
 }
 
 gboolean

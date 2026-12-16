@@ -730,6 +730,15 @@ private:
     // GL timeline mode (see GlTimeline.h) - decided once, in createPipeline(),
     // because GES fixes it per video track at track creation.
     bool m_glMode = false;
+    // Preview scale combo (1 = full). Read by the pipeline's
+    // deep-element-added handler on streaming threads.
+    std::atomic<int> m_previewScale{1};
+    bool applyEarlyPreviewScale();
+    bool hasEarlyPreviewScale() const;
+    // setPreviewScale() stopped playback for the size change: go on once the
+    // seek back to the playhead is done.
+    bool m_resumePlayAfterRescale = false;
+    static void onDeepElementAdded(GstBin *, GstBin *, GstElement *element, gpointer self);
     QHash<QString, GESClip*> m_clipObjects;
     // clipId -> the engine-relevant field subset (itemPath/trackId/
     // startTime/durationSeconds/sourceOffset/hasVideo/hasAudio) for a clip
