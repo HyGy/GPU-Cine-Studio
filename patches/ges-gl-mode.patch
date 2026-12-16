@@ -1564,6 +1564,307 @@ index 54a6b68..d3e96f5 100644
  ges_track_commit (GESTrack * track)
  {
    g_return_val_if_fail (GES_IS_TRACK (track), FALSE);
+diff --git a/subprojects/gst-editing-services/ges/ges-uri-source.c b/subprojects/gst-editing-services/ges/ges-uri-source.c
+index 8448b5f..e3ebd01 100644
+--- a/subprojects/gst-editing-services/ges/ges-uri-source.c
++++ b/subprojects/gst-editing-services/ges/ges-uri-source.c
+@@ -1,76 +1,77 @@
+ /* GStreamer Editing Services
+  * Copyright (C) 2020 Ubicast S.A
+  *     Author: Thibault Saunier <tsaunier@igalia.com>
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+  * License as published by the Free Software Foundation; either
+  * version 2 of the License, or (at your option) any later version.
+  *
+  * This library is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * Library General Public License for more details.
+  *
+  * You should have received a copy of the GNU Library General Public
+  * License along with this library; if not, write to the
+  * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+  * Boston, MA 02110-1301, USA.
+  */
+ 
+ #ifdef HAVE_CONFIG_H
+ #include "config.h"
+ #endif
+ 
+ #include "ges-internal.h"
+ #include "ges-uri-source.h"
++#include <gst/allocators/gstdmabuf.h>
+ 
+ GST_DEBUG_CATEGORY_STATIC (uri_source_debug);
+ #undef GST_CAT_DEFAULT
+ #define GST_CAT_DEFAULT uri_source_debug
+ 
+ #define DEFAULT_RAW_CAPS			\
+   "video/x-raw; "				\
+   "audio/x-raw; "				\
+   "text/x-raw; "				\
+   "subpicture/x-dvd; "			\
+   "subpicture/x-pgs"
+ 
+ static GstStaticCaps default_raw_caps = GST_STATIC_CAPS (DEFAULT_RAW_CAPS);
+ 
+ static inline gboolean
+ are_raw_caps (const GstCaps * caps)
+ {
+   GstCaps *raw = gst_static_caps_get (&default_raw_caps);
+   gboolean res = gst_caps_can_intersect (caps, raw);
+ 
+   gst_caps_unref (raw);
+   return res;
+ }
+ 
+ typedef enum
+ {
+   GST_AUTOPLUG_SELECT_TRY,
+   GST_AUTOPLUG_SELECT_EXPOSE,
+   GST_AUTOPLUG_SELECT_SKIP,
+ } GstAutoplugSelectResult;
+ 
+ static gint
+ autoplug_select_cb (GstElement * bin, GstPad * pad, GstCaps * caps,
+     GstElementFactory * factory, GESTrackElement * element)
+ {
+   GstElement *nlesrc;
+   GstCaps *downstream_caps;
+   GstQuery *segment_query = NULL;
+   GstFormat segment_format;
+   GstAutoplugSelectResult res = GST_AUTOPLUG_SELECT_TRY;
+   gchar *stream_id = gst_pad_get_stream_id (pad);
+   const gchar *wanted_id =
+       gst_discoverer_stream_info_get_stream_id
+       (ges_uri_source_asset_get_stream_info (GES_URI_SOURCE_ASSET
+           (ges_extractable_get_asset (GES_EXTRACTABLE (element)))));
+   gboolean wanted = !g_strcmp0 (stream_id, wanted_id);
+ 
+   if (!ges_source_get_rendering_smartly (GES_SOURCE (element))) {
+     if (!are_raw_caps (caps))
+       goto done;
+@@ -97,128 +98,218 @@ autoplug_select_cb (GstElement * bin, GstPad * pad, GstCaps * caps,
+     GST_DEBUG_OBJECT (pad,
+         "Segment not in %s != time for %" GST_PTR_FORMAT
+         "... continue plugin elements", gst_format_get_name (segment_format),
+         caps);
+ 
+     goto done;
+   }
+ 
+   nlesrc = ges_track_element_get_nleobject (element);
+   downstream_caps = gst_pad_peer_query_caps (nlesrc->srcpads->data, NULL);
+   if (downstream_caps && gst_caps_can_intersect (downstream_caps, caps)) {
+     if (wanted) {
+       res = GST_AUTOPLUG_SELECT_EXPOSE;
+       GST_INFO_OBJECT (element,
+           "Exposing %" GST_PTR_FORMAT " with stream id: %s", caps, stream_id);
+     } else {
+       res = GST_AUTOPLUG_SELECT_SKIP;
+       GST_DEBUG_OBJECT (element, "Totally skipping %s", stream_id);
+     }
+   }
+   gst_clear_caps (&downstream_caps);
+ 
+ done:
+   g_free (stream_id);
+   gst_clear_query (&segment_query);
+ 
+   return res;
+ }
+ 
+ static void
+ source_setup_cb (GstElement * decodebin, GstElement * source,
+     GESTrackElement * element)
+ {
+   GstElementFactory *factory = gst_element_get_factory (source);
+ 
+   if (!factory || g_strcmp0 (GST_OBJECT_NAME (factory), "gessrc")) {
+     return;
+   }
+ 
+   GESTrack *track = ges_track_element_get_track (element);
+   GESTimeline *subtimeline;
+ 
+   g_object_get (source, "timeline", &subtimeline, NULL);
+   GstStreamCollection *subtimeline_collection =
+       ges_timeline_get_stream_collection (subtimeline);
+ 
+   ges_track_select_subtimeline_streams (track, subtimeline_collection,
+       GST_ELEMENT (subtimeline));
+ }
+ 
++/* GL mode: a decoder negotiates while decodebin has not linked it to anything
++ * yet. The VA decoders then settle for system memory and stay there, so every
++ * frame is downloaded and uploaded again. Answer their caps query with what the
++ * glupload of this source's own chain accepts, when that includes DMABuf.
++ * Not offered: VAMemory, which glupload only passes through its ANY features
++ * but can not upload. Every other case keeps the default behaviour. */
++static gboolean
++autoplug_query_cb (GstElement * decodebin, GstPad * pad, GstElement * child,
++    GstQuery * query, GESTrackElement * element)
++{
++  GstPluginFeature *factory;
++  GstObject *parent;
++  GstElement *upload = NULL;
++  GstPad *sinkpad;
++  GstCaps *filter, *upload_caps, *caps = NULL;
++  gboolean has_dmabuf = FALSE;
++  guint i, pass;
++
++  if (GST_QUERY_TYPE (query) != GST_QUERY_CAPS
++      || !ges_track_element_is_gl (element))
++    return FALSE;
++
++  factory = GST_PLUGIN_FEATURE (gst_element_get_factory (child));
++  if (!factory || g_strcmp0 (gst_plugin_feature_get_plugin_name (factory),
++          "va"))
++    return FALSE;
++
++  parent = gst_object_get_parent (GST_OBJECT (decodebin));
++  if (!parent)
++    return FALSE;
++  if (GST_IS_BIN (parent)) {
++    GstIterator *it = gst_bin_iterate_all_by_element_factory_name
++        (GST_BIN (parent), "glupload");
++    GValue item = G_VALUE_INIT;
++
++    if (gst_iterator_next (it, &item) == GST_ITERATOR_OK) {
++      upload = g_value_dup_object (&item);
++      g_value_unset (&item);
++    }
++    gst_iterator_free (it);
++  }
++  gst_object_unref (parent);
++  if (!upload)
++    return FALSE;
++
++  sinkpad = gst_element_get_static_pad (upload, "sink");
++  gst_query_parse_caps (query, &filter);
++  upload_caps = gst_pad_query_caps (sinkpad, filter);
++  gst_object_unref (sinkpad);
++  gst_object_unref (upload);
++
++  /* DMABuf first, then system memory as the fallback */
++  caps = gst_caps_new_empty ();
++  for (pass = 0; pass < 2; pass++) {
++    for (i = 0; i < gst_caps_get_size (upload_caps); i++) {
++      GstCapsFeatures *features = gst_caps_get_features (upload_caps, i);
++      GstStructure *s = gst_caps_get_structure (upload_caps, i);
++
++      if (gst_caps_features_is_any (features))
++        continue;
++      if (pass == 0) {
++        /* Without a GL context the importable formats are not known */
++        if (!gst_caps_features_contains (features,
++                GST_CAPS_FEATURE_MEMORY_DMABUF)
++            || !gst_structure_has_field (s, "drm-format"))
++          continue;
++        has_dmabuf = TRUE;
++      } else if (!gst_caps_features_contains (features,
++              GST_CAPS_FEATURE_MEMORY_SYSTEM_MEMORY)) {
++        continue;
++      }
++      gst_caps_append_structure_full (caps, gst_structure_copy (s),
++          gst_caps_features_copy (features));
++    }
++  }
++  gst_caps_unref (upload_caps);
++
++  if (has_dmabuf) {
++    GST_DEBUG_OBJECT (element, "Answering %" GST_PTR_FORMAT " with %"
++        GST_PTR_FORMAT, child, caps);
++    gst_query_set_caps_result (query, caps);
++  }
++  gst_caps_unref (caps);
++
++  return has_dmabuf;
++}
++
+ GstElement *
+ ges_uri_source_create_source (GESUriSource * self)
+ {
+   GESTrack *track;
+   GstElement *decodebin;
+   const GstCaps *caps = NULL;
+ 
+   track = ges_track_element_get_track (self->element);
+ 
+   self->decodebin = decodebin = gst_element_factory_make ("uridecodebin", NULL);
+   GST_DEBUG_OBJECT (self->element,
+       "%" GST_PTR_FORMAT " - Track! %" GST_PTR_FORMAT, self->decodebin, track);
+ 
+   if (track)
+     caps = ges_track_get_caps (track);
+ 
+   /* Use g_signal_connect_object so the closures are automatically
+    * invalidated when `element` (which owns self via its private data)
+    * is destroyed, avoiding use-after-free on uridecodebin worker
+    * threads after the owning track element has been disposed. */
+   g_signal_connect_object (decodebin, "source-setup",
+       G_CALLBACK (source_setup_cb), self->element, 0);
+ 
+   g_object_set (decodebin, "caps", caps,
+       "expose-all-streams", FALSE, "uri", self->uri, NULL);
+   g_signal_connect_object (decodebin, "autoplug-select",
+       G_CALLBACK (autoplug_select_cb), self->element, 0);
+ 
++  g_signal_connect_object (decodebin, "autoplug-query",
++      G_CALLBACK (autoplug_query_cb), self->element, 0);
++
+   return decodebin;
+ }
+ 
+ static void
+ ges_uri_source_track_set_cb (GESTrackElement * element,
+     GParamSpec * arg G_GNUC_UNUSED, GESUriSource * self)
+ {
+   GESTrack *track;
+   const GstCaps *caps = NULL;
+ 
+   if (!self->decodebin)
+     return;
+ 
+   track = ges_track_element_get_track (element);
+   if (!track)
+     return;
+ 
+   caps = ges_track_get_caps (track);
+ 
+   GST_INFO_OBJECT (element,
+       "Setting %" GST_PTR_FORMAT "caps to: %" GST_PTR_FORMAT, self->decodebin,
+       caps);
+   g_object_set (self->decodebin, "caps", caps, NULL);
+ }
+ 
+ 
+ 
+ void
+ ges_uri_source_init (GESTrackElement * element, GESUriSource * self)
+ {
+   static gsize once = 0;
+ 
+   if (g_once_init_enter (&once)) {
+     GST_DEBUG_CATEGORY_INIT (uri_source_debug, "gesurisource", 0,
+         "GES uri source");
+     g_once_init_leave (&once, 1);
+   }
+ 
+   self->element = element;
+   g_signal_connect (element, "notify::track",
+       G_CALLBACK (ges_uri_source_track_set_cb), self);
+ }
+ 
+ gboolean
+ ges_uri_source_select_pad (GESSource * self, GstPad * pad)
+ {
+   gboolean res = TRUE;
+   gboolean is_nested_timeline;
+   GESUriSourceAsset *asset =
+       GES_URI_SOURCE_ASSET (ges_extractable_get_asset (GES_EXTRACTABLE (self)));
 diff --git a/subprojects/gst-editing-services/ges/ges-utils.c b/subprojects/gst-editing-services/ges/ges-utils.c
 index dd96004..48795cc 100644
 --- a/subprojects/gst-editing-services/ges/ges-utils.c

@@ -1121,6 +1121,13 @@ void CacheManager::setProxyBackendResolved(const QString &itemId, const QString 
     emit proxyJobBackendResolved(itemId, resolution, format, backend);
 }
 
+void CacheManager::setProxyFps(const QString &itemId, const QString &variantKey, double avgFps)
+{
+    QString resolution, format;
+    parseProxyVariantKey(variantKey, &resolution, &format);
+    emit proxyJobFps(itemId, resolution, format, avgFps);
+}
+
 void CacheManager::setProxyFailed(const QString &itemId, const QString &variantKey, const QString &error)
 {
     if (!m_items.contains(itemId)) return;

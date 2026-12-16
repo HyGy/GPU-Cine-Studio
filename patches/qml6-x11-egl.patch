@@ -1,0 +1,24 @@
+diff --git a/subprojects/gst-plugins-good/ext/qt6/gstqt6glutility.cc b/subprojects/gst-plugins-good/ext/qt6/gstqt6glutility.cc
+index 2c12e7c..57db000 100644
+--- a/subprojects/gst-plugins-good/ext/qt6/gstqt6glutility.cc
++++ b/subprojects/gst-plugins-good/ext/qt6/gstqt6glutility.cc
+@@ -199,6 +199,19 @@ gst_qml6_get_gl_wrapcontext (GstGLDisplay * display,
+   if (GST_IS_GL_DISPLAY_X11 (display)) {
+ #if GST_GL_HAVE_PLATFORM_GLX
+     platform = GST_GL_PLATFORM_GLX;
++#if GST_GL_HAVE_PLATFORM_EGL && defined (HAVE_QT_WAYLAND)
++    /* Qt's xcb platform can run on EGL too (QT_XCB_GL_INTEGRATION=xcb_egl):
++     * there is no current GLX context then. Qt owns the EGLDisplay, which is
++     * the same one we get for this X11 display, so never terminate it. */
++    if (!gst_gl_context_get_current_gl_context (GST_GL_PLATFORM_GLX)
++        && gst_gl_context_get_current_gl_context (GST_GL_PLATFORM_EGL)) {
++      GstGLDisplayEGL *display_egl = gst_gl_display_egl_from_gl_display (display);
++      if (display_egl)
++        gst_gl_display_egl_set_foreign (display_egl, TRUE);
++      gst_clear_object (&display_egl);
++      platform = GST_GL_PLATFORM_EGL;
++    }
++#endif
+ #elif GST_GL_HAVE_PLATFORM_EGL
+     platform = GST_GL_PLATFORM_EGL;
+ #endif

@@ -195,8 +195,13 @@ bool WaveformGeneratorWorker::extractAudioSamples(const QString &filePath,
     // Escape special characters in path
     cleanPath.replace("\"", "\\\"");
 
+    // caps + expose-all-streams=false: decodebin opens no decoder for the
+    // video stream. Without them it decodes every video frame of the file
+    // just to throw it away, which kept the video engine and a CPU core busy
+    // (and the preview stuttering) for as long as waveforms were being made.
     QString pipelineDesc = QString(
-        "filesrc location=\"%1\" ! decodebin ! audioconvert ! "
+        "filesrc location=\"%1\" ! "
+        "decodebin caps=audio/x-raw expose-all-streams=false ! audioconvert ! "
         "audioresample ! audio/x-raw,format=F32LE,channels=1,rate=22050 ! "
         "appsink name=sink emit-signals=false sync=false"
     ).arg(cleanPath);

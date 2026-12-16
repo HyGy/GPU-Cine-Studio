@@ -209,6 +209,8 @@ public:
     // to touch (the resolved backend isn't persisted, only displayed
     // live while the job runs).
     void setProxyBackendResolved(const QString &itemId, const QString &variantKey, const QString &backend);
+    // Same kind of pass-through, for ProxyGenerator::proxyFps().
+    void setProxyFps(const QString &itemId, const QString &variantKey, double avgFps);
 
     // Validacio es ujrageneralas
     Q_INVOKABLE void validateAllItems();
@@ -287,6 +289,8 @@ signals:
     // Never fired for raw_i420 (no encoder step exists).
     void proxyJobBackendResolved(const QString &itemId, const QString &resolution, const QString &format,
                                   const QString &backend);
+    // Average generation speed, for the Proxy Queue rows.
+    void proxyJobFps(const QString &itemId, const QString &resolution, const QString &format, double avgFps);
     void requestProxyGenerationStart(const QString &sourcePath, const QString &outputPath,
                                       const QString &itemId, const QString &variantKey,
                                       const QString &format, int targetWidth, int targetHeight,

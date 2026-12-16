@@ -45,6 +45,14 @@ inline QString timecode(double seconds, double fps)
     return timecodeOfFrame(frameOf(seconds, fps), fps);
 }
 
+// A seconds value for a tool RESULT: rounded to 6 decimals (microseconds), so
+// frame / fps division noise (3.5999999999999996) does not reach the client.
+// Never used for frame or timecode values.
+inline double round6(double seconds)
+{
+    return std::round(seconds * 1e6) / 1e6;
+}
+
 // Exact start of a frame in seconds (frame / fps).
 inline double secondsOfFrame(qint64 frame, double fps)
 {

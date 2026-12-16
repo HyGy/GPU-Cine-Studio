@@ -1,6 +1,7 @@
 #include "core/X11ThreadInit.h"
 #include "core/AppPaths.h"
 #include <QGuiApplication>
+#include <QLibraryInfo>
 #include <QQmlApplicationEngine>
 #include <QTimer>
 #include <QSettings>
@@ -179,6 +180,37 @@ void setupSettingsIdentityAndMigrate() {
         else
             qWarning().noquote() << "Settings migration failed:" << oldPath << "->" << newPath;
     }
+}
+
+// True when the machine has an Intel or AMD GPU and the NVIDIA driver is not
+// loaded, i.e. X11 OpenGL comes from Mesa.
+static bool onlyMesaVaGpus()
+{
+    if (QFile::exists(QStringLiteral("/proc/driver/nvidia/version")))
+        return false;
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    const QStringList nodes = drm.entryList({QStringLiteral("renderD*")}, QDir::Dirs | QDir::System);
+    for (const QString &node : nodes) {
+        QFile vendor(drm.filePath(node + QStringLiteral("/device/vendor")));
+        if (!vendor.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray id = vendor.readAll().trimmed();
+        if (id == "0x8086" || id == "0x1002")
+            return true;
+    }
+    return false;
+}
+
+// Without this Qt plugin, asking for xcb_egl would leave the app without OpenGL.
+static bool haveQtXcbEglPlugin()
+{
+    QStringList dirs = QString::fromLocal8Bit(qgetenv("QT_PLUGIN_PATH")).split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    dirs << QLibraryInfo::path(QLibraryInfo::PluginsPath);
+    for (const QString &dir : std::as_const(dirs)) {
+        if (QFile::exists(dir + QStringLiteral("/xcbglintegrations/libqxcb-egl-integration.so")))
+            return true;
+    }
+    return false;
 }
 
 int main(int argc, char *argv[]) {
@@ -388,6 +420,26 @@ int main(int argc, char *argv[]) {
             }
         }
     }
+
+    // Machines with an Intel/AMD GPU and no NVIDIA driver default to EGL on X11
+    // (see below why). An explicit QT_XCB_GL_INTEGRATION always wins
+    // ("xcb_glx" brings GLX back); Wayland is EGL anyway.
+    {
+        const QByteArray qpa = qgetenv("QT_QPA_PLATFORM");
+        const bool x11 = qpa.isEmpty()
+            ? qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qgetenv("XDG_SESSION_TYPE") != "wayland"
+            : qpa.startsWith("xcb");
+        if (x11 && qEnvironmentVariableIsEmpty("QT_XCB_GL_INTEGRATION")
+            && qEnvironmentVariableIsEmpty("GST_GL_PLATFORM") && onlyMesaVaGpus()
+            && haveQtXcbEglPlugin())
+            qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+    }
+
+    // X11 with Qt on EGL instead of GLX: GStreamer's own GL contexts must be
+    // EGL too, or they cannot share textures with Qt's. Only EGL can import the
+    // VA-API decoder's DMABufs; with GLX every frame goes through system memory.
+    if (qgetenv("QT_XCB_GL_INTEGRATION") == "xcb_egl" && qEnvironmentVariableIsEmpty("GST_GL_PLATFORM"))
+        qputenv("GST_GL_PLATFORM", "egl");
 
     QGuiApplication app(argc, argv);
 

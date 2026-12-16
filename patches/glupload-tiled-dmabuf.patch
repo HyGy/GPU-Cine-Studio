@@ -1,0 +1,1152 @@
+diff --git a/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage.c b/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage.c
+index de71fa6..b37dd51 100644
+--- a/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage.c
++++ b/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage.c
+@@ -611,139 +611,188 @@ _drm_rgba_fourcc_from_format (GstVideoFormat format, int plane,
+       return DRM_FORMAT_RG1616;
+ 
+     case GST_VIDEO_FORMAT_Y410:
+       *out_format = GST_GL_RGB10_A2;
+       return rgb10a2_fourcc;
+ 
+     case GST_VIDEO_FORMAT_Y412_LE:
+       *out_format = GST_GL_RGBA16;
+       return DRM_FORMAT_ABGR16161616;
+ 
+     default:
+       GST_ERROR ("Unsupported format for DMABuf.");
+       return -1;
+   }
+ }
+ 
+ static gint
+ get_egl_stride (const GstVideoInfo * info, gint plane)
+ {
+   const GstVideoFormatInfo *finfo = info->finfo;
+   gint stride = info->stride[plane];
+ 
+   if (!GST_VIDEO_FORMAT_INFO_IS_TILED (finfo))
+     return stride;
+ 
+   return GST_VIDEO_TILE_X_TILES (stride) *
+       GST_VIDEO_FORMAT_INFO_TILE_STRIDE (finfo, plane);
+ }
+ 
+ /**
+  * gst_egl_image_from_dmabuf:
+  * @context: a #GstGLContext (must be an EGL context)
+  * @dmabuf: the DMA-Buf file descriptor
+  * @in_info: the #GstVideoInfo in @dmabuf
+  * @plane: the plane in @in_info to create and #GstEGLImage for
+  * @offset: the byte-offset in the data
+  *
+  * Creates an EGL image that imports the dmabuf FD. The dmabuf data
+  * is passed as RGBA data. Shaders later take this "RGBA" data and
+  * convert it from its true format (described by in_info) to actual
+  * RGBA output. For example, with I420, three EGL images are created,
+  * one for each @plane, each EGL image with a single-channel R format.
+  * With NV12, two EGL images are created, one with R format, one
+  * with RG format etc.
+  *
+  * Returns: (nullable): a #GstEGLImage wrapping @dmabuf or %NULL on failure
+  */
+ GstEGLImage *
+ gst_egl_image_from_dmabuf (GstGLContext * context,
+     gint dmabuf, const GstVideoInfo * in_info, gint plane, gsize offset)
++{
++  return gst_egl_image_from_dmabuf_with_modifier (context, dmabuf, in_info,
++      plane, offset, DRM_FORMAT_MOD_LINEAR);
++}
++
++/*
++ * Whether every plane of @fourcc:@modifier can be imported as a regular
++ * (not external-only) 2D texture of its own. Desktop GL can not sample the
++ * multi-planar image itself (it is external-only), but it can sample the
++ * planes, exactly as uploaded raw planes. Limited to the Intel tilings without
++ * compression: those have one memory plane per color plane.
++ */
++gboolean
++gst_egl_image_can_import_tiled_planes (GstGLContext * context, guint32 fourcc,
++    guint64 modifier)
++{
++  GstVideoFormat format;
++  GstGLFormat gl_format;
++  gint plane;
++
++  switch (modifier) {
++    case I915_FORMAT_MOD_X_TILED:
++    case I915_FORMAT_MOD_Y_TILED:
++    case I915_FORMAT_MOD_Yf_TILED:
++    case I915_FORMAT_MOD_4_TILED:
++      break;
++    default:
++      return FALSE;
++  }
++
++  format = gst_video_dma_drm_fourcc_to_format (fourcc);
++  if (format != GST_VIDEO_FORMAT_NV12 && format != GST_VIDEO_FORMAT_P010_10LE)
++    return FALSE;
++
++  for (plane = 0; plane < 2; plane++) {
++    if (!gst_gl_context_egl_format_supports_modifier (context,
++            _drm_rgba_fourcc_from_format (format, plane, &gl_format), modifier,
++            FALSE))
++      return FALSE;
++  }
++
++  return TRUE;
++}
++
++/* gst_egl_image_from_dmabuf() for a plane with the given layout modifier */
++GstEGLImage *
++gst_egl_image_from_dmabuf_with_modifier (GstGLContext * context,
++    gint dmabuf, const GstVideoInfo * in_info, gint plane, gsize offset,
++    guint64 modifier)
+ {
+   gint comp[GST_VIDEO_MAX_COMPONENTS];
+   GstGLFormat format = 0;
+   guintptr attribs[17];
+   EGLImageKHR img;
+   gint atti = 0;
+   gint fourcc;
+   gint i;
+   gboolean with_modifiers;
+ 
+   gst_video_format_info_component (in_info->finfo, plane, comp);
+   fourcc = _drm_rgba_fourcc_from_format (GST_VIDEO_INFO_FORMAT (in_info), plane,
+       &format);
+   GST_DEBUG ("fourcc %.4s (%d) plane %d (%dx%d)",
+       (char *) &fourcc, fourcc, plane,
+       GST_VIDEO_INFO_COMP_WIDTH (in_info, comp[0]),
+       GST_VIDEO_INFO_COMP_HEIGHT (in_info, comp[0]));
+ 
+   with_modifiers = gst_gl_context_check_feature (context,
+       "EGL_EXT_image_dma_buf_import_modifiers");
+ 
+   attribs[atti++] = EGL_WIDTH;
+   attribs[atti++] = GST_VIDEO_INFO_COMP_WIDTH (in_info, comp[0]);
+   attribs[atti++] = EGL_HEIGHT;
+   attribs[atti++] = GST_VIDEO_INFO_COMP_HEIGHT (in_info, comp[0]);
+   attribs[atti++] = EGL_LINUX_DRM_FOURCC_EXT;
+   attribs[atti++] = fourcc;
+   attribs[atti++] = EGL_DMA_BUF_PLANE0_FD_EXT;
+   attribs[atti++] = dmabuf;
+   attribs[atti++] = EGL_DMA_BUF_PLANE0_OFFSET_EXT;
+   attribs[atti++] = offset;
+   attribs[atti++] = EGL_DMA_BUF_PLANE0_PITCH_EXT;
+   attribs[atti++] = get_egl_stride (in_info, plane);
+ 
+   if (with_modifiers) {
+     attribs[atti++] = EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT;
+-    attribs[atti++] = DRM_FORMAT_MOD_LINEAR & 0xffffffff;
++    attribs[atti++] = modifier & 0xffffffff;
+     attribs[atti++] = EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT;
+-    attribs[atti++] = (DRM_FORMAT_MOD_LINEAR >> 32) & 0xffffffff;
++    attribs[atti++] = (modifier >> 32) & 0xffffffff;
+   }
+ 
+   attribs[atti] = EGL_NONE;
+   g_assert (atti <= G_N_ELEMENTS (attribs) - 1);
+ 
+   for (i = 0; i < atti; i++)
+     GST_LOG ("attr %i: %" G_GINTPTR_FORMAT, i, attribs[i]);
+ 
+   img = _gst_egl_image_create (context, EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+   if (!img) {
+     GST_WARNING ("eglCreateImage failed: %s",
+         gst_egl_get_error_string (eglGetError ()));
+     return NULL;
+   }
+ 
+   return gst_egl_image_new_wrapped (context, img, format, NULL,
+       (GstEGLImageDestroyNotify) _destroy_egl_image);
+ }
+ 
+ /**
+  * gst_egl_image_check_dmabuf_direct:
+  * @context: a #GstGLContext (must be an EGL context)
+  * @in_info: a #GstVideoInfo
+  * @target: a #GstGLTextureTarget
+  *
+  * Checks whether the video format specified by the given #GstVideoInfo is a
+  * supported texture format for the given @target.
+  *
+  * Returns: %TRUE if the format is supported.
+  */
+ gboolean
+ gst_egl_image_check_dmabuf_direct (GstGLContext * context,
+     const GstVideoInfo * in_info, GstGLTextureTarget target)
+ {
+   GstVideoInfoDmaDrm in_info_dma;
+ 
+   if (!gst_video_info_dma_drm_from_video_info (&in_info_dma, in_info,
+           DRM_FORMAT_MOD_LINEAR))
+     return FALSE;
+ 
+   return gst_egl_image_check_dmabuf_direct_with_dma_drm (context, &in_info_dma,
+       target);
+ }
+ 
+ /**
+  * gst_egl_image_check_dmabuf_direct_with_dma_drm:
+  * @context: a #GstGLContext (must be an EGL context)
+  * @in_info_dma: a #GstVideoInfoDmaDrm
+  * @target: a #GstGLTextureTarget
+  *
+diff --git a/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage_private.h b/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage_private.h
+index 9872d3b..dbf9422 100644
+--- a/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage_private.h
++++ b/subprojects/gst-plugins-base/gst-libs/gst/gl/egl/gsteglimage_private.h
+@@ -1,42 +1,53 @@
+ /*
+  * GStreamer
+  * Copyright (C) 2020 Igalia S.L.
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+  * License as published by the Free Software Foundation; either
+  * version 2 of the License, or (at your option) any later version.
+  *
+  * This library is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * Library General Public License for more details.
+  *
+  * You should have received a copy of the GNU Library General Public
+  * License along with this library; if not, write to the
+  * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+  * Boston, MA 02110-1301, USA.
+  */
+ 
+ #ifndef _GST_EGL_IMAGE_PRIVATE_H_
+ #define _GST_EGL_IMAGE_PRIVATE_H_
+ 
+ #include <gst/gl/gstgl_fwd.h>
+ #include <gst/gl/gstglformat.h>
+ 
+ G_BEGIN_DECLS
+ 
+ G_GNUC_INTERNAL
+ gboolean                gst_egl_image_check_dmabuf_direct       (GstGLContext * context,
+                                                                  const GstVideoInfo * in_info,
+                                                                  GstGLTextureTarget target);
+ 
+ G_GNUC_INTERNAL
+ gboolean                gst_egl_image_check_dmabuf_direct_with_dma_drm
+                                                                 (GstGLContext * context,
+                                                                  const GstVideoInfoDmaDrm * in_info_dma,
+                                                                  GstGLTextureTarget target);
+ 
++#if GST_GL_HAVE_DMABUF
++G_GNUC_INTERNAL
++gboolean gst_egl_image_can_import_tiled_planes (GstGLContext * context,
++    guint32 fourcc, guint64 modifier);
++
++G_GNUC_INTERNAL
++GstEGLImage * gst_egl_image_from_dmabuf_with_modifier (GstGLContext * context,
++    gint dmabuf, const GstVideoInfo * in_info, gint plane, gsize offset,
++    guint64 modifier);
++#endif
++
+ G_END_DECLS
+ 
+ #endif /* _GST_EGL_IMAGE_PRIVATE_H_ */
+diff --git a/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglupload.c b/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglupload.c
+index 8388fb5..4b226a5 100644
+--- a/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglupload.c
++++ b/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglupload.c
+@@ -1451,147 +1451,150 @@ _dma_buf_upload_transform_caps_common (GstCaps * caps,
+   }
+ 
+   gst_caps_unref (caps_to_transform);
+ 
+   if (gst_caps_is_empty (tmp_caps)) {
+     gst_caps_unref (tmp_caps);
+     return NULL;
+   }
+ 
+ passthrough:
+   /* Change the feature name. */
+   passthrough = gst_caps_features_new_static_str
+       (GST_CAPS_FEATURE_META_GST_VIDEO_OVERLAY_COMPOSITION, NULL);
+   ret_caps = _set_caps_features_with_passthrough (tmp_caps,
+       to_feature, passthrough);
+ 
+   gst_caps_features_free (passthrough);
+   gst_caps_unref (tmp_caps);
+ 
+   return ret_caps;
+ }
+ 
+ static GstCaps *
+ _dma_buf_upload_transform_caps (gpointer impl, GstGLContext * context,
+     GstPadDirection direction, GstCaps * caps)
+ {
+   struct DmabufUpload *dmabuf = impl;
+   GstCaps *ret, *tmp;
+ 
+   if (context) {
+     const GstGLFuncs *gl = context->gl_vtable;
+ 
+     if (!gl->EGLImageTargetTexture2D)
+       return NULL;
+ 
+     /* Don't propose DMABuf caps feature unless it can be supported */
+     if (gst_gl_context_get_gl_platform (context) != GST_GL_PLATFORM_EGL)
+       return NULL;
+ 
+     if (!gst_gl_context_check_feature (context, "EGL_KHR_image_base"))
+       return NULL;
+ 
+     if (!gst_gl_context_egl_supports_modifier (context))
+       return NULL;
+   }
+ 
+   g_assert (dmabuf->target == GST_GL_TEXTURE_TARGET_2D);
+ 
+   if (direction == GST_PAD_SINK) {
+     GstGLDrmFormatFlags flags =
+-        GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL | GST_GL_DRM_FORMAT_LINEAR_ONLY;
++        GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL | GST_GL_DRM_FORMAT_LINEAR_ONLY |
++        GST_GL_DRM_FORMAT_INCLUDE_TILED_PLANES;
+ 
+     ret = _dma_buf_upload_transform_caps_common (caps, context, direction,
+         flags, 1 << dmabuf->target, GST_CAPS_FEATURE_MEMORY_DMABUF,
+         GST_CAPS_FEATURE_MEMORY_GL_MEMORY);
+     tmp = _dma_buf_upload_transform_caps_common (caps, context, direction,
+         flags, 1 << dmabuf->target, GST_CAPS_FEATURE_MEMORY_SYSTEM_MEMORY,
+         GST_CAPS_FEATURE_MEMORY_GL_MEMORY);
+     if (!ret) {
+       ret = tmp;
+       tmp = NULL;
+     }
+     if (tmp)
+       ret = gst_caps_merge (ret, tmp);
+ 
+     /* In case we don't have a context yet, we may endup linking gainst a narrow
+      * caps filter with dmabuf feature, make sure we allow linking, as this
+      * format may be supported as GLMemory with RGBA format (direct dmabuf
+      * uploads).
+      */
+     if (!ret && !context) {
+       ret = gst_caps_new_static_str_simple ("video/x-raw",
+           "format", G_TYPE_STRING, "RGBA", NULL);
+       gst_caps_set_features_simple (ret,
+           gst_caps_features_new_single_static_str
+           (GST_CAPS_FEATURE_MEMORY_GL_MEMORY));
+     }
+ 
+     if (!ret) {
+       GST_DEBUG_OBJECT (dmabuf->upload,
+           "direction %s, fails to transformed DMA caps %" GST_PTR_FORMAT,
+           "sink", caps);
+       return NULL;
+     }
+ 
+     tmp = _caps_intersect_texture_target (ret, 1 << GST_GL_TEXTURE_TARGET_2D);
+     gst_caps_unref (ret);
+     ret = tmp;
+   } else {
+     gint i, n;
+ 
+     ret = _dma_buf_upload_transform_caps_common (caps, context, direction,
+-        GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL | GST_GL_DRM_FORMAT_LINEAR_ONLY,
++        GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL | GST_GL_DRM_FORMAT_LINEAR_ONLY |
++        GST_GL_DRM_FORMAT_INCLUDE_TILED_PLANES,
+         1 << dmabuf->target, GST_CAPS_FEATURE_MEMORY_GL_MEMORY,
+         GST_CAPS_FEATURE_MEMORY_DMABUF);
+     tmp = _dma_buf_upload_transform_caps_common (caps, context, direction,
+-        GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL | GST_GL_DRM_FORMAT_LINEAR_ONLY,
++        GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL | GST_GL_DRM_FORMAT_LINEAR_ONLY |
++        GST_GL_DRM_FORMAT_INCLUDE_TILED_PLANES,
+         1 << dmabuf->target, GST_CAPS_FEATURE_MEMORY_GL_MEMORY,
+         GST_CAPS_FEATURE_MEMORY_SYSTEM_MEMORY);
+     if (!ret) {
+       ret = tmp;
+       tmp = NULL;
+     }
+     if (tmp)
+       ret = gst_caps_merge (ret, tmp);
+ 
+     if (!ret) {
+       GST_DEBUG_OBJECT (dmabuf->upload,
+           "direction %s, fails to transformed DMA caps %" GST_PTR_FORMAT,
+           "src", caps);
+       return NULL;
+     }
+ 
+     n = gst_caps_get_size (ret);
+     for (i = 0; i < n; i++) {
+       GstStructure *s = gst_caps_get_structure (ret, i);
+ 
+       gst_structure_remove_fields (s, "texture-target", NULL);
+     }
+   }
+ 
+   GST_DEBUG_OBJECT (dmabuf->upload, "direction %s, \n\ttransformed %"
+       GST_PTR_FORMAT "\n\tinto %" GST_PTR_FORMAT,
+       direction == GST_PAD_SRC ? "src" : "sink", caps, ret);
+ 
+   return ret;
+ }
+ 
+ static gboolean
+ _dma_buf_upload_accept (gpointer impl, GstBuffer * buffer, GstCaps * in_caps,
+     GstCaps * out_caps)
+ {
+   struct DmabufUpload *dmabuf = impl;
+   GstVideoInfoDmaDrm *in_info_drm = &dmabuf->upload->priv->in_info_drm;
+   GstVideoInfo *in_info = &in_info_drm->vinfo;
+   GstVideoInfo *out_info = &dmabuf->out_info;
+   guint n_planes;
+   GstVideoMeta *meta;
+   guint n_mem;
+   GstMemory *mems[GST_VIDEO_MAX_PLANES];
+   GstMemory *previous_mem = NULL;
+   GstEGLImageCacheEntry *cache_entry = NULL;
+   gsize offset[GST_VIDEO_MAX_PLANES];
+   gint fd[GST_VIDEO_MAX_PLANES];
+   guint i;
+ 
+   n_mem = gst_buffer_n_memory (buffer);
+@@ -1605,103 +1608,117 @@ _dma_buf_upload_accept (gpointer impl, GstBuffer * buffer, GstCaps * in_caps,
+       GST_GL_PLATFORM_EGL)
+     return FALSE;
+ 
+   if (!gst_gl_context_check_feature (dmabuf->upload->context,
+           "EGL_KHR_image_base")) {
+     GST_DEBUG_OBJECT (dmabuf->upload, "no EGL_KHR_image_base extension");
+     return FALSE;
+   }
+ 
+   GstStructure *s = gst_caps_get_structure (out_caps, 0);
+   const gchar *target_str = gst_structure_get_string (s, "texture-target");
+   if (dmabuf->target != gst_gl_texture_target_from_string (target_str)) {
+     GST_DEBUG_OBJECT (dmabuf->upload, "cannot produce texture-target %s",
+         target_str);
+     return FALSE;
+   }
+ 
+   if (!gst_gl_context_egl_supports_modifier (dmabuf->upload->context)) {
+     GST_DEBUG_OBJECT (dmabuf->upload, "no modifier support");
+     return FALSE;
+   }
+ 
+   if (dmabuf->target == GST_GL_TEXTURE_TARGET_EXTERNAL_OES &&
+       !gst_gl_context_check_feature (dmabuf->upload->context,
+           "GL_OES_EGL_image_external")) {
+     GST_DEBUG_OBJECT (dmabuf->upload, "no GL_OES_EGL_image_external extension");
+     return FALSE;
+   }
+ 
+   if (!gst_caps_features_contains (gst_caps_get_features (in_caps, 0),
+           GST_CAPS_FEATURE_MEMORY_SYSTEM_MEMORY) &&
+       !gst_caps_features_contains (gst_caps_get_features (in_caps, 0),
+           GST_CAPS_FEATURE_MEMORY_DMABUF)) {
+     GST_DEBUG_OBJECT (dmabuf->upload,
+         "Not a DMABuf or SystemMemory caps %" GST_PTR_FORMAT, in_caps);
+     return FALSE;
+   }
+ 
+   if (dmabuf->direct && !gst_egl_image_check_dmabuf_direct_with_dma_drm
+       (dmabuf->upload->context, in_info_drm, dmabuf->target)) {
+     GST_DEBUG_OBJECT (dmabuf->upload,
+         "Direct mode does not support %" GST_FOURCC_FORMAT ":0x%016"
+         G_GINT64_MODIFIER "x with target: %s",
+         GST_FOURCC_ARGS (in_info_drm->drm_fourcc), in_info_drm->drm_modifier,
+         gst_gl_texture_target_to_string (dmabuf->target));
+     return FALSE;
+   }
+ 
+   if (!dmabuf->direct && in_info_drm->drm_modifier != DRM_FORMAT_MOD_LINEAR
+       && in_info_drm->drm_modifier != DRM_FORMAT_MOD_INVALID) {
+-    GST_DEBUG_OBJECT (dmabuf->upload,
+-        "Indirect uploads are only support for linear formats.");
+-    return FALSE;
++    GstVideoInfo planar_info;
++
++    if (!gst_egl_image_can_import_tiled_planes (dmabuf->upload->context,
++            in_info_drm->drm_fourcc, in_info_drm->drm_modifier)) {
++      GST_DEBUG_OBJECT (dmabuf->upload, "Indirect uploads are only supported "
++          "for linear formats and importable tiled planes.");
++      return FALSE;
++    }
++
++    /* Each plane is imported on its own, so describe the planes from here on
++     * (the caps only say DMA_DRM). The real strides and offsets only come with
++     * the video meta. */
++    if (!meta || !gst_video_info_dma_drm_to_video_info (in_info_drm,
++            &planar_info) || meta->n_planes !=
++        GST_VIDEO_INFO_N_PLANES (&planar_info))
++      return FALSE;
++    *in_info = planar_info;
+   }
+ 
+   /* This will eliminate most non-dmabuf out there */
+   if (!gst_is_dmabuf_memory (gst_buffer_peek_memory (buffer, 0))) {
+     GST_DEBUG_OBJECT (dmabuf->upload, "input not dmabuf");
+     return FALSE;
+   }
+ 
+   n_planes = GST_VIDEO_INFO_N_PLANES (in_info);
+ 
+   /* Update video info based on video meta */
+   if (meta) {
+     in_info->width = meta->width;
+     in_info->height = meta->height;
+     n_planes = meta->n_planes;
+ 
+     for (i = 0; i < meta->n_planes; i++) {
+       in_info->offset[i] = meta->offset[i];
+       in_info->stride[i] = meta->stride[i];
+     }
+   }
+ 
+   /* We cannot have multiple dmabuf per plane */
+   if (n_mem > n_planes) {
+     GST_DEBUG_OBJECT (dmabuf->upload,
+         "number of memory (%u) != number of planes (%u)", n_mem, n_planes);
+     return FALSE;
+   }
+ 
+   if (out_caps != dmabuf->out_caps) {
+     dmabuf->out_caps = out_caps;
+     if (!gst_video_info_from_caps (out_info, out_caps))
+       return FALSE;
+ 
+     /*
+      * The display path needs to know the size of the texture to clip it, so we
+      * don't display padding data often seen at the bottom of videos. This size
+      * matches the size we use to import the dmabuf. @outcaps will remains
+      * display resolution as expected.
+      */
+     out_info->width = meta->width;
+     out_info->height = meta->height;
+ 
+     /*
+      * When we zero-copy tiles, we need to propagate the strides, which contains
+      * the tile dimension. This is because the shader needs to know the padded
+      * size in order to correctly sample into these special buffer.
+      */
+     if (!dmabuf->direct && meta &&
+         GST_VIDEO_FORMAT_INFO_IS_TILED (out_info->finfo)) {
+@@ -1735,163 +1752,215 @@ _dma_buf_upload_accept (gpointer impl, GstBuffer * buffer, GstCaps * in_caps,
+     if (!gst_buffer_find_memory (buffer, in_info->offset[i], plane_size,
+             &mem_idx, &length, &mem_skip)) {
+       GST_DEBUG_OBJECT (dmabuf->upload, "could not find memory %u", i);
+       return FALSE;
+     }
+ 
+     /* We can't have more than one dmabuf per plane */
+     if (length != 1) {
+       GST_DEBUG_OBJECT (dmabuf->upload, "data for plane %u spans %u memories",
+           i, length);
+       return FALSE;
+     }
+ 
+     mems[i] = gst_buffer_peek_memory (buffer, mem_idx);
+ 
+     /* And all memory found must be dmabuf */
+     if (!gst_is_dmabuf_memory (mems[i])) {
+       GST_DEBUG_OBJECT (dmabuf->upload, "memory %u is not dmabuf", i);
+       return FALSE;
+     }
+ 
+     offset[i] = mems[i]->offset + mem_skip;
+     fd[i] = gst_dmabuf_memory_get_fd (mems[i]);
+   }
+ 
+   if (dmabuf->direct) {
+     dmabuf->n_mem = 1;
+   } else {
+     dmabuf->n_mem = n_planes;
+   }
+ 
+   /* Now create an EGLImage for each dmabuf */
+   for (i = 0; i < dmabuf->n_mem; i++) {
+     /*
+      * Check if an EGLImage is cached. Remember the previous memory and cache
+      * entry to avoid repeated lookups if all mems[i] point to the same memory.
+      */
+     dmabuf->eglimage[i] = gst_egl_image_cache_lookup (dmabuf->eglimage_cache,
+         mems[i], i, &previous_mem, &cache_entry);
+     if (dmabuf->eglimage[i]) {
+       dmabuf->formats[i] = dmabuf->eglimage[i]->format;
+       continue;
+     }
+ 
+     /* otherwise create one and cache it */
+     if (dmabuf->direct) {
+       dmabuf->eglimage[i] = gst_egl_image_from_dmabuf_direct_target_with_dma_drm
+           (dmabuf->upload->context, n_planes, fd, offset, in_info_drm,
+           dmabuf->target);
+     } else {
+-      dmabuf->eglimage[i] = gst_egl_image_from_dmabuf
+-          (dmabuf->upload->context, fd[i], in_info, i, offset[i]);
++      guint64 modifier = in_info_drm->drm_modifier;
++
++      if (modifier == DRM_FORMAT_MOD_INVALID)
++        modifier = DRM_FORMAT_MOD_LINEAR;
++      dmabuf->eglimage[i] = gst_egl_image_from_dmabuf_with_modifier
++          (dmabuf->upload->context, fd[i], in_info, i, offset[i], modifier);
+     }
+ 
+     if (!dmabuf->eglimage[i]) {
+       GST_DEBUG_OBJECT (dmabuf->upload, "could not create eglimage");
+       return FALSE;
+     }
+ 
+     gst_egl_image_cache_store (dmabuf->eglimage_cache, mems[i], i,
+         dmabuf->eglimage[i], &cache_entry);
+     dmabuf->formats[i] = dmabuf->eglimage[i]->format;
+   }
+ 
+   return TRUE;
+ }
+ 
+ static void
+ _dma_buf_upload_propose_allocation (gpointer impl, GstQuery * decide_query,
+     GstQuery * query)
+ {
+   /* The raw method always adds the GST_VIDEO_META_API_TYPE
+      and so nothing to do here. */
+ }
+ 
+ static void
+ _dma_buf_upload_perform_gl_thread (GstGLContext * context,
+     struct DmabufUpload *dmabuf)
+ {
+   GstGLMemoryAllocator *allocator;
+ 
+   allocator =
+       GST_GL_MEMORY_ALLOCATOR (gst_allocator_find
+       (GST_GL_MEMORY_EGL_ALLOCATOR_NAME));
+ 
+   /* FIXME: buffer pool */
+   dmabuf->outbuf = gst_buffer_new ();
+   gst_gl_memory_setup_buffer (allocator, dmabuf->outbuf, dmabuf->params,
+       dmabuf->formats, (gpointer *) dmabuf->eglimage, dmabuf->n_mem);
+   gst_object_unref (allocator);
+ }
+ 
++typedef struct
++{
++  GstGLContext *context;
++  GstBuffer *buffer;
++} DmabufSource;
++
++static void
++_dma_buf_source_flush (GstGLContext * context, gpointer unused)
++{
++  if (gst_gl_context_get_current () == context)
++    context->gl_vtable->Flush ();
++}
++
++static void
++_dma_buf_source_release (DmabufSource * source)
++{
++  gst_gl_context_thread_add (source->context, _dma_buf_source_flush, NULL);
++  gst_buffer_unref (source->buffer);
++  gst_object_unref (source->context);
++  g_free (source);
++}
++
++/* The textures alias @buffer's memory. Everybody being done with the output
++ * buffer only means that the GL commands sampling it were issued, they may
++ * still sit unsubmitted in the GL context. Returning @buffer to the decoder's
++ * pool at that point lets the decoder overwrite it before it is read (a later
++ * picture shows up). So flush first: from then on the kernel's implicit
++ * synchronisation orders the decoder's write after our reads.
++ * The extra buffer in between is there because GstParentBufferMeta, unlike
++ * qdata, survives gst_buffer_make_writable(). */
++static GstBuffer *
++_dma_buf_source_new (GstGLContext * context, GstBuffer * buffer)
++{
++  DmabufSource *source = g_new0 (DmabufSource, 1);
++  GstBuffer *holder = gst_buffer_new ();
++
++  source->context = gst_object_ref (context);
++  source->buffer = gst_buffer_ref (buffer);
++  gst_mini_object_set_qdata (GST_MINI_OBJECT (holder),
++      g_quark_from_static_string ("gst-gl-upload-dmabuf-source"), source,
++      (GDestroyNotify) _dma_buf_source_release);
++
++  return holder;
++}
++
+ static GstGLUploadReturn
+ _dma_buf_upload_perform (gpointer impl, GstBuffer * buffer, GstBuffer ** outbuf)
+ {
+   struct DmabufUpload *dmabuf = impl;
++  GstBuffer *holder;
+ 
+   /* The direct path sets sinkpad caps to RGBA but this may be incorrect for
+    * the non-direct path, if that path fails to accept. In that case, we need
+    * to reconfigure.
+    */
+   if (!dmabuf->direct &&
+       GST_VIDEO_INFO_FORMAT (&dmabuf->upload->priv->in_info) !=
+       GST_VIDEO_INFO_FORMAT (&dmabuf->out_info))
+     return GST_GL_UPLOAD_RECONFIGURE;
+ 
+   gst_gl_context_thread_add (dmabuf->upload->context,
+       (GstGLContextThreadFunc) _dma_buf_upload_perform_gl_thread, dmabuf);
+ 
+   if (!dmabuf->outbuf)
+     return GST_GL_UPLOAD_ERROR;
+ 
+-  gst_buffer_add_parent_buffer_meta (dmabuf->outbuf, buffer);
++  holder = _dma_buf_source_new (dmabuf->upload->context, buffer);
++  gst_buffer_add_parent_buffer_meta (dmabuf->outbuf, holder);
++  gst_buffer_unref (holder);
+ 
+   *outbuf = dmabuf->outbuf;
+   dmabuf->outbuf = NULL;
+ 
+   return GST_GL_UPLOAD_DONE;
+ }
+ 
+ static void
+ _dma_buf_upload_free (gpointer impl)
+ {
+   struct DmabufUpload *dmabuf = impl;
+ 
+   if (dmabuf->params)
+     gst_gl_allocation_params_free ((GstGLAllocationParams *) dmabuf->params);
+   gst_egl_image_cache_unref (dmabuf->eglimage_cache);
+ 
+   g_free (impl);
+ }
+ 
+ static const UploadMethod _dma_buf_upload = {
+   "Dmabuf",
+   0,
+   &_dma_buf_upload_caps,
+   &_dma_buf_upload_new,
+   &_dma_buf_upload_transform_caps,
+   &_dma_buf_upload_accept,
+   &_dma_buf_upload_propose_allocation,
+   &_dma_buf_upload_perform,
+   &_dma_buf_upload_free
+ };
+ 
+ /* a variant of the DMABuf uploader that relies on HW color conversion instead
+  * of shaders */
+ 
+ static gpointer
+ _direct_dma_buf_upload_new (GstGLUpload * upload)
+ {
+   struct DmabufUpload *dmabuf = _dma_buf_upload_new (upload);
+   dmabuf->direct = TRUE;
+   gst_video_info_init (&dmabuf->out_info);
+   return dmabuf;
+ }
+ 
+ static GstCaps *
+ _direct_dma_buf_upload_transform_caps (gpointer impl, GstGLContext * context,
+     GstPadDirection direction, GstCaps * caps)
+ {
+   struct DmabufUpload *dmabuf = impl;
+   GstCaps *ret, *tmp;
+   GstGLDrmFormatFlags flags = GST_GL_DRM_FORMAT_DIRECT_IMPORT;
+diff --git a/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.c b/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.c
+index 92682c9..1f5381f 100644
+--- a/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.c
++++ b/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.c
+@@ -1,100 +1,101 @@
+ /*
+  * GStreamer
+  * Copyright (C) 2013 Matthew Waters <ystreet00@gmail.com>
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+  * License as published by the Free Software Foundation; either
+  * version 2 of the License, or (at your option) any later version.
+  *
+  * This library is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * Library General Public License for more details.
+  *
+  * You should have received a copy of the GNU Library General Public
+  * License along with this library; if not, write to the
+  * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+  * Boston, MA 02110-1301, USA.
+  */
+ 
+ /**
+  * SECTION:gstglutils
+  * @title: GstGLUtils
+  * @short_description: some miscellaneous utilities for OpenGL
+  * @see_also: #GstGLContext
+  */
+ 
+ #ifdef HAVE_CONFIG_H
+ #include "config.h"
+ #endif
+ 
+ #include <stdio.h>
+ 
+ #include <gst/gst.h>
+ #include <glib/gprintf.h>
+ 
+ #include "gl.h"
+ #include "gstglutils.h"
+ #include "gstglutils_private.h"
+ 
+ #if GST_GL_HAVE_WINDOW_X11
+ #include <gst/gl/x11/gstgldisplay_x11.h>
+ #endif
+ #if GST_GL_HAVE_WINDOW_WAYLAND
+ #include <gst/gl/wayland/gstgldisplay_wayland.h>
+ #endif
+ 
+ #if GST_GL_HAVE_PLATFORM_EGL
+ #include "egl/gstglcontext_egl_private.h"
+ #include "egl/gsteglimage.h"
++#include "egl/gsteglimage_private.h"
+ #if GST_GL_HAVE_DMABUF
+ #ifdef HAVE_LIBDRM
+ #include <drm_fourcc.h>
+ #endif
+ #endif
+ #endif
+ 
+ #define USING_OPENGL(context) (gst_gl_context_check_gl_version (context, GST_GL_API_OPENGL, 1, 0))
+ #define USING_OPENGL3(context) (gst_gl_context_check_gl_version (context, GST_GL_API_OPENGL3, 3, 1))
+ #define USING_GLES(context) (gst_gl_context_check_gl_version (context, GST_GL_API_GLES, 1, 0))
+ #define USING_GLES2(context) (gst_gl_context_check_gl_version (context, GST_GL_API_GLES2, 2, 0))
+ #define USING_GLES3(context) (gst_gl_context_check_gl_version (context, GST_GL_API_GLES2, 3, 0))
+ 
+ #ifndef GST_DISABLE_GST_DEBUG
+ GST_DEBUG_CATEGORY_STATIC (gst_gl_utils_debug);
+ static GstDebugCategory *
+ _init_gl_utils_debug_category (void)
+ {
+   static gsize _init = 0;
+ 
+   if (g_once_init_enter (&_init)) {
+     GST_DEBUG_CATEGORY_INIT (gst_gl_utils_debug, "glutils", 0,
+         "OpenGL Utilities");
+     g_once_init_leave (&_init, 1);
+   }
+ 
+   return gst_gl_utils_debug;
+ }
+ 
+ #define GST_CAT_DEFAULT _init_gl_utils_debug_category()
+ #endif
+ 
+ static gboolean
+ gst_gl_display_found (GstElement * element, GstGLDisplay * display)
+ {
+   if (display) {
+     GST_LOG_OBJECT (element, "already have a display (%p)", display);
+     return TRUE;
+   }
+ 
+   return FALSE;
+ }
+ 
+ GST_DEBUG_CATEGORY_STATIC (GST_CAT_CONTEXT);
+ 
+ static void
+ _init_context_debug (void)
+ {
+ #ifndef GST_DISABLE_GST_DEBUG
+   static gsize _init = 0;
+@@ -905,100 +906,118 @@ gst_gl_get_affine_transformation_meta_as_ndc (GstVideoAffineTransformationMeta *
+ }
+ 
+ /**
+  * gst_gl_set_affine_transformation_meta_from_ndc:
+  * @meta: a #GstVideoAffineTransformationMeta
+  * @matrix: (array fixed-size=16): a 4x4 matrix
+  *
+  * Set the 4x4 affine transformation matrix stored in @meta from the
+  * NDC coordinates in @matrix.
+  *
+  * Since: 1.20
+  */
+ void gst_gl_set_affine_transformation_meta_from_ndc
+     (GstVideoAffineTransformationMeta * meta, const gfloat * matrix)
+ {
+   float tmp[16];
+ 
+   g_return_if_fail (meta != NULL);
+   g_return_if_fail (matrix != NULL);
+ 
+   /* change of basis multiplications */
+   gst_gl_multiply_matrix4 (to_ndc_matrix, matrix, tmp);
+   gst_gl_multiply_matrix4 (tmp, from_ndc_matrix, meta->matrix);
+ }
+ 
+ #ifdef HAVE_LIBDRM
+ /* Append all drm format strings to drm_formats array. */
+ static void
+ _append_drm_formats_from_video_format (GstGLContext * context,
+     GstVideoFormat format, GstGLDrmFormatFlags flags, GPtrArray * drm_formats)
+ {
+   const gboolean include_external =
+       !!(flags & GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL);
+   const gboolean direct_import = !!(flags & GST_GL_DRM_FORMAT_DIRECT_IMPORT);
+   guint32 fourcc;
+   guint64 modifier;
+   char *drm_format;
+ 
+   if (direct_import) {
+     if (format != GST_VIDEO_FORMAT_RGBA)
+       return;
+     gst_gl_context_egl_append_all_drm_formats (context, drm_formats,
+         include_external);
+     return;
+   }
+ 
+   fourcc = gst_video_dma_drm_format_from_gst_format (format, &modifier);
+   if (fourcc == DRM_FORMAT_INVALID)
+     return;
+ 
++  if ((flags & GST_GL_DRM_FORMAT_INCLUDE_TILED_PLANES) &&
++      modifier == DRM_FORMAT_MOD_LINEAR) {
++    const GArray *modifiers = NULL;
++    guint i;
++
++    if (gst_gl_context_egl_get_format_modifiers (context, fourcc, &modifiers)
++        && modifiers) {
++      for (i = 0; i < modifiers->len; i++) {
++        guint64 tiled =
++            g_array_index (modifiers, GstGLDmaModifier, i).modifier;
++
++        if (gst_egl_image_can_import_tiled_planes (context, fourcc, tiled))
++          g_ptr_array_add (drm_formats,
++              gst_video_dma_drm_fourcc_to_string (fourcc, tiled));
++      }
++    }
++  }
++
+   if ((flags & GST_GL_DRM_FORMAT_LINEAR_ONLY) &&
+       modifier != DRM_FORMAT_MOD_LINEAR)
+     return;
+ 
+   if (gst_gl_context_egl_format_supports_modifier (context, fourcc, modifier,
+           include_external)) {
+     drm_format = gst_video_dma_drm_fourcc_to_string (fourcc, modifier);
+     g_ptr_array_add (drm_formats, drm_format);
+   } else if ((flags & GST_GL_DRM_FORMAT_INCLUDE_EMULATED) &&
+       gst_egl_image_can_emulate (context, format)) {
+     drm_format = gst_video_dma_drm_fourcc_to_string (fourcc, modifier);
+     g_ptr_array_add (drm_formats, drm_format);
+   }
+ }
+ #endif
+ 
+ /**
+  * gst_gl_dma_buf_transform_gst_formats_to_drm_formats:
+  * @context: (transfer none): a #GstContext
+  * @src: value of "format" field in #GstCaps as #GValue
+  * @flags: transformation flags
+  * @dst: (inout): empty destination #GValue
+  *
+  * Given the video formats in @src #GValue, collect corresponding drm formats
+  * supported by @context into @dst #GValue. This function returns %FALSE if
+  * the context is not an EGL context.
+  *
+  * Returns: whether any valid drm formats were found and stored in @dst
+  *
+  * Since: 1.26
+  */
+ gboolean
+ gst_gl_dma_buf_transform_gst_formats_to_drm_formats (GstGLContext * context,
+     const GValue * src, GstGLDrmFormatFlags flags, GValue * dst)
+ {
+ #ifdef HAVE_LIBDRM
+   GstVideoFormat gst_format;
+   GPtrArray *all_drm_formats = NULL;
+   guint i;
+ 
+   /* This is only supported with EGL */
+   if (!GST_IS_GL_CONTEXT_EGL (context))
+     return FALSE;
+ 
+   all_drm_formats = g_ptr_array_new ();
+ 
+   if (G_VALUE_HOLDS_STRING (src)) {
+     gst_format = gst_video_format_from_string (g_value_get_string (src));
+     if (gst_format != GST_VIDEO_FORMAT_UNKNOWN) {
+       _append_drm_formats_from_video_format (context, gst_format,
+@@ -1015,100 +1034,104 @@ gst_gl_dma_buf_transform_gst_formats_to_drm_formats (GstGLContext * context,
+         continue;
+ 
+       _append_drm_formats_from_video_format (context, gst_format,
+           flags, all_drm_formats);
+     }
+   }
+ 
+   if (all_drm_formats->len == 0) {
+     g_ptr_array_unref (all_drm_formats);
+     return FALSE;
+   }
+ 
+   if (all_drm_formats->len == 1) {
+     g_value_init (dst, G_TYPE_STRING);
+     g_value_take_string (dst, g_ptr_array_index (all_drm_formats, 0));
+   } else {
+     GValue item = G_VALUE_INIT;
+ 
+     gst_value_list_init (dst, all_drm_formats->len);
+ 
+     for (i = 0; i < all_drm_formats->len; i++) {
+       g_value_init (&item, G_TYPE_STRING);
+       g_value_take_string (&item, g_ptr_array_index (all_drm_formats, i));
+       gst_value_list_append_value (dst, &item);
+       g_value_unset (&item);
+     }
+   }
+ 
+   /* The strings are already taken by the GValue, no need to free. */
+   g_ptr_array_unref (all_drm_formats);
+ 
+   return TRUE;
+ #else
+   return FALSE;
+ #endif
+ }
+ 
+ #ifdef HAVE_LIBDRM
+ static GstVideoFormat
+ _get_video_format_from_drm_format (GstGLContext * context,
+     const gchar * drm_format, GstGLDrmFormatFlags flags)
+ {
+   GstVideoFormat gst_format;
+   guint32 fourcc;
+   guint64 modifier;
+ 
+   fourcc = gst_video_dma_drm_fourcc_from_string (drm_format, &modifier);
+   if (fourcc == DRM_FORMAT_INVALID)
+     return GST_VIDEO_FORMAT_UNKNOWN;
+ 
++  if ((flags & GST_GL_DRM_FORMAT_INCLUDE_TILED_PLANES) &&
++      gst_egl_image_can_import_tiled_planes (context, fourcc, modifier))
++    return gst_video_dma_drm_fourcc_to_format (fourcc);
++
+   if (flags & GST_GL_DRM_FORMAT_LINEAR_ONLY &&
+       modifier != DRM_FORMAT_MOD_LINEAR)
+     return GST_VIDEO_FORMAT_UNKNOWN;
+ 
+   if (flags & GST_GL_DRM_FORMAT_DIRECT_IMPORT)
+     gst_format = GST_VIDEO_FORMAT_RGBA;
+   else
+     gst_format = gst_video_dma_drm_format_to_gst_format (fourcc, modifier);
+ 
+   if (gst_format == GST_VIDEO_FORMAT_UNKNOWN)
+     return GST_VIDEO_FORMAT_UNKNOWN;
+ 
+   if (!gst_gl_context_egl_format_supports_modifier (context, fourcc, modifier,
+           flags & GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL) &&
+       !(flags & GST_GL_DRM_FORMAT_INCLUDE_EMULATED &&
+           gst_egl_image_can_emulate (context, gst_format)))
+     return GST_VIDEO_FORMAT_UNKNOWN;
+ 
+   return gst_format;
+ }
+ #endif
+ 
+ /**
+  * gst_gl_dma_buf_transform_drm_formats_to_gst_formats:
+  * @context: (transfer none): a #GstContext
+  * @src: value of "drm-format" field in #GstCaps as #GValue
+  * @flags: transformation flags
+  * @dst: (inout): empty destination #GValue
+  *
+  * Given the DRM formats in @src #GValue, collect corresponding GST formats to
+  * @dst #GValue. This function returns %FALSE if  the context is not an EGL
+  * context.
+  *
+  * Returns: whether any valid GST video formats were found and stored in @dst
+  *
+  * Since: 1.26
+  */
+ gboolean
+ gst_gl_dma_buf_transform_drm_formats_to_gst_formats (GstGLContext * context,
+     const GValue * src, GstGLDrmFormatFlags flags, GValue * dst)
+ {
+ #ifdef HAVE_LIBDRM
+   GstVideoFormat gst_format;
+   GArray *all_formats = NULL;
+   guint i;
+ 
+   /* This is only supported with EGL */
+   if (!GST_IS_GL_CONTEXT_EGL (context))
+     return FALSE;
+ 
+diff --git a/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.h b/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.h
+index 956d1d0..dcf4bf8 100644
+--- a/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.h
++++ b/subprojects/gst-plugins-base/gst-libs/gst/gl/gstglutils.h
+@@ -64,63 +64,66 @@ void gst_gl_get_affine_transformation_meta_as_ndc (GstVideoAffineTransformationM
+ GST_GL_API
+ void gst_gl_set_affine_transformation_meta_from_ndc (GstVideoAffineTransformationMeta * meta, const gfloat * matrix);
+ 
+ GST_GL_API
+ void gst_gl_multiply_matrix4 (const gfloat * a, const gfloat * b, gfloat * result);
+ 
+ /**
+  * GstGLDrmFormatFlags:
+  * @GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL: include external-only formats (Since: 1.26)
+  * @GST_GL_DRM_FORMAT_LINEAR_ONLY: only include formats with linear modifier (Since: 1.26)
+  * @GST_GL_DRM_FORMAT_INCLUDE_EMULATED: include emulated formats (Since: 1.26)
+  * @GST_GL_DRM_FORMAT_DIRECT_IMPORT: EGL is doing the color convertion (Since: 1.28)
+  *
+  * Since: 1.26
+  */
+ typedef enum
+ {
+   /**
+    * GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL:
+    *
+    * include external-only formats
+    *
+    * Since: 1.26
+    */
+   GST_GL_DRM_FORMAT_INCLUDE_EXTERNAL = 1 << 0,
+  /**
+   * GST_GL_DRM_FORMAT_LINEAR_ONLY:
+   *
+   * only include formats with linear modifier
+   *
+   * Since: 1.26
+   */
+   GST_GL_DRM_FORMAT_LINEAR_ONLY = 1 << 1,
+   /**
+    * GST_GL_DRM_FORMAT_INCLUDE_EMULATED:
+    *
+    * include emulated formats
+    *
+    * Since: 1.26
+    */
+   GST_GL_DRM_FORMAT_INCLUDE_EMULATED = 1 << 2,
+   /**
+    * GST_GL_DRM_FORMAT_DIRECT_IMPORT:
+    *
+    * EGL is responsible for the colorspace conversion. In this case, all
+    * supported modifiers get translated to RGBA.
+    *
+    * Since: 1.28
+    */
+   GST_GL_DRM_FORMAT_DIRECT_IMPORT = 1 << 3,
++  /* Local patch (glupload-tiled-dmabuf.patch): with LINEAR_ONLY, also include
++   * tiled formats whose planes can be imported one by one */
++  GST_GL_DRM_FORMAT_INCLUDE_TILED_PLANES = 1 << 4,
+ } GstGLDrmFormatFlags;
+ 
+ GST_GL_API
+ gboolean gst_gl_dma_buf_transform_gst_formats_to_drm_formats (GstGLContext * context,
+     const GValue * src, GstGLDrmFormatFlags flags, GValue * dst);
+ 
+ GST_GL_API
+ gboolean gst_gl_dma_buf_transform_drm_formats_to_gst_formats (GstGLContext * context,
+     const GValue * src, GstGLDrmFormatFlags flags, GValue * dst);
+ 
+ G_END_DECLS
+ 
+ #endif /* __GST_GL_UTILS_H__ */

@@ -8,7 +8,7 @@ Run: tests/mcp/run_mcp_test.sh test_mcp_edits.py
 Everything goes through the stdio relay (`gpu-cine-studio --mcp`) with
 typed JSON arguments, numbers as numbers (the way Claude sends them):
 
-  1  schemas: 31 tools, every edit tool typed (no `properties: {}`), strict
+  1  schemas: 33 tools, every edit tool typed (no `properties: {}`), strict
      subset, described, expectedRevision everywhere
   2  strictness: "0.5" for a number, a JSON-encoded object, unknown /
      missing arguments, ranges -> invalid_argument with a helpful message,
@@ -63,7 +63,7 @@ READ_TOOLS = {"get_status", "get_project", "list_tracks", "list_clips", "get_cli
               "get_timeline"}
 EDIT_TOOLS = {"set_clip_effects", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
-              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "import_media"}
+              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items"}
 
 
 def check(cond, what):
@@ -181,7 +181,7 @@ def click_item(inst, expr, what):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 31, f"31 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
+    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 33, f"33 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})
@@ -448,10 +448,21 @@ def section_tools(c, E):
               f"{name}: {what} ({data.get('undoLabel') if not is_err else data})")
         return data
 
-    ok("add_effect", {"clipIds": ["v2"], "effect": {"type": "brightness", "params": {"brightness": 0.4}}},
-       "brightness on v2")
+    ae = ok("add_effect", {"clipIds": ["v2"], "effect": {"type": "brightness", "params": {"brightness": 0.4}}},
+            "brightness on v2")
     fx = [e for e in call(c, "get_clip", {"clipId": "v2"})[0]["clip"]["effects"] if e["type"] == "brightness"]
     fid = fx[0]["id"] if fx else "?"
+    # the result carries the new effect id (created.effects), the same one get_clip shows
+    ce = ae.get("created", {}).get("effects", [])
+    check(len(ce) == 1 and ce[0]["clipId"] == "v2" and ce[0]["effectId"] == fid and ce[0]["type"] == "brightness",
+          f"add_effect result: created.effects [{{v2, {fid}, brightness}}] ({ce})")
+    # two clips, one call: one entry per clip, distinct ids
+    ae2 = call(c, "add_effect", {"clipIds": ["v1", "v2"], "effect": {"type": "contrast", "params": {"contrast": 0.5}}})[0]
+    ce2 = ae2.get("created", {}).get("effects", [])
+    check(sorted(x["clipId"] for x in ce2) == ["v1", "v2"] and len({x["effectId"] for x in ce2}) == 2,
+          f"add_effect on 2 clips: one new id per clip ({ce2})")
+    for x in ce2:
+        call(c, "remove_effect", {"clipId": x["clipId"], "effectId": x["effectId"]})
     engine_idle(E)
     s0 = stats(E)
     ok("set_effect_params", {"clipId": "v2", "effectId": fid, "params": {"brightness": 0.7}}, "brightness 0.7")
@@ -694,8 +705,8 @@ def section_empty_env(E):
         info = r.initialize(name="empty-env")
         tools = r.list_tools()
         data, is_err, _ = r.call_tool("get_status")
-        check(info.get("serverInfo") and len(tools) == 31 and not is_err and data["project"]["open"] is True,
-              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 31 tools, get_status")
+        check(info.get("serverInfo") and len(tools) == 33 and not is_err and data["project"]["open"] is True,
+              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 33 tools, get_status")
     finally:
         r.close()
     rp = subprocess.run(["readelf", "-d", mcp_env.APP_BIN], capture_output=True, text=True).stdout

@@ -1,7 +1,7 @@
 {
   "name": "import_media",
   "title": "Import media into the project bin",
-  "description": "Imports media files and/or folders from disk into the PROJECT BIN (it does not touch the timeline; use add_clip for that). No approval prompt: the call is written to the operation log (AI attributed) and every created item is in the result. Bin imports are NOT undoable (result undoable:false) - remove items in the bin by hand if needed. Paths must be absolute (or file://). Everything is validated first and ANY problem fails the whole call with invalid_argument and details.paths[{path, problem, message, itemId?}] (problem: not_absolute, not_found, not_readable, unsupported_type, no_supported_media, already_in_bin (itemId = the existing item; also reported for files inside a folder), duplicate_in_call) - nothing is imported then. A folder becomes a bin folder tree (recursive default true; branches without media are skipped). The call waits up to waitForMetadata_s (default 10) for duration / resolution / audio of the new items; items still without metadata are reported (metadataReady false, duration_s null).",
+  "description": "Imports media files and/or folders from disk into the PROJECT BIN (it does not touch the timeline; use add_clip / add_clips for that). No approval prompt: the call is written to the operation log (AI attributed) and the created items are in the result (all of them when the import made at most 25 items; bigger imports return only counts, `roots` and `folders` - see listItems / limit). Bin imports are NOT undoable (result undoable:false) - remove items in the bin by hand if needed. Paths must be absolute (or file://). Everything is validated first and ANY problem fails the whole call with invalid_argument and details.paths[{path, problem, message, itemId?}] (problem: not_absolute, not_found, not_readable, unsupported_type, no_supported_media, already_in_bin (itemId = the existing item; also reported for files inside a folder), duplicate_in_call) - nothing is imported then. A folder becomes a bin folder tree (recursive default true; branches without media are skipped). The call waits up to waitForMetadata_s (default 10) for duration / resolution / audio of the new items; items still without metadata are reported (metadataReady false, duration_s null).",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -33,6 +33,15 @@
         "type": "integer",
         "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
         "minimum": 0
+      },
+      "listItems": {
+        "type": "boolean",
+        "description": "true = list every created item in `items` (up to `limit`), false = never. Default: items are listed when the import created at most 25 of them; for more only counts, `roots` and `folders` come back (use list_bin_items for the tree)."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Most items listed in `items` (default 200); imported.total is always the real count and `truncated` says whether more were created than listed."
       }
     },
     "required": [
@@ -144,15 +153,15 @@
       },
       "items": {
         "type": "array",
-        "description": "The created bin items (folders and files, tree order): itemId, name, kind, mediaType, path, parentId, hasVideo, hasAudio, duration_s (null until the metadata arrived), metadataReady. At most 200 are listed; see imported.total / truncated."
+        "description": "The created bin items (folders and files, tree order) with the same fields as list_bin_items (itemId, name, kind, mediaType, path, parentId, hasVideo, hasAudio, missing, duration_s [null until the metadata arrived], width, height, fps, codec) plus metadataReady. Present when listed: import of <= 25 items, or listItems:true; at most `limit` (default 200)."
       },
       "itemsListed": {
         "type": "integer",
-        "description": "How many items are in `items`."
+        "description": "How many items are in `items` (0 in the summary form)."
       },
       "truncated": {
         "type": "boolean",
-        "description": "true when more items were created than listed."
+        "description": "true when more items were created than listed in `items` (always true when the summary form is returned instead of the list)."
       },
       "roots": {
         "type": "array",
@@ -168,6 +177,14 @@
           "null"
         ],
         "description": "The target bin folder you gave (null = the bin's top level)."
+      },
+      "folders": {
+        "type": "array",
+        "description": "Summary form only (big import without listItems:true): the created bin folders {itemId, name, parentId, files (direct children)}, up to `limit`."
+      },
+      "note": {
+        "type": "string",
+        "description": "Present in the summary form: says that items were not listed."
       }
     },
     "required": [

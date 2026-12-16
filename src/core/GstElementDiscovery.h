@@ -96,39 +96,6 @@ inline QStringList allDecoderFactories(const QString &backend)
     return result;
 }
 
-// Forces the preferred backend's hardware video decoders to win decodebin's
-// next autoplug: demotes every NVIDIA + VA-API decoder to GST_RANK_MARGINAL,
-// then boosts the chosen backend's decoders to GST_RANK_PRIMARY + 1. Ranks
-// are process-global, so this affects the NEXT pipeline built, not one that
-// is already running. "cpu" (or any unknown token) only demotes the hardware
-// decoders, leaving software decoders to win. Mirrors
-// TimelineEngine::applyDecoderRanks() and VideoEngine::setupPipeline().
-inline void applyDecoderRankPreference(const QString &backend)
-{
-    GstRegistry *registry = gst_registry_get();
-    const QStringList nvDecoders = allDecoderFactories("nvidia");
-    const QStringList vaDecoders = allDecoderFactories("vaapi");
-
-    for (const QString &name : nvDecoders + vaDecoders) {
-        GstPluginFeature *feature = gst_registry_lookup_feature(registry, name.toUtf8().constData());
-        if (feature) {
-            gst_plugin_feature_set_rank(feature, GST_RANK_MARGINAL);
-            gst_object_unref(feature);
-        }
-    }
-
-    const QStringList boost = (backend == QLatin1String("nvidia")) ? nvDecoders
-                              : (backend == QLatin1String("vaapi")) ? vaDecoders
-                              : QStringList();
-    for (const QString &name : boost) {
-        GstPluginFeature *feature = gst_registry_lookup_feature(registry, name.toUtf8().constData());
-        if (feature) {
-            gst_plugin_feature_set_rank(feature, GST_RANK_PRIMARY + 1);
-            gst_object_unref(feature);
-        }
-    }
-}
-
 // Every registered video encoder factory name, any backend - used to pin all
 // encoders to a known rank before a render job sets its own preset-name.
 inline QStringList allEncoderFactories()

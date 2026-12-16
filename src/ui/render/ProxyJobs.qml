@@ -112,6 +112,7 @@ Rectangle {
                 "format": format,
                 "deviceName": proxyJobs.deviceDisplayName(device),
                 "progress": 0,
+                "avgFps": 0.0,
                 "status": "Pending...",
                 "active": true,
                 "startTime": now,
@@ -135,6 +136,7 @@ Rectangle {
                     "format": format,
                     "deviceName": proxyJobs.deviceDisplayName(device),
                     "progress": 0,
+                    "avgFps": 0.0,
                     "status": "Generating...",
                     "active": true,
                     "startTime": now,
@@ -156,6 +158,11 @@ Rectangle {
             var r = proxyJobs.rowForKey(proxyJobs.rowKey(itemId, resolution, format))
             if (r < 0) return
             jobsModel.setProperty(r, "deviceName", proxyJobs.deviceDisplayName(backend))
+        }
+
+        function onProxyJobFps(itemId, resolution, format, avgFps) {
+            var r = proxyJobs.rowForKey(proxyJobs.rowKey(itemId, resolution, format))
+            if (r >= 0) jobsModel.setProperty(r, "avgFps", avgFps)
         }
 
         // itemStatusChanged doesn't carry resolution, but CacheManager
@@ -455,6 +462,13 @@ Rectangle {
                             font.bold: true
                             Layout.preferredWidth: 40
                             horizontalAlignment: Text.AlignRight
+                        }
+
+                        Text {
+                            visible: model.avgFps > 0
+                            text: (model.active ? "" : "Avg: ") + model.avgFps.toFixed(1) + " fps"
+                            color: colorText
+                            font.pixelSize: 12
                         }
 
                         Text {

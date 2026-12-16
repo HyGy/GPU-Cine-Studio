@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <atomic>
 #include <gst/gst.h>
 
 namespace {
@@ -22,7 +24,7 @@ bool elementExists(const QString &name)
 // the same vocabulary RenderEngine's own device picker already uses) when
 // one is given and it actually has an encoder for this format; otherwise
 // (or if the requested backend can't do this format) falls back to
-// nvidia-then-cpu, the pre-Phase-4 default order. Never a hardcoded
+// nvidia, then vaapi (Intel/AMD), then cpu. Never a hardcoded
 // element name (this project was already burned once by GStreamer
 // renaming nvcodec's encoder elements) - same discovery-by-caps approach
 // RenderEngine.cpp's selectEncoderElement() uses.
@@ -68,6 +70,12 @@ QString pickVideoEncoder(const char *caps, const QString &preferredBackend,
         if (actualBackend) *actualBackend = "nvidia";
         if (fellBackTo && !reason.isEmpty()) *fellBackTo = reason + QStringLiteral("using nvidia's %1").arg(nv);
         return nv;
+    }
+    const QString va = tryBackend("vaapi");
+    if (!va.isEmpty()) {
+        if (actualBackend) *actualBackend = "vaapi";
+        if (fellBackTo && !reason.isEmpty()) *fellBackTo = reason + QStringLiteral("using VA-API's %1").arg(va);
+        return va;
     }
     const QString cpu = tryBackend("cpu");
     if (!cpu.isEmpty()) {
@@ -146,8 +154,13 @@ static constexpr int kProxyQualityQp = 23;
 // allIntraProperties()), so every branch is gated on encoderHasProperty();
 // the enum nicks below were read off gst-inspect-1.0 against the
 // project-local GStreamer 1.28.8:
-//   x264      -> pass=qual quantizer=<Q>            (CRF; quantizer alone is
-//                                                    ignored in the default pass=cbr)
+//   x264      -> pass=qual quantizer=<Q-5> vbv-buf-capacity=0
+//                (CRF; quantizer alone is ignored in the default pass=cbr.
+//                 x264enc also applies its `bitrate` property - 2048 kbit/s by
+//                 default - as a VBV cap in this mode, which turned all-intra
+//                 proxies into macroblock mush; a zero VBV buffer disables the
+//                 cap. Q-5 because speed-preset=ultrafast loses more detail at
+//                 the same number than the hardware encoders' constant QP.)
 //   (x265enc is not installed in this GStreamer build, so it was never
 //    verified; if it lacks these properties it falls through to the generic
 //    bitrate branch.)
@@ -158,7 +171,7 @@ static constexpr int kProxyQualityQp = 23;
 QString qualityProperties(const QString &encoder, int qp)
 {
     if (encoderHasProperty(encoder, "quantizer") && encoderHasProperty(encoder, "pass")) {
-        return QStringLiteral(" pass=qual quantizer=%1").arg(qp);
+        return QStringLiteral(" pass=qual quantizer=%1 vbv-buf-capacity=0").arg(qp - 5);
     }
     if (encoderHasProperty(encoder, "rc-mode") && encoderHasProperty(encoder, "qp-const-i")) {
         return QStringLiteral(" rc-mode=constqp qp-const-i=%1 qp-const-p=%1").arg(qp);
@@ -179,6 +192,34 @@ QString qualityProperties(const QString &encoder, int qp)
         return QStringLiteral(" bitrate=%1").arg(kbps);
     }
     return QString();
+}
+
+// uridecodebin "autoplug-sort" handler: puts the wanted backend's video
+// decoders first and the other hardware backends' last, for THIS pipeline
+// only. Registry ranks are process-global and belong to the timeline preview:
+// changing them here made the preview autoplug software decoders for every
+// clip it opened during/after a CPU proxy job. `userData` is the backend
+// token (a QByteArray outliving the pipeline).
+GValueArray *sortDecodersForBackend(GstElement *, GstPad *, GstCaps *, GValueArray *factories, gpointer userData)
+{
+    const QString backend = QString::fromUtf8(*static_cast<const QByteArray *>(userData));
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    GValueArray *sorted = g_value_array_new(factories->n_values);
+    for (int pass = 0; pass < 3; ++pass) {
+        for (guint i = 0; i < factories->n_values; ++i) {
+            GValue *v = g_value_array_get_nth(factories, i);
+            auto *factory = GST_ELEMENT_FACTORY(g_value_get_object(v));
+            int group = 1; // demuxers, parsers, audio decoders, ...: keep the order
+            if (gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO)) {
+                const QString b = GstElementDiscovery::backendOfFeature(GST_PLUGIN_FEATURE(factory));
+                if (b == backend) group = 0;
+                else if (b != QLatin1String("cpu")) group = 2;
+            }
+            if (group == pass) g_value_array_append(sorted, v);
+        }
+    }
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    return sorted;
 }
 
 } // namespace
@@ -440,16 +481,10 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
         return;
     }
 
-    // --- 2b. Force hardware decoding to match the encoder backend ---
-    // uridecodebin autoplugs a decoder by registry rank; without this a GPU
-    // encode (nvidia/vaapi) can be paired with a CPU decode. Boosting the
-    // same backend's decoders here makes decode match encode. An empty
-    // actualBackend (mjpeg / raw_i420 / dnxhr_lb) skips this - those formats
-    // have no meaningful hardware decoder and keep the default autoplug.
-    if (!actualBackend.isEmpty()) {
-        GstElementDiscovery::applyDecoderRankPreference(actualBackend);
-        qDebug() << "ProxyGenerator: decode backend ->" << actualBackend;
-    }
+    // Decode on the encoder's backend too - see the "autoplug-sort" hookup
+    // below. An empty actualBackend (mjpeg / raw_i420 / dnxhr_lb) keeps the
+    // default autoplug.
+    const QByteArray decodeBackend = actualBackend.toUtf8();
 
     // --- 3. Build the pipeline description ---
     QString cleanPath = sourceFilePath;
@@ -484,19 +519,36 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
         videoCaps += ",colorimetry=1:4:0:0";
     }
 
+    // Intel/AMD: keep the frames in GPU memory from decoder to encoder. The
+    // system-memory branch below downloads and scales every 4K frame on the
+    // CPU (measured: ~8x slower, ~20x the CPU time). videoconvert passes
+    // VAMemory through untouched and only works for software-decoded sources
+    // in a format vapostproc cannot upload (e.g. 10-bit H.264). Only for the
+    // default VA device, where the encoder and "vapostproc" share a display.
+    const bool vaGpuPath = actualBackend == QLatin1String("vaapi")
+                           && videoElement.startsWith(QLatin1String("vah26"))
+                           && elementExists("vapostproc");
+
+    // videoscale method=bilinear2 (multi-tap): the default 2-tap bilinear
+    // skips most source pixels on a 4K -> 540p downscale and looks jagged.
     QString videoBranch;
-    if (videoElement.isEmpty()) {
+    if (vaGpuPath) {
+        videoBranch = QString(
+            "dec. ! queue ! videoconvert ! vapostproc scale-method=hq ! "
+            "video/x-raw(memory:VAMemory),format=NV12,width=%1,height=%2,colorimetry=bt709 ! %3 ! %4 ! queue name=vcount ! mux."
+        ).arg(effectiveWidth).arg(effectiveHeight).arg(videoElement, parserElement);
+    } else if (videoElement.isEmpty()) {
         // raw_i420 has no encoder element (and therefore no parser either).
         videoBranch = QString(
-            "dec. ! queue ! videoconvert ! videoscale ! %1 ! queue ! mux."
+            "dec. ! queue ! videoconvert ! videoscale method=bilinear2 ! %1 ! queue name=vcount ! mux."
         ).arg(videoCaps);
     } else if (parserElement.isEmpty()) {
         videoBranch = QString(
-            "dec. ! queue ! videoconvert ! videoscale ! %1 ! %2 ! queue ! mux."
+            "dec. ! queue ! videoconvert ! videoscale method=bilinear2 ! %1 ! %2 ! queue name=vcount ! mux."
         ).arg(videoCaps, videoElement);
     } else {
         videoBranch = QString(
-            "dec. ! queue ! videoconvert ! videoscale ! %1 ! %2 ! %3 ! queue ! mux."
+            "dec. ! queue ! videoconvert ! videoscale method=bilinear2 ! %1 ! %2 ! %3 ! queue name=vcount ! mux."
         ).arg(videoCaps, videoElement, parserElement);
     }
 
@@ -550,6 +602,32 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
         emit proxyError(itemId, resolution, "Failed to create pipeline");
         return;
     }
+
+    if (!decodeBackend.isEmpty()) {
+        if (GstElement *dec = gst_bin_get_by_name(GST_BIN(pipeline), "dec")) {
+            g_signal_connect(dec, "autoplug-sort", G_CALLBACK(sortDecodersForBackend),
+                             const_cast<QByteArray *>(&decodeBackend));
+            gst_object_unref(dec);
+        }
+    }
+
+    // Frames written, for the fps readout: every video branch ends in the
+    // queue "vcount", which gets exactly one buffer per frame.
+    std::atomic<qint64> frames{0};
+    if (GstElement *q = gst_bin_get_by_name(GST_BIN(pipeline), "vcount")) {
+        if (GstPad *pad = gst_element_get_static_pad(q, "sink")) {
+            gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER,
+                              [](GstPad *, GstPadProbeInfo *, gpointer data) -> GstPadProbeReturn {
+                static_cast<std::atomic<qint64> *>(data)->fetch_add(1, std::memory_order_relaxed);
+                return GST_PAD_PROBE_OK;
+            }, &frames, nullptr);
+            gst_object_unref(pad);
+        }
+        gst_object_unref(q);
+    }
+    QElapsedTimer encodeTimer;
+    encodeTimer.start();
+    auto avgFps = [&]() { return frames.load() * 1000.0 / qMax<qint64>(1, encodeTimer.elapsed()); };
 
     GstStateChangeReturn ret = gst_element_set_state(pipeline, GST_STATE_PLAYING);
     if (ret == GST_STATE_CHANGE_FAILURE) {
@@ -605,9 +683,11 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
         if (duration > 0 && gst_element_query_position(pipeline, GST_FORMAT_TIME, &pos)) {
             int pct = (int)((pos * 100) / duration);
             emit proxyProgress(itemId, resolution, qBound(0, pct, 99));
+            if (frames.load() > 0) emit proxyFps(itemId, resolution, avgFps());
         }
     }
 
+    const double finalFps = avgFps();
     gst_object_unref(bus);
     gst_element_set_state(pipeline, GST_STATE_NULL);
     gst_object_unref(pipeline);
@@ -631,8 +711,10 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
     }
 
     emit proxyProgress(itemId, resolution, 100);
+    emit proxyFps(itemId, resolution, finalFps);
     emit proxyGenerated(itemId, resolution, outputPath);
-    qDebug() << "ProxyGenerator: completed" << itemId << resolution << "->" << outputPath;
+    qDebug() << "ProxyGenerator: completed" << itemId << resolution << "->" << outputPath
+             << frames.load() << "frames, avg fps" << finalFps;
 }
 
 // === ProxyGenerator ===
@@ -662,6 +744,7 @@ ProxyGenerator::ProxyGenerator(QObject *parent)
     connect(m_worker, &ProxyGeneratorWorker::proxyProgress, this, &ProxyGenerator::proxyProgress);
     connect(m_worker, &ProxyGeneratorWorker::proxyError, this, &ProxyGenerator::proxyFailed);
     connect(m_worker, &ProxyGeneratorWorker::proxyBackendResolved, this, &ProxyGenerator::proxyBackendResolved);
+    connect(m_worker, &ProxyGeneratorWorker::proxyFps, this, &ProxyGenerator::proxyFps);
 
     // Clear m_generating on either terminal outcome, so the destructor
     // knows whether there's actually anything left to cancel.

@@ -1,0 +1,181 @@
+{
+  "name": "remove_bin_items",
+  "title": "Remove items from the project bin",
+  "description": "Removes files and/or folders (with everything inside) from the PROJECT BIN. Only the bin entries go: the media files on disk are never touched. SAFE and ATOMIC: if ANY item (or any item inside a given folder) is used by a timeline clip the call fails with error `conflict`, details.reason \"in_use\" and details.clipIds / itemIds / items[{itemId, name, clipIds}] - nothing is removed (delete those clips first). Unknown id -> not_found (nothing removed); the Filesystem / Virtual groups cannot be removed. NOT undoable (result undoable:false) and always written to the operation log with ids, names and paths. Side effect (same as the bin's Delete button): the removed items' waveform and proxy cache files in the project cache are deleted and a running proxy encode for them is cancelled - the originals are never deleted; re-import the file to get them again.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "itemIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 500,
+        "description": "Bin item ids (list_bin_items) of files and / or folders to remove from the bin."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "itemIds"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "undoable": {
+        "type": "boolean",
+        "description": "Always false: bin removals are not part of the undo history."
+      },
+      "removedItems": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "files": {
+            "type": "integer"
+          },
+          "folders": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "description": "Counts of the bin entries removed (folders count with everything inside)."
+      },
+      "items": {
+        "type": "array",
+        "description": "The removed bin entries {itemId, name, kind, path} (folders first, then their contents; at most 200).",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "itemId": {
+              "type": "string",
+              "description": "Bin item id."
+            },
+            "name": {
+              "type": "string",
+              "description": "Name."
+            },
+            "kind": {
+              "type": "string",
+              "description": "file or folder."
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "File path (null for folders)."
+            }
+          }
+        }
+      },
+      "itemsListed": {
+        "type": "integer",
+        "description": "How many entries are in `items`."
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "true when more entries were removed than listed."
+      }
+    },
+    "required": [
+      "ok",
+      "revision",
+      "undoable"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

@@ -127,3 +127,37 @@ source tree back in line with it. Do not delete the .old file before the new
 library has proven itself. An app built from the new tree also starts with the
 old libges: `gccwipe` is then simply unused (transitions use the CPU bracket
 again).
+
+## qml6-x11-egl.patch  (gst-plugins-good, ext/qt6)
+
+`qml6glsink` assumed GLX whenever Qt runs on the `xcb` platform, so with
+`QT_XCB_GL_INTEGRATION=xcb_egl` it failed with "cannot wrap qt OpenGL context".
+The patch uses EGL when the current context is not a GLX one. EGL is needed for
+zero-copy VA-API preview: GLX cannot import the decoder's DMABufs.
+
+Since glupload-tiled-dmabuf.patch the app selects EGL on X11 itself when the
+machine has an Intel/AMD GPU and no NVIDIA driver (`src/main.cpp`);
+`QT_XCB_GL_INTEGRATION=xcb_glx` forces GLX back.
+
+## glupload-tiled-dmabuf.patch  (gst-plugins-base, gst-libs/gst/gl)
+
+Zero-copy upload of VA-API decoder output in desktop GL. Upstream `glupload`
+imports tiled NV12/P010 DMABufs only as external-oes textures (GLES), so in
+desktop GL every decoded frame went through system memory, which saturates a
+small iGPU in 4K (Intel N100: ~100% render load instead of ~12%).
+
+- The planes are imported one by one (R8 + GR88, R16 + GR1616) with the tiling
+  modifier and converted by the same shader as raw uploads: the picture is
+  bit-identical to the system memory path. Only Intel's uncompressed tilings
+  (X, Y, Yf, 4) are enabled; every other modifier behaves as upstream. AMD is
+  untested.
+- The decoder gets its surface back only after a `glFlush`. Without it the
+  decoder overwrites surfaces whose GL reads are still queued and later
+  pictures show up in place of earlier ones.
+
+It works together with `ges-uri-source.c` in ges-gl-mode.patch: in GL mode GES
+answers the caps query a VA decoder makes while decodebin has it unlinked
+("autoplug-query") with what the source's own glupload accepts. Without that
+the decoder picks system memory before it is linked and stays there.
+
+Install `libgstgl-1.0.so.0.2808.0` the same atomic way as libges.

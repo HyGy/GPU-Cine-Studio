@@ -1,7 +1,7 @@
 {
   "name": "add_effect",
   "title": "Add an effect to clips",
-  "description": "Appends one effect (type from list_effect_types) to the end of each clip's stack - video effects only on video clips, audio effects only on audio clips (others are skipped with a warning). One undo step for all clips. The new effect ids are in get_clip afterwards.",
+  "description": "Appends one effect (type from list_effect_types) to the end of each clip's stack - video effects only on video clips, audio effects only on audio clips (others are skipped with a warning). One undo step for all clips. The new effect ids are in the result: created.effects [{clipId, effectId, type}] (one per clip that got the effect).",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -90,6 +90,28 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "effects": {
+            "type": "array",
+            "description": "The effects that were added: {clipId, effectId, type}.",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "clipId": {
+                  "type": "string",
+                  "description": "Clip that got the effect."
+                },
+                "effectId": {
+                  "type": "string",
+                  "description": "The new effect's id."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Effect type."
+                }
+              }
             }
           }
         },

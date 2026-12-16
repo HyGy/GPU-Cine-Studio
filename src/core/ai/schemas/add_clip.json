@@ -1,7 +1,7 @@
 {
   "name": "add_clip",
   "title": "Add a clip from the bin",
-  "description": "Places a project bin item on the timeline, into EMPTY space only (error `overlap` when any clip is in the way; details.clipIds lists them, details.freeGap the next free gap and details.nextFitStart the earliest start where it fits on the involved tracks - nothing is moved, nothing is trimmed). Give binItemId, trackId and exactly ONE start form (start_s / start_tc / start_frame); optional inPoint_* and duration_* (default: the rest of the media; images and titles 5 s). Video media with audio on a video track becomes a LINKED video + audio pair like the drag-and-drop: the audio part goes to audioTrackId, else ONLY to the matching track (V1 -> A1); if that range is occupied the whole call fails with `overlap` (never another track). Locked track -> `track_locked`; video media on an audio track -> invalid_argument. Atomic: on any error nothing is placed. One undo step \"AI: Add clip\"; returns videoClipId / audioClipId. Video / audio whose length is not known yet (just imported) -> `busy` reason metadata_pending, or pass duration_*.",
+  "description": "Places a project bin item on the timeline, into EMPTY space only (error `overlap` when any clip is in the way; details.clipIds lists them, details.freeGap the next free gap and details.nextFitStart the earliest start where it fits on the involved tracks - nothing is moved, nothing is trimmed). Give binItemId, trackId and exactly ONE start form (start_s / start_tc / start_frame); optional inPoint_* and duration_* (default: the rest of the media; images and titles 5 s; a duration longer than the media's remaining length -> invalid_argument with details.reason out_of_range and details.maxDuration_*). Video media with audio on a video track becomes a LINKED video + audio pair like the drag-and-drop: the audio part goes to audioTrackId, else ONLY to the matching track (V1 -> A1); if that range is occupied the whole call fails with `overlap` (never another track). Locked track -> `track_locked`; video media on an audio track -> invalid_argument unless video:false. Parts: video:false places only the audio (audio-only clip on the audio track, see video), audio:false only the video; both false -> invalid_argument; a linked pair only when both are placed. Optional `effects` or copyEffectsFromClipId are applied in the same undo step (new effect ids in the result `effects`). DEFAULT SCALING (same as dragging the item from the bin): a video or image placed on a video track gets, when the project canvas size (Project settings width x height, not \"auto\") and the item's resolution are both known, a `transform` effect (first in the stack, listed in the result `effects` with isDefaultFit:true) from the project's \"Clip fitting\" setting - scaling fill | fit | width | height | none | stretch and anchors left/center/right x top/center/bottom (a project without the setting means fit + center): the source is scaled to fwidth x fheight (fill = max(W/w,H/h), fit = min(W/w,H/h), width = W/w, height = H/h, none = 1:1, stretch = exactly W x H) and positioned by the anchors, in absolute canvas pixels (fposx, fposy, fwidth, fheight, rounded to 0.01 px). No transform is added when canvas or source size is unknown, or when the result equals what the engine does by itself anyway (aspect-preserving fit, centered, e.g. source = canvas). Audio, audio-only media and titles never get one. Give your own `transform` in effects / copyEffectsFromClipId to override it (the default is then not added). Atomic: on any error nothing is placed. One undo step \"AI: Add clip\"; returns videoClipId (null when there is no video part) / audioClipId (null when there is no audio part) / audioTrackId (null likewise). For many clips use add_clips (one call, one undo step). Video / audio whose length is not known yet (just imported) -> `busy` reason metadata_pending, or pass duration_*.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -71,6 +71,57 @@
         "type": "integer",
         "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
         "minimum": 0
+      },
+      "effects": {
+        "type": "array",
+        "description": "Effects written onto the NEW clip(s) in the same undo step as the placement (optional; at most one of effects / copyEffectsFromClipId). Same entries as set_clip_effects (type from list_effect_types, name, enabled, params; ids are always generated - the new ids are in the result `effects`), processed in this order. Video effects go to the video / title clip, audio effects to the linked audio clip when one is created (others are skipped with a warning). A `transform` among them REPLACES the project's default clip-fit transform (no duplicate transform).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "Effect type from list_effect_types (e.g. \"colorbalance\", \"transform\", \"volume\")."
+            },
+            "name": {
+              "type": "string",
+              "description": "Display name (default: the type)."
+            },
+            "enabled": {
+              "type": "boolean",
+              "description": "Default true."
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {},
+              "description": "Parameter name -> value (see list_effect_types params / paramInfo; numbers unquoted)."
+            },
+            "mediaType": {
+              "type": "string",
+              "enum": [
+                "video",
+                "audio"
+              ],
+              "description": "Which clip gets it (default: the type's own media type from list_effect_types)."
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      },
+      "copyEffectsFromClipId": {
+        "type": "string",
+        "description": "Copy the whole effect stack of this existing clip (clipId from list_clips) onto the new clip(s), with FRESH effect ids, in the same undo step (optional; at most one of effects / copyEffectsFromClipId). Video effects go to the video / title clip, audio effects to the linked audio clip when one is created (others are skipped with a warning). If the copied stack has a `transform`, no default clip-fit transform is added."
+      },
+      "video": {
+        "type": "boolean",
+        "description": "Place the video part (default true when the media has video). false on VIDEO media places ONLY its audio, as an audio-only clip (no link): on trackId if that is an audio track, else on audioTrackId, else on the matching audio track (V1 -> A1; never another one). true for media without video, or both video and audio false -> invalid_argument. Without video:false, video media on an audio track stays invalid_argument."
+      },
+      "audio": {
+        "type": "boolean",
+        "description": "Place the audio part (default true when the media has audio). false = the video clip only: no linked audio clip (audioTrackId is then ignored with a warning). true for media without audio, or both video and audio false -> invalid_argument. A linked video + audio pair exists only when both parts are placed."
       }
     },
     "required": [
@@ -162,20 +213,29 @@
         "description": "Notices the edit produced (e.g. a refused part)."
       },
       "videoClipId": {
-        "type": "string",
-        "description": "Id of the new video / title clip (\"\" for audio-only media)."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Id of the new video / title clip (null when there is no video part: audio-only media or video:false)."
       },
       "audioClipId": {
-        "type": "string",
-        "description": "Id of the new audio clip, linked to the video clip for a pair (\"\" when none)."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Id of the new audio clip, linked to the video clip for a pair (null when there is no audio part)."
       },
       "audioTrackId": {
-        "type": "string",
-        "description": "The track the audio clip went to (\"\" when none)."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The track the audio clip went to (null when there is no audio part)."
       },
       "start_s": {
         "type": "number",
-        "description": "Clip start, seconds (on the frame grid)."
+        "description": "Clip start, seconds (on the frame grid), rounded to 6 decimals."
       },
       "start_tc": {
         "type": "string",
@@ -187,7 +247,7 @@
       },
       "duration_s": {
         "type": "number",
-        "description": "Clip length, seconds (on the frame grid)."
+        "description": "Clip length, seconds (on the frame grid), rounded to 6 decimals."
       },
       "duration_tc": {
         "type": "string",
@@ -199,7 +259,7 @@
       },
       "inPoint_s": {
         "type": "number",
-        "description": "Source in point, seconds (on the frame grid)."
+        "description": "Source in point, seconds (on the frame grid), rounded to 6 decimals."
       },
       "inPoint_tc": {
         "type": "string",
@@ -221,6 +281,44 @@
         "type": "object",
         "additionalProperties": true,
         "description": "The requested seconds of start_s / duration_s / inPoint_s that were not on the frame grid."
+      },
+      "end_s": {
+        "type": "number",
+        "description": "Clip end, seconds (on the frame grid, rounded to 6 decimals)."
+      },
+      "end_tc": {
+        "type": "string",
+        "description": "Clip end, HH:MM:SS:FF at the project fps."
+      },
+      "end_frame": {
+        "type": "integer",
+        "description": "Clip end, frame number (exclusive end)."
+      },
+      "effects": {
+        "type": "array",
+        "description": "Every effect the new clips got: {clipId, effectId, type, isDefaultFit} (isDefaultFit true = the project's default clip-fit transform, see the description).",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "clipId": {
+              "type": "string",
+              "description": "The clip the effect is on."
+            },
+            "effectId": {
+              "type": "string",
+              "description": "The effect id (for set_effect_params, remove_effect, ...)."
+            },
+            "type": {
+              "type": "string",
+              "description": "Effect type."
+            },
+            "isDefaultFit": {
+              "type": "boolean",
+              "description": "true for the automatic fit transform."
+            }
+          }
+        }
       }
     },
     "required": [

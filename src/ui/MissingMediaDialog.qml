@@ -475,7 +475,12 @@ Window {
             Layout.margins: 12
             spacing: 10
             Item { Layout.fillHeight: true }
-            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: dlg.step === "searching" }
+            // Destroyed rather than stopped, see LoadingDialog.qml
+            Loader {
+                Layout.alignment: Qt.AlignHCenter
+                active: dlg.visible && dlg.step === "searching"
+                sourceComponent: BusyIndicator {}
+            }
             Item { Layout.fillHeight: true }
             DialogButton { Layout.alignment: Qt.AlignRight; text: "Cancel"; onClicked: dlg.cancelSearch() }
         }

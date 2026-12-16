@@ -7,7 +7,9 @@
 #include <QStringList>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QList>
 #include <QVariant>
+#include <QVariantList>
 #include <QVariantMap>
 #include <optional>
 
@@ -97,17 +99,45 @@ public:
         QString titleParams;        // titles: the bin item's params JSON
         bool hasVideo = true;
         bool hasAudio = false;
+        // Which parts of the media to place (MediaTools resolves the video /
+        // audio arguments; defaults = what the media has). Video media with
+        // placeVideo false: ONLY its audio, as an audio-only clip on the
+        // audio track (trackId if it is one, else audioTrackId, else the
+        // matching A track). placeAudio false: the video clip only.
+        bool placeVideo = true;
+        bool placeAudio = true;
         QString trackId;            // main track
         QString audioTrackId;       // "" = the matching track of trackId (V1 -> A1)
         qint64 startFrame = 0;
         qint64 durationFrames = 1;
         qint64 inPointFrame = 0;
         double fps = 30;
+        // Effects written onto the new clips in the SAME undo step. At most
+        // one of the two (effectsGiven = the `effects` argument was present,
+        // even if empty). effects: [{type, name?, enabled?, params?,
+        // mediaType?}]; ids are always generated (fresh). Video effects go
+        // to the video / title clip, audio effects to the audio clip when
+        // one is created (others are skipped with a warning).
+        bool effectsGiven = false;
+        QJsonArray effects;
+        QString copyEffectsFromClipId;   // copy this clip's stack, fresh ids
     };
-    // Errors: not_found (track), invalid_argument (track type), track_locked,
-    // overlap (details: clipIds, conflicts, freeGap, nextFitStart),
-    // no_project / busy. Result adds videoClipId / audioClipId / audioTrackId.
+    // Errors: not_found (track / clip to copy effects from), invalid_argument
+    // (track type, effects), track_locked, overlap (details: clipIds,
+    // conflicts, freeGap, nextFitStart), no_project / busy. Result adds
+    // videoClipId / audioClipId / audioTrackId (null when no audio part) and
+    // effects: [{clipId, effectId, type, isDefaultFit}].
     QJsonObject addClip(const AddClipSpec &spec, const EditContext &ctx = {});
+    // Several items as ONE undo step ("Add clips"), ATOMIC: every item is
+    // validated first - also against the items before it in the batch - and
+    // an error names the failing item (details.itemIndex). One engine update
+    // for the whole batch. Result: the standard edit fields + items: [{
+    // videoClipId, audioClipId|null, audioTrackId|null, effects:[...],
+    // warnings}] in input order.
+    QJsonObject addClips(const QList<AddClipSpec> &specs, const EditContext &ctx = {});
+    // Shared validation of an effects list (what set_clip_effects checks):
+    // every entry an object with a type. {} when fine.
+    static QJsonObject checkEffectList(const QJsonArray &effects);
 
     // --- tracks ---
     QJsonObject addTrack(const QString &type, const QString &name, const EditContext &ctx = {});
@@ -218,6 +248,27 @@ private:
     QJsonObject run(const char *fn, const QVariantList &args, const EditContext &ctx,
                     const Snapshot &before, QVariant *ret = nullptr);
     QJsonObject historyStep(bool isUndo, const QString &expectLabel, const EditContext &ctx);
+    struct Occupied {
+        QString clipId, trackId;
+        qint64 start = 0, end = 0;   // frames, [start, end)
+        int item = -1;               // batch item that will occupy it (-1 = an existing clip)
+    };
+    struct PlannedClip {
+        QVariantMap options;         // TimelinePanel.placeBinClip's argument
+        QString mainType, audioTrack;
+        QString mainTrack;            // the track of the main (video / audio-only) clip
+        QJsonArray warnings;
+    };
+    // Validates one add_clip item against the snapshot, the existing clips
+    // and the earlier items of the batch (`batch`); on success appends its
+    // occupancy to *batch and fills *out. itemIndex < 0: single add_clip.
+    QJsonObject planAddClip(const AddClipSpec &spec, const Snapshot &before, const QList<Occupied> &existing,
+                            QList<Occupied> *batch, int itemIndex, PlannedClip *out) const;
+    static QList<Occupied> occupancyOf(const QJsonArray &clips, double fps);
+    // "video" / "audio" of an effect type from the catalog, "" when unknown.
+    QString effectMediaType(const QString &type) const;
+    QJsonObject planEffects(const AddClipSpec &spec, const Snapshot &before, bool hasVideoClip, bool hasAudioClip,
+                            QVariantList *videoFx, QVariantList *audioFx, QJsonArray *warnings) const;
     // Shared validation of the keyframe tools: clip, effect, animatable
     // param. Fills *clip / *effect, or returns the error.
     QJsonObject keyframeTarget(const Snapshot &s, const QString &clipId, const QString &effectId,

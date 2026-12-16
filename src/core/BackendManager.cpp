@@ -1030,8 +1030,14 @@ void BackendManager::connectCacheAndWaveform()
             &m_cacheManager, &CacheManager::setWaveformFailed);
 
     // CacheManager proxy generalas kerest kuld -> ProxyGenerator inditja
-    connect(&m_cacheManager, &CacheManager::requestProxyGenerationStart,
-            &m_proxyGenerator, &ProxyGenerator::generateProxy);
+    // "Auto" device ("") follows the toolbar's backend, so an Intel/AMD
+    // timeline gets VA-API proxies and CPU mode never touches the GPU.
+    connect(&m_cacheManager, &CacheManager::requestProxyGenerationStart, this,
+            [this](const QString &sourcePath, const QString &outputPath, const QString &itemId,
+                   const QString &variantKey, const QString &format, int width, int height, const QString &device) {
+        m_proxyGenerator.generateProxy(sourcePath, outputPath, itemId, variantKey, format, width, height,
+                                       device.isEmpty() ? m_preferredDecoder : device);
+    });
     connect(&m_cacheManager, &CacheManager::requestProxyCancel,
             &m_proxyGenerator, &ProxyGenerator::cancelGeneration);
 
@@ -1044,6 +1050,8 @@ void BackendManager::connectCacheAndWaveform()
             &m_cacheManager, &CacheManager::setProxyFailed);
     connect(&m_proxyGenerator, &ProxyGenerator::proxyBackendResolved,
             &m_cacheManager, &CacheManager::setProxyBackendResolved);
+    connect(&m_proxyGenerator, &ProxyGenerator::proxyFps,
+            &m_cacheManager, &CacheManager::setProxyFps);
 
     // proxy_build_plan.md Part J.4.3: a proxy finishing is exactly when
     // it might need installing as the GES-level active asset - re-derives

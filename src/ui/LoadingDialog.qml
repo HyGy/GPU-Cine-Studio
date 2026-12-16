@@ -98,10 +98,16 @@ Window {
         }
 
         // Progress indicator
-        BusyIndicator {
+        // Destroyed with the window, not just stopped: a stopping BusyIndicator
+        // fades out with an OpacityAnimator, which never finishes in a closed
+        // window. Qt then sees a running animation forever and repaints the
+        // main window at full rate (Intel N100: 52 fps, 19% GPU when idle).
+        Loader {
             Layout.alignment: Qt.AlignHCenter
-            running: loadingDialog.visible
-            palette.dark: "#4a9eff"
+            active: loadingDialog.visible
+            sourceComponent: BusyIndicator {
+                palette.dark: "#4a9eff"
+            }
         }
 
         // Log area - scrollable and selectable

@@ -1,4 +1,5 @@
 #include "MediaTools.h"
+#include "BinItemJson.h"
 #include "TimeArgs.h"
 #include "TimeFmt.h"
 #include "ToolRegistry.h"
@@ -26,7 +27,8 @@ using namespace McpTime;
 
 namespace {
 
-const int kListCap = 200;          // items listed in an import result (the total is always given)
+const int kListCap = 200;          // default `limit`: items listed in an import result (the total is always given)
+const int kAutoListMax = 25;       // an import of more items than this lists none unless listItems:true
 const int kMaxProblems = 200;      // problems listed in an error
 const int kScanDepth = 16;         // ProjectBinModel's own import depth cap
 const double kDefaultStillSeconds = 5.0;
@@ -59,7 +61,7 @@ QJsonValue strOrNull(const QString &s)
 
 void echoTime(QJsonObject *o, const QString &base, qint64 frame, double fps)
 {
-    o->insert(base + S("_s"), TimeFmt::secondsOfFrame(frame, fps));
+    o->insert(base + S("_s"), TimeFmt::round6(TimeFmt::secondsOfFrame(frame, fps)));
     o->insert(base + S("_tc"), TimeFmt::timecodeOfFrame(frame, fps));
     o->insert(base + S("_frame"), double(frame));
 }
@@ -134,28 +136,11 @@ QJsonObject problem(const QString &path, const QString &what, const QString &mes
     return o;
 }
 
+// The shared bin item shape (BinItemJson.h) + metadataReady.
 QJsonObject binItemJson(ProjectBinModel *bin, const QModelIndex &ix, bool metadataReady)
 {
-    auto role = [&](int r) { return bin->data(ix, r); };
-    const bool folder = role(ProjectBinModel::IsFolderRole).toBool();
-    const QModelIndex parent = ix.parent();
-    const bool parentIsItem = parent.isValid() && !bin->data(parent, ProjectBinModel::PseudoRole).toBool();
-    QJsonObject o{
-        {S("itemId"), role(ProjectBinModel::IdRole).toString()},
-        {S("name"), role(ProjectBinModel::NameRole).toString()},
-        {S("kind"), folder ? S("folder") : S("file")},
-        {S("mediaType"), folder ? S("folder") : role(ProjectBinModel::TypeRole).toString()},
-        {S("path"), folder ? QJsonValue(QJsonValue::Null) : strOrNull(localPathOf(role(ProjectBinModel::PathRole).toString()))},
-        {S("parentId"), parentIsItem ? QJsonValue(bin->data(parent, ProjectBinModel::IdRole).toString())
-                                     : QJsonValue(QJsonValue::Null)},
-    };
-    if (!folder) {
-        const double d = TimeFmt::parseDuration(role(ProjectBinModel::DurationRole).toString());
-        o.insert(S("hasVideo"), role(ProjectBinModel::VideoRole).toBool());
-        o.insert(S("hasAudio"), role(ProjectBinModel::AudioRole).toBool());
-        o.insert(S("duration_s"), d >= 0 ? QJsonValue(d) : QJsonValue(QJsonValue::Null));
-        o.insert(S("metadataReady"), metadataReady);
-    }
+    QJsonObject o = McpBin::itemJson(bin, ix, McpBin::parentIdOf(bin, ix));
+    if (o.value(S("kind")).toString() != QLatin1String("folder")) o.insert(S("metadataReady"), metadataReady);
     return o;
 }
 
@@ -197,6 +182,10 @@ void MediaTools::registerTools(ToolRegistry *registry)
     if (!clipSpec.isEmpty())
         registry->registerTool(clipSpec, ToolRegistry::Mode::Exclusive,
                                [this](const QJsonObject &a, const CallContext &c) { return addClip(a, c); });
+    const QJsonObject clipsSpec = ToolRegistry::loadSpec(S("add_clips"));
+    if (!clipsSpec.isEmpty())
+        registry->registerTool(clipsSpec, ToolRegistry::Mode::Exclusive,
+                               [this](const QJsonObject &a, const CallContext &c) { return addClips(a, c); });
     const QJsonObject importSpec = ToolRegistry::loadSpec(S("import_media"));
     if (!importSpec.isEmpty())
         // waitForMetadata_s is at most 60 s; the registry's own timeout stays above it.
@@ -205,29 +194,68 @@ void MediaTools::registerTools(ToolRegistry *registry)
                                         importMedia(a, c, std::move(done));
                                     },
                                     90000);
+    const QJsonObject removeSpec = ToolRegistry::loadSpec(S("remove_bin_items"));
+    if (!removeSpec.isEmpty())
+        registry->registerTool(removeSpec, ToolRegistry::Mode::Exclusive,
+                               [this](const QJsonObject &a, const CallContext &c) { return removeBinItems(a, c); });
 }
 
-// ---------------------------------------------------------------- add_clip
+// ---------------------------------------------------------------- add_clip / add_clips
 
-QJsonObject MediaTools::addClip(const QJsonObject &a, const CallContext &c)
-{
-    if (!m_edit) return err(S("no_project"), S("Tools are not available."));
-    QJsonObject g = m_edit->readyError();
-    if (!g.isEmpty()) return g;
-    ProjectBinModel *b = bin();
-    if (!b) return err(S("engine_error"), S("Project bin not available."));
+namespace {
 
-    const double fps = ToolRegistry::projectFps();
+// One resolved add_clip item (single call or an entry of add_clips).
+struct ItemPlan {
+    EditCommands::AddClipSpec spec;
     TimeArg st, in, du;
-    QJsonObject e = resolveTime(a, S("start"), fps, &st);
+    qint64 durFrames = 0;
+    QJsonArray warnings;
+};
+
+// Validates one item's arguments against the bin and resolves the times to
+// frames. `chainEnd` (add_clips only) maps a track id to the end frame of the
+// previous item of the batch on it (after_previous); null for add_clip.
+// Overlaps / tracks / locks are EditCommands' part.
+QJsonObject planItem(ProjectBinModel *b, const QJsonObject &a, double fps, const QString &defaultTrack,
+                     const QHash<QString, qint64> *chainEnd, ItemPlan *out)
+{
+    TimeArg gap;
+    QJsonObject e = resolveTime(a, S("start"), fps, &out->st);
     if (!e.isEmpty()) return e;
-    if (!st.given)
-        return invalidArg(S("The start time is required: exactly one of start_s, start_tc or start_frame."));
-    e = resolveTime(a, S("inPoint"), fps, &in);
+    e = resolveTime(a, S("gap"), fps, &gap);
     if (!e.isEmpty()) return e;
-    e = resolveTime(a, S("duration"), fps, &du);
+    e = resolveTime(a, S("inPoint"), fps, &out->in);
     if (!e.isEmpty()) return e;
+    e = resolveTime(a, S("duration"), fps, &out->du);
+    if (!e.isEmpty()) return e;
+    const TimeArg &st = out->st, &in = out->in, &du = out->du;
     if (du.given && du.frame < 1) return invalidArg(S("The duration must be at least one frame."));
+
+    const QString trackId = a.contains(S("trackId")) ? a.value(S("trackId")).toString() : defaultTrack;
+    if (trackId.isEmpty())
+        return invalidArg(S("trackId is required (on the item, or as the top-level default of add_clips)."));
+
+    const bool afterPrev = a.value(S("after_previous")).toBool(false);
+    if (afterPrev) {
+        if (st.given)
+            return invalidArg(S("after_previous and start_s / start_tc / start_frame are alternatives; give one."));
+        const auto it = chainEnd ? chainEnd->constFind(trackId) : QHash<QString, qint64>::const_iterator();
+        if (!chainEnd || it == chainEnd->constEnd())
+            return invalidArg(S("after_previous needs an earlier item of this call on the same track (%1); the first "
+                                "item of a track needs an explicit start.").arg(trackId));
+        out->st.given = true;
+        out->st.frame = *it + (gap.given ? gap.frame : 0);
+        out->st.seconds = TimeFmt::secondsOfFrame(out->st.frame, fps);
+        out->st.requestedSeconds = out->st.seconds;
+        out->st.form = S("frame");
+        out->st.snapped = false;
+    } else {
+        if (gap.given) return invalidArg(S("gap_* only goes with after_previous:true."));
+        if (!st.given)
+            return invalidArg(chainEnd ? S("The start time is required: exactly one of start_s, start_tc, start_frame "
+                                           "- or after_previous:true after an earlier item on the same track.")
+                                       : S("The start time is required: exactly one of start_s, start_tc or start_frame."));
+    }
 
     const QString itemId = a.value(S("binItemId")).toString();
     BinInfo item;
@@ -248,9 +276,10 @@ QJsonObject MediaTools::addClip(const QJsonObject &a, const CallContext &c)
                               .arg(isTitle ? S("a title") : S("an image")));
 
     // Length: given, else the media's remaining length after inPoint (video /
-    // audio), else 5 s (image, title).
+    // audio), else 5 s (image, title). A given length beyond the media's
+    // remaining length (1.5 frames of slack) is refused: invalid_argument with
+    // details.reason out_of_range and the longest length that fits.
     qint64 durFrames = du.frame;
-    QJsonArray warnings;
     if (isMedia) {
         if (item.durationS < 0) {
             if (!du.given)
@@ -258,24 +287,34 @@ QJsonObject MediaTools::addClip(const QJsonObject &a, const CallContext &c)
                            S("The media length of %1 is not known yet (metadata still being read); retry shortly or "
                              "give duration_s.").arg(itemId),
                            QJsonObject{{S("reason"), S("metadata_pending")}, {S("retryAfterMs"), 500}});
-            warnings.append(S("The media length is not known yet; the duration was not checked against it."));
+            out->warnings.append(S("The media length is not known yet; the duration was not checked against it."));
         } else {
             const double avail = item.durationS - in.seconds;
+            const qint64 maxFrames = std::max<qint64>(0, qint64(std::floor(avail * fps + 1e-6)));
             if (!du.given) {
-                durFrames = qint64(std::floor(avail * fps + 1e-6));
+                durFrames = maxFrames;
                 if (durFrames < 1)
                     return invalidArg(S("inPoint (%1 s) is at or beyond the end of the media (%2 s).")
                                           .arg(in.seconds).arg(item.durationS));
             } else if (du.seconds > avail + 1.5 / fps) {
-                return invalidArg(S("inPoint %1 s + duration %2 s is longer than the media (%3 s).")
-                                      .arg(in.seconds).arg(du.seconds).arg(item.durationS));
+                QJsonObject d{{S("reason"), S("out_of_range")},
+                              {S("mediaDuration_s"), TimeFmt::round6(item.durationS)},
+                              {S("inPoint_s"), TimeFmt::round6(in.seconds)}};
+                echoTime(&d, S("maxDuration"), maxFrames, fps);
+                return err(S("invalid_argument"),
+                           S("out_of_range: inPoint %1 s + duration %2 s is longer than the media (%3 s); the longest "
+                             "duration from this inPoint is %4 s (%5 frames).")
+                               .arg(in.seconds).arg(du.seconds).arg(item.durationS)
+                               .arg(TimeFmt::round6(TimeFmt::secondsOfFrame(maxFrames, fps))).arg(maxFrames),
+                           d);
             }
         }
     } else if (!du.given) {
         durFrames = std::max<qint64>(1, TimeFmt::frameOf(kDefaultStillSeconds, fps));
     }
+    out->durFrames = durFrames;
 
-    EditCommands::AddClipSpec spec;
+    EditCommands::AddClipSpec &spec = out->spec;
     spec.binItemId = itemId;
     spec.itemName = item.name;
     spec.itemPath = item.path;
@@ -283,28 +322,122 @@ QJsonObject MediaTools::addClip(const QJsonObject &a, const CallContext &c)
     spec.titleParams = item.titleParams;
     spec.hasVideo = item.hasVideo;
     spec.hasAudio = item.hasAudio;
-    spec.trackId = a.value(S("trackId")).toString();
+    // video / audio flags: default = what the media has; an explicit true for
+    // a stream it does not have is an error; both off places nothing.
+    const bool mediaV = isTitle ? true : item.hasVideo, mediaA = isTitle ? false : item.hasAudio;
+    if (a.contains(S("video")) && a.value(S("video")).toBool() && !mediaV)
+        return invalidArg(S("video:true, but bin item %1 has no video.").arg(itemId));
+    if (a.contains(S("audio")) && a.value(S("audio")).toBool() && !mediaA)
+        return invalidArg(S("audio:true, but bin item %1 has no audio.").arg(itemId));
+    spec.placeVideo = a.contains(S("video")) ? a.value(S("video")).toBool() : mediaV;
+    spec.placeAudio = a.contains(S("audio")) ? a.value(S("audio")).toBool() : mediaA;
+    if (!spec.placeVideo && !spec.placeAudio)
+        return invalidArg(S("Nothing to place for bin item %1: video and audio are both off (or the media has neither).")
+                              .arg(itemId));
+    spec.trackId = trackId;
     spec.audioTrackId = a.value(S("audioTrackId")).toString();
-    spec.startFrame = st.frame;
+    spec.startFrame = out->st.frame;
     spec.durationFrames = durFrames;
     spec.inPointFrame = in.frame;
     spec.fps = fps;
+    spec.effectsGiven = a.contains(S("effects"));
+    spec.effects = a.value(S("effects")).toArray();
+    spec.copyEffectsFromClipId = a.value(S("copyEffectsFromClipId")).toString();
+    return {};
+}
 
-    QJsonObject r = m_edit->addClip(spec, editContext(c));
+// start / duration / end / inPoint in s / tc / frame, fps, snappedFrom and the
+// item's own warnings onto a result (or one entry of add_clips' items).
+void decorate(QJsonObject *r, const ItemPlan &p, double fps)
+{
+    echoTime(r, S("start"), p.st.frame, fps);
+    echoTime(r, S("duration"), p.durFrames, fps);
+    echoTime(r, S("end"), p.st.frame + p.durFrames, fps);
+    echoTime(r, S("inPoint"), p.in.frame, fps);
+    QJsonObject snapped;
+    if (p.st.snapped) snapped.insert(S("start_s"), TimeFmt::round6(p.st.requestedSeconds));
+    if (p.du.snapped) snapped.insert(S("duration_s"), TimeFmt::round6(p.du.requestedSeconds));
+    if (p.in.snapped) snapped.insert(S("inPoint_s"), TimeFmt::round6(p.in.requestedSeconds));
+    if (!snapped.isEmpty()) r->insert(S("snappedFrom"), snapped);
+    QJsonArray w = r->value(S("warnings")).toArray();
+    for (const QJsonValue &x : p.warnings) w.append(x);
+    r->insert(S("warnings"), w);
+}
+
+QJsonObject itemError(QJsonObject error, int index)
+{
+    QJsonObject e = error.value(S("error")).toObject();
+    QJsonObject d = e.value(S("details")).toObject();
+    if (!d.contains(S("itemIndex"))) {
+        d.insert(S("itemIndex"), index);
+        e.insert(S("details"), d);
+        e.insert(S("message"), S("clips[%1]: ").arg(index) + e.value(S("message")).toString());
+        error.insert(S("error"), e);
+    }
+    return error;
+}
+
+} // namespace
+
+QJsonObject MediaTools::addClip(const QJsonObject &a, const CallContext &c)
+{
+    if (!m_edit) return err(S("no_project"), S("Tools are not available."));
+    QJsonObject g = m_edit->readyError();
+    if (!g.isEmpty()) return g;
+    ProjectBinModel *b = bin();
+    if (!b) return err(S("engine_error"), S("Project bin not available."));
+
+    const double fps = ToolRegistry::projectFps();
+    ItemPlan plan;
+    QJsonObject e = planItem(b, a, fps, QString(), nullptr, &plan);
+    if (!e.isEmpty()) return e;
+
+    QJsonObject r = m_edit->addClip(plan.spec, editContext(c));
     if (!r.value(S("ok")).toBool()) return r;
-    echoTime(&r, S("start"), st.frame, fps);
-    echoTime(&r, S("duration"), durFrames, fps);
-    echoTime(&r, S("inPoint"), in.frame, fps);
     r.insert(S("fps"), fps);
     r.insert(S("fpsText"), fpsText(fps));
-    QJsonObject snapped;
-    if (st.snapped) snapped.insert(S("start_s"), st.requestedSeconds);
-    if (du.snapped) snapped.insert(S("duration_s"), du.requestedSeconds);
-    if (in.snapped) snapped.insert(S("inPoint_s"), in.requestedSeconds);
-    if (!snapped.isEmpty()) r.insert(S("snappedFrom"), snapped);
-    QJsonArray w = r.value(S("warnings")).toArray();
-    for (const QJsonValue &x : std::as_const(warnings)) w.append(x);
-    r.insert(S("warnings"), w);
+    decorate(&r, plan, fps);
+    return r;
+}
+
+QJsonObject MediaTools::addClips(const QJsonObject &a, const CallContext &c)
+{
+    if (!m_edit) return err(S("no_project"), S("Tools are not available."));
+    QJsonObject g = m_edit->readyError();
+    if (!g.isEmpty()) return g;
+    ProjectBinModel *b = bin();
+    if (!b) return err(S("engine_error"), S("Project bin not available."));
+
+    const double fps = ToolRegistry::projectFps();
+    const QString defaultTrack = a.value(S("trackId")).toString();
+    const QJsonArray clips = a.value(S("clips")).toArray();
+    if (clips.isEmpty()) return invalidArg(S("clips is empty."));
+
+    // Resolve every item first (the chain of after_previous runs in order).
+    QList<ItemPlan> plans;
+    QList<EditCommands::AddClipSpec> specs;
+    QHash<QString, qint64> chainEnd;
+    for (int i = 0; i < clips.size(); ++i) {
+        ItemPlan p;
+        const QJsonObject e = planItem(b, clips.at(i).toObject(), fps, defaultTrack, &chainEnd, &p);
+        if (!e.isEmpty()) return itemError(e, i);
+        chainEnd.insert(p.spec.trackId, p.st.frame + p.durFrames);
+        specs.append(p.spec);
+        plans.append(p);
+    }
+
+    QJsonObject r = m_edit->addClips(specs, editContext(c));
+    if (!r.value(S("ok")).toBool()) return r;
+    QJsonArray items = r.value(S("items")).toArray();
+    for (int i = 0; i < items.size() && i < plans.size(); ++i) {
+        QJsonObject it = items.at(i).toObject();
+        decorate(&it, plans.at(i), fps);
+        it.insert(S("index"), i);
+        items.replace(i, it);
+    }
+    r.insert(S("items"), items);
+    r.insert(S("fps"), fps);
+    r.insert(S("fpsText"), fpsText(fps));
     return r;
 }
 
@@ -320,6 +453,8 @@ struct ImportRun {
     QJsonArray warnings;
     QString folderId;
     qint64 revision = 0;
+    bool listGiven = false, listItems = false;   // the listItems argument
+    int limit = kListCap;                        // the limit argument
     bool finished = false;
     std::function<void(const QJsonObject &)> done;
     QPointer<QObject> ctx;
@@ -327,31 +462,63 @@ struct ImportRun {
 
 QJsonObject importResult(const ImportRun &r)
 {
-    QJsonArray items;
     int fileCount = 0, folderCount = 0;
     for (const QPersistentModelIndex &pi : r.items) {
         if (!pi.isValid()) continue;
-        const QModelIndex ix(pi);
-        const bool folder = r.bin->data(ix, ProjectBinModel::IsFolderRole).toBool();
+        const bool folder = r.bin->data(QModelIndex(pi), ProjectBinModel::IsFolderRole).toBool();
         (folder ? folderCount : fileCount)++;
-        if (items.size() < kListCap)
-            items.append(binItemJson(r.bin, ix, !r.pending.contains(r.bin->data(ix, ProjectBinModel::IdRole).toString())));
     }
     const int total = fileCount + folderCount;
+    // Listing rule: listItems (if given) decides; else the items are listed
+    // when the import created at most kAutoListMax of them. Otherwise only
+    // counts, `roots` and `folders` come back (the AI reads list_bin_items
+    // for details). `limit` caps what is listed either way.
+    const bool list = r.listGiven ? r.listItems : total <= kAutoListMax;
+    QJsonArray items, folders;
+    if (list) {
+        for (const QPersistentModelIndex &pi : r.items) {
+            if (!pi.isValid()) continue;
+            if (items.size() >= r.limit) break;
+            const QModelIndex ix(pi);
+            items.append(binItemJson(r.bin, ix, !r.pending.contains(r.bin->data(ix, ProjectBinModel::IdRole).toString())));
+        }
+    } else {
+        // Folder summary: id, name, parent, number of files created directly in it.
+        for (const QPersistentModelIndex &pi : r.items) {
+            if (!pi.isValid()) continue;
+            const QModelIndex ix(pi);
+            if (!r.bin->data(ix, ProjectBinModel::IsFolderRole).toBool()) continue;
+            if (folders.size() >= r.limit) break;
+            int direct = 0;
+            for (int i = 0; i < r.bin->rowCount(ix); ++i)
+                if (!r.bin->data(r.bin->index(i, 0, ix), ProjectBinModel::IsFolderRole).toBool()) ++direct;
+            folders.append(QJsonObject{{S("itemId"), r.bin->data(ix, ProjectBinModel::IdRole).toString()},
+                                       {S("name"), r.bin->data(ix, ProjectBinModel::NameRole).toString()},
+                                       {S("parentId"), McpBin::parentIdOf(r.bin, ix)},
+                                       {S("files"), direct}});
+        }
+    }
+    const int listed = int(items.size());
     QJsonObject o{
         {S("ok"), true},
         {S("applied"), total > 0},
         {S("undoable"), false},
         {S("revision"), double(r.revision)},
         {S("imported"), QJsonObject{{S("files"), fileCount}, {S("folders"), folderCount}, {S("total"), total}}},
-        {S("items"), items},
-        {S("itemsListed"), int(items.size())},
-        {S("truncated"), total > int(items.size())},
+        {S("itemsListed"), listed},
+        {S("truncated"), total > listed},
         {S("roots"), r.roots},
         {S("metadataPending"), int(r.pending.size())},
         {S("warnings"), r.warnings},
         {S("folderId"), strOrNull(r.folderId)},
     };
+    if (list) {
+        o.insert(S("items"), items);
+    } else {
+        o.insert(S("folders"), folders);
+        o.insert(S("note"), S("%1 items were created: only counts, roots and folders are listed (pass listItems:true "
+                              "for the items, limit caps them; list_bin_items gives the tree).").arg(total));
+    }
     return o;
 }
 
@@ -471,6 +638,9 @@ void MediaTools::importMedia(const QJsonObject &a, const CallContext &c, std::fu
     run->bin = b;
     run->folderId = folderId;
     run->revision = m_edit->revision();
+    run->listGiven = a.contains(S("listItems"));
+    run->listItems = a.value(S("listItems")).toBool(false);
+    run->limit = a.contains(S("limit")) ? std::max(1, a.value(S("limit")).toInt(kListCap)) : kListCap;
     run->done = std::move(done);
     QObject *ctx = new QObject(this);
     run->ctx = ctx;
@@ -563,4 +733,104 @@ void MediaTools::importMedia(const QJsonObject &a, const CallContext &c, std::fu
     timer->setSingleShot(true);
     connect(timer, &QTimer::timeout, ctx, [finish]() { finish(); });
     timer->start(int(std::min(waitS, 60.0) * 1000));
+}
+
+// ---------------------------------------------------------------- remove_bin_items
+
+QJsonObject MediaTools::removeBinItems(const QJsonObject &a, const CallContext &c)
+{
+    if (!m_edit) return err(S("no_project"), S("Tools are not available."));
+    QJsonObject g = m_edit->readyError();
+    if (!g.isEmpty()) return g;
+    ProjectBinModel *b = bin();
+    BackendManager *be = backend();
+    if (!b || !be) return err(S("engine_error"), S("Project bin not available."));
+
+    // ---- validate everything first
+    const QJsonArray given = a.value(S("itemIds")).toArray();
+    QStringList ids;
+    for (const QJsonValue &v : given) {
+        const QString id = v.toString();
+        const QModelIndex ix = b->indexFromItemId(id);
+        if (!ix.isValid())
+            return err(S("not_found"), S("No bin item %1 (list_bin_items shows the ids); nothing was removed.").arg(id),
+                       QJsonObject{{S("itemId"), id}});
+        if (b->data(ix, ProjectBinModel::PseudoRole).toBool())
+            return invalidArg(S("Bin item %1 is one of the Filesystem / Virtual groups, which cannot be removed.").arg(id));
+        if (!ids.contains(id)) ids << id;
+    }
+    // The subtree of every given item, children before their folder (so each
+    // file's cache entry is dropped by its own removeItem(); ProjectBinModel
+    // only unregisters the item it is called for).
+    QList<QPersistentModelIndex> all;
+    for (const QString &id : std::as_const(ids)) collectSubtree(b, b->indexFromItemId(id), &all);
+    QStringList order;   // pre-order, de-duplicated (a folder and its own child may both be given)
+    for (const QPersistentModelIndex &pi : std::as_const(all)) {
+        const QString id = b->data(QModelIndex(pi), ProjectBinModel::IdRole).toString();
+        if (!order.contains(id)) order << id;
+    }
+    // Used by timeline clips? Then nothing is removed.
+    const QHash<QString, QStringList> used =
+        McpBin::clipsByItem(b, m_edit->timelineState().value(S("clips")).toArray());
+    QJsonArray blocking;
+    QJsonArray blockClips, blockItems;
+    for (const QString &id : std::as_const(order)) {
+        const QStringList cl = used.value(id);
+        if (cl.isEmpty()) continue;
+        const QModelIndex ix = b->indexFromItemId(id);
+        blocking.append(QJsonObject{{S("itemId"), id},
+                                    {S("name"), b->data(ix, ProjectBinModel::NameRole).toString()},
+                                    {S("clipIds"), QJsonArray::fromStringList(cl)}});
+        blockItems.append(id);
+        for (const QString &cid : cl) blockClips.append(cid);
+    }
+    if (!blocking.isEmpty())
+        return err(S("conflict"),
+                   S("%1 bin item(s) are used by timeline clips; nothing was removed. Delete those clips first "
+                     "(details.clipIds) or leave the items in the bin.").arg(blocking.size()),
+                   QJsonObject{{S("reason"), S("in_use")}, {S("clipIds"), blockClips}, {S("itemIds"), blockItems},
+                               {S("items"), blocking}});
+
+    // ---- remove (leaves first)
+    struct Gone { QString id, name, kind, path; };
+    QList<Gone> gone;
+    for (const QString &id : std::as_const(order)) {
+        const QModelIndex ix = b->indexFromItemId(id);
+        Gone gi;
+        gi.id = id;
+        gi.name = b->data(ix, ProjectBinModel::NameRole).toString();
+        gi.kind = b->data(ix, ProjectBinModel::IsFolderRole).toBool() ? S("folder") : S("file");
+        gi.path = gi.kind == QLatin1String("file") ? localPathOf(b->data(ix, ProjectBinModel::PathRole).toString()) : QString();
+        gone.append(gi);
+    }
+    for (int i = int(order.size()) - 1; i >= 0; --i) b->removeItem(order.at(i));
+
+    int files = 0, folders = 0;
+    QJsonArray listed;
+    QStringList logItems;
+    for (const Gone &gi : std::as_const(gone)) {
+        (gi.kind == QLatin1String("folder") ? folders : files)++;
+        if (listed.size() < kListCap)
+            listed.append(QJsonObject{{S("itemId"), gi.id}, {S("name"), gi.name}, {S("kind"), gi.kind},
+                                      {S("path"), strOrNull(gi.path)}});
+        logItems << gi.id + QLatin1Char('=') + gi.name + (gi.path.isEmpty() ? QString() : QLatin1String(" (") + gi.path + QLatin1Char(')'));
+    }
+    be->logOperationAlways(S("mcp_remove_bin_items"),
+                           QVariantMap{{S("source"), c.source},
+                                       {S("client"), c.clientName},
+                                       {S("requested"), ids.join(S(" ; "))},
+                                       {S("files"), files},
+                                       {S("folders"), folders},
+                                       {S("items"), logItems.join(S(" ; "))}});
+    return QJsonObject{
+        {S("ok"), true},
+        {S("applied"), !gone.isEmpty()},
+        {S("undoable"), false},
+        {S("revision"), double(m_edit->revision())},
+        {S("removedItems"), QJsonObject{{S("files"), files}, {S("folders"), folders}, {S("total"), files + folders}}},
+        {S("items"), listed},
+        {S("itemsListed"), int(listed.size())},
+        {S("truncated"), int(gone.size()) > int(listed.size())},
+        {S("warnings"), QJsonArray()},
+    };
 }

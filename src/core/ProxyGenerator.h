@@ -43,6 +43,9 @@ signals:
     // REQUESTED one ("auto"). Empty backend means no encoder step exists
     // for this format (raw_i420).
     void proxyBackendResolved(const QString &itemId, const QString &resolution, const QString &backend);
+    // Average generation speed so far (video frames written / wall time),
+    // while running and once more right before proxyGenerated().
+    void proxyFps(const QString &itemId, const QString &resolution, double avgFps);
 
 private:
     static QString cancelKey(const QString &itemId, const QString &resolution);
@@ -91,6 +94,7 @@ signals:
     // See ProxyGeneratorWorker::proxyBackendResolved() above - relayed
     // through unchanged.
     void proxyBackendResolved(const QString &itemId, const QString &resolution, const QString &backend);
+    void proxyFps(const QString &itemId, const QString &resolution, double avgFps);
 
     // Internal signals for thread communication (mirrors WaveformGenerator)
     void startGeneration(const QString &sourceFilePath,

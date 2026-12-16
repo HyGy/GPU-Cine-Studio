@@ -120,7 +120,7 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
         delete m_queries;
         m_queries = new TimelineQueries(edit, engine, rootObject);
         m_queries->registerTools(m_tools);
-        // import_media / add_clip.
+        // import_media / add_clip / add_clips / remove_bin_items.
         delete m_media;
         m_media = new MediaTools(edit, engine, rootObject);
         m_media->registerTools(m_tools);
@@ -605,8 +605,12 @@ QString AiControl::instructions() const
         "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "
         "details.retryAfterMs. Error `paused`: the user paused AI control - stop and wait for "
         "notifications/tools/list_changed before calling tools again. Error `approval_pending`: the user has not allowed this client in the app "
-        "window yet - tell the user, then retry after notifications/tools/list_changed. Read before you edit. To use new media: import_media (files / folders into the bin, not undoable), then add_clip "
-        "(bin item onto EMPTY timeline space; video with audio becomes a linked pair).");
+        "window yet - tell the user, then retry after notifications/tools/list_changed. Read before you edit. To use new media: import_media (files / folders into the bin, not undoable; an import of more than 25 items "
+        "returns only counts, roots and folders unless listItems:true - list_bin_items gives the tree), then add_clip "
+        "(bin item onto EMPTY timeline space; video with audio becomes a linked pair) or, for several clips, add_clips "
+        "(one atomic call and ONE undo step, after_previous chains clips back to back); video:false / audio:false place only one part of a video file; both can add effects at "
+        "placement (effects / copyEffectsFromClipId) and return the new effect ids. remove_bin_items drops bin "
+        "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable.");
 }
 
 QString AiControl::serverVersion() const

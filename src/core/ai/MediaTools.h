@@ -27,7 +27,14 @@ class ToolRegistry;
 //  - add_clip: a bin item onto EMPTY timeline space, linked V+A pair like
 //    the drag-and-drop, one undo step (EditCommands::addClip ->
 //    TimelinePanel.placeBinClip, the code the drop uses).
-// Schemas: src/core/ai/schemas/{import_media,add_clip}.json.
+//  - add_clips: the batch form of add_clip (up to 200 items, after_previous
+//    chains), ATOMIC and ONE undo step ("Add clips", EditCommands::addClips
+//    -> TimelinePanel.placeBinClips); effects / copyEffectsFromClipId of an
+//    item are written in the same step.
+//  - remove_bin_items: removes bin entries (never files on disk), refused
+//    while a timeline clip uses any of them (conflict / in_use). Not undoable;
+//    logged with logOperationAlways.
+// Schemas: src/core/ai/schemas/{import_media,add_clip,add_clips,remove_bin_items}.json.
 class MediaTools : public QObject {
     Q_OBJECT
 public:
@@ -39,6 +46,8 @@ private:
     BackendManager *backend() const;
     ProjectBinModel *bin() const;
     QJsonObject addClip(const QJsonObject &args, const CallContext &ctx);
+    QJsonObject addClips(const QJsonObject &args, const CallContext &ctx);
+    QJsonObject removeBinItems(const QJsonObject &args, const CallContext &ctx);
     void importMedia(const QJsonObject &args, const CallContext &ctx, std::function<void(const QJsonObject &)> done);
 
     QPointer<EditCommands> m_edit;

@@ -2097,8 +2097,16 @@ Rectangle {
     //       track for audio-only media), audioTrackId ("" = no linked
     //       audio), startTime, durationSeconds, sourceOffset (default 0),
     //       hasAudio / hasVideo (fallbacks when there is no sourceItemId),
-    //       logKind ("drop" = the UI's operation-log names)}
-    // Returns {videoClipId, audioClipId, clipId} ("" when not created).
+    //       logKind ("drop" = the UI's operation-log names),
+    //       videoEffects / audioEffects (MCP add_clip: entries written onto
+    //       the new video-or-title / audio clip in the SAME undo step; ids
+    //       already assigned by the caller; a "transform" among the video
+    //       ones replaces the project's default clip-fit transform),
+    //       deferEngine (true: skip updateTimelineEngine() and the neighbour
+    //       check - placeBinClips() does them once for the whole batch)}
+    // Returns {videoClipId, audioClipId, clipId, effects} ("" when not
+    // created; effects: [{clipId, effectId, type, isDefaultFit}] of every
+    // effect the new clips got, the default fit transform included).
     function placeBinClip(o) {
         beginUndoableEdit()
         var sourceItemId = o.sourceItemId || ""
@@ -2123,7 +2131,22 @@ Rectangle {
             waveformPath = Backend.cacheManager.getWaveformPath(sourceItemId)
 
         var targetTrackType = getTrackType(videoTrackId)
-        var res = { videoClipId: "", audioClipId: "", clipId: "" }
+        var res = { videoClipId: "", audioClipId: "", clipId: "", effects: [] }
+        var vfx = o.videoEffects || []
+        var afx = o.audioEffects || []
+        // Writes a caller-supplied stack onto a just-appended clip row (no
+        // engine push: the caller's single update covers it) and records the
+        // ids for the result.
+        function applyNewEffects(clipId, list) {
+            if (!list || list.length === 0) return
+            var canon = []
+            for (var i = 0; i < list.length; i++) {
+                var ce = canonicalEffectEntry(list[i])
+                canon.push(ce)
+                res.effects.push({ clipId: clipId, effectId: ce.id, type: ce.type, isDefaultFit: false })
+            }
+            setClipEffects(clipId, canon, false)
+        }
 
         if (o.clipKind === "title") {
             // TITLE bin item: a generated clip with no file behind it, so no
@@ -2167,6 +2190,7 @@ Rectangle {
             })
             res.videoClipId = titleClipId
             res.clipId = titleClipId
+            applyNewEffects(titleClipId, vfx)
         } else if (targetTrackType === "audio") {
             // Audio track: single audio-only clip
             var audioOnlyClipId = "clip_a_" + timestamp
@@ -2193,6 +2217,7 @@ Rectangle {
             })
             res.audioClipId = audioOnlyClipId
             res.clipId = audioOnlyClipId
+            applyNewEffects(audioOnlyClipId, afx)
         } else {
             // Video track: video + audio split with linked pair
             var videoClipId = "clip_v_" + timestamp
@@ -2202,9 +2227,23 @@ Rectangle {
 
             // (No video-ness gate: audio-only items have no resolution, so
             // they yield null; a still image has one.)
+            // A caller-supplied "transform" wins: no second (default fit) one.
             var videoFitJson = ""
-            var fitFx = defaultFitEffectFor(sourceItemId)
-            if (fitFx) videoFitJson = JSON.stringify([fitFx])
+            var videoStack = []
+            var callerHasTransform = false
+            for (var vi = 0; vi < vfx.length; vi++)
+                if (vfx[vi].type === "transform") callerHasTransform = true
+            var fitFx = callerHasTransform ? null : defaultFitEffectFor(sourceItemId)
+            if (fitFx) {
+                videoStack.push(fitFx)
+                res.effects.push({ clipId: videoClipId, effectId: fitFx.id, type: fitFx.type, isDefaultFit: true })
+            }
+            for (var vj = 0; vj < vfx.length; vj++) {
+                var vce = canonicalEffectEntry(vfx[vj])
+                videoStack.push(vce)
+                res.effects.push({ clipId: videoClipId, effectId: vce.id, type: vce.type, isDefaultFit: false })
+            }
+            if (videoStack.length > 0) videoFitJson = JSON.stringify(videoStack)
 
             clipsModel.append({
                 clipId: videoClipId,
@@ -2247,6 +2286,7 @@ Rectangle {
                     waveformPath: waveformPath
                 })
                 res.audioClipId = audioClipId
+                applyNewEffects(audioClipId, afx)
             }
 
             Backend.logOperation(ui ? "clip_drop" : "mcp_add_clip", {
@@ -2257,10 +2297,30 @@ Rectangle {
             })
         }
 
-        if (updateTimelineEngine) updateTimelineEngine()
-        Qt.callLater(checkAllClipNeighbors)
+        if (!o.deferEngine) {
+            if (updateTimelineEngine) updateTimelineEngine()
+            Qt.callLater(checkAllClipNeighbors)
+        }
         commitUndoableEdit("Add clip")
         return res
+    }
+
+    // MCP add_clips: several placeBinClip() calls as ONE undo step ("Add
+    // clips"), one engine update and one neighbour check at the end (not N).
+    // items: array of placeBinClip option objects. Returns the results in
+    // order.
+    function placeBinClips(items) {
+        beginUndoableEdit()
+        var results = []
+        for (var i = 0; i < items.length; i++) {
+            var o = items[i]
+            o.deferEngine = true
+            results.push(placeBinClip(o))
+        }
+        if (updateTimelineEngine) updateTimelineEngine()
+        Qt.callLater(checkAllClipNeighbors)
+        commitUndoableEdit("Add clips")
+        return results
     }
 
     // ---------------------------------------------------------------
