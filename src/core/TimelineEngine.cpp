@@ -32,6 +32,7 @@
 // elkapni. Az NLE transition határoknál a pipeline ~200-300ms-os
 // hamis pozíció-ugrásokat jelent — ezeket a smoothing nyeli el.
 static constexpr qint64 DR_SEEK_THRESHOLD_MS = 500;
+static constexpr double MAX_LEAD_MS = 200.0;   // playhead ahead of a stalled pipeline
 
 // Hidden, engine-owned metering effect metadata key (stage C2). Effects
 // carrying this key are NOT part of the clip's effect list in QML/project
@@ -2535,6 +2536,7 @@ void TimelineEngine::play() {
 
     m_playing = true;
     drResetAnchor(m_position);
+    connectFrameTicks();
     m_positionTimer->start();
     emit playingChanged();
     qDebug() << "play(): Playback started successfully";
@@ -2726,7 +2728,30 @@ void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool que
     }
 }
 
+// The playhead has to be moved once for every frame the window draws, right
+// before drawing it. A free-running timer beats against the display: with 10 ms
+// ticks on a 52 Hz screen a frame shows one, two or three steps, which is seen
+// as the playhead speeding up and slowing down.
+void TimelineEngine::connectFrameTicks() {
+    QQuickWindow *window = m_glVideoItem ? m_glVideoItem->window() : nullptr;
+    if (window == m_tickWindow) return;
+    if (m_tickWindow) disconnect(m_tickWindow, &QQuickWindow::afterAnimating, this, nullptr);
+    m_tickWindow = window;
+    if (!window) return;
+    connect(window, &QQuickWindow::afterAnimating, this, [this]() {
+        if (!m_playing) return;
+        m_lastFrameTickMs = drClockMs();
+        updatePlayPosition();
+    });
+}
+
 void TimelineEngine::onPositionTimer() {
+    // Only while the window draws nothing (minimised, hidden, stalled).
+    if (drClockMs() - m_lastFrameTickMs < 60.0) return;
+    updatePlayPosition();
+}
+
+void TimelineEngine::updatePlayPosition() {
     if (!m_pipeline || !m_playing) return;
 
     // === SEEKING: pipeline stale adatot jelenthet, TILOS lekérdezni ===
@@ -2743,10 +2768,10 @@ void TimelineEngine::onPositionTimer() {
     // === ASYNC BUSY (nem seek): pure dead reckoning ===
     if (isBusyAsync()) {
         if (m_drActive) {
-            qint64 expected = drExpectedPosition();
+            double expected = drExpectedPosition();
             if (m_totalDuration > 0 && expected > m_totalDuration) expected = m_totalDuration;
             if (expected >= 0) {
-                m_position = expected;
+                m_position = qRound64(expected);
                 emit positionChanged();
             }
         }
@@ -2758,10 +2783,10 @@ void TimelineEngine::onPositionTimer() {
     if (!gst_element_query_position(GST_ELEMENT(m_pipeline), GST_FORMAT_TIME, &pos)) {
         // Query sikertelen: dead reckoning fallback
         if (m_drActive) {
-            qint64 expected = drExpectedPosition();
+            double expected = drExpectedPosition();
             if (m_totalDuration > 0 && expected > m_totalDuration) expected = m_totalDuration;
             if (expected >= 0) {
-                m_position = expected;
+                m_position = qRound64(expected);
                 emit positionChanged();
             }
         }
@@ -2790,7 +2815,7 @@ void TimelineEngine::onPositionTimer() {
         return;
     }
 
-    qint64 expected = drExpectedPosition();
+    double expected = drExpectedPosition();
 
     // === Stall detekció (ELSŐ!): pipeline PONTOSAN ugyanazt jelenti mint előzőleg ===
     // Ezt a large-jump ellenőrzés ELŐTT kell vizsgálni, mert stall esetén
@@ -2800,7 +2825,7 @@ void TimelineEngine::onPositionTimer() {
 
     // === Nagy ugrás: CSAK ha a pipeline NEM stallt és AKTÍVAN új pozíciót jelent ===
     // Stall esetén a DR-eltérés természetes (pipeline lemaradt), nem valódi ugrás.
-    if (!isStall && qAbs(pipelineMs - expected) > DR_SEEK_THRESHOLD_MS) {
+    if (!isStall && qAbs(double(pipelineMs) - expected) > DR_SEEK_THRESHOLD_MS) {
         qDebug() << "POS_DR: Large jump (seek/loop), resetting. pipeline:" << pipelineMs
                  << "expected:" << expected << "diff:" << (pipelineMs - expected);
         drResetAnchor(pipelineMs);
@@ -2810,34 +2835,25 @@ void TimelineEngine::onPositionTimer() {
         return;
     }
 
-    // === Backward jitter: pipeline a kijelzett pozíció MÖGÖTT van ===
-    bool isBackward = (pipelineMs < m_position);
+    double newPos = expected;
 
-    qint64 newPos;
-
-    if (isStall || isBackward) {
-        // Pipeline megállt vagy hátraugrott → dead reckoning, de korlátozzuk
-        // mennyivel mehetünk a pipeline elé. Ha a pipeline lassú (pl. NLE
-        // transition újrakonfigurálás, dekódolás), a playhead NE szaladjon
-        // messze előre — inkább lassítson le és várja be a pipeline-t.
-        newPos = expected;
-        qint64 maxLead = pipelineMs + 200;  // Max 200ms előny a pipeline felett
-        if (newPos > maxLead) {
-            newPos = maxLead;
-            drResetAnchor(newPos);  // Anchor frissítés a korlátozott pozícióra
-        }
+    if (isStall) {
+        // The pipeline is not moving (NLE reconfiguration, slow decoding): go
+        // on by the clock, but not far ahead of it.
+        newPos = qMin(expected, double(pipelineMs) + MAX_LEAD_MS);
     } else {
-        // Normál eset: pipeline és DR közel → súlyozott átlag (95% DR, 5% pipeline)
-        // A DR (wall clock) a sebességgazda — a pipeline csak korrekció.
-        // Túl nagy pipeline súly (pl. 20%) sebességingadozást okoz
-        // ha a GStreamer belső órája eltér a rendszerórától.
-        newPos = (expected * 19 + pipelineMs) / 20;
+        // The clock sets the pace; the pipeline only bends it a little, in
+        // both directions, so a correction is a slightly different speed and
+        // never a jump. The limit is on the speed, not on the step, so the
+        // result does not depend on how often we get here.
+        const double dt = qMax(0.0, drClockMs() - m_drAnchorTimeMs);
+        const double error = pipelineMs - expected;
+        const double maxStep = dt * (qAbs(error) > 100.0 ? 0.2 : 0.03);
+        newPos += qBound(-maxStep, error * dt / 1000.0, maxStep);
+        newPos = qMin(newPos, double(pipelineMs) + MAX_LEAD_MS);
     }
-
-    // === Backward védelem: CSAK kis jitter ellen, NEM nagy ugrások ellen ===
-    if (newPos < m_position && (m_position - newPos) < 50) {
-        newPos = m_position;
-    }
+    // Never backwards
+    newPos = qMax(newPos, m_drAnchorPos);
 
     // Clamp
     if (m_totalDuration > 0 && newPos > m_totalDuration) {
@@ -2847,7 +2863,7 @@ void TimelineEngine::onPositionTimer() {
     // Anchor frissítés a simított pozícióra (DR követi a blend-et)
     drResetAnchor(newPos);
     m_drLastPipelinePos = pipelineMs;
-    m_position = newPos;
+    m_position = qRound64(newPos);
     emit positionChanged();
 }
 
@@ -4236,10 +4252,10 @@ void TimelineEngine::emitPosition()
 // Dead-reckoning playhead smoothing
 // =============================================================================
 
-void TimelineEngine::drResetAnchor(qint64 posMs)
+void TimelineEngine::drResetAnchor(double posMs)
 {
     m_drAnchorPos = posMs;
-    m_drAnchorTimeMs = m_drClock.elapsed();
+    m_drAnchorTimeMs = drClockMs();
     m_drActive = true;
 }
 
@@ -4251,11 +4267,10 @@ void TimelineEngine::drInvalidate()
     m_skipSmoothingTicks = 0;
 }
 
-qint64 TimelineEngine::drExpectedPosition() const
+double TimelineEngine::drExpectedPosition() const
 {
     if (!m_drActive) return m_position;
-    qint64 elapsed = m_drClock.elapsed() - m_drAnchorTimeMs;
-    return m_drAnchorPos + elapsed;  // rate = 1.0x
+    return m_drAnchorPos + (drClockMs() - m_drAnchorTimeMs);  // rate = 1.0x
 }
 
 // =============================================================================

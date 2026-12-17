@@ -3834,7 +3834,7 @@ index e251f5f..44973f7 100644
  
  static void
 diff --git a/subprojects/gst-editing-services/ges/gstframepositioner.c b/subprojects/gst-editing-services/ges/gstframepositioner.c
-index 96368aa..e6fefb5 100644
+index 96368aa..12e0fb0 100644
 --- a/subprojects/gst-editing-services/ges/gstframepositioner.c
 +++ b/subprojects/gst-editing-services/ges/gstframepositioner.c
 @@ -294,210 +294,231 @@ reposition_properties (GstFramePositioner * pos, gint old_track_width,
@@ -4073,7 +4073,180 @@ index 96368aa..e6fefb5 100644
    set_track (pos);
  }
  
-@@ -715,100 +736,103 @@ gst_frame_positioner_class_init (GstFramePositionerClass * klass)
+@@ -529,126 +550,172 @@ gst_frame_positioner_dispose (GObject * object)
+   GstFramePositioner *pos = GST_FRAME_POSITIONNER (object);
+ 
+   if (pos->track_source) {
+     g_signal_handlers_disconnect_by_func (pos->track_source, _track_changed_cb,
+         pos);
+     pos->track_source = NULL;
+   }
+ 
+   if (pos->current_track) {
+     g_signal_handlers_disconnect_by_func (pos->current_track,
+         _track_restriction_changed_cb, pos);
+     g_object_weak_unref (G_OBJECT (pos->current_track),
+         (GWeakNotify) _weak_notify_cb, pos);
+     pos->current_track = NULL;
+   }
+ 
+   G_OBJECT_CLASS (gst_frame_positioner_parent_class)->dispose (object);
+ }
+ 
+ static GstStateChangeReturn
+ gst_frame_positioner_change_state (GstElement * element,
+     GstStateChange transition)
+ {
+   GstFramePositioner *framepositioner = GST_FRAME_POSITIONNER (element);
+   if (transition == GST_STATE_CHANGE_READY_TO_PAUSED) {
+     gboolean track_mixing = TRUE;
+ 
+     if (framepositioner->current_track)
+       track_mixing = ges_track_get_mixing (framepositioner->current_track);
+     gst_frame_positioner_update_properties (framepositioner, track_mixing, 0,
+         0);
+   }
+ 
+   GstStateChangeReturn res =
+       GST_ELEMENT_CLASS (gst_frame_positioner_parent_class)->change_state
+       (element, transition);
+ 
+   if (transition == GST_STATE_CHANGE_PAUSED_TO_READY) {
+     GstElement *timeffect_capsfilter =
+         get_last_time_effect_filter (framepositioner);
+ 
+     if (timeffect_capsfilter) {
+       g_object_set (timeffect_capsfilter, "caps", NULL, NULL);
+     }
+   }
+ 
+   return res;
+ }
+ 
+ 
++/* GL mode only: hand the frames on as progressive. The "deinterlace" in front
++ * of us passes GL/CUDA memory through untouched, so an interlace-mode other
++ * than progressive would reach the mixers, which refuse it and drop the clip
++ * from transitions and from under titles. NVDEC reports "mixed" even for
++ * progressive HEVC whose stream does not state its scan type. */
++static GstCaps *
++gst_frame_positioner_transform_caps (GstBaseTransform * trans,
++    GstPadDirection direction, GstCaps * caps, GstCaps * filter)
++{
++  GstFramePositioner *pos = GST_FRAME_POSITIONNER (trans);
++  GstCaps *ret = gst_caps_copy (caps);
++  guint i;
++
++  if (pos->gl_converter) {
++    for (i = 0; i < gst_caps_get_size (ret); i++) {
++      GstStructure *s = gst_caps_get_structure (ret, i);
++      GstCapsFeatures *f = gst_caps_get_features (ret, i);
++      const gchar *mode = gst_structure_get_string (s, "interlace-mode");
++
++      /* "alternate" buffers hold one field each, they are no frames */
++      if (f && gst_caps_features_contains (f,
++              GST_CAPS_FEATURE_FORMAT_INTERLACED))
++        continue;
++
++      if (direction == GST_PAD_SRC) {
++        gst_structure_remove_fields (s, "interlace-mode", "field-order", NULL);
++      } else if (mode && strcmp (mode, "progressive")) {
++        gst_structure_set (s, "interlace-mode", G_TYPE_STRING, "progressive",
++            NULL);
++        gst_structure_remove_field (s, "field-order");
++      }
++    }
++  }
++
++  if (filter) {
++    GstCaps *tmp = gst_caps_intersect_full (filter, ret,
++        GST_CAPS_INTERSECT_FIRST);
++    gst_caps_unref (ret);
++    ret = tmp;
++  }
++
++  return ret;
++}
++
+ static void
+ gst_frame_positioner_class_init (GstFramePositionerClass * klass)
+ {
+   int default_operator_value = 0;
+   GType operator_gtype =
+       gst_compositor_operator_get_type_and_default_value
+       (&default_operator_value);
+   guint n_pspecs = PROP_LAST;
+ 
+   GObjectClass *gobject_class = G_OBJECT_CLASS (klass);
+   GstElementClass *element_class = GST_ELEMENT_CLASS (klass);
+   GstBaseTransformClass *base_transform_class =
+       GST_BASE_TRANSFORM_CLASS (klass);
+ 
+   GST_DEBUG_CATEGORY_INIT (_framepositioner, "gesframepositioner",
+       GST_DEBUG_FG_YELLOW, "ges frame positioner");
+ 
+   gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass),
+       &gst_frame_positioner_src_template);
+   gst_element_class_add_static_pad_template (GST_ELEMENT_CLASS (klass),
+       &gst_frame_positioner_sink_template);
+ 
+   gobject_class->set_property = gst_frame_positioner_set_property;
+   gobject_class->get_property = gst_frame_positioner_get_property;
+   gobject_class->dispose = gst_frame_positioner_dispose;
+   element_class->change_state = gst_frame_positioner_change_state;
++  base_transform_class->transform_caps =
++      GST_DEBUG_FUNCPTR (gst_frame_positioner_transform_caps);
+   base_transform_class->transform_ip =
+       GST_DEBUG_FUNCPTR (gst_frame_positioner_transform_ip);
+ 
+   /**
+    * gstframepositioner:alpha:
+    *
+    * The desired alpha for the stream.
+    */
+   properties[PROP_ALPHA] =
+       g_param_spec_double ("alpha", "alpha", "alpha of the stream", 0.0, 1.0,
+       1.0, G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE | G_PARAM_STATIC_STRINGS);
+ 
+   /**
+    * gstframepositioner:posx:
+    *
+    * The desired x position for the stream.
+    */
+   properties[PROP_POSX] =
+       g_param_spec_int ("posx", "posx", "x position of the stream",
+       MIN_PIXELS, MAX_PIXELS, 0,
+       G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE | G_PARAM_LAX_VALIDATION |
+       G_PARAM_STATIC_STRINGS);
+ 
+   /**
+    * gstframepositioner:fposx:
+    *
+    * The desired x position for the stream.
+    */
+   properties[PROP_FPOSX] =
+       g_param_spec_float ("fposx", "fposx", "x position of the stream in float",
+       MIN_PIXELS, MAX_PIXELS, 0,
+       G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE | G_PARAM_LAX_VALIDATION |
+       G_PARAM_STATIC_STRINGS);
+ 
+   /**
+    * gstframepositioner:posy:
+    *
+    * The desired y position for the stream.
+    */
+   properties[PROP_POSY] =
+       g_param_spec_int ("posy", "posy", "y position of the stream",
+       MIN_PIXELS, MAX_PIXELS, 0,
+       G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE | G_PARAM_LAX_VALIDATION |
+       G_PARAM_STATIC_STRINGS);
+ 
+ 
+   /**
+    * gstframepositioner:fposy:
+    *
+    * The desired y position for the stream.
+@@ -715,100 +782,103 @@ gst_frame_positioner_class_init (GstFramePositionerClass * klass)
     * Set to 0 if size is not mandatory, will be set to height of the current track.
     */
    properties[PROP_FHEIGHT] =
@@ -4177,7 +4350,7 @@ index 96368aa..e6fefb5 100644
            0, 0);
        break;
      case PROP_FWIDTH:
-@@ -876,101 +900,106 @@ gst_frame_positioner_get_property (GObject * object, guint property_id,
+@@ -876,101 +946,106 @@ gst_frame_positioner_get_property (GObject * object, guint property_id,
        }
        break;
      case PROP_FWIDTH:

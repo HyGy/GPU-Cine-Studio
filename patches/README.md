@@ -184,3 +184,12 @@ after everything was composited at full size, so Half cost more than Full.
 Test: `tests/render_equiv/test_app_preview_scale.py`.
 
 Install `libgstopengl.so` (in `gstreamer-1.0/`) the same atomic way.
+
+## Interlace mode in GL mode (gstframepositioner.c in ges-gl-mode.patch)
+
+In GL mode the frame positioner hands frames on as progressive. `deinterlace`
+passes GL/CUDA memory through untouched, and the mixers refuse any other
+interlace mode: such a clip was black in transitions and under titles. NVDEC
+reports "mixed" for progressive HEVC too when the stream does not state its
+scan type (DJI 10-bit HEVC). Really interlaced footage in GPU memory is shown
+woven, as a clip on its own already was.

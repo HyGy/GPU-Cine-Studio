@@ -122,6 +122,9 @@ def main():
     api.exec(f"{E}.play(); return true;")
     time.sleep(1)
     for i, n in enumerate((2, 4, 1, 2, 1, 4, 2, 1, 2)):
+        if i == 4:   # stay clear of the end of the timeline
+            api.exec(f"{E}.seek(500); return true;")
+            time.sleep(1.5)
         p0 = api.eval(f"{E}.position")
         api.exec(f"{E}.setPreviewScale({n}); return true;")
         if i == 4:   # changed again before the first change is through

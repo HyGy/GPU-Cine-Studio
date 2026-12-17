@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QImage>
 #include <QQuickItem>
+#include <QQuickWindow>
+#include <QPointer>
 #include <QString>
 #include <QList>
 #include <QVector>
@@ -513,8 +515,8 @@ private:
     bool m_playRequestedAfterCommit = false;
 
     // Dead-reckoning playhead smoothing (continuous smoothing during NLE reconfiguration)
-    qint64  m_drAnchorPos;          // Utolsó simított pozíció (ms)
-    qint64  m_drAnchorTimeMs;       // m_drClock.elapsed() az anchor rögzítésekor (monoton)
+    double  m_drAnchorPos;          // Utolsó simított pozíció (ms)
+    double  m_drAnchorTimeMs;       // drClockMs() az anchor rögzítésekor (monoton)
     QElapsedTimer m_drClock;        // Monotonic clock for dead reckoning (wall clock can jump)
     bool    m_drActive;             // Aktív-e a dead reckoning
     qint64  m_drLastPipelinePos;    // Előző pipeline query eredmény (stall detekció)
@@ -844,9 +846,15 @@ private:
     // pause()-like bookkeeping for paths that force the pipeline to NULL
     // behind play()/pause()'s back (GL sink teardown/reinstall).
     void resetPlaybackStateForForcedStop();
-    void drResetAnchor(qint64 posMs);
+    void drResetAnchor(double posMs);
+    double drClockMs() const { return m_drClock.nsecsElapsed() / 1e6; }
+    // Moves the playhead once per drawn frame, see connectFrameTicks().
+    void connectFrameTicks();
+    void updatePlayPosition();
+    QPointer<QQuickWindow> m_tickWindow;
+    double m_lastFrameTickMs = -1e9;
     void drInvalidate();
-    qint64 drExpectedPosition() const;
+    double drExpectedPosition() const;
     void ensureLayers(const QStringList &trackIds);
     static void applyDecoderRanks(const QString &decoder);
 
