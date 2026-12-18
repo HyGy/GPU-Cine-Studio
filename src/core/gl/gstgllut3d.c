@@ -6,6 +6,7 @@
  */
 
 #include "gstgllut3d.h"
+#include "gstlut3dcommon.h"
 
 #include <gst/gl/gstglfuncs.h>
 #include <gst/gl/gstglshaderstrings.h>
@@ -48,137 +49,8 @@ struct _GstGLLut3D
 
 G_DEFINE_TYPE (GstGLLut3D, gst_gl_lut3d, GST_TYPE_GL_FILTER)
 
-/* ------------------------------------------------------------------ */
-/* .cube parsing                                                       */
-/* ------------------------------------------------------------------ */
-
-/* Adobe Cube LUT Specification 1.0:
- *   - ASCII, one directive/triple per line
- *   - '#' starts a comment; blank lines ignored
- *   - TITLE "..."                   (ignored here)
- *   - LUT_3D_SIZE N                 (2..256; we accept 2..256)
- *   - LUT_1D_SIZE N                 (1D LUTs: rejected, not our job)
- *   - DOMAIN_MIN r g b              (default 0 0 0)
- *   - DOMAIN_MAX r g b              (default 1 1 1)
- *   - then exactly N*N*N lines of "r g b" floats, with RED varying
- *     fastest and BLUE slowest -- which is exactly GL_TEXTURE_3D's
- *     own memory order for width=R, height=G, depth=B, so the parsed
- *     array uploads with no reshuffling.
- * Values may exceed [0,1] (HDR/log LUTs); we do not clamp on parse.
- */
-static gboolean
-gst_gl_lut3d_parse_cube (const gchar * path, gfloat ** out_data,
-    gint * out_size, gfloat out_dmin[3], gfloat out_dmax[3], GError ** error)
-{
-  FILE *f = fopen (path, "rb");
-  gchar line[1024];
-  gint size = -1;
-  gfloat *data = NULL;
-  gint64 n_entries = 0, got = 0;
-
-  out_dmin[0] = out_dmin[1] = out_dmin[2] = 0.0f;
-  out_dmax[0] = out_dmax[1] = out_dmax[2] = 1.0f;
-
-  if (!f) {
-    g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-        "cannot open LUT file '%s'", path);
-    return FALSE;
-  }
-
-  while (fgets (line, sizeof (line), f)) {
-    gchar *p = line;
-    gchar *hash;
-    gfloat a, b, c;
-
-    hash = strchr (p, '#');
-    if (hash)
-      *hash = '\0';
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
-      p++;
-    if (*p == '\0')
-      continue;
-
-    if (g_ascii_strncasecmp (p, "TITLE", 5) == 0)
-      continue;
-    if (g_ascii_strncasecmp (p, "LUT_1D_SIZE", 11) == 0) {
-      g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-          "'%s' is a 1D LUT; gcclut3d requires a 3D (LUT_3D_SIZE) cube", path);
-      goto fail;
-    }
-    if (g_ascii_strncasecmp (p, "LUT_3D_SIZE", 11) == 0) {
-      if (sscanf (p + 11, "%d", &size) != 1 || size < 2 || size > 256) {
-        g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-            "invalid LUT_3D_SIZE in '%s'", path);
-        goto fail;
-      }
-      n_entries = (gint64) size * size * size;
-      data = g_new (gfloat, n_entries * 3);
-      continue;
-    }
-    if (g_ascii_strncasecmp (p, "DOMAIN_MIN", 10) == 0) {
-      if (sscanf (p + 10, "%f %f %f", &a, &b, &c) == 3) {
-        out_dmin[0] = a; out_dmin[1] = b; out_dmin[2] = c;
-      }
-      continue;
-    }
-    if (g_ascii_strncasecmp (p, "DOMAIN_MAX", 10) == 0) {
-      if (sscanf (p + 10, "%f %f %f", &a, &b, &c) == 3) {
-        out_dmax[0] = a; out_dmax[1] = b; out_dmax[2] = c;
-      }
-      continue;
-    }
-
-    /* data triple */
-    if (sscanf (p, "%f %f %f", &a, &b, &c) == 3) {
-      if (!data) {
-        g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-            "'%s' has LUT data before any LUT_3D_SIZE header", path);
-        goto fail;
-      }
-      if (got >= n_entries) {
-        got++;                  /* count the overflow, reported below */
-        continue;
-      }
-      data[got * 3 + 0] = a;
-      data[got * 3 + 1] = b;
-      data[got * 3 + 2] = c;
-      got++;
-      continue;
-    }
-    /* unknown directive: ignore (forward compatible) */
-  }
-  fclose (f);
-  f = NULL;
-
-  if (size < 0) {
-    g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-        "'%s' has no LUT_3D_SIZE header", path);
-    goto fail;
-  }
-  if (got != n_entries) {
-    g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-        "'%s' declares LUT_3D_SIZE %d (%" G_GINT64_FORMAT " entries) but has %"
-        G_GINT64_FORMAT, path, size, n_entries, got);
-    goto fail;
-  }
-  for (gint i = 0; i < 3; i++) {
-    if (!(out_dmax[i] > out_dmin[i])) {
-      g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-          "'%s' has a degenerate DOMAIN_MIN/DOMAIN_MAX on channel %d", path, i);
-      goto fail;
-    }
-  }
-
-  *out_data = data;
-  *out_size = size;
-  return TRUE;
-
-fail:
-  if (f)
-    fclose (f);
-  g_free (data);
-  return FALSE;
-}
+/* .cube parsing: gcc_lut3d_parse_cube() in gstlut3dcommon.h (shared with the
+ * colour-grade graph elements, so both read a .cube file identically). */
 
 /* ------------------------------------------------------------------ */
 /* shader                                                              */
@@ -485,7 +357,7 @@ gst_gl_lut3d_set_lut_file (GstGLLut3D * self, const gchar * path)
   GError *err = NULL;
 
   if (path && *path) {
-    if (!gst_gl_lut3d_parse_cube (path, &data, &size, dmin, dmax, &err)) {
+    if (!gcc_lut3d_parse_cube (path, &data, &size, dmin, dmax, &err)) {
       GST_WARNING_OBJECT (self, "lut-file: %s", err->message);
       g_clear_error (&err);
       /* keep showing the previous LUT rather than flickering to neutral */

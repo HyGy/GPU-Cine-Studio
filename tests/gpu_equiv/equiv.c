@@ -75,6 +75,8 @@
 #include "gstgloverlay.h"
 #include "gstglgrade.h"
 #include "gstcsgrade.h"
+#include "gstglgradegraph.h"
+#include "gstcsgradegraph.h"
 
 /* ------------------------------------------------------------------ input */
 
@@ -726,6 +728,8 @@ main (int argc, char **argv)
   gst_gl_overlay_register ();
   gst_gl_grade_register ();
   gst_cs_grade_register ();
+  gst_gl_grade_graph_register ();
+  gst_cs_grade_graph_register ();
 
   kf_label = kf;
   Bar bar = (bar_s && g_strcmp0 (bar_s, "none") != 0) ? BAR_COLOR : BAR_NONE;

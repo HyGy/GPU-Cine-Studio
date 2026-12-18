@@ -15,12 +15,13 @@
 #   tests/gpu_equiv/run.sh llvmpipe --cpu "gamma name=effect0" --ref --sweep gamma
 #
 # Environment: GCS_GST_PREFIX (default gstreamer/install), GCS_EQUIV_OUT
-# (default build-equiv, where build.sh put the binary).
+# (default build-equiv, where build.sh put the binary), GCS_EQUIV_BIN (default
+# equiv; "thumbs" runs the node-thumbnail test, tests/gpu_equiv/thumbs.c).
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 GST_PREFIX="${GCS_GST_PREFIX:-$REPO_ROOT/gstreamer/install}"
-BIN="${GCS_EQUIV_OUT:-$REPO_ROOT/build-equiv}/equiv"
+BIN="${GCS_EQUIV_OUT:-$REPO_ROOT/build-equiv}/${GCS_EQUIV_BIN:-equiv}"
 [ -x "$BIN" ] || { echo "FAIL: $BIN not built (tests/gpu_equiv/build.sh)" >&2; exit 2; }
 
 GST_LIBDIR=""
