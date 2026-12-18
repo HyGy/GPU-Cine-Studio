@@ -11,6 +11,9 @@
 #include <QVariantMap>
 #include <atomic>
 #include <memory>
+#include <vector>
+#include <QSize>
+#include <QVariantList>
 
 #include "TimelineEngine.h"
 
@@ -23,7 +26,7 @@
 // timer that is stopped otherwise. A new frame is read when lastCanvasPtsNs()
 // changed (paused/seek: right away; playing: at most every 200 ms) or when
 // touch() marked the picture dirty (a grade edit re-renders the same PTS).
-// Downscale + the four scopes run on a pool thread; while it is busy the
+// Binning of every source pixel + rendering the scopes at the on-screen plot size runs on a pool thread; while it is busy the
 // frame is not even read back (frames are dropped, never queued).
 //
 // The QImages are served to QML as image://scope/<kind>/<revision>
@@ -69,6 +72,12 @@ public:
     // The picture may have changed without a new PTS (grade edit, effect
     // edit): read the next frame once it re-rendered.
     Q_INVOKABLE void touch();
+    // Pixel size of the plot the scopes are drawn in (the images are rendered
+    // at that resolution, capped at 1024x512 / 512x512).
+    Q_INVOKABLE void setViewSize(int w, int h);
+    // Histogram lanes as vector data: 3 x 256 values 0..1 (R, G, B), each lane
+    // normalised to its own peak.
+    Q_INVOKABLE QVariantList histogramData() const;
 
     QQuickImageProvider *createProvider();
 
@@ -78,13 +87,14 @@ public:
     // Test helper: writes one scope image (kind as in imageStats) to a PNG file.
     Q_INVOKABLE bool saveImage(const QString &kind, const QString &path) const;
 
-    // Pure computation (also used by the tests/tools): downscale to <= 512
-    // px wide and build the four scope images from an RGBA8888 frame.
+    // Pure computation (also used by the tests/tools): all source pixels are binned
+    // at the view resolution; builds the scope images from an RGBA8888 frame.
     struct Result {
         QImage waveform, parade, vectorscope, histogram, cie;
+        std::vector<float> hist;
         int width = 0, height = 0;
     };
-    static Result compute(const QImage &rgba, double gain = 1.0);
+    static Result compute(const QImage &rgba, double gain = 1.0, QSize view = QSize(512, 256));
 
     struct Shared {
         QMutex mutex;
@@ -110,6 +120,7 @@ private:
     std::atomic<bool> m_busy{false};
     std::shared_ptr<Shared> m_shared;
     double m_brightness = 1.0;
+    int m_viewW = 512, m_viewH = 256;
     int m_revision = 0;
     int m_updates = 0;
     int m_polls = 0;

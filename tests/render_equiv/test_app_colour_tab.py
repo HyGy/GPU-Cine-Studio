@@ -277,9 +277,12 @@ def check_scopes(api, t):
     seek_wait(api, t, 1000)
     a = {k: sstat(api, k) for k in kinds}
     check("scopes: all four images non-empty", all(v["lit"] > 50 for v in a.values()), {"stats": a})
-    check("scopes: image sizes (waveform W x 256, parade 3*W/4, vectorscope 256x256)",
-          a["waveform"]["h"] == 256 and a["waveform"]["w"] <= 512 and a["parade"]["w"] == 3 * max(1, a["waveform"]["w"] // 4)
-          and a["vectorscope"]["w"] == 256 and a["vectorscope"]["h"] == 256, {"stats": a})
+    check("scopes: images rendered at the on-screen plot size (waveform/parade <= 1024x512, vectorscope square <= 512)",
+          64 <= a["waveform"]["h"] <= 512 and 96 <= a["waveform"]["w"] <= 1024 and abs(a["parade"]["w"] - a["waveform"]["w"]) <= 3
+          and a["parade"]["h"] == a["waveform"]["h"] and a["vectorscope"]["w"] == a["vectorscope"]["h"] >= 128
+          and a["vectorscope"]["w"] <= 512, {"stats": a})
+    hd = api.eval("Scopes.histogramData().length")
+    check("scopes: histogram vector data (3 lanes x 256)", hd == 768, {"len": hd})
     # bars (4..8 s) look different from the picture
     seek_wait(api, t, 5000)
     b = {k: sstat(api, k) for k in kinds}
@@ -416,8 +419,8 @@ def check_parade_bars(api, t):
     fr = np.fromfile(fp, dtype=np.uint8).reshape(g["height"], g["stride"] // 4, 4)[:, :g["width"], :3].astype(int)
     pa = np.array(Image.open(pp).convert("RGB")).astype(int)
     sw = api.eval("Scopes.sourceWidth")
-    step = max(1, (sw + 511) // 512)
     PW = pa.shape[1] // 3
+    PH = pa.shape[0]
     # bar edges from the top (colour bar) rows of the frame
     top = fr[: g["height"] // 2]
     row = top[top.shape[0] // 2]
@@ -428,9 +431,10 @@ def check_parade_bars(api, t):
         lo, hi = a + 8, b - 8
         for c in range(3):
             lvl = int(np.median(top[:, lo:hi, c]))
-            cols = sorted({c * PW + min(PW - 1, (x // step) // 4) for x in range(lo, hi)})
+            cols = sorted({c * PW + min(PW - 1, x * PW // sw) for x in range(lo, hi)})
+            yl = int(round((255 - lvl) / 255 * (PH - 1)))
             for col in cols:
-                win = pa[max(0, 255 - lvl - 1): 255 - lvl + 2, col, c]
+                win = pa[max(0, yl - 2): yl + 3, col, c]
                 if win.max() < 60:
                     bad.append((a, c, lvl, col))
     check("parade bars: every bar is a flat horizontal segment at its level in each channel panel",
