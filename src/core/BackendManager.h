@@ -80,6 +80,8 @@ class BackendManager : public QObject
     Q_PROPERTY(QString thumbnailDecodeDevice READ thumbnailDecodeDevice WRITE setThumbnailDecodeDevice NOTIFY thumbnailDecodeChanged)
     Q_PROPERTY(QString thumbnailDecodeEffective READ thumbnailDecodeEffective NOTIFY thumbnailDecodeChanged)
     Q_PROPERTY(bool cpuMode READ cpuMode NOTIFY thumbnailDecodeChanged)
+    // App-wide "Timeline thumbnails" switch (filmstrip on video clips), default on.
+    Q_PROPERTY(bool timelineThumbnails READ timelineThumbnails WRITE setTimelineThumbnails NOTIFY timelineThumbnailsChanged)
     // Debug action logging: when enabled, every logOperation() call from
     // QML (timeline drags/drops/splits/deletes/transitions/track edits)
     // appends a timestamped, position-exact line to a log file, so a bug
@@ -227,6 +229,8 @@ public:
     // CPU mode: the CPU backend is selected in the top bar, or the CPU
     // timeline path is forced (GCS_GL_TIMELINE=0 / unpatched GES).
     bool cpuMode() const;
+    bool timelineThumbnails() const;
+    void setTimelineThumbnails(bool on);
     // Entries of the thumbnail device combo: {id, name} - "auto", "cpu", then
     // every GPU device of gpuDevices.
     Q_INVOKABLE QVariantList thumbnailDeviceChoices() const;
@@ -359,6 +363,7 @@ signals:
     void preferredEncoderChanged();
     void gpuDevicesChanged();
     void thumbnailDecodeChanged();
+    void timelineThumbnailsChanged();
     void noGPUWarning();
     void savedDecoderUnavailable(const QString &decoderId);
     

@@ -643,6 +643,15 @@ int main(int argc, char *argv[]) {
             };
             QObject::connect(backend, &BackendManager::thumbnailDecodeChanged, &clipThumbs, apply);
             apply();
+            // Thumbnails are also used by the timeline's filmstrip: the disk
+            // cache dir follows the project cache from the start (the Colour
+            // tab's own binding sets the same value).
+            auto *cm = backend->cacheManager();
+            auto applyDir = [cm, &clipThumbs]() {
+                clipThumbs.setCacheDir(cm->cacheDir().isEmpty() ? QString() : cm->cacheDir() + "/thumbs");
+            };
+            QObject::connect(cm, &CacheManager::cacheDirChanged, &clipThumbs, applyDir);
+            applyDir();
         }
     }
 

@@ -296,6 +296,23 @@ Item {
         return Backend.waveformGenerator.loadWaveformSlice(waveformPath, off, dur) || []
     }
 
+    // Filmstrip + name/length bar on video clips (ClipFilmstrip.qml); app-wide
+    // switch Backend.timelineThumbnails. Titles / missing media / tiny clips
+    // keep the plain look.
+    readonly property bool isVideoTrack: timeline.getTrackType(model.trackId) === "video"
+    readonly property bool filmstripMode: isVideoTrack && !isMediaMissing && (model.itemPath || "") !== ""
+                                          && Backend.timelineThumbnails && height >= 36
+    readonly property string filmMediaPath: {
+        var p = model.itemPath || ""
+        if (p === "") return ""
+        var px = Backend.installedProxyFor(p)
+        return px !== "" ? px : p
+    }
+    readonly property string lengthLabel: timeline.clipLengthText(model.durationSeconds)
+    readonly property real canvasAspect: (timeline.timelineEngine && timeline.timelineEngine.canvasWidth > 0
+                                          && timeline.timelineEngine.canvasHeight > 0)
+        ? timeline.timelineEngine.canvasHeight / timeline.timelineEngine.canvasWidth : 9 / 16
+
     // Link support
     property bool isLinked: model.isLinked || false
     property string linkedClipId: model.linkedClipId || ""
@@ -406,6 +423,26 @@ Item {
             clipDuration: clipItem.trimPreviewActive ? clipItem.trimPreviewDuration : model.durationSeconds
         }
 
+        ClipFilmstrip {
+            id: filmstrip
+            objectName: "clipFilmstrip"
+            anchors.fill: parent
+            anchors.margins: 1
+            visible: clipItem.filmstripMode
+            enabled: false
+            mediaPath: clipItem.filmstripMode ? clipItem.filmMediaPath : ""
+            srcStart: (clipItem.trimPreviewActive ? clipItem.trimPreviewSourceOffset : (model.sourceOffset || 0))
+                      + (clipItem.overlapAmount > 0 ? clipItem.incomingCutOffset : 0)
+            durationSeconds: clipItem.width / Math.max(1e-6, timeline.pixelsPerSecond)
+            pps: timeline.pixelsPerSecond
+            flick: clipItem.flickable
+            clipX: clipItem.x
+            aspect: clipItem.canvasAspect
+            linked: clipItem.isLinked
+            label: model.itemName || "?"
+            lengthLabel: clipItem.lengthLabel
+        }
+
         // Clip name
         Text {
             anchors.centerIn: parent
@@ -414,7 +451,31 @@ Item {
             font.pixelSize: 10
             elide: Text.ElideRight
             width: parent.width - 20
-            visible: timeline.getTrackType(model.trackId) !== "audio" || waveformData.length === 0
+            visible: !clipItem.filmstripMode && (timeline.getTrackType(model.trackId) !== "audio" || waveformData.length === 0)
+        }
+
+        // Audio clip: name + length (+ the link icon at the top right).
+        Rectangle {
+            visible: !clipItem.isVideoTrack && !clipItem.isMediaMissing && parent.width > 50
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.margins: 2
+            width: Math.min(parent.width - 4, audioInfo.implicitWidth + 8)
+            height: 13
+            radius: 2
+            color: "#99000000"
+            Text {
+                id: audioInfo
+                objectName: "audioClipInfoText"
+                anchors.verticalCenter: parent.verticalCenter
+                x: 4
+                width: parent.width - 8
+                elide: Text.ElideRight
+                font.pixelSize: 9
+                color: "#ffe0b8"
+                text: (waveformData.length > 0 ? (model.itemName || "") + "  " : "")
+                      + clipItem.lengthLabel
+            }
         }
 
         // Missing-media badge - same corner-circle convention as the
@@ -452,7 +513,7 @@ Item {
             height: 14
             radius: 7
             color: "#333"
-            visible: clipItem.isLinked
+            visible: clipItem.isLinked && !clipItem.filmstripMode
             opacity: 0.8
 
             Item {
