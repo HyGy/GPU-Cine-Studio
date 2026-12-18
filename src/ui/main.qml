@@ -692,6 +692,11 @@ ApplicationWindow {
         // Editing/Effects layout is shown.
         var ws = editingWorkspaceLoader.item
         if (!ws || !ws.timelinePanel) return
+        // "colour" scope: only dispatched in the Colour tab.
+        if (id.indexOf("colour_") === 0) {
+            if (ws.colourLayout) ws.colourLayout.nodeEditor.runShortcut(id)
+            return
+        }
         var tp = ws.timelinePanel
         var eng = ws.timelineEngine
         switch (id) {

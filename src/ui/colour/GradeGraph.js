@@ -1,0 +1,474 @@
+.pragma library
+
+// Pure helpers of the Colour tab's node graph (no QML): the grade entry
+// {id,type:"grade",enabled,nodes:[{id,type,enabled,label,x,y,params}],
+//  links:[{from,to,port}]} with the pseudo nodes "src" / "out".
+// Every edit function takes a grade object (a private copy), changes it and
+// returns true, or returns false / a reason string and leaves it unusable
+// (the caller drops it). valid() re-checks the engine's rules
+// (EditCommands.cpp checkGradeEntry) so the UI never writes a graph the
+// engine rejects.
+
+var NODE_W = 104, NODE_H = 82, THUMB_H = 54, MIX_W = 44, TAB_W = 30, TAB_H = 28
+var COL = 150, ROW = 112
+
+function isMixer(n) { return !!n && (n.type === "parallel" || n.type === "layer") }
+
+function nodeById(g, id) {
+    if (!g) return null
+    for (var i = 0; i < g.nodes.length; i++) if (g.nodes[i].id === id) return g.nodes[i]
+    return null
+}
+
+// The grade's links: the stored ones, or the serial chain of the node order.
+function links(g) {
+    if (!g) return []
+    if (g.links) return g.links
+    var out = [], prev = "src"
+    for (var i = 0; i < g.nodes.length; i++) {
+        out.push({ from: prev, to: g.nodes[i].id, port: 0 })
+        prev = g.nodes[i].id
+    }
+    if (g.nodes.length) out.push({ from: prev, to: "out", port: 0 })
+    return out
+}
+
+function linkKey(l) { return l.from + ">" + l.to + "#" + (l.port || 0) }
+
+// Longest distance from src (src = 0); nodes without inputs sit at 1.
+function depths(g) {
+    var ls = links(g), d = { src: 0 }, busy = {}
+    var inputs = {}
+    ls.forEach(function(l) { (inputs[l.to] = inputs[l.to] || []).push(l.from) })
+    function dep(id) {
+        if (d[id] !== undefined) return d[id]
+        if (busy[id]) return 1
+        busy[id] = true
+        var m = 0, ins = inputs[id] || []
+        for (var i = 0; i < ins.length; i++) m = Math.max(m, dep(ins[i]))
+        busy[id] = false
+        d[id] = m + 1
+        return d[id]
+    }
+    g.nodes.forEach(function(n) { dep(n.id) })
+    return d
+}
+
+function inCount(g, id) {
+    var c = 0
+    links(g).forEach(function(l) { if (l.to === id) c++ })
+    return c
+}
+
+// Everything the canvas needs: boxes, ports, links, which nodes are on the
+// src -> out path. `drag` {id,dx,dy} moves one node visually.
+function layout(g, drag) {
+    var res = { nodes: {}, links: [], onPath: {}, src: null, out: null, bounds: null, order: [] }
+    if (!g) g = { nodes: [] }
+    var ls = links(g)
+    var dp = depths(g)
+    var rows = {}
+    var cnt = {}
+    g.nodes.forEach(function(n) {
+        var ins = 0
+        ls.forEach(function(l) { if (l.to === n.id) ins++ })
+        var mixer = isMixer(n)
+        var nin = mixer ? ins + 1 : 1
+        var w = mixer ? MIX_W : NODE_W
+        var h = mixer ? Math.max(44, nin * 16 + 12) : NODE_H
+        var cx, cy
+        if (typeof n.x === "number" && typeof n.y === "number") { cx = n.x; cy = n.y }
+        else {
+            var d = dp[n.id] || 1
+            var r = cnt[d] = (cnt[d] === undefined ? 0 : cnt[d] + 1)
+            cx = d * COL; cy = r * ROW
+        }
+        if (drag && drag.id === n.id) { cx += drag.dx; cy += drag.dy }
+        var top = cy - h / 2, left = cx - w / 2
+        var ports = []
+        for (var p = 0; p < nin; p++) {
+            ports.push({ x: left, y: mixer ? cy + (p - (nin - 1) / 2) * 16 : top + 4 + THUMB_H / 2, port: p, used: p < ins })
+        }
+        res.nodes[n.id] = { id: n.id, x: cx, y: cy, w: w, h: h, left: left, top: top, mixer: mixer, type: n.type,
+                            ins: ports, out: { x: left + w, y: mixer ? cy : top + 4 + THUMB_H / 2 } }
+        res.order.push(n.id)
+    })
+    // src / out tabs
+    var minL = 1e9, maxR = -1e9, sy = 0, sn = 0, oy = 0, on = 0
+    for (var id in res.nodes) { minL = Math.min(minL, res.nodes[id].left); maxR = Math.max(maxR, res.nodes[id].left + res.nodes[id].w) }
+    if (minL > maxR) { minL = COL - NODE_W / 2; maxR = COL + NODE_W / 2 }
+    ls.forEach(function(l) {
+        if (l.from === "src" && res.nodes[l.to]) { sy += res.nodes[l.to].ins[l.port || 0] ? res.nodes[l.to].ins[l.port || 0].y : res.nodes[l.to].y; sn++ }
+        if (l.to === "out" && res.nodes[l.from]) { oy += res.nodes[l.from].out.y; on++ }
+    })
+    var allY = 0, allN = 0
+    for (var k in res.nodes) { allY += res.nodes[k].out.y; allN++ }
+    var fb = allN ? allY / allN : 0
+    res.src = { x: minL - 80 - TAB_W / 2, y: sn ? sy / sn : fb, w: TAB_W, h: TAB_H }
+    res.out = { x: maxR + 80 + TAB_W / 2, y: on ? oy / on : fb, w: TAB_W, h: TAB_H }
+    res.src.out = { x: res.src.x + TAB_W / 2, y: res.src.y }
+    res.out.ins = [{ x: res.out.x - TAB_W / 2, y: res.out.y, port: 0, used: on > 0 }]
+    res.out.id = "out"; res.src.id = "src"
+    // links
+    ls.forEach(function(l) {
+        var a = l.from === "src" ? res.src.out : (res.nodes[l.from] ? res.nodes[l.from].out : null)
+        var tgt = l.to === "out" ? res.out : res.nodes[l.to]
+        if (!a || !tgt) return
+        var pin = tgt.ins[l.port || 0]
+        if (!pin) return
+        res.links.push({ from: l.from, to: l.to, port: l.port || 0, key: linkKey(l), x1: a.x, y1: a.y, x2: pin.x, y2: pin.y })
+    })
+    // on the src -> out path: reachable from src and reaching out
+    var fwd = {}, bwd = {}
+    var changed = true
+    fwd["src"] = true
+    while (changed) { changed = false; ls.forEach(function(l) { if (fwd[l.from] && !fwd[l.to]) { fwd[l.to] = true; changed = true } }) }
+    bwd["out"] = true
+    changed = true
+    while (changed) { changed = false; ls.forEach(function(l) { if (bwd[l.to] && !bwd[l.from]) { bwd[l.from] = true; changed = true } }) }
+    g.nodes.forEach(function(n) { if (fwd[n.id] && bwd[n.id]) res.onPath[n.id] = true })
+    res.links.forEach(function(l) { l.onPath = !!fwd[l.from] && !!bwd[l.to] })
+    // bounds (with the label row above the boxes)
+    var x0 = res.src.x - TAB_W / 2, x1 = res.out.x + TAB_W / 2, y0 = Math.min(res.src.y, res.out.y) - TAB_H / 2, y1 = Math.max(res.src.y, res.out.y) + TAB_H / 2
+    for (var q in res.nodes) {
+        var b = res.nodes[q]
+        x0 = Math.min(x0, b.left); x1 = Math.max(x1, b.left + b.w); y0 = Math.min(y0, b.top - 18); y1 = Math.max(y1, b.top + b.h)
+    }
+    res.bounds = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    return res
+}
+
+function distToSegment(px, py, x1, y1, x2, y2) {
+    var dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy
+    var t = l2 > 0 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0
+    var qx = x1 + t * dx, qy = y1 + t * dy
+    return Math.hypot(px - qx, py - qy)
+}
+
+// What is under the world point? r = port radius in world units.
+// {kind: "out"|"inport"|"node"|"link"|"none", id, port, key}
+// "inport": an input port WITH a link (its end can be grabbed); empty input
+// ports are drop targets only (see inputAt()).
+function hit(lay, wx, wy, r, selectedId) {
+    var id, o
+    if (Math.hypot(wx - lay.src.out.x, wy - lay.src.out.y) <= r) return { kind: "out", id: "src" }
+    for (var i = lay.order.length - 1; i >= 0; i--) {
+        id = lay.order[i]; o = lay.nodes[id].out
+        if (Math.hypot(wx - o.x, wy - o.y) <= r) return { kind: "out", id: id }
+    }
+    for (var j = 0; j < lay.links.length; j++) {
+        var l = lay.links[j]
+        if (Math.hypot(wx - l.x2, wy - l.y2) <= r) return { kind: "inport", id: l.to, port: l.port, key: l.key }
+    }
+    var ids = lay.order.slice().reverse()
+    if (selectedId && lay.nodes[selectedId]) ids.unshift(selectedId)
+    for (var k = 0; k < ids.length; k++) {
+        var b = lay.nodes[ids[k]]
+        if (wx >= b.left && wx <= b.left + b.w && wy >= b.top && wy <= b.top + b.h) return { kind: "node", id: b.id }
+    }
+    for (var m = 0; m < lay.links.length; m++) {
+        var ln = lay.links[m]
+        if (distToSegment(wx, wy, ln.x1, ln.y1, ln.x2, ln.y2) <= r * 0.7) return { kind: "link", key: ln.key }
+    }
+    return { kind: "none" }
+}
+
+// The input port near the world point: {id, port} or null. A node's own
+// box counts too (drop anywhere on a one-input node = its input).
+function inputAt(lay, wx, wy, r) {
+    var best = null, bd = 1e9
+    function test(id, p) {
+        var d = Math.hypot(wx - p.x, wy - p.y)
+        if (d <= r * 1.6 && d < bd) { bd = d; best = { id: id, port: p.port } }
+    }
+    lay.order.forEach(function(id) { lay.nodes[id].ins.forEach(function(p) { test(id, p) }) })
+    test("out", lay.out.ins[0])
+    if (best) return best
+    for (var i = lay.order.length - 1; i >= 0; i--) {
+        var b = lay.nodes[lay.order[i]]
+        if (wx >= b.left && wx <= b.left + b.w && wy >= b.top && wy <= b.top + b.h) {
+            if (b.mixer) return { id: b.id, port: b.ins.length - 1 }       // the empty extra input
+            return { id: b.id, port: 0 }
+        }
+    }
+    return null
+}
+
+// ----- structure ------------------------------------------------------
+
+// Is `target` reachable from `start` along the links (start included)?
+function reaches(g, start, target) {
+    if (start === target) return true
+    var ls = links(g), seen = {}, stack = [start]
+    while (stack.length) {
+        var c = stack.pop()
+        if (c === target) return true
+        if (seen[c]) continue
+        seen[c] = true
+        ls.forEach(function(l) { if (l.from === c) stack.push(l.to) })
+    }
+    return false
+}
+
+function descendants(g, id) {
+    var ls = links(g), seen = {}, stack = [id], out = []
+    while (stack.length) {
+        var c = stack.pop()
+        ls.forEach(function(l) {
+            if (l.from === c && !seen[l.to] && l.to !== "out") { seen[l.to] = true; out.push(l.to); stack.push(l.to) }
+        })
+    }
+    return out
+}
+
+function wouldCycle(g, from, to) {
+    if (from === "src" || to === "out") return false
+    return reaches(g, to, from)         // from is downstream of to (or the same node)
+}
+
+// Explicit links and positions for every node (first edit of an old grade).
+function materialize(g) {
+    var lay = layout(g, null)
+    if (!g.links) g.links = links(g).map(function(l) { return { from: l.from, to: l.to, port: l.port || 0 } })
+    g.nodes.forEach(function(n) {
+        if (typeof n.x !== "number" || typeof n.y !== "number") {
+            var b = lay.nodes[n.id]
+            n.x = Math.round(b.x); n.y = Math.round(b.y)
+        }
+    })
+}
+
+// Mixer ports 0..k-1 without gaps, order kept.
+function compact(g, id) {
+    var mine = g.links.filter(function(l) { return l.to === id })
+    mine.sort(function(a, b) { return (a.port || 0) - (b.port || 0) })
+    mine.forEach(function(l, i) { l.port = i })
+}
+
+function removeLinksOf(g, pred) {
+    var gone = []
+    g.links = g.links.filter(function(l) { if (pred(l)) { gone.push(l); return false } return true })
+    return gone
+}
+
+function connect(g, from, to, port) {
+    if (from === "out") return "nothing comes out of Output"
+    if (to === "src") return "nothing goes into Source"
+    if (from !== "src" && !nodeById(g, from)) return "unknown node " + from
+    var tn = to === "out" ? null : nodeById(g, to)
+    if (to !== "out" && !tn) return "unknown node " + to
+    if (wouldCycle(g, from, to)) return "cycle"
+    var mixer = isMixer(tn)
+    if (!mixer) port = 0
+    var used = g.links.filter(function(l) { return l.to === to }).length
+    port = Math.max(0, Math.min(port || 0, mixer ? used : 0))
+    var cur = null
+    g.links.forEach(function(l) { if (l.to === to && (l.port || 0) === port) cur = l })
+    if (cur && cur.from === from) return "same"
+    if (cur) removeLinksOf(g, function(l) { return l === cur })
+    // inserting into a mixer's middle: shift the ports at/after it up
+    if (mixer && !cur) g.links.forEach(function(l) { if (l.to === to && (l.port || 0) >= port) l.port = (l.port || 0) + 1 })
+    g.links.push({ from: from, to: to, port: port })
+    if (mixer) compact(g, to)
+    return true
+}
+
+function removeLink(g, key) {
+    var gone = removeLinksOf(g, function(l) { return linkKey(l) === key })
+    if (!gone.length) return false
+    gone.forEach(function(l) { var n = nodeById(g, l.to); if (isMixer(n)) compact(g, l.to) })
+    return true
+}
+
+function removeNode(g, id) {
+    var i = -1
+    g.nodes.forEach(function(n, k) { if (n.id === id) i = k })
+    if (i < 0) return false
+    var n = g.nodes[i]
+    var ins = g.links.filter(function(l) { return l.to === id })
+    var outs = g.links.filter(function(l) { return l.from === id })
+    var bridge = !isMixer(n) && ins.length === 1 && outs.length === 1
+    var src = bridge ? ins[0].from : null, tgt = bridge ? outs[0].to : null, tport = bridge ? (outs[0].port || 0) : 0
+    removeLinksOf(g, function(l) { return l.from === id || l.to === id })
+    g.nodes.splice(i, 1)
+    if (bridge) {
+        var tnode = tgt === "out" ? null : nodeById(g, tgt)
+        if (isMixer(tnode)) g.links.forEach(function(l) { if (l.to === tgt && (l.port || 0) >= tport) l.port = (l.port || 0) + 1 })
+        g.links.push({ from: src, to: tgt, port: tport })
+    }
+    outs.forEach(function(l) { var t = l.to === "out" ? null : nodeById(g, l.to); if (isMixer(t)) compact(g, l.to) })
+    return true
+}
+
+function newId(g) {
+    var max = 0
+    g.nodes.forEach(function(n) { var m = /^n(\d+)$/.exec(n.id); if (m) max = Math.max(max, parseInt(m[1])) })
+    return "n" + (max + 1)
+}
+
+function makeNode(g, type) {
+    var n = { id: newId(g), type: type, enabled: true, label: "", params: {} }
+    if (type === "lut3d") n.params = { "lut-file": "", intensity: 1.0 }
+    if (type === "layer") n.params = { mode: "normal", opacity: 1.0 }
+    return n
+}
+
+function shift(g, ids, dx) {
+    ids.forEach(function(id) { var n = nodeById(g, id); if (n) n.x += dx })
+}
+
+// the node (id) that feeds Output, "src" when src does, "" when none
+function lastBeforeOut(g) {
+    var r = ""
+    g.links.forEach(function(l) { if (l.to === "out") r = l.from })
+    return r
+}
+
+// A serial node after `sel` ("" = the one before Output). Returns the new node or null.
+function addSerial(g, sel, type) {
+    materialize(g)
+    if (!sel || (sel !== "src" && !nodeById(g, sel))) sel = lastBeforeOut(g)
+    if (!sel) sel = g.nodes.length ? g.nodes[g.nodes.length - 1].id : "src"
+    var n = makeNode(g, type)
+    var s = sel === "src" ? null : nodeById(g, sel)
+    var lay = layout(g, null)
+    var sb = s ? lay.nodes[sel] : null
+    var outs = g.links.filter(function(l) { return l.from === sel })
+    var dx = isMixer(n) ? 90 : COL
+    n.x = sb ? Math.round(sb.x + (sb.w / 2) + NODE_W / 2 + 46) : Math.round(lay.src.x + TAB_W / 2 + 46 + NODE_W / 2)
+    n.y = sb ? Math.round(sb.y) : Math.round(lay.src.y)
+    if (sb && !sb.mixer) n.y = Math.round(sb.y)
+    shift(g, descendants(g, sel), COL)
+    outs.forEach(function(l) { l.from = n.id })
+    g.nodes.push(n)
+    g.links.push({ from: sel, to: n.id, port: 0 })
+    if (!outs.length && !g.links.some(function(l) { return l.to === "out" }) && !s) g.links.push({ from: n.id, to: "out", port: 0 })
+    return n
+}
+
+// Alt+P / Alt+L: a new corrector branch beside `sel`, merged by a mixer of
+// `mixType` (an existing one after sel is extended, else one is created).
+// Returns {node, mixer} or null.
+function addBranch(g, sel, mixType) {
+    materialize(g)
+    if (!sel || !nodeById(g, sel)) {
+        var last = lastBeforeOut(g)
+        sel = last && last !== "src" ? last : (g.nodes.length ? g.nodes[g.nodes.length - 1].id : "")
+    }
+    var s = sel ? nodeById(g, sel) : null
+    if (!s) return { node: addSerial(g, "", "corrector"), mixer: null }
+    var lay = layout(g, null)
+    var sb = lay.nodes[sel]
+    var inLink = null
+    g.links.forEach(function(l) { if (l.to === sel && (l.port || 0) === 0) inLink = l })
+    var M = null, srcId = null
+    if (isMixer(s) && s.type === mixType) {
+        M = s
+        var b0 = inLink ? inLink.from : null
+        var b0in = null
+        if (b0 && b0 !== "src") g.links.forEach(function(l) { if (l.to === b0 && (l.port || 0) === 0) b0in = l })
+        srcId = b0in ? b0in.from : (b0 === "src" ? "src" : null)
+    } else {
+        srcId = isMixer(s) ? null : (inLink ? inLink.from : null)
+        g.links.forEach(function(l) { if (l.from === sel) { var t = nodeById(g, l.to); if (t && t.type === mixType) M = t } })
+    }
+    var n = makeNode(g, "corrector")
+    var free = function(x, y) {
+        var L = layout(g, null)
+        for (var id in L.nodes) {
+            var b = L.nodes[id]
+            if (Math.abs(b.x - x) < NODE_W && Math.abs(b.y - y) < ROW * 0.6) return false
+        }
+        return true
+    }
+    if (M) {
+        var mb = lay.nodes[M.id]
+        // below the lowest node that feeds the mixer
+        var maxY = sb.y
+        g.links.forEach(function(l) { if (l.to === M.id && lay.nodes[l.from]) maxY = Math.max(maxY, lay.nodes[l.from].y) })
+        var anchor = (M === s) ? (inLink && lay.nodes[inLink.from] ? lay.nodes[inLink.from] : null) : sb
+        n.x = Math.round(anchor ? anchor.x : mb.x - COL); n.y = Math.round(maxY + ROW)
+        g.nodes.push(n)
+        if (srcId) g.links.push({ from: srcId, to: n.id, port: 0 })
+        g.links.push({ from: n.id, to: M.id, port: g.links.filter(function(l) { return l.to === M.id }).length })
+        return { node: n, mixer: M }
+    }
+    var outs = g.links.filter(function(l) { return l.from === sel })
+    n.x = Math.round(sb.x); n.y = Math.round(sb.y + ROW)
+    while (!free(n.x, n.y)) n.y += ROW
+    g.nodes.push(n)
+    var m = makeNode(g, mixType)
+    m.x = Math.round(sb.x + sb.w / 2 + 70); m.y = Math.round(sb.y)
+    shift(g, descendants(g, sel), 110)
+    outs.forEach(function(l) { l.from = m.id })
+    g.nodes.push(m)
+    g.links.push({ from: sel, to: m.id, port: 0 })
+    if (srcId) g.links.push({ from: srcId, to: n.id, port: 0 })
+    g.links.push({ from: n.id, to: m.id, port: 1 })
+    return { node: n, mixer: m }
+}
+
+function morph(g, id, type) {
+    var n = nodeById(g, id)
+    if (!n || !isMixer(n) || (type !== "layer" && type !== "parallel")) return false
+    if (n.type === type) return false
+    n.type = type
+    n.params = type === "layer" ? { mode: "normal", opacity: 1.0 } : {}
+    return true
+}
+
+function resetNode(g, id) {
+    var n = nodeById(g, id)
+    if (!n) return false
+    if (n.type === "layer") n.params = { mode: "normal", opacity: 1.0 }
+    else if (n.type === "lut3d") n.params = { intensity: 1.0 }
+    else n.params = {}
+    return true
+}
+
+// The engine's graph rules. "" when fine, else the reason.
+function valid(g) {
+    var ids = {}
+    for (var i = 0; i < g.nodes.length; i++) {
+        var n = g.nodes[i]
+        if (!n.id || n.id === "src" || n.id === "out" || n.id.indexOf("/") >= 0) return "bad node id " + n.id
+        if (ids[n.id]) return "duplicate id " + n.id
+        ids[n.id] = n
+        if (["corrector", "lut3d", "parallel", "layer"].indexOf(n.type) < 0) return "bad type"
+        if (n.type === "parallel" && n.params && Object.keys(n.params).length) return "parallel has no params"
+    }
+    if (!g.links) return ""
+    var taken = {}
+    for (var j = 0; j < g.links.length; j++) {
+        var l = g.links[j], port = l.port || 0
+        if (l.from === "out" || l.to === "src") return "bad link end"
+        if (l.from !== "src" && !ids[l.from]) return "unknown from " + l.from
+        if (l.to !== "out" && !ids[l.to]) return "unknown to " + l.to
+        if (port < 0 || port >= 256 || port !== Math.floor(port)) return "bad port"
+        if (!(l.to !== "out" && isMixer(ids[l.to])) && port !== 0) return "port on a one-input node"
+        var k = l.to + "#" + port
+        if (taken[k]) return "port taken " + k
+        taken[k] = true
+    }
+    for (var q in ids) if (descendants({ nodes: g.nodes, links: g.links }, q).indexOf(q) >= 0) return "cycle"
+    return ""
+}
+
+// Tools a node uses (non-neutral params): {wheels, curves, lut}
+function tools(n) {
+    var t = { wheels: false, curves: false, lut: false }
+    if (!n) return t
+    if (n.type === "lut3d") { t.lut = true; return t }
+    if (n.type !== "corrector" || !n.params) return t
+    for (var k in n.params) {
+        var v = n.params[k]
+        if (k === "curve-points") {
+            if (typeof v === "string" && v !== "" && v !== "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1") t.curves = true
+            continue
+        }
+        if (typeof v !== "number" || k === "pivot") continue
+        var def = (k.indexOf("gain") === 0 || k === "contrast" || k === "saturation") ? 1 : 0
+        if (Math.abs(v - def) > 1e-6) t.wheels = true
+    }
+    return t
+}

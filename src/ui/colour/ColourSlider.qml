@@ -72,7 +72,7 @@ Item {
         onPressedChanged: pressed ? root.gestureStarted() : root.gestureFinished()
 
         TapHandler {
-            onDoubleTapped: root.resetRequested()
+            onDoubleTapped: Qt.callLater(root.resetRequested)   // after the 2nd release ended its gesture
         }
 
         background: Rectangle {

@@ -53,7 +53,7 @@ public:
         QString id;
         QString title;
         QString category;
-        QString scope;        // "app" or "editing"
+        QString scope;        // "app", "editing" or "colour" (Colour tab only)
         bool autoRepeat;
         QStringList defaults; // PortableText, normalized
     };

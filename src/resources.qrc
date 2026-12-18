@@ -61,6 +61,7 @@
         <file>ui/colour/ScopePanel.qml</file>
         <file>ui/colour/ColourLayout.qml</file>
         <file>ui/colour/ColourMath.js</file>
+        <file>ui/colour/GradeGraph.js</file>
         <file>ui/render/RenderWorkspace.qml</file>
         <file>ui/render/RenderSettings.qml</file>
         <file>ui/render/RenderJobs.qml</file>

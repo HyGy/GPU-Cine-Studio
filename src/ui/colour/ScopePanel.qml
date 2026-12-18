@@ -12,8 +12,7 @@ Rectangle {
     property var timelinePanel: null
     property bool active: false
     property alias viewA: viewA
-    property alias viewB: viewB
-    property bool twoUp: false
+    property alias kindCombo: kindBox
 
     color: "#15171a"
     border.color: "#1d1d1d"
@@ -38,43 +37,36 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 22
-            Text {
-                text: "Scopes"
-                color: "#9aa0a8"
-                font.pixelSize: 12
-                Layout.fillWidth: true
+            Layout.preferredHeight: 26
+            Text { text: "Scopes"; color: "#9aa0a8"; font.pixelSize: 12; font.bold: true }
+            Item { Layout.fillWidth: true }
+            Text { text: "Brightness"; color: "#9aa0a8"; font.pixelSize: 11 }
+            Slider {
+                id: brightSlider
+                objectName: "scopeBrightness"
+                Layout.preferredWidth: 80
+                Layout.preferredHeight: 22
+                from: 0.25; to: 3; value: Scopes.brightness
+                onMoved: Scopes.brightness = value
             }
-            Button {
-                id: upBtn
-                objectName: "scopeTwoUpButton"
-                text: root.twoUp ? "1-up" : "2-up"
-                implicitHeight: 22
-                implicitWidth: 54
-                onClicked: root.twoUp = !root.twoUp
+            ComboBox {
+                id: kindBox
+                objectName: "scopeKindBox"
+                Layout.preferredWidth: 150
+                implicitHeight: 24
+                font.pixelSize: 11
+                model: viewA.kindNames
+                currentIndex: Math.max(0, viewA.kinds.indexOf(viewA.kind))
+                onActivated: viewA.kind = viewA.kinds[currentIndex]
             }
         }
 
-        RowLayout {
+        ScopeView {
+            id: viewA
+            objectName: "scopeViewA"
+            kind: "parade"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 8
-            ScopeView {
-                id: viewA
-                objectName: "scopeViewA"
-                kind: "waveform"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
-            ScopeView {
-                id: viewB
-                objectName: "scopeViewB"
-                kind: "vectorscope"
-                visible: root.twoUp
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: root.twoUp ? 1 : 0
-            }
         }
     }
 }

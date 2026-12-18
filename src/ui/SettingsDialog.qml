@@ -444,7 +444,7 @@ Window {
                     id: keyboardPage
 
                     property var rows: Backend.shortcuts.revision >= 0 ? Backend.shortcuts.actions() : []
-                    readonly property var categories: ["Playback", "Navigation", "Tracks", "Editing", "View", "File", "AI"]
+                    readonly property var categories: ["Playback", "Navigation", "Tracks", "Editing", "View", "Colour", "File", "AI"]
                     property string filterText: ""
                     // Cell waiting for a key press ("" = none).
                     property string captureId: ""

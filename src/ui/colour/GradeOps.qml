@@ -1,4 +1,5 @@
 import QtQuick
+import "GradeGraph.js" as GG
 
 // Edits of ONE clip's grade entry (Colour tab). Every write is a single
 // timelinePanel.setClipGrade() call = one undo step; the live drag path
@@ -70,40 +71,94 @@ QtObject {
         return timelinePanel.setClipGrade(clipId, g, label)
     }
 
-    // Adds a node after afterId (or at the end; at the start when the
-    // grade has no nodes yet). type: "corrector" | "lut3d". Returns the new id.
-    function addNode(type, afterId) {
-        if (!timelinePanel || clipId === "") return ""
+    // One graph edit = one undo step. fn(g) changes the (private) grade copy
+    // and returns true or a reason; the result must pass the engine's graph
+    // rules (GG.valid) or nothing is written. The grade is created when absent.
+    // Returns true when written.
+    property string lastError: ""
+    function edit(label, fn) {
+        if (!timelinePanel || clipId === "") return false
         var g = grade() || { id: "grade", type: "grade", enabled: true, nodes: [] }
-        var id = newNodeId(g)
-        var n = type === "lut3d"
-            ? { id: id, type: "lut3d", enabled: true, label: "", params: { "lut-file": "", intensity: 1.0 } }
-            : { id: id, type: "corrector", enabled: true, label: "", params: {} }
-        var at = afterId === undefined || afterId === "" ? g.nodes.length : nodeIndex(g, afterId) + 1
-        g.nodes.splice(at, 0, n)
-        write(g, type === "lut3d" ? "Add LUT node" : "Add corrector node")
+        var r = fn(g)
+        if (r !== true) { lastError = typeof r === "string" ? r : "no change"; return false }
+        var why = GG.valid(g)
+        if (why !== "") { console.warn("GradeOps: refused an invalid graph:", why); lastError = why; return false }
+        lastError = ""
+        write(g.nodes.length ? g : null, label)
+        return true
+    }
+
+    // Adds a serial node after afterId ("" = before Output). type: "corrector"
+    // | "lut3d". Returns the new id ("" when refused).
+    function addNode(type, afterId) {
+        var id = ""
+        edit(type === "lut3d" ? "Add LUT node" : "Add corrector node", function(g) {
+            var n = GG.addSerial(g, afterId || "", type)
+            id = n ? n.id : ""
+            return !!n
+        })
+        return id
+    }
+
+    // Alt+P / Alt+L: a branch + mixer. Returns the new corrector's id.
+    function addBranch(mixType, selId) {
+        var id = ""
+        edit(mixType === "layer" ? "Add layer node" : "Add parallel node", function(g) {
+            var r = GG.addBranch(g, selId || "", mixType)
+            id = r && r.node ? r.node.id : ""
+            return !!id
+        })
         return id
     }
 
     function removeNode(nodeId) {
-        var g = grade()
-        var i = nodeIndex(g, nodeId)
-        if (i < 0) return
-        g.nodes.splice(i, 1)
-        // An empty grade is no grade: nothing stays stored for it.
-        write(g.nodes.length ? g : null, "Remove node")
+        return edit("Remove node", function(g) { return GG.removeNode(g, nodeId) })
     }
 
-    // Moves node to position `to` (index in the node list).
-    function moveNode(nodeId, to) {
-        var g = grade()
-        var i = nodeIndex(g, nodeId)
-        if (i < 0) return
-        to = Math.max(0, Math.min(g.nodes.length - 1, to))
-        if (to === i) return
-        var n = g.nodes.splice(i, 1)[0]
-        g.nodes.splice(to, 0, n)
-        write(g, "Reorder nodes")
+    function moveNodeTo(nodeId, x, y) {
+        return edit("Move node", function(g) {
+            var n = GG.nodeById(g, nodeId)
+            if (!n) return false
+            GG.materialize(g)
+            n.x = Math.round(x); n.y = Math.round(y)
+            return true
+        })
+    }
+
+    // from -> to:port (replaces the link on that input). Refused on a cycle.
+    function connect(from, to, port) {
+        return edit("Link nodes", function(g) {
+            GG.materialize(g)
+            return GG.connect(g, from, to, port)
+        })
+    }
+
+    // Moves the input end of the link `key` to to:port, or detaches it (to == "").
+    function relink(key, to, port) {
+        return edit(to === "" ? "Remove link" : "Move link", function(g) {
+            GG.materialize(g)
+            var old = null
+            GG.links(g).forEach(function(l) { if (GG.linkKey(l) === key) old = l })
+            if (!old) return false
+            var from = old.from
+            GG.removeLink(g, key)
+            if (to === "") return true
+            var r = GG.connect(g, from, to, port)
+            return r
+        })
+    }
+
+    function removeLink(key) {
+        return edit("Remove link", function(g) { GG.materialize(g); return GG.removeLink(g, key) })
+    }
+
+    function morph(nodeId, type) {
+        return edit(type === "layer" ? "Morph into Layer mixer" : "Morph into Parallel mixer",
+                    function(g) { return GG.morph(g, nodeId, type) })
+    }
+
+    function resetNode(nodeId) {
+        return edit("Reset node", function(g) { return GG.resetNode(g, nodeId) })
     }
 
     function toggleNode(nodeId) {

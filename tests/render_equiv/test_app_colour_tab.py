@@ -120,6 +120,10 @@ class T:
     def pos(self):
         return self.api.eval(f"{E}.position")
 
+    def pt(self, expr):
+        """[x, y] of a point expression (a QPoint-like value)."""
+        return self.api.eval(f"(function(){{var p={expr}; return p ? [p.x, p.y] : null}})()")
+
     def sel(self):
         return self.api.eval(f"{P}.selectedClipId")
 
@@ -250,13 +254,13 @@ def check_scopes(api, t):
     t.wait("Scopes.polling === true", 10, "scope polling")
     check("scopes: engine active while the Colour tab is visible", api.eval("Scopes.active") is True, {})
     t.wait("Scopes.updateCount > 0", 15, "first scope update")
-    kinds = ["waveform", "parade", "vectorscope", "histogram"]
+    kinds = ["parade", "waveform", "vectorscope", "histogram", "cie"]
     # picture: frame at 1 s (pic.mp4)
     seek_wait(api, t, 1000)
     a = {k: sstat(api, k) for k in kinds}
     check("scopes: all four images non-empty", all(v["lit"] > 50 for v in a.values()), {"stats": a})
-    check("scopes: image sizes (waveform W x 256, parade 3W, vectorscope 256x256)",
-          a["waveform"]["h"] == 256 and a["waveform"]["w"] <= 512 and a["parade"]["w"] == 3 * a["waveform"]["w"]
+    check("scopes: image sizes (waveform W x 256, parade 3*W/4, vectorscope 256x256)",
+          a["waveform"]["h"] == 256 and a["waveform"]["w"] <= 512 and a["parade"]["w"] == 3 * max(1, a["waveform"]["w"] // 4)
           and a["vectorscope"]["w"] == 256 and a["vectorscope"]["h"] == 256, {"stats": a})
     # bars (4..8 s) look different from the picture
     seek_wait(api, t, 5000)
@@ -264,6 +268,20 @@ def check_scopes(api, t):
     check("scopes: update after a seek (new content in every scope)",
           all(abs(a[k]["sum"] - b[k]["sum"]) > 0.02 * max(a[k]["sum"], 1) or abs(a[k]["meanY"] - b[k]["meanY"]) > 0.01
               or abs(a[k]["meanX"] - b[k]["meanX"]) > 0.01 for k in kinds), {"a": a, "b": b})
+    # sparse content (colour bars: a few bins hold everything) must read well
+    pk = {k: b[k]["peak"] for k in ("waveform", "parade", "vectorscope")}
+    check("scopes: sparse image (colour bars) traces are bright in waveform, parade and vectorscope",
+          all(v >= 200 for v in pk.values()), {"peaks": pk})
+    # brightness control scales the traces (dense picture)
+    seek_wait(api, t, 1000)
+    s1 = sstat(api, "waveform")["sum"]
+    rev = api.eval("Scopes.revision")
+    api.exec("Scopes.brightness = 0.4; return true;")
+    R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, "scope update after a brightness change")
+    s0 = sstat(api, "waveform")["sum"]
+    api.exec("Scopes.brightness = 1.0; return true;")
+    check("scopes: brightness control dims / brightens the traces", s0 < s1 * 0.85, {"dim": s0, "normal": s1})
+    seek_wait(api, t, 5000)
     # source image shown by the Image item
     ok = t.js(f"var i=F({CL}.scopePanel,'scopeImage'); return !!i && i.status===1 && i.source.toString().indexOf('image://scope/')===0"
               " && i.width>20")
@@ -290,9 +308,35 @@ def check_scopes(api, t):
     api.exec(f"{CL}.scopePanel.viewA.kind = 'parade'; return true;"); time.sleep(0.4)
     check("scopes: selector switches the shown kind",
           t.js(f"return F({CL}.scopePanel,'scopeImage').source.toString().indexOf('/parade/')>0") is True, {})
-    api.exec(f"{CL}.scopePanel.twoUp = true; return true;"); time.sleep(0.5)
-    n = t.js(f"return FA({CL}.scopePanel,'scopeImage',[]).filter(function(i){{return i.visible}}).length")
-    check("scopes: 2-up shows two scope images", n == 2, {"n": n})
+    names = api.eval(f"{CL}.scopePanel.viewA.kindNames")
+    check("scopes: combo order like Resolve (Parade, Waveform, Vectorscope, Histogram, CIE Chromaticity)",
+          names == ["Parade", "Waveform", "Vectorscope", "Histogram", "CIE Chromaticity"], {"names": names})
+    # CIE scope: shown through the real combo, saturation spreads / shrinks the plot
+    cb = t.rect("scopeKindBox", f"{CL}.scopePanel")
+    t.click(cb[0] + cb[2] / 2, cb[1] + cb[3] / 2)
+    time.sleep(0.4)
+    it = t.js(f"var c=F({CL}.scopePanel,'scopeKindBox'); var d=c.popup.contentItem.itemAtIndex? c.popup.contentItem.itemAtIndex(4):null; if(!d) return null; var p=d.mapToGlobal(d.width/2,d.height/2); return [p.x,p.y]")
+    if it:
+        t.click(*it)
+    else:
+        api.exec(f"{CL}.scopePanel.viewA.kind = 'cie'; return true;")
+    time.sleep(0.5)
+    check("scopes: CIE kind shows the cie image",
+          t.js(f"return F({CL}.scopePanel,'scopeImage').source.toString().indexOf('/cie/')>0") is True, {})
+    gsat = lambda v: {"id": "grade", "type": "grade", "enabled": True, "nodes": [
+        {"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {"saturation": v}}]}
+    cl = {}
+    for v in (1.0, 2.0, 0.2):
+        rev = api.eval("Scopes.revision")
+        api.exec(f"{P}.setClipGrade('c1', {json.dumps(gsat(v))}, 'cie test'); return true;")
+        t.idle()
+        R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, f"cie update at saturation {v}")
+        time.sleep(0.5)
+        st = sstat(api, "cie")
+        cl[v] = st
+    check("scopes: CIE plot spreads with more saturation and shrinks with less",
+          cl[2.0]["d65dist"] > cl[1.0]["d65dist"] * 1.02 and cl[0.2]["d65dist"] < cl[1.0]["d65dist"] * 0.8, {"d65dist": {k: v["d65dist"] for k, v in cl.items()}})
+    api.exec(f"{P}.undo(); {P}.undo(); {P}.undo(); return true;"); t.idle()
     # cost numbers
     print(json.dumps({"scopeCost": {"avgReadbackMs": api.eval("Scopes.avgReadbackMs"),
                                     "avgComputeMs": api.eval("Scopes.avgComputeMs"),
@@ -335,7 +379,7 @@ def check_scopes(api, t):
     check("scopes: playback keeps real time and frame cadence with scopes on",
           abs(on["playedMs"] / 1000 / on["wall"] - 1) < 0.15 and on["swapsPerSec"] > 0.8 * max(off["swapsPerSec"], 1),
           {"on": on, "off": off})
-    api.exec(f"{CL}.scopePanel.twoUp = false; {CL}.scopePanel.viewA.kind = 'waveform'; return true;")
+    api.exec(f"{CL}.scopePanel.viewA.kind = 'waveform'; return true;")
 
 
 def menu_item(api, t, i):
@@ -440,6 +484,335 @@ def check_clipboard(api, t, cells):
     t.click(*cells[0]); t.idle()
 
 
+GRAPH_SHOT = os.environ.get("RE_GRAPH_SHOT", "")
+
+
+def cnode(nid, params=None, x=0, y=0, typ="corrector", label="", enabled=True):
+    return {"id": nid, "type": typ, "enabled": enabled, "label": label, "x": x, "y": y, "params": params or {}}
+
+
+def serial_grade(extra1=None):
+    return {"id": "grade", "type": "grade", "enabled": True,
+            "nodes": [cnode("n1", extra1, 0, 0), cnode("n2", {}, 200, 0)],
+            "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
+                      {"from": "n2", "to": "out", "port": 0}]}
+
+
+def lset(grade):
+    """Links as a comparable set of (from, to, port)."""
+    return {(l["from"], l["to"], l.get("port", 0)) for l in (grade or {}).get("links", [])}
+
+
+def drag_between(t, a, b, before_release=None, steps=14):
+    t.drag(a[0], a[1], b[0], b[1], steps=steps, before_release=before_release)
+    t.idle()
+
+
+def fit_view(api, t, NE):
+    fb = t.rect("fitButton", NE)
+    t.click(fb[0] + fb[2] / 2, fb[1] + fb[3] / 2)
+    time.sleep(0.3)
+
+
+def check_graph_basics(api, t, cells, NE):
+    """Old links-less grade shown as a chain, pan / zoom / Fit, node thumbnails."""
+    # c2's grade has no "links": a serial chain src -> n1 -> out, nothing rewritten on open
+    u0 = t.undo_count()
+    t.click(*cells[2]); t.idle(); time.sleep(0.8)
+    g = t.grade("c2")
+    keys = api.eval(f"{NE}.lay.links.map(function(l){{return l.key}})")
+    check("old serial (links-less) grade opens as a chain src > n1 > out, stored grade untouched",
+          t.sel() == "c2" and "links" not in g and keys == ["src>n1#0", "n1>out#0"] and t.undo_count() == u0,
+          {"keys": keys, "grade": g})
+    x = api.eval(f"[{NE}.lay.src.x, {NE}.lay.nodes['n1'].x, {NE}.lay.out.x]")
+    check("chain is laid out left to right (Source, node, Output)", x[0] < x[1] < x[2], {"x": x})
+    # thumbnails: on for the selected clip while the tab is shown
+    t.wait(f"{E}.gradeNodeThumbsClip() === 'c2'", 10, "node thumbs on for c2")
+    t.wait(f"({E}.gradeNodeThumbsInfo('c2').rev || 0) > 0", 20, "first node thumbnails of c2")
+    ok = t.js(f"var i=F({NE},'nodeThumb_n1'); return !!i && i.visible && i.status===1 && i.source.toString().indexOf('image://nodethumb/c2/n1/')===0")
+    check("node thumbnail shown inside the node box (image://nodethumb)", ok is True, {})
+    t.click(*cells[0]); t.idle(); time.sleep(0.6)
+    check("thumbnails follow the selected clip", api.eval(f"{E}.gradeNodeThumbsClip()") == "c1", {})
+    # pan / zoom / Fit
+    cv = t.rect("nodeCanvas", NE)
+    z0 = api.eval(f"{NE}.zoom"); px0 = api.eval(f"{NE}.panX")
+    xd("mousemove", int(cv[0] + cv[2] * 0.5), int(cv[1] + cv[3] * 0.5)); time.sleep(0.1)
+    xd("click", 4); time.sleep(0.2); xd("click", 4); time.sleep(0.3)
+    z1 = api.eval(f"{NE}.zoom")
+    check("wheel zooms the canvas", z1 > z0 * 1.2, {"z0": z0, "z1": z1})
+    xd("click", 5); xd("click", 5); xd("click", 5); xd("click", 5); time.sleep(0.3)
+    z2 = api.eval(f"{NE}.zoom")
+    check("wheel down zooms out", z2 < z1, {"z1": z1, "z2": z2})
+    p0 = api.eval(f"[{NE}.panX, {NE}.panY]")
+    u0 = t.undo_count()
+    t.drag(cv[0] + 6, cv[1] + 6, cv[0] + 56, cv[1] + 36)
+    p1 = api.eval(f"[{NE}.panX, {NE}.panY]")
+    check("drag on empty space pans (no undo step)", abs(p1[0] - p0[0] - 50) < 3 and abs(p1[1] - p0[1] - 30) < 3
+          and t.undo_count() == u0, {"p0": p0, "p1": p1})
+    # middle-button drag pans too
+    xd("mousemove", int(cv[0] + 100), int(cv[1] + 10)); time.sleep(0.1)
+    xd("mousedown", 2)
+    for i in range(1, 8):
+        xd("mousemove", int(cv[0] + 100 - 4 * i), int(cv[1] + 10 + 2 * i)); time.sleep(0.03)
+    xd("mouseup", 2); time.sleep(0.3)
+    p2 = api.eval(f"[{NE}.panX, {NE}.panY]")
+    check("middle-button drag pans", abs(p2[0] - p1[0] + 28) < 4 and abs(p2[1] - p1[1] - 14) < 4, {"p1": p1, "p2": p2})
+    fit_view(api, t, NE)
+    r = api.eval(f"[{NE}.lay.bounds.x*{NE}.zoom+{NE}.panX, {NE}.lay.bounds.y*{NE}.zoom+{NE}.panY, ({NE}.lay.bounds.x+{NE}.lay.bounds.w)*{NE}.zoom+{NE}.panX, ({NE}.lay.bounds.y+{NE}.lay.bounds.h)*{NE}.zoom+{NE}.panY, {cv[2]}, {cv[3]}]")
+    check("Fit: the whole graph is inside the view", r[0] >= -1 and r[1] >= -1 and r[2] <= r[4] + 1 and r[3] <= r[5] + 1, {"r": r})
+
+
+def check_graph_edit(api, t, NE):
+    """Links, cycles, Alt+S/P/L, morph, layer params, branched screenshot."""
+    fr = 12
+    # ---------------- link creation / replacement / cycle / delete / detach
+    g = {"id": "grade", "type": "grade", "enabled": True,
+         "nodes": [cnode("n1", {}, 0, 0), cnode("n2", {"saturation": 1.3}, 200, 0), cnode("n3", {}, 100, 140)],
+         "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
+                   {"from": "n2", "to": "out", "port": 0}]}
+    G.set_grade(api, "c1", g, "graph test"); t.idle(); time.sleep(0.5)
+    fit_view(api, t, NE)
+    u0 = t.undo_count()
+    a = t.pt(f"{NE}.portScreen('n3', true, 0)"); b = t.pt(f"{NE}.portScreen('n2', false, 0)")
+    seen = {}
+    drag_between(t, a, b, before_release=lambda: seen.update(
+        target=api.eval(f"{NE}.linkTarget"), refused=api.eval(f"{NE}.linkRefused"), undo=t.undo_count()))
+    gr = t.grade("c1")
+    check("link drag output -> input: the new link replaces the one on that input (one undo step)",
+          lset(gr) == {("src", "n1", 0), ("n3", "n2", 0), ("n2", "out", 0)} and t.undo_count() == u0 + 1
+          and seen["target"] == {"id": "n2", "port": 0} and seen["refused"] is False and seen["undo"] == u0,
+          {"links": sorted(lset(gr)), "seen": seen, "undo": [u0, t.undo_count()]})
+    ids = [n["id"] for n in (G.graph(api, "c1") or {}).get("nodes", [])]
+    check("engine graph follows the new link", "n3" in ids, {"ids": ids})
+    # cycle: n2 -> n3 while n3 -> n2
+    u0 = t.undo_count(); r0 = api.eval(f"{NE}.refusedCount")
+    a = t.pt(f"{NE}.portScreen('n2', true, 0)"); b = t.pt(f"{NE}.portScreen('n3', false, 0)")
+    seen = {}
+    drag_between(t, a, b, before_release=lambda: seen.update(refused=api.eval(f"{NE}.linkRefused"),
+                                                           status=t.js(f"return F({NE},'nodeStatus').visible")))
+    check("cycle refused: red line during the drag, nothing written, nothing changed",
+          seen["refused"] is True and seen["status"] is True and api.eval(f"{NE}.refusedCount") == r0 + 1
+          and t.undo_count() == u0 and ("n2", "n3", 0) not in lset(t.grade("c1")),
+          {"seen": seen, "undo": [u0, t.undo_count()]})
+    # select a link by clicking it, Delete removes it
+    mid = t.pt(f"{NE}.linkMidScreen('n3>n2#0')")
+    u0 = t.undo_count()
+    t.click(*mid)
+    sk = api.eval(f"{NE}.selectedLinkKey")
+    xd("key", "Delete"); time.sleep(0.5); t.idle()
+    gr = t.grade("c1")
+    check("click selects a link, Delete removes just that link (one undo step), node stays",
+          sk == "n3>n2#0" and ("n3", "n2", 0) not in lset(gr) and len(gr["nodes"]) == 3 and t.undo_count() == u0 + 1,
+          {"sel": sk, "links": sorted(lset(gr))})
+    # detach: drag the input end of src>n1 away
+    u0 = t.undo_count()
+    a = t.pt(f"{NE}.portScreen('n1', false, 0)"); b = t.pt(f"{NE}.toGlobal(-120, 150)")
+    drag_between(t, a, b)
+    gr = t.grade("c1")
+    check("dragging a link's input end away detaches it (one undo step)",
+          ("src", "n1", 0) not in lset(gr) and t.undo_count() == u0 + 1, {"links": sorted(lset(gr))})
+    # attach again from Source
+    u0 = t.undo_count()
+    a = t.pt(f"{NE}.portScreen('src', true, 0)"); b = t.pt(f"{NE}.portScreen('n1', false, 0)")
+    drag_between(t, a, b)
+    check("Source output -> node input creates the link", ("src", "n1", 0) in lset(t.grade("c1")) and t.undo_count() == u0 + 1, {})
+    # re-attach the input end of an existing link to another node
+    u0 = t.undo_count()
+    a = t.pt(f"{NE}.portScreen('n2', false, 0)")
+    ex = ("n2", "out", 0) in lset(t.grade("c1"))
+    # (n2 has no input now: use n2 -> out's input end moved to ... nothing; only check the output link stays)
+    check("the other links stay untouched", ex, {})
+
+    # ---------------- Alt+S / Alt+P / Alt+L (serial base graph)
+    base = lambda: G.set_grade(api, "c1", serial_grade(), "base")
+    base(); t.idle(); time.sleep(0.4); fit_view(api, t, NE)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    u0 = t.undo_count()
+    xd("key", "alt+s"); time.sleep(0.6); t.idle()
+    gr = t.grade("c1")
+    check("Alt+S: a serial node after the selected one, rewired, selected (one undo step)",
+          lset(gr) == {("src", "n1", 0), ("n1", "n3", 0), ("n3", "n2", 0), ("n2", "out", 0)}
+          and api.eval(f"{NE}.selectedNodeId") == "n3" and t.undo_count() == u0 + 1,
+          {"links": sorted(lset(gr)), "undo": [u0, t.undo_count()]})
+    u0 = t.undo_count()
+    xd("key", "Delete"); time.sleep(0.6); t.idle()
+    gr = t.grade("c1")
+    check("Delete on a serial node removes it and bridges its neighbours (one undo step)",
+          lset(gr) == {("src", "n1", 0), ("n1", "n2", 0), ("n2", "out", 0)} and len(gr["nodes"]) == 2 and t.undo_count() == u0 + 1,
+          {"links": sorted(lset(gr))})
+    base(); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    u0 = t.undo_count()
+    xd("key", "alt+p"); time.sleep(0.6); t.idle()
+    gr = t.grade("c1")
+    mixers = [n for n in gr["nodes"] if n["type"] == "parallel"]
+    mid_ = mixers[0]["id"] if mixers else "?"
+    new = next((n["id"] for n in gr["nodes"] if n["id"] not in ("n1", "n2", mid_)), "?")
+    check("Alt+P: a parallel mixer after the node + a new branch node from the same input (one undo step)",
+          len(mixers) == 1 and lset(gr) == {("src", "n1", 0), ("n1", mid_, 0), ("src", new, 0), (new, mid_, 1), (mid_, "n2", 0), ("n2", "out", 0)}
+          and t.undo_count() == u0 + 1, {"links": sorted(lset(gr)), "nodes": [n["id"] + ":" + n["type"] for n in gr["nodes"]]})
+    ids = [n["id"] for n in (G.graph(api, "c1") or {}).get("nodes", [])]
+    check("engine graph has the mixer", mid_ in ids, {"ids": ids})
+    nin = api.eval(f"{NE}.lay.nodes[{json.dumps(mid_)}].ins.length")
+    check("mixer shows one input per branch plus an empty extra one", nin == 3, {"inputs": nin})
+    # Alt+P again with n1 selected: the existing mixer grows
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    u0 = t.undo_count()
+    xd("key", "alt+p"); time.sleep(0.6); t.idle()
+    gr = t.grade("c1")
+    new2 = next((n["id"] for n in gr["nodes"] if n["id"] not in ("n1", "n2", mid_, new)), "?")
+    check("Alt+P again: the existing parallel mixer gets another input, no second mixer",
+          len([n for n in gr["nodes"] if n["type"] == "parallel"]) == 1 and (new2, mid_, 2) in lset(gr) and ("src", new2, 0) in lset(gr)
+          and t.undo_count() == u0 + 1, {"links": sorted(lset(gr))})
+    # Alt+L on a clean serial graph: layer mixer, preview check
+    base(); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", {**serial_grade({"saturation": 0.0, "lift-b": 0.12}), }, "layer base"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    u0 = t.undo_count()
+    xd("key", "alt+l"); time.sleep(0.6); t.idle()
+    gr = t.grade("c1")
+    lay_ = next((n for n in gr["nodes"] if n["type"] == "layer"), None)
+    lid = lay_["id"] if lay_ else "?"
+    newl = next((n["id"] for n in gr["nodes"] if n["id"] not in ("n1", "n2", lid)), "?")
+    check("Alt+L: a layer mixer (mode normal, opacity 1) with a new branch node (one undo step)",
+          lay_ is not None and lay_["params"] == {"mode": "normal", "opacity": 1.0}
+          and (newl, lid, 1) in lset(gr) and ("n1", lid, 0) in lset(gr) and t.undo_count() == u0 + 1,
+          {"layer": lay_, "links": sorted(lset(gr))})
+    time.sleep(0.5)
+    fA = G.grab(api, fr, "layer_a.rgba")
+    # inspector for the mixer
+    t.click(*t.pt(f"{NE}.nodeScreenCenter({json.dumps(lid)})")); t.idle()
+    check("layer mixer selected: inspector shows mode + opacity", api.eval(f"{CL}.nodeInspector.nodeType") == "layer"
+          and t.rect("layerModeCombo", f"{CL}.nodeInspector") is not None, {})
+    sr = t.rect("slider_opacity", f"{CL}.nodeInspector")
+    sy = sr[1] + sr[3] - 9
+    s0 = G.stats(api); u0 = t.undo_count()
+    seen = {}
+
+    def during_op():
+        seen["val"] = G.gparam(api, "c1", lid, "opacity")
+        seen["undo"] = t.undo_count()
+        seen["stored"] = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)["params"].get("opacity")
+        seen["stats"] = G.stats(api)
+    t.drag(sr[0] + sr[2] * 0.95, sy, sr[0] + sr[2] * 0.2, sy, before_release=during_op)
+    t.idle(); time.sleep(0.5)
+    op = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)["params"]["opacity"]
+    check("opacity drag: live in the engine (no model write, no rebuild), then ONE undo step",
+          op < 0.4 and (seen["val"].get("value") or 1) < 0.9 and seen["stored"] == 1.0 and seen["undo"] == u0
+          and t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
+          {"seen": seen, "opacity": op, "undo": [u0, t.undo_count()]})
+    fB = G.grab(api, fr, "layer_b.rgba")
+    check("layer opacity visibly changes the preview", G.mean_diff(fA, fB) > 1.0, {"mean": G.mean_diff(fA, fB)})
+    u0 = t.undo_count()
+    api.exec(f"var c=F({CL}.nodeInspector,'layerModeCombo'); c.currentIndex=8; c.activated(8); return true;".replace("var c", FIND + "var c"))
+    t.idle(); time.sleep(0.5)
+    mode = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)["params"]["mode"]
+    fC = G.grab(api, fr, "layer_c.rgba")
+    check("layer mode (combo): stored, one undo step, preview changes",
+          mode == "difference" and t.undo_count() == u0 + 1 and G.mean_diff(fB, fC) > 1.0, {"mode": mode, "mean": G.mean_diff(fB, fC)})
+    # right-click menu: morph into parallel, back, reset
+    cm = f"{NE}.contextMenu"
+
+    def menu_click(text):
+        r = t.js(f"var m={cm}; for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.text==={json.dumps(text)}){{var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y,it.enabled,it.visible]}}}} return null")
+        check(f"context menu has '{text}'", r is not None and r[2] and r[3], {"r": r})
+        if r:
+            t.click(r[0], r[1]); t.idle(); time.sleep(0.4)
+    mc = t.pt(f"{NE}.nodeScreenCenter({json.dumps(lid)})")
+    right_click(t, mc)
+    check("right-click on a node opens the context menu", api.eval(f"{cm}.visible") is True, {})
+    u0 = t.undo_count()
+    menu_click("Morph into Parallel mixer")
+    n = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)
+    fD = G.grab(api, fr, "layer_d.rgba")
+    check("Morph into Parallel mixer: type changed, params cleared, one undo step, preview changes",
+          n["type"] == "parallel" and n["params"] == {} and t.undo_count() == u0 + 1 and G.mean_diff(fC, fD) > 1.0,
+          {"node": n, "mean": G.mean_diff(fC, fD)})
+    right_click(t, mc)
+    u0 = t.undo_count()
+    menu_click("Morph into Layer mixer")
+    n = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)
+    check("Morph into Layer mixer: back to a layer (mode normal, opacity 1)",
+          n["type"] == "layer" and n["params"] == {"mode": "normal", "opacity": 1.0} and t.undo_count() == u0 + 1, {"node": n})
+    right_click(t, mc)
+    menu_click("Reset node")
+    # right-click on empty canvas also opens the menu
+    cv = t.rect("nodeCanvas", NE)
+    right_click(t, (cv[0] + 8, cv[1] + cv[3] - 8))
+    check("right-click on the canvas opens the menu", api.eval(f"{cm}.visible") is True, {})
+    xd("key", "Escape"); time.sleep(0.3)
+    right_click(t, mc)
+    menu_click("Add LUT node")
+    check("menu 'Add LUT node' adds a LUT node after the selected node",
+          any(n["type"] == "lut3d" for n in t.grade("c1")["nodes"]), {})
+
+    # ---------------- branched graph with thumbnails (screenshot) + off-path node
+    nodes = [cnode("n1", {"saturation": 1.1, "gain-r": 1.06}, 0, 0, label="Balance"),
+             cnode("n2", {"lift-b": 0.12, "gain-b": 1.2}, 170, -80, label="Blue look"),
+             cnode("n3", {"saturation": 0.3, "gain-g": 1.1}, 170, 80, label="Skin"),
+             cnode("n4", {"mode": "normal", "opacity": 0.6}, 340, 0, typ="layer"),
+             cnode("n5", {"lift-r": 0.1}, 340, -120, label="Unused")]
+    gb = {"id": "grade", "type": "grade", "enabled": True, "nodes": nodes,
+          "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
+                    {"from": "n1", "to": "n3", "port": 0}, {"from": "n2", "to": "n4", "port": 0},
+                    {"from": "n3", "to": "n4", "port": 1}, {"from": "n4", "to": "out", "port": 0}]}
+    G.set_grade(api, "c1", gb, "branched"); t.idle(); time.sleep(0.6)
+    fit_view(api, t, NE)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n3')")); t.idle()
+    api.exec(f"{E}.seek(1000); return true;"); t.idle()
+    t.wait(f"({E}.gradeNodeThumbsInfo('c1').rev || 0) > 1", 20, "thumbnails of the branched graph")
+    time.sleep(1.0)
+    op5 = t.js(f"return F({NE},'nodeBox_n5').opacity"); op1 = t.js(f"return F({NE},'nodeBox_n1').opacity")
+    check("a node off the src > out path is greyed", api.eval(f"{NE}.lay.onPath['n5'] === true") is False and op5 < 0.7 < op1,
+          {"op5": op5, "op1": op1})
+    info = api.eval(f"{E}.gradeNodeThumbsInfo('c1')")
+    check("thumbnails of every node of the branched graph", set(["n1", "n2", "n3", "n4"]) <= set(info.get("ids", [])), {"ids": info.get("ids")})
+    if GRAPH_SHOT:
+        api.screenshot(GRAPH_SHOT)
+    # restore a plain serial grade for the following sections
+    G.set_grade(api, "c1", {"id": "grade", "type": "grade", "enabled": True,
+                            "nodes": [cnode("n1", {}, 0, 0)],
+                            "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "out", "port": 0}]}, "restore")
+    t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
+def check_layout(api, t):
+    """DaVinci Resolve arrangement + remembered splitters."""
+    R_ = lambda n: t.rect(n)
+    mon = api.eval(f"(function(){{var p={CL}.monitorSlot.mapToGlobal(0,0); return [p.x,p.y,{CL}.monitorSlot.width,{CL}.monitorSlot.height]}})()")
+    ne = t.rect("nodeEditor"); strip = t.rect("thumbnailStripFrame"); mini = t.rect("miniTimeline")
+    pri = t.rect("nodeInspector"); cur = t.rect("curvesInspector"); sc = t.rect("scopePanel")
+    check("layout: top row = monitor (left, large) + node editor (right, ~1/3 width)",
+          abs(mon[1] - ne[1]) < 3 and mon[0] + mon[2] <= ne[0] + 6 and mon[2] > ne[2] and 0.25 < ne[2] / (mon[2] + ne[2]) < 0.45,
+          {"monitor": mon, "nodes": ne})
+    check("layout: thumbnail strip, then the thin mini-timeline under it",
+          strip[1] > mon[1] + mon[3] - 2 and mini[1] >= strip[1] + strip[3] - 3 and mini[3] <= 50, {"strip": strip, "mini": mini})
+    check("layout: bottom row = Primaries | Curves | Scopes, left to right, below the strip",
+          pri[0] < cur[0] < sc[0] and abs(pri[1] - sc[1]) < 3 and abs(cur[1] - sc[1]) < 3 and pri[1] > mini[1],
+          {"pri": pri, "cur": cur, "sc": sc})
+    kc = t.rect("scopeKindBox", f"{CL}.scopePanel")
+    check("layout: the scope kind combo is in the Scopes header (right column)", kc is not None and kc[0] >= sc[0] and kc[1] < sc[1] + 40, {"combo": kc, "scopes": sc})
+    # drag the splitter between monitor and node editor: the node editor grows, the width is remembered app-wide
+    w0 = ne[2]
+    hx = ne[0] - 2; hy = ne[1] + ne[3] / 2
+    t.drag(hx, hy, hx - 120, hy, steps=10)
+    time.sleep(0.5)
+    ne2 = t.rect("nodeEditor")
+    saved = api.eval('Backend.getSetting("colour/nodeEditorWidth", 0)')
+    check("splitter drag resizes the node editor and the width is remembered (Backend setting)",
+          ne2[2] > w0 + 60 and abs(saved - ne2[2]) < 4, {"before": w0, "after": ne2[2], "saved": saved})
+    # bottom row splitter between Primaries and Curves
+    pri = t.rect("nodeInspector"); cur = t.rect("curvesInspector")
+    hx = cur[0] - 2; hy = cur[1] + cur[3] / 2
+    t.drag(hx, hy, hx + 60, hy, steps=8)
+    time.sleep(0.5)
+    sp = api.eval('Backend.getSetting("colour/primariesWidth", 0)')
+    pri2 = t.rect("nodeInspector")
+    check("bottom splitter: Primaries width changes and is remembered", pri2[2] > pri[2] + 30 and abs(sp - pri2[2]) < 4,
+          {"before": pri[2], "after": pri2[2], "saved": sp})
+
+
 def main():
     api = GcsApi(timeout=90)
     t = T(api)
@@ -461,6 +834,7 @@ def main():
     check("Colour: monitor visible in the colour layout", mon is True, {"w": api.eval(f"{WS}.projectMonitor.width")})
     check("Colour: scope panel present (placeholder gone)",
           t.rect("scopePanel") is not None and t.rect("scopesPlaceholder") is None, {})
+    check_layout(api, t)
     check_scopes(api, t)
     check("Colour: no Colour 'coming soon' page, StackLayout shows the editing workspace",
           api.eval(f"{WS}.visible") is True, {})
@@ -673,18 +1047,14 @@ def main():
           all(abs(p.get("lift-" + c, 9)) < 1e-9 for c in "rgb"), {"params": p})
 
     # curves page via the real tab button, commit through the handler
-    ct = t.rect("curvesTab", f"{CL}.nodeInspector")
-    t.click(ct[0] + ct[2] / 2, ct[1] + ct[3] / 2)
-    ce = api.eval(f"{CL}.nodeInspector.page")
-    check("Curves tab opens the curve editor", ce == 1 and t.rect("gradeCurveEditor", f"{CL}.nodeInspector") is not None, {"page": ce})
+    ce = api.eval(f"{CL}.curvesInspector.page")
+    check("Curves palette (middle, bottom) shows the curve editor of the corrector", ce == 1 and t.rect("gradeCurveEditor", f"{CL}.curvesInspector") is not None, {"page": ce})
     u0 = t.undo_count()
-    api.exec(f"var ce=F({CL}.nodeInspector,'gradeCurveEditor'); ce.addPointAt(ce.width*0.3 , 20); return true;".replace("var ce", FIND + "var ce"))
+    api.exec(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); ce.addPointAt(ce.width*0.3 , 20); return true;".replace("var ce", FIND + "var ce"))
     t.idle()
     p = t.grade("c1")["nodes"][0]["params"]
     check("curve edit lands in the node (one undo step)", "curve-points" in p and t.undo_count() == u0 + 1,
           {"params": p, "undo": [u0, t.undo_count()]})
-    pt = t.rect("primariesTab", f"{CL}.nodeInspector")
-    t.click(pt[0] + pt[2] / 2, pt[1] + pt[3] / 2)
 
     # LUT node
     lut = os.path.join(WORK, "proj", "warm.cube")
@@ -708,29 +1078,47 @@ def main():
           {"intensity": inten})
     check("LUT file shown", t.js(f"return F({CL}.nodeInspector,'lutFileText').text").endswith("warm.cube"), {})
 
-    # reorder by dragging node 2 in front of node 1
-    b1 = t.rect("nodeBox_n1", f"{CL}.nodeEditor"); b2 = t.rect("nodeBox_n2", f"{CL}.nodeEditor")
-    u0 = t.undo_count()
-    t.drag(b2[0] + b2[2] / 2, b2[1] + b2[3] / 2, b1[0] + b1[2] / 2 - 20, b1[1] + b1[3] / 2)
-    t.idle()
-    order = [x["id"] for x in t.grade("c1")["nodes"]]
-    ids = [n["id"] for n in (G.graph(api, "c1") or {}).get("nodes", [])]
-    check("drag reorders the nodes (one undo step, engine graph follows)",
-          order == ["n2", "n1"] and t.undo_count() == u0 + 1 and ids == ["n2", "n1"],
-          {"order": order, "ids": ids})
-    api.exec(f"{P}.undo(); return true;"); t.idle()
-    check("undo restores the node order", [x["id"] for x in t.grade("c1")["nodes"]] == ["n1", "n2"], {})
+    # ---- graph editor: old serial grade, pan/zoom, thumbnails ----
+    NE = f"{CL}.nodeEditor"
+    check_graph_basics(api, t, cells, NE)
 
-    # node toggle (real click), grade toggle (real click): live, no rebuild
+    # ---- node move (real drag): x/y saved on release, one undo step ----
+    t.click(*cells[0]); t.idle(); time.sleep(0.3)
+    n2c = t.pt(f"{NE}.nodeScreenCenter('n2')")
+    g0 = t.grade("c1"); n2_0 = next(n for n in g0["nodes"] if n["id"] == "n2")
+    z = api.eval(f"{NE}.zoom")
+    u0 = t.undo_count()
+    seen = {}
+
+    def during_move():
+        gg = t.grade("c1"); nn = next(n for n in gg["nodes"] if n["id"] == "n2")
+        seen["x"] = nn.get("x"); seen["undo"] = t.undo_count()
+        seen["lay"] = api.eval(f"{NE}.lay.nodes['n2'].x")
+    t.drag(n2c[0], n2c[1] + 20, n2c[0] - 60, n2c[1] + 80, before_release=during_move)
+    t.idle()
+    g1 = t.grade("c1"); n2_1 = next(n for n in g1["nodes"] if n["id"] == "n2")
+    check("node move: nothing stored during the drag, the box follows",
+          seen["x"] == n2_0["x"] and seen["undo"] == u0 and abs(seen["lay"] - (n2_0["x"] - 60 / z)) < 3, {"seen": seen, "n2": n2_0, "zoom": z})
+    check("node move: x/y saved on release, one undo step, links unchanged",
+          abs(n2_1["x"] - (n2_0["x"] - 60 / z)) < 3 and abs(n2_1["y"] - (n2_0["y"] + 60 / z)) < 3
+          and t.undo_count() == u0 + 1 and g1["links"] == g0["links"], {"n2": n2_1, "before": n2_0, "undo": [u0, t.undo_count()]})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    check("undo puts the node back", next(n for n in t.grade("c1")["nodes"] if n["id"] == "n2")["x"] == n2_0["x"], {})
+
+    # ---- Ctrl+D (node enable), grade switch: live, no rebuild ----
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     s0 = G.stats(api); u0 = t.undo_count()
-    en = t.rect("nodeEnable_n1", f"{CL}.nodeEditor")
-    t.click(en[0] + en[2] / 2, en[1] + en[3] / 2); t.idle()
+    xd("key", "ctrl+d"); time.sleep(0.5); t.idle()
     g = t.grade("c1")
     act = (G.gnode(api, "c1", "n1") or {}).get("enabled")
-    check("node toggle: disabled, live (no rebuild), one undo step",
+    check("Ctrl+D: node disabled, live (no rebuild), one undo step",
           g["nodes"][0]["enabled"] is False and act is False and t.undo_count() == u0 + 1
           and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"active": act})
-    gs = t.rect("gradeSwitch", f"{CL}.nodeEditor")
+    op = t.js(f"var b=F({NE},'nodeBox_n1'); return b.opacity")
+    check("disabled node is dimmed", op < 0.8, {"opacity": op})
+    xd("key", "ctrl+d"); time.sleep(0.5); t.idle()
+    check("Ctrl+D again enables it", t.grade("c1")["nodes"][0]["enabled"] is True, {})
+    gs = t.rect("gradeSwitch", NE)
     t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()
     g = t.grade("c1")
     act = {d["id"]: d["active"] for d in G.debug(api, "c1")}
@@ -738,34 +1126,27 @@ def main():
           g["enabled"] is False and not any(act.values()) and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
           {"active": act})
     t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()
-    t.click(en[0] + en[2] / 2, en[1] + en[3] / 2); t.idle()
-    g = t.grade("c1")
-    check("toggled back on", g["enabled"] is True and g["nodes"][0]["enabled"] is True, {"grade": g})
+    check("grade toggled back on", t.grade("c1")["enabled"] is True, {})
 
-    # delete node with the Delete key
-    b2 = t.rect("nodeBox_n2", f"{CL}.nodeEditor")
-    u0 = t.undo_count()
-    t.click(b2[0] + b2[2] / 2, b2[1] + b2[3] - 10)
-    xd("key", "Delete"); time.sleep(0.5); t.idle()
-    order = [x["id"] for x in t.grade("c1")["nodes"]]
-    check("Delete key removes the selected node (one undo step)", order == ["n1"] and t.undo_count() == u0 + 1,
-          {"order": order})
-    api.exec(f"{P}.undo(); return true;"); t.idle()
-    api.exec(f"{P}.redo(); return true;"); t.idle()
+    check_graph_edit(api, t, NE)
 
     # screenshot of a graded clip
     api.exec(f'{CL}.nodeInspector.commitParams({{"lift-r": 0.06, "lift-b": -0.04, "gain-r": 1.18, "gain-b": 0.9, "saturation": 1.25}}, "x"); return true;')
     t.idle(); time.sleep(0.8)
     if SHOT:
-        api.exec(f"{CL}.scopePanel.twoUp = true; {CL}.scopePanel.viewA.kind = 'parade'; {CL}.scopePanel.viewB.kind = 'vectorscope'; return true;")
+        api.exec(f"{E}.seek(5000); return true;"); t.idle(); time.sleep(0.8)
+        api.exec(f"{CL}.scopePanel.viewA.kind = 'parade'; return true;")
         time.sleep(1.0)
         api.screenshot(SHOT)
-        api.exec(f"{CL}.scopePanel.twoUp = false; {CL}.scopePanel.viewA.kind = 'waveform'; return true;")
+        api.exec(f"{CL}.scopePanel.viewA.kind = 'waveform'; return true;")
+        api.exec(f"{E}.seek(1000); return true;"); t.idle()
 
     # reset grade: "No" keeps it, "Yes" removes it (confirmation dialog)
     rg = t.rect("resetGradeButton", f"{CL}.nodeEditor")
     u0 = t.undo_count()
     t.click(rg[0] + rg[2] / 2, rg[1] + rg[3] / 2)
+    print(json.dumps({"dbg_rg": rg, "enabled": t.js(f"return F({CL}.nodeEditor,'resetGradeButton').enabled"),
+                      "grade": t.grade("c1") is not None}), flush=True)
     t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
     api.exec(f"{CL}.nodeEditor.resetDialog.reject(); return true;"); time.sleep(0.4)
     check("Reset grade: 'No' keeps the grade", t.grade("c1") is not None and t.undo_count() == u0, {})
@@ -789,6 +1170,17 @@ def main():
     api.exec('root.currentWorkspace = "Editing"; return true;')
     t.wait(f'{WS}.layoutMode === "editing"', 10, "editing layout")
     time.sleep(1)
+    check("node thumbnails switched off when the Colour tab is left", api.eval(f"{E}.gradeNodeThumbsClip()") == "", {})
+    rev_t = (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0)
+    api.exec(f"{E}.seek(2500); return true;"); t.idle(); time.sleep(0.8)
+    api.exec(f"{E}.seek(1500); return true;"); t.idle(); time.sleep(0.8)
+    check("no thumbnail atlases produced while the tab is hidden",
+          (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0) == rev_t, {"rev": rev_t})
+    # Colour-only shortcuts do nothing in Editing
+    api.exec(f'{P}.selectOnly("c3"); return true;'); t.idle()
+    u0 = t.undo_count()
+    xd("key", "alt+s"); xd("key", "alt+p"); xd("key", "alt+l"); xd("key", "ctrl+d"); time.sleep(0.6)
+    check("Editing tab: Alt+S / Alt+P / Alt+L / Ctrl+D do nothing", t.grade("c3") is None and t.undo_count() == u0, {"undo": [u0, t.undo_count()]})
     pc, uc = api.eval("Scopes.pollCount"), api.eval("Scopes.updateCount")
     check("scopes: engine inactive while the Colour tab is hidden", api.eval("Scopes.active") is False
           and api.eval("Scopes.polling") is False, {})

@@ -97,6 +97,12 @@ ShortcutManager::ShortcutManager(QObject *parent)
     // workspace and with no project open - but, like every shortcut here,
     // only in the active main window.
     add("ai_pause",    "Pause / resume AI control",       "AI",         "app",     false, {"Ctrl+Shift+P"});
+    // Colour tab node editor (scope "colour": only while the Colour tab is
+    // shown; never in Editing/Effects). Resolve's keys.
+    add("colour_add_serial",   "Add serial node",             "Colour",     "colour",  false, {"Alt+S"});
+    add("colour_add_parallel", "Add parallel node",           "Colour",     "colour",  false, {"Alt+P"});
+    add("colour_add_layer",    "Add layer node",              "Colour",     "colour",  false, {"Alt+L"});
+    add("colour_toggle_node",  "Enable / disable node",       "Colour",     "colour",  false, {"Ctrl+D"});
 
     Q_ASSERT(!ProjectSettings::isProjectKey(QString::fromLatin1(kSettingsPrefix) + "x"));
 
@@ -459,9 +465,12 @@ bool ShortcutManager::handleKeyPress(QKeyEvent *ke)
     for (const QString &id : m_bySequence.value(seq)) {
         const Action *a = find(id);
         if (!a) continue;
+        const bool colourScope = a->scope == QLatin1String("colour");
         if (a->scope == QLatin1String("app")
-            || (m_editingScopeActive && (!m_navigationOnly || a->category == QLatin1String("Playback")
-                                         || a->category == QLatin1String("Navigation"))))
+            || (colourScope && m_editingScopeActive && m_navigationOnly)
+            || (!colourScope && m_editingScopeActive
+                && (!m_navigationOnly || a->category == QLatin1String("Playback")
+                    || a->category == QLatin1String("Navigation"))))
             ids << id;
     }
     if (ids.isEmpty()) return false;

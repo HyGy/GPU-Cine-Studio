@@ -27,7 +27,7 @@
 // frame is not even read back (frames are dropped, never queued).
 //
 // The QImages are served to QML as image://scope/<kind>/<revision>
-// (kind: waveform | parade | vectorscope | histogram; QML re-binds the URL
+// (kind: waveform | parade | vectorscope | histogram | cie; QML re-binds the URL
 // on revisionChanged). Graticules are drawn by QML on top.
 class ScopeEngine : public QObject
 {
@@ -35,6 +35,8 @@ class ScopeEngine : public QObject
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(TimelineEngine *engine READ engine WRITE setEngine NOTIFY engineChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    // trace brightness multiplier 0.25..4 (1 = default)
+    Q_PROPERTY(double brightness READ brightness WRITE setBrightness NOTIFY brightnessChanged)
     // diagnostics / tests
     Q_PROPERTY(bool polling READ polling NOTIFY activeChanged)
     Q_PROPERTY(int updateCount READ updateCount NOTIFY revisionChanged)
@@ -53,6 +55,8 @@ public:
     TimelineEngine *engine() const { return m_engine; }
     void setEngine(TimelineEngine *e);
     int revision() const { return m_revision; }
+    double brightness() const { return m_brightness; }
+    void setBrightness(double b);
     bool polling() const { return m_timer.isActive(); }
     int updateCount() const { return m_updates; }
     int pollCount() const { return m_polls; }
@@ -75,10 +79,10 @@ public:
     // Pure computation (also used by the tests/tools): downscale to <= 512
     // px wide and build the four scope images from an RGBA8888 frame.
     struct Result {
-        QImage waveform, parade, vectorscope, histogram;
+        QImage waveform, parade, vectorscope, histogram, cie;
         int width = 0, height = 0;
     };
-    static Result compute(const QImage &rgba);
+    static Result compute(const QImage &rgba, double gain = 1.0);
 
     struct Shared {
         QMutex mutex;
@@ -89,6 +93,7 @@ signals:
     void activeChanged();
     void engineChanged();
     void revisionChanged();
+    void brightnessChanged();
 
 private:
     void poll();
@@ -102,6 +107,7 @@ private:
     qint64 m_dirtyMs = -1;
     std::atomic<bool> m_busy{false};
     std::shared_ptr<Shared> m_shared;
+    double m_brightness = 1.0;
     int m_revision = 0;
     int m_updates = 0;
     int m_polls = 0;

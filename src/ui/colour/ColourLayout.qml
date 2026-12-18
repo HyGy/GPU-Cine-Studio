@@ -7,9 +7,11 @@ import VideoEditor 1.0
 // TimelinePanel is NOT shown here - it is parked in a hidden slot; the tab
 // only navigates (mini-timeline + thumbnail strip) and grades (node editor +
 // inspector). Layout:
-//   top:    program monitor (reparented into monitorSlot) | scopes
-//   middle: mini-timeline + thumbnail strip
-//   bottom: node editor | node inspector
+// DaVinci Resolve's arrangement:
+//   top:    program monitor (reparented into monitorSlot) | node graph editor
+//   middle: thumbnail strip, the thin mini-timeline under it
+//   bottom: Primaries palette | Curves palette | Scopes
+// Splitter positions are remembered app-wide (Backend.setSetting "colour/...").
 Item {
     id: root
 
@@ -21,6 +23,7 @@ Item {
     property alias clipList: clipList
     property alias nodeEditor: nodeEditor
     property alias nodeInspector: nodeInspector
+    property alias curvesInspector: curvesInspector
     property alias thumbnailStrip: thumbnailStrip
     property alias miniTimeline: miniTimeline
     property alias gradeOps: ops
@@ -53,14 +56,23 @@ Item {
         active: root.active
     }
 
+    // ---- remembered splitter sizes ----
+    function saved(key) { return Backend.getSetting("colour/" + key, 0) }
+    function remember(key, v) { if (v > 0) Backend.setSetting("colour/" + key, Math.round(v)) }
+
     SplitView {
+        id: vsplit
         anchors.fill: parent
         orientation: Qt.Vertical
+        onResizingChanged: if (!resizing) root.remember("bottomHeight", bottomRow.height)
 
+        // monitor | node editor
         SplitView {
+            id: topRow
             SplitView.minimumHeight: 200
-            SplitView.fillHeight: true      // the monitor takes what the rows below leave
+            SplitView.fillHeight: true      // the monitor row takes what the rows below leave
             orientation: Qt.Horizontal
+            onResizingChanged: if (!resizing) root.remember("nodeEditorWidth", nodeEditor.width)
 
             Item {
                 id: monitorSlot
@@ -68,18 +80,21 @@ Item {
                 SplitView.minimumWidth: 400
                 SplitView.fillWidth: true
             }
-            ScopePanel {
-                id: scopePanel
-                objectName: "scopePanel"
-                SplitView.minimumWidth: 240
-                SplitView.preferredWidth: 440
-                timelineEngine: root.timelineEngine
+            NodeEditor {
+                id: nodeEditor
+                objectName: "nodeEditor"
+                SplitView.minimumWidth: 300
+                SplitView.preferredWidth: root.saved("nodeEditorWidth") || Math.round(topRow.width / 3)
                 timelinePanel: root.timelinePanel
+                timelineEngine: root.timelineEngine
                 active: root.active
+                ops: ops
+                clipId: root.clipId
+                clipName: root.clipName
             }
         }
 
-        // clip chooser: mini-timeline over the thumbnail strip (fixed height)
+        // clip chooser: thumbnail strip over the thin mini-timeline (fixed height)
         Rectangle {
             id: chooser
             SplitView.minimumHeight: miniTimeline.height + thumbnailStrip.implicitHeight
@@ -89,16 +104,6 @@ Item {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
-                MiniTimeline {
-                    id: miniTimeline
-                    objectName: "miniTimeline"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 44
-                    height: 44
-                    clipList: clipList
-                    timelineEngine: root.timelineEngine
-                    timelinePanel: root.timelinePanel
-                }
                 ThumbnailStrip {
                     id: thumbnailStrip
                     objectName: "thumbnailStripFrame"
@@ -110,34 +115,62 @@ Item {
                     formatTimecode: root.formatTimecode
                     gradeOps: ops
                 }
+                MiniTimeline {
+                    id: miniTimeline
+                    objectName: "miniTimeline"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    height: 44
+                    clipList: clipList
+                    timelineEngine: root.timelineEngine
+                    timelinePanel: root.timelinePanel
+                }
             }
         }
 
+        // Primaries | Curves | Scopes
         SplitView {
+            id: bottomRow
             SplitView.minimumHeight: 290
-            SplitView.preferredHeight: 300
+            SplitView.preferredHeight: root.saved("bottomHeight") || 320
             orientation: Qt.Horizontal
-
-            NodeEditor {
-                id: nodeEditor
-                objectName: "nodeEditor"
-                SplitView.minimumWidth: 300
-                SplitView.fillWidth: true
-                timelinePanel: root.timelinePanel
-                ops: ops
-                clipId: root.clipId
-                clipName: root.clipName
+            onResizingChanged: if (!resizing) {
+                root.remember("primariesWidth", nodeInspector.width)
+                root.remember("curvesWidth", curvesInspector.width)
             }
+
             NodeInspector {
                 id: nodeInspector
                 objectName: "nodeInspector"
+                paletteKind: "primaries"
                 SplitView.minimumWidth: 420
-                SplitView.preferredWidth: 640
+                SplitView.preferredWidth: root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)
                 timelinePanel: root.timelinePanel
                 timelineEngine: root.timelineEngine
                 ops: ops
                 clipId: root.clipId
                 nodeId: nodeEditor.selectedNodeId
+            }
+            NodeInspector {
+                id: curvesInspector
+                objectName: "curvesInspector"
+                paletteKind: "curves"
+                SplitView.minimumWidth: 260
+                SplitView.preferredWidth: root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)
+                timelinePanel: root.timelinePanel
+                timelineEngine: root.timelineEngine
+                ops: ops
+                clipId: root.clipId
+                nodeId: nodeEditor.selectedNodeId
+            }
+            ScopePanel {
+                id: scopePanel
+                objectName: "scopePanel"
+                SplitView.minimumWidth: 240
+                SplitView.fillWidth: true
+                timelineEngine: root.timelineEngine
+                timelinePanel: root.timelinePanel
+                active: root.active
             }
         }
     }

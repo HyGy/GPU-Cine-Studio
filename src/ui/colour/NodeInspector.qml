@@ -121,13 +121,34 @@ Rectangle {
     onClipIdChanged: if (gesturing) gestureEnd("Adjust grade")
 
     property string curveChannel: "m"
-    property int page: 0                 // 0 Primaries, 1 Curves
+    // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
+    // or "curves" (the corrector's curve editor): the Colour tab shows one of
+    // each side by side, like Resolve's palettes.
+    property string paletteKind: "primaries"
+    readonly property int page: paletteKind === "curves" ? 1 : 0
 
     FileDialog {
         id: lutDialog
         title: "Choose a 3D LUT"
         nameFilters: ["3D LUT (*.cube)", "All files (*)"]
         onAccepted: root.commitParams({ "lut-file": selectedFile.toString().replace("file://", "") }, "Set LUT file")
+    }
+
+    // one labelled slider of the primaries palette (model entry: p, label, from, to, def)
+    component PSlider : ColourSlider {
+        required property var modelData
+        objectName: "slider_" + modelData.p
+        Layout.fillWidth: true
+        label: modelData.label
+        from: modelData.from
+        to: modelData.to
+        defaultValue: modelData.def
+        value: (root.rev, root.val(modelData.p, modelData.def))
+        onGestureStarted: root.gestureBegin()
+        onMoved: function(v) { root.liveParam(modelData.p, v) }
+        onGestureFinished: root.gestureEnd("Adjust " + modelData.label)
+        onTyped: function(v) { var p = {}; p[modelData.p] = v; root.commitParams(p, "Set " + modelData.label) }
+        onResetRequested: { var p = {}; p[modelData.p] = modelData.def; root.commitParams(p, "Reset " + modelData.label) }
     }
 
     ColumnLayout {
@@ -145,53 +166,33 @@ Rectangle {
                 anchors.rightMargin: 4
                 Text {
                     Layout.fillWidth: true
-                    text: !root.nodeData ? "Node inspector"
+                    text: root.paletteKind === "curves" ? "Curves" + (root.nodeData ? " - node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) : "")
+                          : !root.nodeData ? "Primaries - Color Wheels"
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
-                            + (root.nodeType === "lut3d" ? "3D LUT" : "Corrector")
+                            + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer"
+                               : root.nodeType === "parallel" ? "Parallel mixer" : "Corrector")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
                 }
-                TabBar {
-                    id: pageTabs
-                    visible: root.nodeType === "corrector"
-                    currentIndex: root.page
-                    onCurrentIndexChanged: root.page = currentIndex
-                    background: Rectangle { color: "transparent" }
-                    component PageTab : TabButton {
-                        id: tb
-                        implicitHeight: 22
-                        implicitWidth: 76
-                        contentItem: Text {
-                            text: tb.text
-                            font.pixelSize: 11
-                            font.bold: tb.checked
-                            color: tb.checked ? "white" : "#8a8f96"
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle { color: tb.checked ? "#4a4a4a" : "transparent"; radius: 3 }
-                    }
-                    PageTab { text: "Primaries"; objectName: "primariesTab" }
-                    PageTab { text: "Curves"; objectName: "curvesTab" }
-                }
                 Button {
                     objectName: "resetNodeButton"
-                    visible: !!root.nodeData
+                    visible: !!root.nodeData && root.paletteKind === "primaries"
                     text: "Reset node"
                     implicitHeight: 22
                     font.pixelSize: 11
-                    onClicked: {
-                        var p = {}
-                        if (root.nodeType === "lut3d") p = { intensity: 1.0 }
-                        // a corrector: back to defaults = no params stored
-                        if (root.nodeType === "corrector") root.resetCorrector()
-                        else root.commitParams(p, "Reset node")
-                    }
+                    onClicked: root.ops.resetNode(root.nodeId)
                 }
             }
         }
 
+        Text {
+            Layout.fillWidth: true
+            visible: root.paletteKind === "curves" && !!root.nodeData && root.nodeType !== "corrector"
+            text: "Curves apply to corrector nodes."
+            color: "#888888"
+            font.pixelSize: 11
+        }
         Text {
             Layout.fillWidth: true
             visible: !root.nodeData
@@ -213,12 +214,26 @@ Rectangle {
             contentHeight: primCol.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
+            ScrollBar.horizontal: ScrollBar {}
 
             ColumnLayout {
                 id: primCol
-                width: Math.max(primaries.width, 560)
+                width: Math.max(primaries.width, 780)
                 spacing: 4
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Repeater {
+                        model: [
+                            { p: "temperature", label: "Temp", from: -1, to: 1, def: 0 },
+                            { p: "tint", label: "Tint", from: -1, to: 1, def: 0 },
+                            { p: "contrast", label: "Contrast", from: 0, to: 2, def: 1 },
+                            { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435 }
+                        ]
+                        delegate: PSlider {}
+                    }
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -232,28 +247,9 @@ Rectangle {
                     spacing: 8
                     Repeater {
                         model: [
-                            { p: "contrast", label: "Contrast", from: 0, to: 2, def: 1 },
-                            { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435 },
-                            { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1 },
-                            { p: "temperature", label: "Temperature", from: -1, to: 1, def: 0 },
-                            { p: "tint", label: "Tint", from: -1, to: 1, def: 0 }
+                            { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1 }
                         ]
-                        delegate: ColourSlider {
-                            id: sl
-                            required property var modelData
-                            objectName: "slider_" + modelData.p
-                            Layout.fillWidth: true
-                            label: modelData.label
-                            from: modelData.from
-                            to: modelData.to
-                            defaultValue: modelData.def
-                            value: (root.rev, root.val(modelData.p, modelData.def))
-                            onGestureStarted: root.gestureBegin()
-                            onMoved: function(v) { root.liveParam(modelData.p, v) }
-                            onGestureFinished: root.gestureEnd("Adjust " + modelData.label)
-                            onTyped: function(v) { var p = {}; p[modelData.p] = v; root.commitParams(p, "Set " + modelData.label) }
-                            onResetRequested: { var p = {}; p[modelData.p] = modelData.def; root.commitParams(p, "Reset " + modelData.label) }
-                        }
+                        delegate: PSlider { Layout.maximumWidth: 220 }
                     }
                 }
             }
@@ -285,11 +281,64 @@ Rectangle {
             }
         }
 
+        // ---- Layer mixer: blend mode + opacity of the layers over the bottom one ----
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "layer" && root.paletteKind === "primaries"
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: "Mode"; color: "#cccccc"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+                ComboBox {
+                    id: layerMode
+                    objectName: "layerModeCombo"
+                    Layout.preferredWidth: 180
+                    implicitHeight: 26
+                    readonly property var modes: ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
+                                                  "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
+                    model: ["Normal", "Add", "Subtract", "Multiply", "Screen", "Overlay", "Soft light", "Hard light",
+                            "Difference", "Lighten", "Darken", "Color", "Luminosity"]
+                    currentIndex: Math.max(0, modes.indexOf(root.strVal("mode", "normal")))
+                    onActivated: root.commitParams({ mode: modes[currentIndex] }, "Set layer mode")
+                }
+            }
+            ColourSlider {
+                objectName: "slider_opacity"
+                Layout.fillWidth: true
+                Layout.maximumWidth: 320
+                label: "Opacity"
+                from: 0; to: 1; defaultValue: 1
+                value: (root.rev, root.val("opacity", 1))
+                onGestureStarted: root.gestureBegin()
+                onMoved: function(v) { root.liveParam("opacity", v) }
+                onGestureFinished: root.gestureEnd("Adjust layer opacity")
+                onTyped: function(v) { root.commitParams({ opacity: v }, "Set layer opacity") }
+                onResetRequested: root.commitParams({ opacity: 1.0 }, "Reset layer opacity")
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "The first input is the bottom layer; every further input is blended over it."
+                color: "#888888"; font.pixelSize: 11; wrapMode: Text.WordWrap
+            }
+            Item { Layout.fillHeight: true }
+        }
+
+        // ---- Parallel mixer ----
+        Text {
+            Layout.fillWidth: true
+            visible: root.nodeType === "parallel" && root.paletteKind === "primaries"
+            objectName: "parallelMixerText"
+            text: "Parallel mixer: averages all connected inputs equally. It has no parameters."
+            color: "#aaaaaa"; font.pixelSize: 12; wrapMode: Text.WordWrap
+        }
+        Item { Layout.fillHeight: true; visible: root.nodeType === "parallel" && root.paletteKind === "primaries" }
+
         // ---- LUT ----
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.nodeType === "lut3d"
+            visible: root.nodeType === "lut3d" && root.paletteKind === "primaries"
             spacing: 8
             RowLayout {
                 Layout.fillWidth: true
@@ -326,14 +375,5 @@ Rectangle {
         }
 
         Item { Layout.fillHeight: true; visible: !root.nodeData }
-    }
-
-    // Corrector back to defaults: the stored params are replaced, not merged.
-    function resetCorrector() {
-        var g = ops.grade()
-        var i = ops.nodeIndex(g, nodeId)
-        if (i < 0) return
-        g.nodes[i].params = {}
-        ops.write(g, "Reset node")
     }
 }

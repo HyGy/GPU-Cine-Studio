@@ -7,28 +7,14 @@ import VideoEditor 1.0
 Item {
     id: root
 
-    // "waveform" | "parade" | "vectorscope" | "histogram"
-    property string kind: "waveform"
-    readonly property var kinds: ["waveform", "parade", "vectorscope", "histogram"]
-    readonly property var kindNames: ["Waveform", "RGB Parade", "Vectorscope", "Histogram"]
-    property alias combo: kindBox
-
-    ComboBox {
-        id: kindBox
-        objectName: "scopeKindBox"
-        anchors.top: parent.top
-        anchors.left: parent.left
-        height: 26
-        width: 130
-        model: root.kindNames
-        currentIndex: Math.max(0, root.kinds.indexOf(root.kind))
-        onActivated: root.kind = root.kinds[currentIndex]
-    }
+    // "parade" | "waveform" | "vectorscope" | "histogram" | "cie" (Resolve's order)
+    property string kind: "parade"
+    readonly property var kinds: ["parade", "waveform", "vectorscope", "histogram", "cie"]
+    readonly property var kindNames: ["Parade", "Waveform", "Vectorscope", "Histogram", "CIE Chromaticity"]
 
     Rectangle {
         id: frame
-        anchors.top: kindBox.bottom
-        anchors.topMargin: 4
+        anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -39,7 +25,7 @@ Item {
         // the drawing area: square for the vectorscope, the full frame otherwise
         Item {
             id: plot
-            readonly property bool square: root.kind === "vectorscope"
+            readonly property bool square: root.kind === "vectorscope" || root.kind === "cie"
             readonly property real m: 22              // room for the labels on the left
             x: square ? m + Math.max(0, (parent.width - m - Math.min(parent.width - m, parent.height - 8)) / 2) : m
             y: 4
@@ -53,6 +39,7 @@ Item {
                 fillMode: Image.Stretch
                 cache: false
                 smooth: true
+                mipmap: true
                 source: "image://scope/" + root.kind + "/" + Scopes.revision
             }
             Canvas {
@@ -68,7 +55,31 @@ Item {
                     var w = width, h = height
                     ctx.lineWidth = 1
                     ctx.font = "10px sans-serif"
-                    if (root.kind === "vectorscope") {
+                    if (root.kind === "cie") {
+                        // CIE 1931 xy, both axes 0..0.9
+                        var sc = w / 0.9
+                        var px = function(x) { return x * sc }
+                        var py = function(y) { return h - y * sc }
+                        ctx.strokeStyle = "rgba(255,255,255,0.14)"
+                        for (var gq = 1; gq <= 8; gq++) {
+                            ctx.beginPath(); ctx.moveTo(px(gq / 10), 0); ctx.lineTo(px(gq / 10), h)
+                            ctx.moveTo(0, py(gq / 10)); ctx.lineTo(w, py(gq / 10)); ctx.stroke()
+                        }
+                        var loc = [[.1741,.0050],[.1733,.0048],[.1714,.0051],[.1644,.0109],[.1440,.0297],[.0913,.1327],[.0454,.2950],
+                                   [.0082,.5384],[.0139,.7502],[.0743,.8338],[.1547,.8059],[.2296,.7543],[.3016,.6923],[.3731,.6245],
+                                   [.4441,.5547],[.5125,.4866],[.5752,.4242],[.6270,.3725],[.6915,.3083],[.7190,.2809],[.7300,.2700],[.7347,.2653]]
+                        ctx.strokeStyle = "rgba(255,255,255,0.75)"
+                        ctx.beginPath(); ctx.moveTo(px(loc[0][0]), py(loc[0][1]))
+                        for (var li = 1; li < loc.length; li++) ctx.lineTo(px(loc[li][0]), py(loc[li][1]))
+                        ctx.closePath(); ctx.stroke()
+                        // Rec.709 triangle + D65
+                        ctx.strokeStyle = "rgba(255,190,120,0.9)"
+                        ctx.beginPath(); ctx.moveTo(px(.64), py(.33)); ctx.lineTo(px(.30), py(.60)); ctx.lineTo(px(.15), py(.06)); ctx.closePath(); ctx.stroke()
+                        ctx.fillStyle = "rgba(255,255,255,0.95)"
+                        ctx.beginPath(); ctx.arc(px(.3127), py(.3290), 3, 0, Math.PI * 2); ctx.fill()
+                        ctx.font = "10px sans-serif"
+                        ctx.fillText("D65", px(.3127) + 5, py(.3290) - 4)
+                    } else if (root.kind === "vectorscope") {
                         var cx = w / 2, cy = h / 2
                         ctx.strokeStyle = "rgba(255,255,255,0.28)"
                         ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke()
@@ -117,7 +128,7 @@ Item {
             }
             // level / bin labels in the left margin (waveform, parade, histogram)
             Repeater {
-                model: root.kind === "vectorscope" || root.kind === "histogram" ? 0 : 5
+                model: root.kind === "vectorscope" || root.kind === "histogram" || root.kind === "cie" ? 0 : 5
                 delegate: Text {
                     required property int index
                     x: -plot.m
