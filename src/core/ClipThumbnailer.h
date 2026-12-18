@@ -6,7 +6,9 @@
 #include <QMutex>
 #include <QPointer>
 #include <QQuickAsyncImageProvider>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QThread>
 #include <QWaitCondition>
 #include <atomic>
@@ -40,11 +42,16 @@ private:
 //
 // One background thread, one job at a time, a tiny pipeline per job
 // (uridecodebin ! videoconvert ! videoscale ! appsink), accurate seek, pull
-// the preroll frame. Decoding is ALWAYS in software: video decoders of the
-// GPU plugins (nvcodec, va) are skipped via "autoplug-select" and the caps
-// are system-memory only, so the thumbnailer never touches the GPU - in CPU
-// mode (nothing may use the GPU) as well as next to the GL preview. Results
-// are cached on disk under cacheDir (key = path + mtime + time + width).
+// the preroll frame. The decode device comes from setDecodePolicy() (the app
+// wide "Thumbnail decoding device" setting, resolved by BackendManager):
+// software by default; with a GPU device only that device's decoder factories
+// are allowed through "autoplug-select" (other GPUs' are skipped) and the
+// caps stay system-memory only, so the decoder downloads the small frame.
+// A codec the device cannot decode falls back to a software decoder, and a
+// failing hardware pipeline is retried in software (logged once). In CPU mode
+// the policy is always software (nothing may use the GPU). Results are cached
+// on disk under cacheDir (key = path + mtime + time + width; the device is not
+// part of it, the images are equivalent).
 class ClipThumbnailer : public QObject
 {
     Q_OBJECT
@@ -57,6 +64,8 @@ class ClipThumbnailer : public QObject
     Q_PROPERTY(int failedCount READ failedCount NOTIFY statsChanged)
     // Factory names of the video decoders the last decoded job used.
     Q_PROPERTY(QString lastDecoders READ lastDecoders NOTIFY statsChanged)
+    // Effective decode device id ("cpu", "nvidia-0", ...) of the last policy.
+    Q_PROPERTY(QString decodeDevice READ decodeDevice NOTIFY statsChanged)
 public:
     explicit ClipThumbnailer(QObject *parent = nullptr);
     ~ClipThumbnailer() override;
@@ -67,6 +76,11 @@ public:
     int diskHitCount() const { return m_diskHits; }
     int failedCount() const { return m_failed; }
     QString lastDecoders() const;
+    QString decodeDevice() const;
+    // deviceId "cpu" / empty or empty hwElements = software only; otherwise the
+    // decoder factories (of that one device) that may be used. Applies to jobs
+    // started afterwards.
+    void setDecodePolicy(const QString &deviceId, const QStringList &hwElements);
 
     // "file:///x.mp4" or a plain path -> image://... URL.
     Q_INVOKABLE QString url(const QString &mediaPath, int mediaMs, int width = 160) const;
@@ -96,7 +110,7 @@ private:
 
     void workLoop();
     QImage produce(const Job &job, bool *fromDisk, QString *error);
-    QImage decode(const QString &path, qint64 ms, int width, QString *error);
+    QImage decode(const QString &path, qint64 ms, int width, QString *error, const QStringList &hwElements);
     QString cachePathFor(const QString &path, qint64 ms, int width) const;
 
     Worker m_worker{this};
@@ -106,6 +120,9 @@ private:
     bool m_quit = false;
     QString m_cacheDir;
     QString m_lastDecoders;
+    QString m_deviceId = QStringLiteral("cpu");
+    QStringList m_hwElements;
+    QSet<QString> m_loggedFallback;
     std::atomic<int> m_produced{0}, m_diskHits{0}, m_failed{0};
 };
 

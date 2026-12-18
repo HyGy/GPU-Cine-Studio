@@ -8,6 +8,7 @@
 #include "ProxyAssets.h"
 #include "AssetLoader.h"
 #include "ProjectSettings.h"
+#include "GlTimeline.h"
 #include <QSettings>
 #include <QDebug>
 #include <gst/gst.h>
@@ -319,6 +320,7 @@ void BackendManager::setPreferredDecoder(const QString &decoder)
         m_preferredDecoder = decoder;
         saveDecoderPreference();
         emit preferredDecoderChanged();
+        emit thumbnailDecodeChanged();
     }
 }
 
@@ -761,7 +763,56 @@ QString BackendManager::detectNVIDIAGPUName() const { return "NVIDIA GPU"; }
 QString BackendManager::detectIntelGPUName() const { return "Intel GPU"; }
 QString BackendManager::detectAMDGPUName() const { return "AMD GPU"; }
 
-QStringList BackendManager::detectCodecsForElement(const QString &backend, bool isEncoder) const {
+QString BackendManager::nvidiaGpuName(int cudaId) const
+{
+    // CUDA's device order is not guaranteed to match nvidia-smi's (PCI bus
+    // order); CUDA_DEVICE_ORDER is not set by this app, so they agree on the
+    // usual single/identical-GPU machines.
+    QProcess p;
+    p.start(QStringLiteral("nvidia-smi"), {QStringLiteral("--query-gpu=name"), QStringLiteral("--format=csv,noheader")});
+    if (p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) {
+        const QStringList names = QString::fromUtf8(p.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        if (cudaId >= 0 && cudaId < names.size()) return names.at(cudaId).trimmed();
+    }
+    return QStringLiteral("NVIDIA GPU %1").arg(cudaId);
+}
+
+QString BackendManager::renderNodeGpuName(const QString &devicePath, QString *vendor) const
+{
+    const QString node = QFileInfo(devicePath).fileName();
+    const QString dev = QStringLiteral("/sys/class/drm/%1/device/").arg(node);
+    auto readFile = [](const QString &f) {
+        QFile file(f);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+    };
+    const QString vid = readFile(dev + QStringLiteral("vendor")).toLower();
+    if (vendor) *vendor = vid == "0x8086" ? "Intel" : vid == "0x1002" ? "AMD" : vid == "0x10de" ? "NVIDIA" : "Intel/AMD";
+    QString slot;
+    for (const QString &l : readFile(dev + QStringLiteral("uevent")).split('\n'))
+        if (l.startsWith(QLatin1String("PCI_SLOT_NAME="))) slot = l.mid(14);
+    if (!slot.isEmpty()) {
+        QProcess p;
+        p.start(QStringLiteral("lspci"), {QStringLiteral("-s"), slot});
+        if (p.waitForFinished(3000) && p.exitCode() == 0) {
+            QString line = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+            const int c = line.indexOf(QLatin1String(": "));
+            if (c >= 0) line = line.mid(c + 2);                       // drop "00:02.0 VGA ... controller"
+            const QRegularExpression br(QStringLiteral("\\[([^\\]]+)\\]\\s*(\\(rev [^)]*\\))?$"));
+            const auto m = br.match(line);
+            QString name = m.hasMatch() ? m.captured(1) : line;       // "Intel Arc Graphics" / "AMD ... [Radeon RX 6800]"
+            name.remove(QRegularExpression(QStringLiteral("\\s*\\(rev [^)]*\\)")));
+            if (!name.isEmpty()) {
+                if (!name.contains(vendor ? *vendor : QString(), Qt::CaseInsensitive) && vendor && !vendor->contains('/'))
+                    name = *vendor + QLatin1Char(' ') + name;
+                return name;
+            }
+        }
+    }
+    return vendor && !vendor->isEmpty() ? *vendor + QStringLiteral(" GPU (") + node + QLatin1Char(')') : node;
+}
+
+QStringList BackendManager::detectCodecsForElement(const QString &backend, bool isEncoder,
+                                                   const QStringList &restrictTo) const {
     // Real probe: every codec the UI offers is only offered if the registry
     // actually has a matching encoder/decoder for THAT backend's plugin and
     // it really reaches READY. The candidate element names are looked up
@@ -800,6 +851,7 @@ QStringList BackendManager::detectCodecsForElement(const QString &backend, bool 
             ? GstElementDiscovery::findEncoderFactories(c.caps, backend)
             : GstElementDiscovery::findDecoderFactories(c.caps, backend);
         for (const QString &elementName : elements) {
+            if (!restrictTo.isEmpty() && !restrictTo.contains(elementName)) continue;
             GstElement *element = gst_element_factory_make(elementName.toUtf8().constData(), nullptr);
             if (!element) continue;
             GstStateChangeReturn ret = gst_element_set_state(element, GST_STATE_READY);
@@ -819,29 +871,63 @@ void BackendManager::detectGPUDevices()
 {
     m_gpuDevices.clear();
     
-    // Simulate/Detect devices based on what works
+    // One entry per physical decode device: nvcodec binds a device per CUDA id,
+    // the va plugin one per DRM render node (see GstElementDiscovery).
     if (m_availableDecoders.contains("nvidia")) {
-        GPUDevice nv;
-        nv.id = "nvidia-0";
-        nv.name = detectNVIDIAGPUName();
-        nv.type = "GPU";
-        nv.vendor = "NVIDIA";
-        nv.encoders = detectCodecsForElement("nvidia", true);
-        nv.decoders = detectCodecsForElement("nvidia", false);
-        m_gpuDevices.append(nv);
+        const auto devs = GstElementDiscovery::enumerateDecodeDevices("nvidia");
+        int n = 0;
+        for (const auto &d : devs) {
+            GPUDevice nv;
+            nv.id = QStringLiteral("nvidia-%1").arg(n++);
+            nv.name = nvidiaGpuName(d.key.toInt());
+            nv.type = "GPU";
+            nv.vendor = "NVIDIA";
+            nv.devicePath = d.key;
+            nv.decodeElements = d.factories;
+            nv.encoders = detectCodecsForElement("nvidia", true);
+            nv.decoders = detectCodecsForElement("nvidia", false, d.factories);
+            m_gpuDevices.append(nv);
+        }
+        if (devs.isEmpty()) {   // devices not identifiable: one generic entry as before
+            GPUDevice nv;
+            nv.id = "nvidia-0";
+            nv.name = detectNVIDIAGPUName();
+            nv.type = "GPU";
+            nv.vendor = "NVIDIA";
+            nv.encoders = detectCodecsForElement("nvidia", true);
+            nv.decoders = detectCodecsForElement("nvidia", false);
+            m_gpuDevices.append(nv);
+        }
     }
-    
+
     if (m_availableDecoders.contains("vaapi")) {
-        GPUDevice va;
-        va.id = "vaapi-0";
-        va.name = detectIntelGPUName();
-        va.type = "GPU";
-        va.vendor = "Intel/AMD";
-        va.encoders = detectCodecsForElement("vaapi", true);
-        va.decoders = detectCodecsForElement("vaapi", false);
-        m_gpuDevices.append(va);
+        const auto devs = GstElementDiscovery::enumerateDecodeDevices("vaapi");
+        int n = 0;
+        for (const auto &d : devs) {
+            GPUDevice va;
+            va.id = QStringLiteral("vaapi-%1").arg(n++);
+            QString vendor;
+            va.name = renderNodeGpuName(d.key, &vendor);
+            va.type = "GPU";
+            va.vendor = vendor;
+            va.devicePath = d.key;
+            va.decodeElements = d.factories;
+            va.encoders = detectCodecsForElement("vaapi", true);
+            va.decoders = detectCodecsForElement("vaapi", false, d.factories);
+            m_gpuDevices.append(va);
+        }
+        if (devs.isEmpty()) {
+            GPUDevice va;
+            va.id = "vaapi-0";
+            va.name = detectIntelGPUName();
+            va.type = "GPU";
+            va.vendor = "Intel/AMD";
+            va.encoders = detectCodecsForElement("vaapi", true);
+            va.decoders = detectCodecsForElement("vaapi", false);
+            m_gpuDevices.append(va);
+        }
     }
-    
+
     GPUDevice cpu;
     cpu.id = "cpu";
     cpu.name = "Software Encoding";
@@ -855,6 +941,71 @@ void BackendManager::detectGPUDevices()
     m_gpuDevices.append(cpu);
 
     emit gpuDevicesChanged();
+    emit thumbnailDecodeChanged();
+}
+
+// ---- thumbnail decode device (app-wide setting) ----------------------------
+
+QString BackendManager::thumbnailDecodeDevice() const
+{
+    return QSettings().value("thumbnails/decodeDevice", "auto").toString();
+}
+
+void BackendManager::setThumbnailDecodeDevice(const QString &id)
+{
+    if (thumbnailDecodeDevice() == id) return;
+    QSettings().setValue("thumbnails/decodeDevice", id);
+    emit thumbnailDecodeChanged();
+}
+
+bool BackendManager::cpuMode() const
+{
+    return m_preferredDecoder == QLatin1String("cpu") || !GlTimeline::enabled();
+}
+
+QString BackendManager::thumbnailDecodeEffective() const
+{
+    if (cpuMode()) return QStringLiteral("cpu");     // nothing may use the GPU
+    QString want = thumbnailDecodeDevice();
+    if (want == QLatin1String("auto")) {
+        // The preview's device: the top-bar backend's first device.
+        if (m_preferredDecoder == QLatin1String("cpu")) return QStringLiteral("cpu");
+        const QString prefix = m_preferredDecoder + QLatin1Char('-');
+        for (const GPUDevice &d : m_gpuDevices)
+            if (d.id.startsWith(prefix)) return d.id;
+        return QStringLiteral("cpu");
+    }
+    for (const GPUDevice &d : m_gpuDevices)
+        if (d.id == want) return want;
+    return QStringLiteral("cpu");                    // chosen device is gone
+}
+
+QStringList BackendManager::thumbnailDecodeElements() const
+{
+    const QString id = thumbnailDecodeEffective();
+    for (const GPUDevice &d : m_gpuDevices)
+        if (d.id == id && d.type == QLatin1String("GPU")) return d.decodeElements;
+    return {};
+}
+
+QVariantList BackendManager::thumbnailDeviceChoices() const
+{
+    QVariantList out;
+    auto add = [&out](const QString &id, const QString &name) {
+        out.append(QVariantMap{{"id", id}, {"name", name}});
+    };
+    add("auto", QStringLiteral("Automatic (same device as the preview)"));
+    add("cpu", QStringLiteral("CPU (software)"));
+    for (const GPUDevice &d : m_gpuDevices) {
+        if (d.type != QLatin1String("GPU")) continue;
+        const QString api = d.id.startsWith("nvidia") ? "NVDEC" : "VA-API";
+        QString label = QStringLiteral("%1 (%2)").arg(d.name, api);
+        if (!d.devicePath.isEmpty())
+            label += d.id.startsWith("nvidia") ? QStringLiteral(" [GPU %1]").arg(d.devicePath)
+                                               : QStringLiteral(" [%1]").arg(QFileInfo(d.devicePath).fileName());
+        add(d.id, label);
+    }
+    return out;
 }
 
 QVariantList BackendManager::gpuDevices() const

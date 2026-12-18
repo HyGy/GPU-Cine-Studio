@@ -143,6 +143,92 @@ class T:
         time.sleep(0.4)
 
 
+HW_PREFIXES = ("nv", "va")
+
+
+def is_sw_decoder(name):
+    """Decoder factory names of the GPU plugins: nvh264dec, vah264dec, varenderD129h264dec ..."""
+    return not name.startswith(HW_PREFIXES)
+
+
+def check_thumb_device(api, t, project_path):
+    """Thumbnail decoding device setting: listing, persistence, decoder choice."""
+    devs = api.eval("Backend.gpuDevices")
+    choices = api.eval("Backend.thumbnailDeviceChoices()")
+    ids = [c["id"] for c in choices]
+    gpu_ids = [d["id"] for d in devs if d["type"] == "GPU"]
+    names = [c["name"] for c in choices]
+    check("device combo model: Automatic, CPU and every GPU of gpuDevices, distinct names",
+          ids[:2] == ["auto", "cpu"] and ids[2:] == gpu_ids and len(set(names)) == len(names)
+          and names[0].startswith("Automatic") and names[1] == "CPU (software)",
+          {"ids": ids, "names": names})
+    # persisted app-wide (QSettings), not a project key
+    api.exec('Backend.thumbnailDecodeDevice = "cpu"; return true;')
+    conf = os.path.join(os.environ.get("XDG_CONFIG_HOME", ""), "gpu-cine-studio.conf")
+    time.sleep(0.3)
+    ctext = ""
+    for cand in (conf, os.path.join(os.environ.get("XDG_CONFIG_HOME", ""), "gpu-cine-studio", "gpu-cine-studio.conf")):
+        if os.path.isfile(cand):
+            ctext = open(cand, errors="replace").read()
+    check("setting persisted app-wide (QSettings file, not the project)",
+          "decodeDevice=cpu" in ctext.replace(" ", "") and "decodeDevice" not in open(project_path).read(),
+          {"conf": ctext[-300:]})
+    api.exec('Backend.thumbnailDecodeDevice = "auto"; return true;')
+    ui = api.eval(f"(function(){{ {FIND} var c=F(settingsWindow.contentItem,'thumbDeviceCombo'); var h=F(settingsWindow.contentItem,'thumbDeviceHint');"
+                  " if(!c||!h) return null; var m=[]; for(var i=0;i<c.count;i++) m.push(c.textAt(i));"
+                  " return {names:m, hint:h.text, idx:c.currentIndex} })()")
+    check("Settings: thumbnail device combo lists every choice, hint mentions CPU mode",
+          ui is not None and ui["names"] == names and "CPU mode" in ui["hint"] and ui["idx"] == 0, {"ui": ui})
+
+    media = os.path.join(MEDIA, "full.mp4")
+    seq = [0]
+
+    def decode_with(setting):
+        """Sets the device, requests one fresh thumbnail (unique time: no disk cache hit)."""
+        api.exec(f'Backend.thumbnailDecodeDevice = {json.dumps(setting)}; return true;')
+        time.sleep(0.2)
+        seq[0] += 1
+        ms = 100 + 7 * seq[0]
+        n0 = api.eval("ClipThumbs.producedCount")
+        url = api.eval(f"ClipThumbs.url({json.dumps(media)}, {ms}, 97)")
+        api.exec(f"""var o = Qt.createQmlObject('import QtQuick; Image {{ objectName: "devProbe"; asynchronous: true; cache: false }}', {WS});
+                     o.source = {json.dumps(url)}; return true;""")
+        t.wait(f"ClipThumbs.producedCount > {n0}", 30, "fresh thumbnail")
+        time.sleep(0.2)
+        return api.eval("ClipThumbs.lastDecoders"), api.eval("ClipThumbs.decodeDevice")
+
+    cpu_mode = api.eval("Backend.cpuMode")
+    dec, dev = decode_with("cpu")
+    check("device CPU: software decoder (avdec_*)", dev == "cpu" and dec.startswith("avdec_"), {"dec": dec, "dev": dev})
+    for g in gpu_ids:
+        dec, dev = decode_with(g)
+        if cpu_mode:
+            check(f"CPU mode: {g} chosen but thumbnails still avdec_* (no GPU)",
+                  dev == "cpu" and dec.startswith("avdec_"), {"dec": dec, "dev": dev})
+        else:
+            elems = next(d["decodeElements"] for d in devs if d["id"] == g)
+            check(f"device {g}: one of its own decoders ({elems[:3]}...)",
+                  dev == g and dec in elems, {"dec": dec, "dev": dev})
+    # automatic follows the preview's backend
+    dec, dev = decode_with("auto")
+    pref = api.eval("Backend.preferredDecoder")
+    want_hw = (not cpu_mode) and pref in ("nvidia", "vaapi")
+    check("device Automatic: same backend as the preview" + (" (CPU mode: software)" if cpu_mode else ""),
+          (not is_sw_decoder(dec)) if want_hw else dec.startswith("avdec_"), {"dec": dec, "dev": dev, "pref": pref})
+    if not cpu_mode and gpu_ids:
+        # CPU backend selected in the top bar: GPU device chosen, still software
+        api.exec(f'Backend.thumbnailDecodeDevice = {json.dumps(gpu_ids[0])}; Backend.preferredDecoder = "cpu"; return true;')
+        time.sleep(0.3)
+        dec, dev = decode_with(gpu_ids[0])
+        check("CPU backend selected: GPU device chosen, thumbnails still avdec_*",
+              api.eval("Backend.cpuMode") is True and dev == "cpu" and dec.startswith("avdec_"), {"dec": dec, "dev": dev})
+        api.exec(f'Backend.preferredDecoder = {json.dumps(pref)}; return true;')
+        time.sleep(1.0)
+    api.exec('Backend.thumbnailDecodeDevice = "no-such-device"; return true;')
+    check("unknown device id resolves to software", api.eval("Backend.thumbnailDecodeEffective") == "cpu", {})
+    api.exec('Backend.thumbnailDecodeDevice = "auto"; return true;')
+
+
 def mean_diff(a, b):
     return G.mean_diff(a, b)
 
@@ -389,13 +475,22 @@ def main():
     failed = api.eval("ClipThumbs.failedCount")
     check("thumbnailer produced an image per clip", produced >= 3 and failed == 0, {"produced": produced, "failed": failed})
     dec = api.eval("ClipThumbs.lastDecoders")
-    check("thumbnailer used a software decoder", bool(dec) and not any(k in dec for k in ("nv", "va")),
-          {"decoders": dec})
+    eff = api.eval("Backend.thumbnailDecodeEffective")
+    cpu_mode = api.eval("Backend.cpuMode")
+    check("thumbnail device: CPU mode forces software, otherwise Automatic follows the preview backend",
+          (eff == "cpu") if cpu_mode else (eff == "cpu" or eff.startswith(api.eval("Backend.preferredDecoder") + "-")),
+          {"effective": eff, "cpuMode": cpu_mode, "preferred": api.eval("Backend.preferredDecoder")})
+    check("thumbnailer used the effective device's decoder",
+          bool(dec) and (all(is_sw_decoder(k) for k in dec.split(",")) if eff == "cpu"
+                         else any(not is_sw_decoder(k) for k in dec.split(","))),
+          {"decoders": dec, "effective": eff})
     if APP_LOG:
         text = open(APP_LOG, errors="replace").read()
         lines = [l for l in text.splitlines() if "ClipThumbnailer:" in l and "decoder" in l]
-        bad = [l for l in lines if any(k in l.split("decoder", 1)[1] for k in ("nvh26", "nvh2", "vah26", "vah2", "nvav1", "nvvp", "vavp", "nvmpeg", "nvjpeg", "vampeg", "vajpeg"))]
-        check("log: every thumbnail decoded in software", bool(lines) and not bad, {"n": len(lines), "bad": bad[:2]})
+        bad = [l for l in lines if not is_sw_decoder(l.split("decoder", 1)[1].split()[0])]
+        if eff == "cpu":
+            check("log: every thumbnail decoded in software", bool(lines) and not bad, {"n": len(lines), "bad": bad[:2]})
+    check_thumb_device(api, t, path)
     # cache on disk
     cdir = os.path.join(os.path.dirname(path), ".cache", "thumbs")
     files = os.listdir(cdir) if os.path.isdir(cdir) else []

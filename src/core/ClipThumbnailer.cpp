@@ -13,15 +13,29 @@
 
 namespace {
 
-// Only software video decoders: a GPU decoder (nvcodec, va) is rejected, so
-// decodebin falls through to the next candidate.
-// GstAutoplugSelectResult is a plugin-private enum: 0 try, 1 expose, 2 skip.
+// Video decoders. A GPU decoder (nvcodec, va) is only accepted when it belongs
+// to the chosen device (its factory name is in the allowed set). A software
+// decoder is rejected while the chosen device has a decoder for the very caps
+// at hand - the ranks decide otherwise (the preview's backend may have demoted
+// this device's decoders below the software ones) - and accepted for a codec
+// the device cannot decode. GstAutoplugSelectResult is a plugin-private enum:
+// 0 try, 1 expose, 2 skip.
 constexpr int kAutoplugTry = 0, kAutoplugSkip = 2;
-int onAutoplugSelect(GstElement *, GstPad *, GstCaps *, GstElementFactory *factory, gpointer)
+int onAutoplugSelect(GstElement *, GstPad *, GstCaps *caps, GstElementFactory *factory, gpointer userData)
 {
-    if (gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO)
-        && GstElementDiscovery::backendOfFeature(GST_PLUGIN_FEATURE(factory)) != QLatin1String("cpu"))
-        return kAutoplugSkip;
+    const auto *allowed = static_cast<const QStringList *>(userData);
+    if (!gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO))
+        return kAutoplugTry;
+    if (GstElementDiscovery::backendOfFeature(GST_PLUGIN_FEATURE(factory)) != QLatin1String("cpu"))
+        return allowed->contains(QString::fromUtf8(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory))))
+                   ? kAutoplugTry : kAutoplugSkip;
+    for (const QString &name : *allowed) {
+        GstElementFactory *hw = gst_element_factory_find(name.toUtf8().constData());
+        if (!hw) continue;
+        const bool can = gst_element_factory_can_sink_any_caps(hw, caps);
+        gst_object_unref(hw);
+        if (can) return kAutoplugSkip;
+    }
     return kAutoplugTry;
 }
 
@@ -34,8 +48,29 @@ void onPadAdded(GstElement *, GstPad *pad, gpointer userData)
         if (!caps) caps = gst_pad_query_caps(pad, nullptr);
         const bool video = caps && gst_caps_get_size(caps) > 0
             && g_str_has_prefix(gst_structure_get_name(gst_caps_get_structure(caps, 0)), "video/");
+        // nvcodec decoders only output CUDA memory: download it to system
+        // memory (the small thumbnail frame) before the software converter.
+        const bool cuda = video && gst_caps_features_contains(gst_caps_get_features(caps, 0), "memory:CUDAMemory");
         if (caps) gst_caps_unref(caps);
-        if (video) gst_pad_link(pad, sink);
+        if (video && cuda) {
+            GstElement *dl = gst_element_factory_make("cudadownload", nullptr);
+            GstElement *pipeline = convert ? GST_ELEMENT(gst_element_get_parent(convert)) : nullptr;
+            if (dl && pipeline) {
+                gst_bin_add(GST_BIN(pipeline), dl);
+                gst_element_sync_state_with_parent(dl);
+                GstPad *dlSink = gst_element_get_static_pad(dl, "sink");
+                GstPad *dlSrc = gst_element_get_static_pad(dl, "src");
+                gst_pad_link(dlSrc, sink);
+                gst_pad_link(pad, dlSink);
+                gst_object_unref(dlSink);
+                gst_object_unref(dlSrc);
+            } else if (dl) {
+                gst_object_unref(dl);
+            }
+            if (pipeline) gst_object_unref(pipeline);
+        } else if (video) {
+            gst_pad_link(pad, sink);
+        }
     }
     if (sink) gst_object_unref(sink);
 }
@@ -138,6 +173,23 @@ QString ClipThumbnailer::lastDecoders() const
     return m_lastDecoders;
 }
 
+QString ClipThumbnailer::decodeDevice() const
+{
+    QMutexLocker l(&m_mutex);
+    return m_deviceId;
+}
+
+void ClipThumbnailer::setDecodePolicy(const QString &deviceId, const QStringList &hwElements)
+{
+    {
+        QMutexLocker l(&m_mutex);
+        const bool sw = deviceId.isEmpty() || deviceId == QLatin1String("cpu") || hwElements.isEmpty();
+        m_deviceId = sw ? QStringLiteral("cpu") : deviceId;
+        m_hwElements = sw ? QStringList() : hwElements;
+    }
+    emit statsChanged();
+}
+
 QString ClipThumbnailer::url(const QString &mediaPath, int mediaMs, int width) const
 {
     QString p = mediaPath;
@@ -230,7 +282,29 @@ QImage ClipThumbnailer::produce(const Job &job, bool *fromDisk, QString *error)
         QImage cached(cp);
         if (!cached.isNull()) { *fromDisk = true; return cached; }
     }
-    QImage img = decode(job.path, job.ms, job.width, error);
+    QStringList hw;
+    QString device;
+    {
+        QMutexLocker l(&m_mutex);
+        hw = m_hwElements;
+        device = m_deviceId;
+    }
+    QImage img = decode(job.path, job.ms, job.width, error, hw);
+    if (img.isNull() && !hw.isEmpty()) {
+        // The device could not decode this file (codec/profile unsupported or
+        // the pipeline failed): software, and say so once per device.
+        bool first;
+        {
+            QMutexLocker l(&m_mutex);
+            first = !m_loggedFallback.contains(device);
+            m_loggedFallback.insert(device);
+        }
+        if (first)
+            qWarning().noquote() << "ClipThumbnailer: decoding on" << device << "failed (" << *error
+                                 << ") - falling back to software decoding (logged once per device)";
+        error->clear();
+        img = decode(job.path, job.ms, job.width, error, QStringList());
+    }
     if (!img.isNull() && !cp.isEmpty()) {
         QDir().mkpath(QFileInfo(cp).absolutePath());
         img.save(cp + QLatin1String(".tmp.jpg"), "JPG", 88);
@@ -240,7 +314,7 @@ QImage ClipThumbnailer::produce(const Job &job, bool *fromDisk, QString *error)
     return img;
 }
 
-QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QString *error)
+QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QString *error, const QStringList &hwElements)
 {
     if (!QFileInfo::exists(path)) { *error = QStringLiteral("file missing"); return QImage(); }
     const QByteArray uri = QUrl::fromLocalFile(path).toEncoded();
@@ -255,7 +329,10 @@ QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QStrin
         if (pipeline) gst_object_unref(pipeline);
         return QImage();
     }
-    GstCaps *rawCaps = gst_caps_from_string("video/x-raw");   // system memory only
+    // System memory; a chosen NVIDIA device additionally may deliver CUDA memory
+    // (nvcodec has no system-memory output), downloaded in onPadAdded.
+    GstCaps *rawCaps = gst_caps_from_string(
+        hwElements.isEmpty() ? "video/x-raw" : "video/x-raw; video/x-raw(memory:CUDAMemory)");
     g_object_set(src, "uri", uri.constData(), "caps", rawCaps, nullptr);
     gst_caps_unref(rawCaps);
     GstCaps *outCaps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "BGRA",
@@ -267,7 +344,7 @@ QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QStrin
     gst_bin_add_many(GST_BIN(pipeline), src, convert, scale, sink, nullptr);
     gst_element_link_many(convert, scale, sink, nullptr);
     g_signal_connect(src, "pad-added", G_CALLBACK(onPadAdded), convert);
-    g_signal_connect(src, "autoplug-select", G_CALLBACK(onAutoplugSelect), nullptr);
+    g_signal_connect(src, "autoplug-select", G_CALLBACK(onAutoplugSelect), const_cast<QStringList *>(&hwElements));
 
     QImage result;
     GstBus *bus = gst_element_get_bus(pipeline);

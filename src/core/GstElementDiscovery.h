@@ -11,6 +11,9 @@
 
 #include <QString>
 #include <QStringList>
+#include <QList>
+#include <QMap>
+#include <algorithm>
 #include <gst/gst.h>
 
 namespace GstElementDiscovery {
@@ -94,6 +97,54 @@ inline QStringList allDecoderFactories(const QString &backend)
     }
     gst_plugin_feature_list_free(all);
     return result;
+}
+
+// One physical decode device of a hardware backend and the decoder factories
+// bound to it. GStreamer 1.28 registers the first device under the plain names
+// (nvh264dec, vah264dec) and further ones under per-device names
+// (nvh264device1dec, varenderD129h264dec); the device an element is bound to
+// is only visible on an instance: "cuda-device-id" (nvcodec) / "device-path"
+// (va), so the factories are instantiated once to read it.
+struct DecodeDevice {
+    QString backend;      // "nvidia" / "vaapi"
+    QString key;          // CUDA device id ("0") / DRM render node ("/dev/dri/renderD128")
+    QStringList factories;
+};
+
+inline QList<DecodeDevice> enumerateDecodeDevices(const QString &backend)
+{
+    QMap<QString, DecodeDevice> byKey;
+    for (const QString &name : allDecoderFactories(backend)) {
+        GstElement *e = gst_element_factory_make(name.toUtf8().constData(), nullptr);
+        if (!e) continue;
+        QString key;
+        GObjectClass *k = G_OBJECT_GET_CLASS(e);
+        if (backend == QLatin1String("nvidia") && g_object_class_find_property(k, "cuda-device-id")) {
+            guint id = 0;
+            g_object_get(e, "cuda-device-id", &id, nullptr);
+            key = QString::number(id);
+        } else if (backend == QLatin1String("vaapi") && g_object_class_find_property(k, "device-path")) {
+            gchar *path = nullptr;
+            g_object_get(e, "device-path", &path, nullptr);
+            if (path) key = QString::fromUtf8(path);
+            g_free(path);
+        }
+        gst_object_unref(e);
+        if (key.isEmpty()) continue;
+        DecodeDevice &d = byKey[key];
+        d.backend = backend;
+        d.key = key;
+        d.factories << name;
+    }
+    QList<DecodeDevice> out;
+    for (auto it = byKey.begin(); it != byKey.end(); ++it) {
+        it->factories.sort();
+        out << it.value();
+    }
+    std::sort(out.begin(), out.end(), [](const DecodeDevice &a, const DecodeDevice &b) {
+        return a.key.size() != b.key.size() ? a.key.size() < b.key.size() : a.key < b.key;
+    });
+    return out;
 }
 
 // Every registered video encoder factory name, any backend - used to pin all

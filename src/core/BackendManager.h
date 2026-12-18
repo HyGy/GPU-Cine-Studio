@@ -31,6 +31,8 @@ struct GPUDevice {
     QString vendor;          // "NVIDIA", "Intel", "AMD", "Software"
     QStringList encoders;    // ["H.264", "H.265", "AV1"]
     QStringList decoders;    // ["H.264", "H.265", "VP9", "AV1"]
+    QString devicePath;      // VA: "/dev/dri/renderD128"; NVIDIA: CUDA device id
+    QStringList decodeElements; // this device's video decoder factories (nvh264dec, varenderD129h264dec ...)
 
     // Convert to QVariantMap for QML
     QVariantMap toVariantMap() const {
@@ -41,6 +43,8 @@ struct GPUDevice {
         map["vendor"] = vendor;
         map["encoders"] = encoders;
         map["decoders"] = decoders;
+        map["devicePath"] = devicePath;
+        map["decodeElements"] = decodeElements;
         return map;
     }
 };
@@ -68,6 +72,14 @@ class BackendManager : public QObject
     Q_PROPERTY(QStringList availableEncoders READ availableEncoders NOTIFY availableEncodersChanged)
     Q_PROPERTY(QString preferredEncoder READ preferredEncoder WRITE setPreferredEncoder NOTIFY preferredEncoderChanged)
     Q_PROPERTY(QVariantList gpuDevices READ gpuDevices NOTIFY gpuDevicesChanged)
+    // Colour tab thumbnails: which device decodes them. App-wide (QSettings
+    // "thumbnails/decodeDevice"): "auto" (= the preview's device), "cpu" or a
+    // gpuDevices id ("nvidia-0", "vaapi-1"). The effective device resolves
+    // auto, vanished ids and CPU mode (nothing may use the GPU) to "cpu" or a
+    // real device id.
+    Q_PROPERTY(QString thumbnailDecodeDevice READ thumbnailDecodeDevice WRITE setThumbnailDecodeDevice NOTIFY thumbnailDecodeChanged)
+    Q_PROPERTY(QString thumbnailDecodeEffective READ thumbnailDecodeEffective NOTIFY thumbnailDecodeChanged)
+    Q_PROPERTY(bool cpuMode READ cpuMode NOTIFY thumbnailDecodeChanged)
     // Debug action logging: when enabled, every logOperation() call from
     // QML (timeline drags/drops/splits/deletes/transitions/track edits)
     // appends a timestamped, position-exact line to a log file, so a bug
@@ -209,6 +221,18 @@ public:
     Q_INVOKABLE void detectGPUDevices();
     Q_INVOKABLE QVariantMap getGPUDeviceInfo(const QString &deviceId) const;
 
+    QString thumbnailDecodeDevice() const;
+    void setThumbnailDecodeDevice(const QString &id);
+    QString thumbnailDecodeEffective() const;
+    // CPU mode: the CPU backend is selected in the top bar, or the CPU
+    // timeline path is forced (GCS_GL_TIMELINE=0 / unpatched GES).
+    bool cpuMode() const;
+    // Entries of the thumbnail device combo: {id, name} - "auto", "cpu", then
+    // every GPU device of gpuDevices.
+    Q_INVOKABLE QVariantList thumbnailDeviceChoices() const;
+    // Decoder factories of the effective thumbnail device (empty = software).
+    QStringList thumbnailDecodeElements() const;
+
     Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
     Q_INVOKABLE QVariant getSetting(const QString &key, const QVariant &defaultValue = QVariant()) const;
     Q_INVOKABLE void checkStartupWarnings();
@@ -334,6 +358,7 @@ signals:
     void availableEncodersChanged();
     void preferredEncoderChanged();
     void gpuDevicesChanged();
+    void thumbnailDecodeChanged();
     void noGPUWarning();
     void savedDecoderUnavailable(const QString &decoderId);
     
@@ -372,7 +397,11 @@ private:
     QString detectIntelGPUName() const;
     QString detectAMDGPUName() const;
     // backend is "nvidia" / "vaapi" / "cpu"
-    QStringList detectCodecsForElement(const QString &backend, bool isEncoder) const;
+    // restrictTo: only these factories count (one device's decoders).
+    QStringList detectCodecsForElement(const QString &backend, bool isEncoder,
+                                       const QStringList &restrictTo = QStringList()) const;
+    QString nvidiaGpuName(int cudaId) const;
+    QString renderNodeGpuName(const QString &devicePath, QString *vendor) const;
 
     // --- ÚJ: Config helpers ---
     void loadGlobalConfig();

@@ -619,6 +619,21 @@ int main(int argc, char *argv[]) {
         testApi->listen();
     }
 
+    // Thumbnail decode device: BackendManager (a QML singleton, alive since
+    // main.qml touched it) resolves the app-wide setting; the thumbnailer just
+    // follows its decision.
+    {
+        const int backendId = qmlTypeId("VideoEditor", 1, 0, "Backend");
+        auto *backend = backendId >= 0 ? engine.singletonInstance<BackendManager *>(backendId) : nullptr;
+        if (backend) {
+            auto apply = [backend, &clipThumbs]() {
+                clipThumbs.setDecodePolicy(backend->thumbnailDecodeEffective(), backend->thumbnailDecodeElements());
+            };
+            QObject::connect(backend, &BackendManager::thumbnailDecodeChanged, &clipThumbs, apply);
+            apply();
+        }
+    }
+
     if (!engine.rootObjects().isEmpty())
         aiControl.attach(&engine, engine.rootObjects().first(), &toolRegistry, &editCommands);
 

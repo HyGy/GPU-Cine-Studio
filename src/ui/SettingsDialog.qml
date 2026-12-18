@@ -826,6 +826,53 @@ Window {
                                   + (Backend.platformName === "wayland" ? " (native Wayland)" : Backend.platformName === "xcb" ? " (X11 / XWayland)" : "")
                                   + ". On a non-Wayland desktop this setting has no effect. GCS_FORCE_X11=1 or QT_QPA_PLATFORM=xcb force X11 as well."
                         }
+
+                        Label {
+                            text: "Colour tab thumbnails"
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                        }
+
+                        RowLayout {
+                            spacing: 10
+                            Label { text: "Thumbnail decoding device:"; color: settingsWindow.colorSubText; font.pixelSize: 12 }
+                            ComboBox {
+                                id: thumbDeviceCombo
+                                objectName: "thumbDeviceCombo"
+                                Layout.preferredWidth: 420
+                                Layout.preferredHeight: 28
+                                textRole: "name"
+                                property var choices: Backend.thumbnailDeviceChoices()
+                                model: choices
+                                function syncFromSetting() {
+                                    choices = Backend.thumbnailDeviceChoices()
+                                    var id = Backend.thumbnailDecodeDevice
+                                    var i = -1
+                                    for (var k = 0; k < choices.length; k++) if (choices[k].id === id) i = k
+                                    currentIndex = i >= 0 ? i : 0   // a vanished device shows as Automatic
+                                }
+                                Component.onCompleted: syncFromSetting()
+                                onActivated: Backend.thumbnailDecodeDevice = choices[currentIndex].id
+                                Connections {
+                                    target: Backend
+                                    function onGpuDevicesChanged() { thumbDeviceCombo.syncFromSetting() }
+                                }
+                                contentItem: Text { text: parent.displayText; color: settingsWindow.colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; font.pixelSize: 12; elide: Text.ElideRight }
+                                background: Rectangle { color: "#1d2023"; border.color: settingsWindow.colorBorder; radius: 2 }
+                            }
+                        }
+
+                        Label {
+                            objectName: "thumbDeviceHint"
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                            text: "Which device decodes the video frames for the Colour tab's thumbnail strip. Applies to new thumbnails. "
+                                  + "A format the chosen device cannot decode falls back to the CPU. "
+                                  + "In CPU mode (CPU backend selected) thumbnails are always decoded on the CPU, whatever is chosen here."
+                                  + (Backend.cpuMode ? "\n\nCPU mode is active now: thumbnails are decoded on the CPU." : "")
+                        }
                     }
                 }
 
