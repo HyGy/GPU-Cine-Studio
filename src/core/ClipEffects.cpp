@@ -93,6 +93,18 @@ const QHash<QString, RegistryEntry> &registry()
         // GCS_GPU_EFFECTS=-corrector.
         { "corrector",    { "videoconvert ! video/x-raw,format=RGBA ! gcsgrade name=effect0 ! videoconvert",
                             "glcolorconvert ! gccgrade name=effect0 ! glcolorconvert" } },
+        // A clip's whole colour grade (Colour tab): flatten() turns the grade
+        // entry into ONE "gradegraph" effect whose "graph" param is the node
+        // graph as compact JSON (gradeGraphJson()). GPU: "gccgradegraph"
+        // (src/core/gl/gstglgradegraph.c); CPU: its twin "gcsgradegraph"
+        // (src/core/cpu/gstcsgradegraph.c) - same graph code
+        // (src/core/gl/gstgradegraphcommon.h), LUT nodes included, so CPU
+        // mode and a non-GL export never touch the GPU for a grade. The
+        // "corrector" entry above is no longer used by flatten() (kept for
+        // GCS_GPU_EFFECTS compatibility and the equivalence tests). Kill
+        // switch: GCS_GPU_EFFECTS=-gradegraph.
+        { "gradegraph",   { "videoconvert ! video/x-raw,format=RGBA ! gcsgradegraph name=effect0 ! videoconvert",
+                            "glcolorconvert ! gccgradegraph name=effect0 ! glcolorconvert" } },
         // GL mode: "gccoverlay" (src/core/gl/gstgloverlay.c) is a GPU port of
         // gdkpixbufoverlay (same decoder, properties and blend arithmetic;
         // bit-identical to the CPU element on RGBA frames, measured with
@@ -248,6 +260,15 @@ bool gpuAllowed(const QString &type)
 bool isPathParam(const QString &name)
 {
     return name == QLatin1String("lut-file") || name == QLatin1String("location");
+}
+
+// A param value as the element gets it: a path param resolved against the
+// project dir, a grade graph with its LUT paths resolved (resolveGraphPaths()).
+QVariant elementParamValue(const QString &name, const QVariant &value, const QString &projectDir)
+{
+    if (isPathParam(name)) return resolveAssetPath(projectDir, value.toString());
+    if (name == QLatin1String(kGradeGraphParam)) return resolveGraphPaths(value.toString(), projectDir);
+    return value;
 }
 
 // Sets a single named child property on a GESTimelineElement from a
@@ -669,23 +690,111 @@ QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade)
     return out;
 }
 
+QString gradeGraphJson(const QJsonObject &grade)
+{
+    QJsonArray nodes;
+    for (const QJsonValue &nv : grade.value(QLatin1String("nodes")).toArray()) {
+        const QJsonObject node = nv.toObject();
+        QJsonObject n;
+        n.insert(QStringLiteral("id"), node.value(QLatin1String("id")).toString());
+        n.insert(QStringLiteral("type"), node.value(QLatin1String("type")).toString());
+        n.insert(QStringLiteral("enabled"), node.value(QLatin1String("enabled")).toBool(true));
+        n.insert(QStringLiteral("params"), node.value(QLatin1String("params")).toObject());
+        nodes.append(n);
+    }
+    QJsonObject g;
+    g.insert(QStringLiteral("nodes"), nodes);
+    const QJsonValue lv = grade.value(QLatin1String("links"));
+    if (lv.isArray()) {
+        QJsonArray links;
+        for (const QJsonValue &v : lv.toArray()) {
+            const QJsonObject l = v.toObject();
+            links.append(QJsonObject{{QStringLiteral("from"), l.value(QLatin1String("from")).toString()},
+                                     {QStringLiteral("to"), l.value(QLatin1String("to")).toString()},
+                                     {QStringLiteral("port"), l.value(QLatin1String("port")).toInt(0)}});
+        }
+        g.insert(QStringLiteral("links"), links);
+    }
+    return QString::fromUtf8(QJsonDocument(g).toJson(QJsonDocument::Compact));
+}
+
+QString resolveGraphPaths(const QString &graphJson, const QString &projectDir)
+{
+    QJsonParseError e;
+    QJsonDocument d = QJsonDocument::fromJson(graphJson.toUtf8(), &e);
+    if (e.error != QJsonParseError::NoError || !d.isObject()) return graphJson;   // the element warns
+    QJsonObject g = d.object();
+    QJsonArray nodes = g.value(QLatin1String("nodes")).toArray();
+    bool changed = false;
+    for (int i = 0; i < nodes.size(); ++i) {
+        QJsonObject n = nodes[i].toObject();
+        QJsonObject p = n.value(QLatin1String("params")).toObject();
+        const QString f = p.value(QLatin1String("lut-file")).toString();
+        if (f.isEmpty()) continue;
+        const QString r = resolveAssetPath(projectDir, f);
+        if (r == f) continue;
+        p.insert(QStringLiteral("lut-file"), r);
+        n.insert(QStringLiteral("params"), p);
+        nodes[i] = n;
+        changed = true;
+    }
+    if (!changed) return graphJson;
+    g.insert(QStringLiteral("nodes"), nodes);
+    return QString::fromUtf8(QJsonDocument(g).toJson(QJsonDocument::Compact));
+}
+
 QJsonArray flatten(const QJsonArray &effects)
 {
     QJsonArray out = listEffects(effects);
     const QJsonObject grade = gradeOf(effects);
-    if (grade.isEmpty()) return out;
-    const QString gradeId = grade.value(QLatin1String("id")).toString();
-    const bool gradeEnabled = grade.value(QLatin1String("enabled")).toBool(true);
-    for (const QJsonValue &nv : grade.value(QLatin1String("nodes")).toArray()) {
-        const QJsonObject node = nv.toObject();
-        QJsonObject e;
-        e.insert(QStringLiteral("id"), gradeId + QLatin1Char('/') + node.value(QLatin1String("id")).toString());
-        e.insert(QStringLiteral("type"), node.value(QLatin1String("type")).toString());
-        e.insert(QStringLiteral("enabled"), gradeEnabled && node.value(QLatin1String("enabled")).toBool(true));
-        e.insert(QStringLiteral("params"), node.value(QLatin1String("params")).toObject());
-        out.append(e);
-    }
+    if (grade.isEmpty() || grade.value(QLatin1String("nodes")).toArray().isEmpty()) return out;
+    QJsonObject e;
+    e.insert(QStringLiteral("id"), grade.value(QLatin1String("id")).toString());
+    e.insert(QStringLiteral("type"), QString::fromLatin1(kGradeGraphType));
+    e.insert(QStringLiteral("enabled"), grade.value(QLatin1String("enabled")).toBool(true));
+    e.insert(QStringLiteral("params"), QJsonObject{{QString::fromLatin1(kGradeGraphParam), gradeGraphJson(grade)}});
+    out.append(e);
     return out;
+}
+
+namespace {
+GESBaseEffect *gradeEffectOf(GESClip *clip)
+{
+    if (!clip) return nullptr;
+    // ges_clip_get_top_effects(): transfer full (ges-clip.c refs every
+    // entry); the clip keeps its own reference, so `found` stays valid.
+    GList *effects = ges_clip_get_top_effects(clip);
+    GESBaseEffect *found = nullptr;
+    for (GList *l = effects; l && !found; l = l->next) {
+        const gchar *type = ges_meta_container_get_string(GES_META_CONTAINER(l->data), kEffectTypeMetaKey);
+        if (type && qstrcmp(type, kGradeGraphType) == 0) found = GES_BASE_EFFECT(l->data);
+    }
+    g_list_free_full(effects, gst_object_unref);
+    return found;
+}
+} // namespace
+
+GstElement *gradeGraphElement(GESClip *clip)
+{
+    GESBaseEffect *eff = gradeEffectOf(clip);
+    if (!eff) return nullptr;
+    GObject *child = nullptr;
+    GParamSpec *pspec = nullptr;
+    if (!ges_timeline_element_lookup_child(GES_TIMELINE_ELEMENT(eff), kGradeGraphParam, &child, &pspec))
+        return nullptr;
+    // lookup_child: transfer full; the effect bin keeps its own reference,
+    // the caller only compares the pointer / sets properties.
+    GstElement *el = GST_IS_ELEMENT(child) ? GST_ELEMENT(child) : nullptr;
+    if (child) g_object_unref(child);
+    return el;
+}
+
+bool setGradeNodeThumbs(GESClip *clip, bool on, int width)
+{
+    GESBaseEffect *eff = gradeEffectOf(clip);
+    if (!eff) return false;
+    bool ok = setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), QStringLiteral("node-thumb-width"), width);
+    return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), QStringLiteral("node-thumbs"), on) && ok;
 }
 
 // Public re-export of the internal helper above, so TitleClips (and any
@@ -815,8 +924,7 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
 
         for (auto pit = params.constBegin(); pit != params.constEnd(); ++pit) {
             if (isAnimatedParam(pit.value())) continue; // applied below, after the effect is in the clip
-            QVariant val = pit.value().toVariant();
-            if (isPathParam(pit.key())) val = resolveAssetPath(projectDir, val.toString());
+            const QVariant val = elementParamValue(pit.key(), pit.value().toVariant(), projectDir);
             setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), pit.key(), val);
         }
 
@@ -877,8 +985,8 @@ bool setParam(GESClip *clip, const QString &effectId, const QString &param,
         }
     }
     if (effect) {
-        QVariant resolved = isPathParam(param) ? QVariant(resolveAssetPath(projectDir, value.toString())) : value;
-        return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), param, resolved);
+        return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), param,
+                                           elementParamValue(param, value, projectDir));
     }
     // No top-effect with this id - "transform" has none to find, by
     // design (see isTransformParam()'s comment): it lives on the clip
@@ -962,6 +1070,12 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
                    && k == QLatin1String("positioning-mode")) {
             op.kind = LiveOp::SetParam;     // enum nick, handled by setChildPropertyFromVariant
             op.value = vb.toVariant();
+        } else if (vb.isString() && type == QLatin1String(kGradeGraphType)
+                   && k == QLatin1String(kGradeGraphParam)) {
+            // The whole grade as one string: the element re-plans it in
+            // place (LUT paths resolved in applyLive()).
+            op.kind = LiveOp::SetParam;
+            op.value = vb.toVariant();
         } else {
             return false;   // strings (curve points, ...), arrays, objects
         }
@@ -984,14 +1098,15 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
     };
     QJsonArray a, b;
     if (!parse(oldJson, a) || !parse(newJson, b)) return false;
-    // Compared on what applyToClip() builds: grade nodes are effects
-    // "<gradeId>/<nodeId>" after the list (a node param -> SetParam, a grade
-    // or node enable toggle -> SetEnabled; node add/remove/reorder -> rebuild).
+    // Compared on what applyToClip() builds: the grade is ONE "gradegraph"
+    // effect after the list; any change of its nodes, params or links is a
+    // change of its "graph" string -> SetParam (no rebuild), the grade's own
+    // enable -> SetEnabled; only a grade appearing/disappearing rebuilds.
     a = flatten(a);
     b = flatten(b);
     if (a.size() != b.size()) return false;
     // Nothing that applyToClip() uses changed (e.g. only a grade node's
-    // label or x/y): no op, no rebuild.
+    // label or x/y - not part of the graph string): no op, no rebuild.
     if (a == b) return true;
     QSet<QString> seen;
     QVector<LiveOp> planned;
@@ -1050,7 +1165,6 @@ bool canApplyLive(GESClip *clip, const QVector<LiveOp> &ops)
 bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &projectDir,
                bool &needsCommit, bool &needsRefresh)
 {
-    Q_UNUSED(projectDir);
     bool ok = true;
     for (const LiveOp &op : ops) {
         GESBaseEffect *eff = findEffectById(clip, op.effectId);
@@ -1076,7 +1190,9 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
             // element's table).
             if (ges_track_element_get_control_binding(te, prop.constData()))   // transfer none
                 ges_track_element_remove_control_binding(te, prop.constData());
-            if (!setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), op.param, op.value)) ok = false;
+            if (!setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), op.param,
+                                             elementParamValue(op.param, op.value, projectDir)))
+                ok = false;
             needsRefresh = true;
             break;
         case LiveOp::SetKeyframes: {
@@ -1132,7 +1248,8 @@ QVariantMap paramDebug(GESClip *clip, const QString &effectId, const QString &pa
     g_object_get_property(child, pspec->name, &cur);
     GValue asDouble = G_VALUE_INIT;
     g_value_init(&asDouble, G_TYPE_DOUBLE);
-    if (g_value_transform(&cur, &asDouble)) m["value"] = g_value_get_double(&asDouble);
+    if (G_VALUE_HOLDS_STRING(&cur)) m["value"] = QString::fromUtf8(g_value_get_string(&cur));
+    else if (g_value_transform(&cur, &asDouble)) m["value"] = g_value_get_double(&asDouble);
     g_value_unset(&asDouble);
     g_value_unset(&cur);
     g_object_unref(child);
@@ -1188,6 +1305,7 @@ QVariantList effectsDebug(GESClip *clip)
         m["path"] = path ? QString::fromUtf8(path) : QString();
         // gldownload elements inside the effect's own bin (0 on the GPU path).
         int gldownloadCount = 0;
+        QStringList factories;      // every element in the effect's bin (tests)
         GstElement *el = ges_track_element_get_element(te); // transfer none
         if (el && GST_IS_BIN(el)) {
             GstIterator *iter = gst_bin_iterate_recurse(GST_BIN(el));
@@ -1199,10 +1317,11 @@ QVariantList effectsDebug(GESClip *clip)
                     GstElement *child = GST_ELEMENT(g_value_get_object(&item));
                     GstElementFactory *f = gst_element_get_factory(child); // transfer none
                     if (f && g_strcmp0(GST_OBJECT_NAME(f), "gldownload") == 0) ++gldownloadCount;
+                    if (f) factories.append(QString::fromUtf8(GST_OBJECT_NAME(f)));
                     g_value_reset(&item);
                     break;
                 }
-                case GST_ITERATOR_RESYNC: gldownloadCount = 0; gst_iterator_resync(iter); break;
+                case GST_ITERATOR_RESYNC: gldownloadCount = 0; factories.clear(); gst_iterator_resync(iter); break;
                 default: done = true; break;
                 }
             }
@@ -1210,6 +1329,7 @@ QVariantList effectsDebug(GESClip *clip)
             gst_iterator_free(iter);
         }
         m["gldownloadCount"] = gldownloadCount;
+        m["factories"] = factories;
         m["active"] = (bool)ges_track_element_is_active(te);
         GstElement *nle = ges_track_element_get_nleobject(te);
         gboolean nleActive = FALSE;

@@ -2,8 +2,8 @@ import QtQuick
 
 // Edits of ONE clip's grade entry (Colour tab). Every write is a single
 // timelinePanel.setClipGrade() call = one undo step; the live drag path
-// (ColourLayout/NodeInspector gestures) uses timelineEngine.setClipEffectParam()
-// and ends in setNodeParams(). Reads the grade fresh from the clip row every
+// (ColourLayout/NodeInspector gestures) uses timelineEngine.setClipGradeLive()
+// (the whole grade, one element) and ends in setNodeParams(). Reads the grade fresh from the clip row every
 // time (effectsRevision is the dependency bindings should read).
 QtObject {
     id: ops

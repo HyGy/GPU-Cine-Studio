@@ -610,7 +610,8 @@ QString AiControl::instructions() const
         "(bin item onto EMPTY timeline space; video with audio becomes a linked pair) or, for several clips, add_clips "
         "(one atomic call and ONE undo step, after_previous chains clips back to back); video:false / audio:false place only one part of a video file; both can add effects at "
         "placement (effects / copyEffectsFromClipId, which copies the effect list only) and return the new effect ids. "
-        "A clip's colour grade (Colour tab, nodes) is separate from its effect list: get_clip shows it as `grade`, "
+        "A clip's colour grade (Colour tab, a node graph: correctors, LUTs, parallel/layer mixers and links from src to out) "
+        "is separate from its effect list: get_clip shows it as `grade`, "
         "get_timeline as `grades`, set_clip_grade writes it; it always runs AFTER the effect list. remove_bin_items drops bin "
         "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable.");
 }
