@@ -48,6 +48,7 @@ class ScopeEngine : public QObject
     Q_PROPERTY(double computeMs READ computeMs NOTIFY revisionChanged)
     Q_PROPERTY(double avgReadbackMs READ avgReadbackMs NOTIFY revisionChanged)
     Q_PROPERTY(double avgComputeMs READ avgComputeMs NOTIFY revisionChanged)
+    Q_PROPERTY(int paradeGap READ paradeGap NOTIFY revisionChanged)
     Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY revisionChanged)
 public:
     explicit ScopeEngine(QObject *parent = nullptr);
@@ -68,6 +69,7 @@ public:
     double avgReadbackMs() const { return m_updates ? m_readbackSum / m_updates : 0.0; }
     double avgComputeMs() const { return m_updates ? m_computeSum / m_updates : 0.0; }
     int sourceWidth() const { return m_srcW; }
+    int paradeGap() const { return m_gap; }
 
     // The picture may have changed without a new PTS (grade edit, effect
     // edit): read the next frame once it re-rendered.
@@ -92,7 +94,7 @@ public:
     struct Result {
         QImage waveform, parade, vectorscope, histogram, cie;
         std::vector<float> hist;
-        int width = 0, height = 0;
+        int width = 0, height = 0, paradeGap = 0;
     };
     static Result compute(const QImage &rgba, double gain = 1.0, QSize view = QSize(512, 256));
 
@@ -125,6 +127,7 @@ private:
     int m_updates = 0;
     int m_polls = 0;
     int m_srcW = 0;
+    int m_gap = 0;
     double m_readbackMs = 0, m_computeMs = 0, m_readbackSum = 0, m_computeSum = 0;
 };
 

@@ -278,7 +278,7 @@ def check_scopes(api, t):
     a = {k: sstat(api, k) for k in kinds}
     check("scopes: all four images non-empty", all(v["lit"] > 50 for v in a.values()), {"stats": a})
     check("scopes: images rendered at the on-screen plot size (waveform/parade <= 1024x512, vectorscope square <= 512)",
-          64 <= a["waveform"]["h"] <= 512 and 96 <= a["waveform"]["w"] <= 1024 and abs(a["parade"]["w"] - a["waveform"]["w"]) <= 3
+          64 <= a["waveform"]["h"] <= 512 and 96 <= a["waveform"]["w"] <= 1024 and 0 <= a["waveform"]["w"] - a["parade"]["w"] <= 6
           and a["parade"]["h"] == a["waveform"]["h"] and a["vectorscope"]["w"] == a["vectorscope"]["h"] >= 128
           and a["vectorscope"]["w"] <= 512, {"stats": a})
     hd = api.eval("Scopes.histogramData().length")
@@ -419,7 +419,8 @@ def check_parade_bars(api, t):
     fr = np.fromfile(fp, dtype=np.uint8).reshape(g["height"], g["stride"] // 4, 4)[:, :g["width"], :3].astype(int)
     pa = np.array(Image.open(pp).convert("RGB")).astype(int)
     sw = api.eval("Scopes.sourceWidth")
-    PW = pa.shape[1] // 3
+    gap = api.eval("Scopes.paradeGap")
+    PW = (pa.shape[1] - 2 * gap) // 3
     PH = pa.shape[0]
     # bar edges from the top (colour bar) rows of the frame
     top = fr[: g["height"] // 2]
@@ -431,7 +432,7 @@ def check_parade_bars(api, t):
         lo, hi = a + 8, b - 8
         for c in range(3):
             lvl = int(np.median(top[:, lo:hi, c]))
-            cols = sorted({c * PW + min(PW - 1, x * PW // sw) for x in range(lo, hi)})
+            cols = sorted({c * (PW + gap) + min(PW - 1, x * PW // sw) for x in range(lo, hi)})
             yl = int(round((255 - lvl) / 255 * (PH - 1)))
             for col in cols:
                 win = pa[max(0, yl - 2): yl + 3, col, c]

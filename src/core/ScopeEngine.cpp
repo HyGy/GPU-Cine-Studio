@@ -21,12 +21,16 @@ struct ShadeLut {
     static constexpr int N = 2048;
     float ref = 1.f, gain = 1.f, scale = 0.f;
     float v[N + 2];
-    ShadeLut(float ref_, float gain_) : ref(ref_), gain(gain_), scale(float(N) / ref_)
+    // linear = true: trace curve (waveform/parade): any sample is a dim speckle,
+    // dense bins climb to full intensity at `ref` (a power law, no log: sparse
+    // traces stay dim and only the dense core goes to white, like Resolve)
+    ShadeLut(float ref_, float gain_, bool linear = false) : ref(ref_), gain(gain_), scale(float(N) / ref_)
     {
         const float lr = std::log1p(ref_);
         for (int i = 0; i <= N + 1; ++i) {
             const float c = float(i) / scale;
-            v[i] = std::pow(std::min(1.f, std::log1p(c) / lr), 0.85f) * 1.0f;
+            if (linear) v[i] = i == 0 ? 0.f : 0.10f + 0.90f * std::pow(std::min(1.f, c / ref_), 0.5f);
+            else v[i] = std::pow(std::min(1.f, std::log1p(c) / lr), 0.85f) * 1.0f;
         }
     }
     inline float operator()(float count) const
@@ -65,29 +69,26 @@ void boxBlur(std::vector<float> &p, int w, int h, int r)
     }
 }
 
-// Per-column level histograms (cols x 256 counts) -> shaded intensity plane w x H
-// (level 255 at the top). Levels are linearly interpolated vertically (the
-// 8-bit levels would otherwise leave empty rows at H > 256) and a soft glow
-// is added around the traces.
+// Per-column level histograms (cols x 256 counts) -> shaded intensity plane
+// cols x H (level 255 at the top). Crisp: every bin is binned at full panel
+// resolution, nearest level per row (no vertical or horizontal smoothing).
 std::vector<float> tracePlane(const unsigned *cnt, int cols, int H, float ref, float gain)
 {
-    const ShadeLut shade(ref, gain);
+    const ShadeLut shade(ref, gain, true);
     std::vector<float> pl(size_t(cols) * H);
     for (int y = 0; y < H; ++y) {
-        const float f = (H - 1 - y) * 255.f / float(std::max(1, H - 1));
-        const int i = std::min(254, int(f));
-        const float fr = f - float(i);
+        const int lv = std::clamp(int((H - 1 - y) * 255.f / float(std::max(1, H - 1)) + 0.5f), 0, 255);
         float *row = &pl[size_t(y) * cols];
-        for (int x = 0; x < cols; ++x) {
-            const unsigned *c = cnt + size_t(x) * 256 + i;
-            row[x] = shade(float(c[0]) * (1.f - fr) + float(c[1]) * fr);
-        }
+        for (int x = 0; x < cols; ++x) row[x] = shade(float(cnt[size_t(x) * 256 + lv]));
     }
-    std::vector<float> g(pl);
-    boxBlur(g, cols, H, 2);
-    for (size_t i = 0; i < pl.size(); ++i) pl[i] = clamp1(pl[i] + 0.5f * g[i]);
     return pl;
 }
+
+// Density -> colour like Resolve: low density is the dim channel colour,
+// high density desaturates towards white. `s` is the shaded density 0..1;
+// returns the channel's own value, `spill` is added to the other two.
+inline float toneMain(float s) { return std::pow(s, 0.7f); }
+inline float toneSpill(float s) { return s * s * s * 1.0f; }
 
 // Vectorscope / CIE: density bins with the summed colour of their pixels ->
 // image whose points show the average colour of the pixels landing there.
@@ -99,8 +100,7 @@ QImage colourScatter(const std::vector<unsigned> &cnt, const std::vector<unsigne
     const size_t n = size_t(S) * S;
     std::vector<float> d(n), r(n), g(n), b(n);
     for (size_t i = 0; i < n; ++i) { d[i] = float(cnt[i]); r[i] = float(sr[i]); g[i] = float(sg[i]); b[i] = float(sb[i]); }
-    const int rad = std::max(1, S / 160);
-    for (auto *pl : {&d, &r, &g, &b}) { boxBlur(*pl, S, S, rad); boxBlur(*pl, S, S, rad); }
+    
     QImage img(S, S, QImage::Format_RGB32);
     img.fill(Qt::black);
     for (int y = 0; y < S; ++y) {
@@ -108,7 +108,7 @@ QImage colourScatter(const std::vector<unsigned> &cnt, const std::vector<unsigne
         for (int x = 0; x < S; ++x) {
             const size_t i = size_t(y) * S + x;
             if (d[i] < 1e-3f) continue;
-            const float s = shade(d[i] * 2.5f);
+            const float s = shade(d[i] * 1.2f);
             if (s <= 0.003f) continue;
             float cr = r[i] / d[i], cg = g[i] / d[i], cb = b[i] / d[i];
             const float mx = std::max(1.f, std::max(cr, std::max(cg, cb)));
@@ -160,8 +160,10 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     const float gain = float(gainD);
     const int outW = std::clamp(view.width(), 96, kMaxOutW), outH = std::clamp(view.height(), 64, kMaxOutH);
     const int BW = std::min(outW, SW);                     // waveform columns
-    const int PBW = std::max(1, std::min(outW / 3, SW));   // parade columns per panel
+    const int gap = std::max(2, outW * 3 / 100);                // black gap between parade panels
+    const int PBW = std::max(1, std::min((outW - 2 * gap) / 3, SW));   // parade columns per panel
     const int S = std::clamp(std::min(view.width(), view.height()), 128, kMaxSquare);   // vectorscope / CIE bins
+    res.paradeGap = gap;
     res.width = SW;
     res.height = SH;
 
@@ -204,7 +206,8 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
             const double Y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
             // Rec.709 Cb/Cr in [-0.5, 0.5] -> bins (full chroma range = image edge)
             const double cb = (b - Y) / 1.8556 / 255.0, cr = (r - Y) / 1.5748 / 255.0;
-            const int ux = std::clamp(int((0.5 + cb) * S), 0, S - 1), uy = std::clamp(int((0.5 - cr) * S), 0, S - 1);
+            // the circle is 1/0.78 of full chroma, like Resolve (75% bars land at ~0.6 of the radius)
+            const int ux = std::clamp(int((0.5 + cb * 0.78) * S), 0, S - 1), uy = std::clamp(int((0.5 - cr * 0.78) * S), 0, S - 1);
             const size_t vi = size_t(uy) * S + ux;
             vs[vi]++; vr[vi] += r; vg[vi] += g; vb[vi] += b;
             const double rl = lin[size_t(r)], gl = lin[size_t(g)], bl = lin[size_t(b)];
@@ -225,7 +228,7 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     // waveform: x = picture column, y = level (255 at the top); R, G and B
     // traces overlaid additively (white where they coincide)
     {
-        const float ref = std::max(16.f, float(SH) * float(SW) / float(BW));
+        const float ref = std::max(16.f, float(SH) * float(SW) / float(BW) / 3.f);
         std::vector<float> pl[3];
         for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&wfc[size_t(c) * BW * 256], BW, outH, ref, gain);
         QImage img(BW, outH, QImage::Format_RGB32);
@@ -233,16 +236,20 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
             auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
             for (int x = 0; x < BW; ++x) {
                 const size_t i = size_t(y) * BW + x;
-                line[x] = qRgb(clamp255(int(pl[0][i] * 255.f + 0.5f)), clamp255(int(pl[1][i] * 255.f + 0.5f)),
-                               clamp255(int(pl[2][i] * 255.f + 0.5f)));
+                const float r = pl[0][i], g = pl[1][i], b = pl[2][i];
+                const float sr = toneSpill(r), sg = toneSpill(g), sb = toneSpill(b);
+                line[x] = qRgb(clamp255(int(clamp1(toneMain(r) + sg + sb) * 255.f + 0.5f)),
+                               clamp255(int(clamp1(toneMain(g) + sr + sb) * 255.f + 0.5f)),
+                               clamp255(int(clamp1(toneMain(b) + sr + sg) * 255.f + 0.5f)));
             }
         }
         res.waveform = img;
     }
     // parade: three panels side by side, each tinted in its channel colour
     {
-        const float ref = std::max(16.f, float(SH) * float(SW) / float(PBW));
-        QImage img(PBW * 3, outH, QImage::Format_RGB32);
+        const float ref = std::max(16.f, float(SH) * float(SW) / float(PBW) / 40.f);
+        QImage img(PBW * 3 + 2 * gap, outH, QImage::Format_RGB32);
+        img.fill(Qt::black);
         std::vector<float> pl[3];
         for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&pr[size_t(c) * PBW * 256], PBW, outH, ref, gain);
         for (int y = 0; y < outH; ++y) {
@@ -250,10 +257,10 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
             for (int c = 0; c < 3; ++c)
                 for (int x = 0; x < PBW; ++x) {
                     const float s = pl[c][size_t(y) * PBW + x];
-                    const float lo = s * s * s * 0.5f;          // a hint of white at full density
-                    line[c * PBW + x] = qRgb(clamp255(int((c == 0 ? s : lo) * 255.f + 0.5f)),
-                                             clamp255(int((c == 1 ? s : lo) * 255.f + 0.5f)),
-                                             clamp255(int((c == 2 ? s : lo) * 255.f + 0.5f)));
+                    const float lo = toneSpill(s);              // towards white at high density
+                    line[c * (PBW + gap) + x] = qRgb(clamp255(int((c == 0 ? toneMain(s) : lo) * 255.f + 0.5f)),
+                                             clamp255(int((c == 1 ? toneMain(s) : lo) * 255.f + 0.5f)),
+                                             clamp255(int((c == 2 ? toneMain(s) : lo) * 255.f + 0.5f)));
                 }
         }
         res.parade = img;
@@ -450,13 +457,14 @@ void ScopeEngine::poll()
             QMutexLocker l(&shared->mutex);
             shared->result = r;
         }
-        const int w = frame.width();
+        const int w = frame.width(), pg = r.paradeGap;
         if (self) {
-            QMetaObject::invokeMethod(self.data(), [self, rb, cms, w]() {
+            QMetaObject::invokeMethod(self.data(), [self, rb, cms, w, pg]() {
                 if (!self) return;
                 ++self->m_revision;
                 ++self->m_updates;
                 self->m_srcW = w;
+                self->m_gap = pg;
                 self->m_readbackMs = rb;
                 self->m_computeMs = cms;
                 self->m_readbackSum += rb;

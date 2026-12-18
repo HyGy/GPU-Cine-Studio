@@ -33,7 +33,7 @@ Item {
             x: square ? m + Math.max(0, (parent.width - m - Math.min(parent.width - m, parent.height - 8)) / 2) : m
             y: square ? 4 : topM
             width: square ? Math.min(parent.width - m - 14, parent.height - 8) : parent.width - m - 14
-            height: square ? width : parent.height - topM - 8
+            height: square ? width : parent.height - topM - 8 - (root.kind === "parade" ? 12 : 0)
             // the engine renders the images at the on-screen pixel size
             function reportSize() {
                 if (width > 8 && height > 8) {
@@ -164,7 +164,7 @@ Item {
                             var r = 0.75 * t[k][1], g = 0.75 * t[k][2], b = 0.75 * t[k][3]
                             var yy = 0.2126 * r + 0.7152 * g + 0.0722 * b
                             var u = (b - yy) / 1.8556, v = (r - yy) / 1.5748
-                            var bx = cx + u * 2 * R, by = cy - v * 2 * R, x0 = bx - s, y0 = by - s, x1 = bx + s, y1 = by + s
+                            var bx = cx + u * 2 * R * 0.78, by = cy - v * 2 * R * 0.78, x0 = bx - s, y0 = by - s, x1 = bx + s, y1 = by + s
                             ctx.beginPath()
                             ctx.moveTo(x0, y0 + q); ctx.lineTo(x0, y0); ctx.lineTo(x0 + q, y0)
                             ctx.moveTo(x1 - q, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + q)
@@ -201,14 +201,37 @@ Item {
                             ctx.moveTo(0, ym); ctx.lineTo(mt % 4 === 0 ? 7 : 4, ym)
                         }
                         ctx.stroke()
-                        if (root.kind === "parade") {
-                            ctx.strokeStyle = goldDim
-                            for (var c = 1; c < 3; c++) {
-                                var xp = Math.round(c * w / 3) + 0.5
-                                ctx.beginPath(); ctx.moveTo(xp, 0); ctx.lineTo(xp, h); ctx.stroke()
-                            }
+                    }
+                }
+            }
+            // parade: each panel has its own horizontal tick axis below the plot
+            Canvas {
+                id: paradeAxis
+                objectName: "paradeAxis"
+                visible: root.kind === "parade"
+                y: plot.height + 1
+                width: plot.width
+                height: 10
+                onWidthChanged: requestPaint()
+                Connections { target: Scopes; function onRevisionChanged() { paradeAxis.requestPaint() } }
+                Connections { target: root; function onKindChanged() { paradeAxis.requestPaint() } }
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    if (root.kind !== "parade") return
+                    var iw = img.implicitWidth > 0 ? img.implicitWidth : 1, g = Scopes.paradeGap
+                    var pw = (iw - 2 * g) / 3, k = width / iw
+                    ctx.strokeStyle = "rgba(168,137,47,0.85)"
+                    ctx.lineWidth = 1
+                    ctx.beginPath()
+                    for (var c = 0; c < 3; c++) {
+                        var x0 = c * (pw + g) * k
+                        for (var i = 0; i <= 16; i++) {
+                            var x = Math.round(x0 + i / 16 * pw * k) + 0.5
+                            ctx.moveTo(x, 0); ctx.lineTo(x, i % 4 === 0 ? 8 : 4)
                         }
                     }
+                    ctx.stroke()
                 }
             }
             // 10-bit level labels: left margin (waveform, parade), top (histogram)
