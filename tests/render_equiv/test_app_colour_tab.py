@@ -1109,6 +1109,135 @@ def shots(api, t, NE, lut):
         xd("key", "Escape"); time.sleep(0.3)
 
 
+def canvas_frame(api, name):
+    p = os.path.join(WORK, name)
+    j = api.eval(f"{E}.grabCanvasFrame({json.dumps(p)})")
+    return G.read_rgba(p) if j else None
+
+
+def check_live_monitor(api, t, NE):
+    """Tasks A/B: while a colour control is dragged on a PAUSED monitor, the monitor frame follows the drag
+    (before release), the node thumbnails stay fixed until release, and the end value is on the monitor."""
+    fr = 12
+    G.set_grade(api, "c1", serial1(), "live monitor"); t.idle(); time.sleep(0.5)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    base = G.grab(api, fr, "lm_base.rgba")
+    t.wait(f"({E}.gradeNodeThumbsInfo('c1').rev || 0) > 0", 20, "thumbnails")
+    time.sleep(0.8)
+    sr = t.rect("slider_contrast", f"{CL}.nodeInspector")
+    sy = sr[1] + 10
+    bx = sr[0] + sr[2] - 30
+    ni = f"{CL}.nodeInspector"
+    rc0 = api.eval(f"{ni}.refresher.refreshCount"); th0 = api.eval(f"{NE}.thumbRev"); u0 = t.undo_count()
+    xd("mousemove", int(bx), int(sy)); time.sleep(0.2)
+    xd("mousedown", 1)
+    for i in range(1, 9):
+        xd("mousemove", int(bx + 4 * i), int(sy)); time.sleep(0.05)
+    time.sleep(1.2)
+    g1 = canvas_frame(api, "lm_g1.rgba")
+    for i in range(1, 7):
+        xd("mousemove", int(bx + 32 + 4 * i), int(sy)); time.sleep(0.05)
+    time.sleep(1.2)
+    g2 = canvas_frame(api, "lm_g2.rgba")
+    rc1 = api.eval(f"{ni}.refresher.refreshCount"); th1 = api.eval(f"{NE}.thumbRev"); dragging = api.eval(f"{ni}.gesturing")
+    u1 = t.undo_count()
+    xd("mouseup", 1); time.sleep(0.8); t.idle()
+    check("drag still held when sampled, nothing stored yet", dragging is True and u1 == u0, {"gesturing": dragging, "undo": [u0, u1]})
+    check("monitor refreshes DURING the drag (paused): frame differs from the start frame, and keeps following",
+          g1 is not None and g2 is not None and G.mean_diff(g1, base) > 1.0 and G.mean_diff(g2, g1) > 0.2 and rc1 > rc0 + 1,
+          {"d1": None if g1 is None else G.mean_diff(g1, base), "d2": None if g2 is None else G.mean_diff(g2, g1), "refreshes": [rc0, rc1]})
+    check("node thumbnails stay fixed during the drag", th1 == th0, {"rev": [th0, th1]})
+    R.wait_until(lambda: api.eval(f"{NE}.thumbRev") > th0, 10, "thumbnail update after release")
+    final = canvas_frame(api, "lm_final.rgba")
+    ref = G.grab(api, fr, "lm_ref.rgba")
+    check("after release the monitor shows the exact end value, node thumbnails updated",
+          final is not None and G.mean_diff(final, ref) < 0.5 and api.eval(f"{NE}.thumbRev") > th0,
+          {"d": None if final is None else G.mean_diff(final, ref)})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
+def check_node_drag(api, t, NE):
+    """Real mouse drag that starts ON the thumbnail of a node (pointer mode): the node moves, the thumbnail
+    stays a fixed picture inside its box (it never pans / moves relative to the box)."""
+    G.set_grade(api, "c1", {**serial1(), "nodes": [cnode("n1", {"saturation": 1.2}, 0, 0)]}, "drag base"); t.idle(); time.sleep(0.6)
+    fit_view(api, t, NE)
+    t.wait(f"({E}.gradeNodeThumbsInfo('c1').rev || 0) > 0", 20, "thumbnails")
+    time.sleep(0.5)
+    hb = t.rect("pointerModeButton", NE); t.click(hb[0] + hb[2] / 2, hb[1] + hb[3] / 2)
+    cvr = t.rect("nodeCanvas", NE)
+    sp0 = t.pt(f"{NE}.portScreen('src', true, 0)"); op0 = t.pt(f"{NE}.portScreen('out', false, 0)")
+    check("Source / Output pinned: left / right edge of the view, vertically centred",
+          sp0[0] - cvr[0] < 80 and cvr[0] + cvr[2] - op0[0] < 80 and abs(sp0[1] - (cvr[1] + cvr[3] / 2)) < 3 and abs(op0[1] - (cvr[1] + cvr[3] / 2)) < 3,
+          {"src": sp0, "out": op0, "view": cvr})
+    th = t.js(f"var i=F({NE},'nodeThumb_n1'); var p=i.mapToGlobal(i.width/2,i.height/2); return [p.x,p.y,i.x,i.y,i.width,i.height,i.visible]")
+    g0 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1"); u0 = t.undo_count(); z = api.eval(f"{NE}.zoom")
+    seen = {}
+
+    def during():
+        seen["img"] = t.js(f"var i=F({NE},'nodeThumb_n1'); return [i.x,i.y,i.width,i.height]")
+        seen["box"] = api.eval(f"{NE}.lay.nodes['n1'].x")
+    t.drag(th[0], th[1], th[0] + 50, th[1] + 40, before_release=during)
+    t.idle()
+    g1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")
+    th1 = t.js(f"var i=F({NE},'nodeThumb_n1'); return [i.x,i.y,i.width,i.height]")
+    check("thumbnail drag moves the node (one undo step); the picture stays fixed inside its box",
+          abs(g1["x"] - g0["x"] - 50 / z) < 3 and abs(g1["y"] - g0["y"] - 40 / z) < 3 and t.undo_count() == u0 + 1
+          and th[6] is True and seen["img"] == th1 and th1 == th[2:6] and abs(seen["box"] - g0["x"] - 50 / z) < 3,
+          {"before": g0, "after": g1, "thumb": [th[2:6], seen.get("img"), th1], "zoom": z})
+    sp1 = t.pt(f"{NE}.portScreen('src', true, 0)"); op1 = t.pt(f"{NE}.portScreen('out', false, 0)")
+    check("dragging the only node does not move Source / Output (screen-fixed)", sp1 == sp0 and op1 == op0, {"src": [sp0, sp1], "out": [op0, op1]})
+    t.drag(cvr[0] + cvr[2] * 0.5, cvr[1] + 8, cvr[0] + cvr[2] * 0.5 + 60, cvr[1] + 38)       # pan on empty canvas
+    sp2 = t.pt(f"{NE}.portScreen('src', true, 0)"); op2 = t.pt(f"{NE}.portScreen('out', false, 0)")
+    check("panning keeps Source / Output pinned to the view", sp2 == sp0 and op2 == op0, {"src": [sp0, sp2], "out": [op0, op2]})
+    zb = api.eval(f"{NE}.zoom"); api.exec(f"{NE}.setZoomAt(100, 100, {NE}.zoom * 0.7); return true;"); time.sleep(0.3)
+    sp4 = t.pt(f"{NE}.portScreen('src', true, 0)"); op4 = t.pt(f"{NE}.portScreen('out', false, 0)")
+    check("zooming the view keeps Source / Output at the view edges, centred", abs(sp4[0] - cvr[0]) < 90 and abs(cvr[0] + cvr[2] - op4[0]) < 90 and sp4[1] == sp0[1], {"src": [sp0, sp4], "out": [op0, op4]})
+    fit_view(api, t, NE)
+    # a node pushed beyond the right edge: Output moves outward (never overlaps), Source stays
+    api.exec(f"{CL}.gradeOps.moveNodeTo('n1', {NE}.toWorld({cvr[2]} + 150, 100).x, 40); return true;"); t.idle(); time.sleep(0.4)
+    op3 = t.pt(f"{NE}.portScreen('out', false, 0)"); nb = t.pt(f"{NE}.nodeScreenCenter('n1')"); sp3 = t.pt(f"{NE}.portScreen('src', true, 0)")
+    check("a node beyond the view edge pushes Output outward, Source stays", op3[0] > nb[0] and op3[0] > op0[0] and sp3 == sp0, {"out": [op0, op3], "node": nb, "src": [sp0, sp3]})
+    fit_view(api, t, NE)
+    api.exec(f"{P}.undo(); return true;"); t.idle(); time.sleep(0.3)
+    # an OLD grade: no links, no stored x/y (auto layout): click a node, then drag it freely - the first drag
+    # materialises every position from the shown layout (nothing jumps), only the dragged node moves
+    old = {"id": "grade", "type": "grade", "enabled": True,
+           "nodes": [{"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {"saturation": 1.1}},
+                     {"id": "n2", "type": "corrector", "enabled": True, "label": "", "params": {}},
+                     {"id": "n3", "type": "corrector", "enabled": True, "label": "", "params": {}}]}
+    G.set_grade(api, "c1", old, "old grade"); t.idle(); time.sleep(0.6)
+    fit_view(api, t, NE)
+    shown = api.eval(f"(function(){{var o={{}}; ['n1','n2','n3'].forEach(function(i){{o[i]=[{NE}.lay.nodes[i].x,{NE}.lay.nodes[i].y]}}); return o}})()")
+    n2c = t.pt(f"{NE}.nodeScreenCenter('n2')")
+    t.click(n2c[0], n2c[1] + 22); t.idle()
+    check("old grade: a click selects the node (orange frame state)", api.eval(f"{NE}.selectedNodeId") == "n2", {})
+    u0 = t.undo_count(); z = api.eval(f"{NE}.zoom"); seen = {}
+    pan0 = api.eval(f"[{NE}.panX, {NE}.panY]")
+    def during2():
+        seen["lay2"] = api.eval(f"[{NE}.lay.nodes['n2'].x, {NE}.lay.nodes['n2'].y]")
+        seen["lay1"] = api.eval(f"[{NE}.lay.nodes['n1'].x, {NE}.lay.nodes['n1'].y]")
+        seen["link"] = api.eval(f"{NE}.lay.links.filter(function(l){{return l.to==='n2'}}).map(function(l){{return [l.x2,l.y2]}})[0]")
+    t.drag(n2c[0], n2c[1] + 22, n2c[0] + 70, n2c[1] + 90, before_release=during2)
+    t.idle()
+    g = t.grade("c1"); pos = {n["id"]: (n.get("x"), n.get("y")) for n in g["nodes"]}
+    ok = (all(abs(pos[i][0] - shown[i][0]) < 1.5 and abs(pos[i][1] - shown[i][1]) < 1.5 for i in ("n1", "n3"))
+          and abs(pos["n2"][0] - shown["n2"][0] - 70 / z) < 3 and abs(pos["n2"][1] - shown["n2"][1] - 68 / z) < 3)
+    check("old grade: dragging a node moves ONLY that node (free x/y stored, others where they were, view not panned, one undo step)",
+          ok and t.undo_count() == u0 + 1 and api.eval(f"[{NE}.panX, {NE}.panY]") == pan0
+          and abs(seen["lay2"][0] - shown["n2"][0] - 70 / z) < 3 and abs(seen["lay1"][0] - shown["n1"][0]) < 1.5,
+          {"pos": pos, "shown": shown, "seen": seen, "zoom": z, "undo": [u0, t.undo_count()]})
+    check("links follow the dragged node live (its input end moved with it)", seen["link"] is not None and abs(seen["link"][0] - (shown["n2"][0] - 52 + 70 / z)) < 8, {"link": seen["link"]})
+    # a second drag of the same node, from its new place
+    n2c = t.pt(f"{NE}.nodeScreenCenter('n2')")
+    t.drag(n2c[0], n2c[1] + 22, n2c[0] - 40, n2c[1] + 22 - 60)
+    p2 = {n["id"]: (n.get("x"), n.get("y")) for n in t.grade("c1")["nodes"]}
+    check("second drag moves it again from its stored place", abs(p2["n2"][0] - pos["n2"][0] + 40 / z) < 3 and abs(p2["n2"][1] - pos["n2"][1] + 60 / z) < 3, {"p2": p2, "pos": pos})
+    # the node body (bar area) and the number label drag too
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
 def check_layout(api, t):
     """DaVinci Resolve arrangement + remembered splitters."""
     R_ = lambda n: t.rect(n)
@@ -1287,7 +1416,7 @@ def main():
     # wheel drag (lift)
     wr = t.rect("liftWheel", f"{CL}.nodeInspector")
     cx, cy = wr[0] + wr[2] / 2, wr[1] + wr[3] / 2
-    rad = min(wr[2], wr[3]) / 2 - 3
+    rad = t.js(f"return F({CL}.nodeInspector,'liftWheel').radius")
     tx, ty = cx + 0.6 * rad, cy - 0.5 * rad
     s0 = G.stats(api)
     u0 = t.undo_count()
@@ -1337,9 +1466,9 @@ def main():
 
     # slider drag (contrast)
     sr = t.rect("slider_contrast", f"{CL}.nodeInspector")
-    sy = sr[1] + sr[3] - 9
-    x0 = sr[0] + sr[2] * 0.5
-    x1 = sr[0] + sr[2] * 0.85
+    sy = sr[1] + 10
+    x0 = sr[0] + sr[2] - 30
+    x1 = x0 + 50
     s0 = G.stats(api); u0 = t.undo_count()
     seen = {}
 
@@ -1362,7 +1491,7 @@ def main():
     check("slider drag changed the preview", mean_diff(G.read_rgba(sp), lift) > 0.5, {})
     # double click resets
     u0 = t.undo_count()
-    t.click(sr[0] + sr[2] * 0.5, sy, n=2)
+    t.click(sr[0] + sr[2] - 30, sy, n=2)
     t.idle()
     p = t.grade("c1")["nodes"][0]["params"]
     check("double-click on a slider resets it", abs(p.get("contrast", 0) - 1.0) < 1e-6, {"params": p})
@@ -1463,6 +1592,8 @@ def main():
 
     check_graph_edit(api, t, NE)
     check_resolve_ui(api, t, NE)
+    check_node_drag(api, t, NE)
+    check_live_monitor(api, t, NE)
     check_app_menu(api, t)
 
     # screenshot of a graded clip

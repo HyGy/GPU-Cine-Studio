@@ -20,9 +20,12 @@ ColumnLayout {
     readonly property real neutral: CM.neutral(kind)
     readonly property var chanNames: ["r", "g", "b"]
     // the number row: Y (the master) R G B, like Resolve
-    readonly property var fieldKeys: ["master", "r", "g", "b"]
-    readonly property var fieldLabels: ["Y", "R", "G", "B"]
-    readonly property var chanColors: ["#cfd3d8", "#e55353", "#4caf50", "#4a9eff"]
+    // Offset shows R G B only (the master is its jog wheel); display: Offset 25.00 = 0
+    readonly property var fieldKeys: kind === "offset" ? ["r", "g", "b"] : ["master", "r", "g", "b"]
+    readonly property var fieldLabels: kind === "offset" ? ["R", "G", "B"] : ["Y", "R", "G", "B"]
+    readonly property var chanColors: kind === "offset" ? ["#e5484d", "#46a758", "#3e63dd"] : ["#e4e6e8", "#e5484d", "#46a758", "#3e63dd"]
+    readonly property real dScale: kind === "offset" ? 50 : 1
+    readonly property real dShift: kind === "offset" ? 25 : 0
 
     // dot position from the stored (or live) r/g/b
     readonly property var uv: {
@@ -73,6 +76,7 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         u: root.uv.u
         v: root.uv.v
+        masterNorm: root.ctl ? (root.ctl.rev, (root.ctl.val(root.kind + "-master", root.neutral) - root.masterFrom) / (root.masterTo - root.masterFrom)) : 0.5
         onGestureStarted: root.ctl.gestureBegin()
         onMoved: function(u, v) { root.setRgb(u, v) }
         onGestureFinished: root.ctl.gestureEnd("Adjust " + root.title)
@@ -85,49 +89,27 @@ ColumnLayout {
 
     RowLayout {
         Layout.alignment: Qt.AlignHCenter
-        spacing: 4
+        spacing: 3
         Repeater {
-            model: 4
-            delegate: Row {
+            model: root.fieldKeys.length
+            delegate: ValueField {
                 id: ch
                 required property int index
-                spacing: 2
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.fieldLabels[ch.index]
-                    color: root.chanColors[ch.index]
-                    font.pixelSize: 10
-                    font.bold: true
-                }
-                Rectangle {
-                    width: 34; height: 18
-                    color: "#1b1d20"
-                    border.color: field.activeFocus ? "#3daee9" : "#3a3a3a"
-                    TextInput {
-                        id: field
-                        objectName: root.kind + "_" + root.fieldKeys[ch.index]
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        color: "#dddddd"
-                        font.pixelSize: 10
-                        selectByMouse: true
-                        validator: RegularExpressionValidator { regularExpression: /^-?[0-9]{0,4}[.,]?[0-9]{0,4}$/ }
-                        readonly property real stored: root.ctl ? (root.ctl.rev, root.ctl.val(root.kind + "-" + root.fieldKeys[ch.index], root.neutral)) : root.neutral
-                        text: stored.toFixed(3)
-                        onEditingFinished: {
-                            var v = parseFloat(text.replace(",", "."))
-                            if (!isNaN(v) && Math.abs(v - stored) > 1e-9) {
-                                var p = {}
-                                p[root.kind + "-" + root.fieldKeys[ch.index]] = v
-                                root.ctl.commitParams(p, "Set " + root.title + " " + root.fieldLabels[ch.index])
-                            }
-                            text = Qt.binding(function() { return stored.toFixed(3) })
-                            focus = false
-                        }
-                    }
-                }
+                objectName: root.kind + "_" + root.fieldKeys[ch.index]
+                readonly property string pname: root.kind + "-" + root.fieldKeys[ch.index]
+                boxWidth: 44
+                from: pname.indexOf("master") > 0 ? root.masterFrom : root.neutral - 1
+                to: pname.indexOf("master") > 0 ? root.masterTo : root.neutral + 1
+                defaultValue: root.neutral
+                scale: root.dScale; shift: root.dShift
+                scrubRange: 200
+                underline: root.chanColors[ch.index]
+                value: root.ctl ? (root.ctl.rev, root.ctl.val(pname, root.neutral)) : root.neutral
+                onGestureStarted: root.ctl.gestureBegin()
+                onMoved: function(v) { root.ctl.liveParam(pname, v) }
+                onGestureFinished: root.ctl.gestureEnd("Adjust " + root.title + " " + root.fieldLabels[ch.index])
+                onTyped: function(v) { var p = {}; p[pname] = v; root.ctl.commitParams(p, "Set " + root.title + " " + root.fieldLabels[ch.index]) }
+                onResetRequested: { var p = {}; p[pname] = root.neutral; root.ctl.commitParams(p, "Reset " + root.title + " " + root.fieldLabels[ch.index]) }
             }
         }
     }
@@ -137,8 +119,8 @@ ColumnLayout {
         id: jog
         objectName: root.kind + "Jog"
         Layout.fillWidth: true
-        Layout.preferredHeight: 14
-        radius: 7
+        Layout.preferredHeight: 16
+        radius: 8
         color: "#17191c"
         border.color: "#2e3136"
         property real startVal: 0

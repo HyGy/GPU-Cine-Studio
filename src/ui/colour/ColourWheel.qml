@@ -16,12 +16,15 @@ Item {
     signal gestureFinished()
     signal resetRequested()
 
-    implicitWidth: 110
-    implicitHeight: 110
+    implicitWidth: 128
+    implicitHeight: 128
+    // master level 0..1 along the outer ring (the grey arc, from the lower left)
+    property real masterNorm: 0.5
+    onMasterNormChanged: disc.requestPaint()
     width: implicitWidth
     height: implicitHeight
 
-    readonly property real radius: Math.min(width, height) / 2 - 3
+    readonly property real radius: Math.min(width, height) / 2 - 14
 
     Canvas {
         id: disc
@@ -33,6 +36,14 @@ Item {
             var ctx = getContext("2d")
             ctx.reset()
             var cx = width / 2, cy = height / 2, r = root.radius
+            // outer ring: dark track + the master arc
+            var R = Math.min(width, height) / 2 - 5
+            ctx.lineCap = "round"
+            ctx.strokeStyle = "#0f1012"; ctx.lineWidth = 9
+            ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke()
+            ctx.strokeStyle = "#a3a8ae"; ctx.lineWidth = 3
+            var a0 = Math.PI * 0.75, sweep = Math.max(0.02, Math.min(1, root.masterNorm)) * Math.PI * 1.5
+            ctx.beginPath(); ctx.arc(cx, cy, R, a0, a0 + sweep); ctx.stroke()
             ctx.beginPath()
             ctx.arc(cx, cy, r, 0, Math.PI * 2)
             ctx.closePath()

@@ -264,10 +264,16 @@ def check_chains(api, g, gl):
                 ok = ok and "gcsgradegraph" in fac and not gl_els
             built = graph(api, cid)
             info["graph"] = built
-            ok = ok and built is not None and [n["id"] for n in built["nodes"]] == [n["id"] for n in gr["nodes"]] \
+            # a corrector with params.lut is flattened to corrector -> lut3d (<id>~lut) in the ENGINE graph only
+            exp_nodes, n_lut = [], 0
+            for n in gr["nodes"]:
+                exp_nodes.append(n["id"])
+                if n.get("type") == "corrector" and (n.get("params") or {}).get("lut"):
+                    exp_nodes.append(n["id"] + "~lut"); n_lut += 1
+            ok = ok and built is not None and sorted(n["id"] for n in built["nodes"]) == sorted(exp_nodes) \
                 and ("links" in built) == ("links" in gr)
             if "links" in gr:
-                ok = ok and len(built["links"]) == len(gr["links"])
+                ok = ok and len(built["links"]) == len(gr["links"]) + n_lut
             for n in built["nodes"] if built else []:
                 lf = n.get("params", {}).get("lut-file")
                 if lf:
@@ -488,7 +494,7 @@ def check_thumbs(api, g, grabs, gl):
     first_s = time.time() - t0
     info = thumbs_info(api, "c1")
     check("thumbs: switched on (live, element found), first atlas while paused",
-          found is True and info.get("ids") == ["src", "n1", "n2", "m1"]
+          found is True and info.get("ids") == ["src", "n1", "n1~lut", "n2", "m1"]
           and info.get("cellW") == 128 and info.get("cellH") == 72,
           {"found": found, "ids": info.get("ids"), "cell": [info.get("cellW"), info.get("cellH")], "seconds": first_s})
     cells = info.get("cells", {})
@@ -662,7 +668,7 @@ def check_mcp(api, g):
     built = graph(api, "c1") or {}
     check("MCP set_clip_grade accepts a graph (parallel mixer, x/y), get_clip shows the links",
           r.get("ok") is True and len(cg.get("links", [])) == 7 and any(n.get("x") == 300 for n in cg.get("nodes", []))
-          and len(built.get("links", [])) == 7, {"result": r, "get_clip_grade": cg})
+          and len(built.get("links", [])) == 8, {"result": r, "get_clip_grade": cg})
     tl = api.tool("get_timeline", {"include": ["effects"]})
     gl_ = (tl.get("grades") or {}).get("c1") or {}
     check("MCP get_timeline grades carry the links", ["p1", "out", 0] in gl_.get("links", []), {"grade": gl_})
@@ -685,7 +691,7 @@ def check_save_load(api, g, path, n):
           and lg["c4"] is None, {"loaded": lg})
     ids = [d["id"] for d in reversed(debug(api, "c1"))]
     built = graph(api, "c1") or {}
-    check("reloaded c1 chain (graph with links)", ids[-1:] == ["grade"] and len(built.get("links", [])) == 5,
+    check("reloaded c1 chain (graph with links)", ids[-1:] == ["grade"] and len(built.get("links", [])) == 6,
           {"ids": ids, "graph": built})
 
 
@@ -704,7 +710,7 @@ def check_split(api, g):
           {"rows": rows, "count": clips})
     for cid in rows:
         ids = [d["id"] for d in reversed(debug(api, cid))]
-        check(f"split half {cid} chain", ids[-1:] == ["grade"] and len((graph(api, cid) or {}).get("links", [])) == 5,
+        check(f"split half {cid} chain", ids[-1:] == ["grade"] and len((graph(api, cid) or {}).get("links", [])) == 6,
               {"ids": ids})
 
 

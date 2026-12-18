@@ -57,6 +57,10 @@
         <file>ui/colour/ColourWheel.qml</file>
         <file>ui/colour/ColourWheelGroup.qml</file>
         <file>ui/colour/ColourSlider.qml</file>
+        <file>ui/colour/LiveRefresh.qml</file>
+        <file>ui/colour/ToolGlyph.qml</file>
+        <file>ui/colour/ValueField.qml</file>
+        <file>ui/colour/PaletteTabs.qml</file>
         <file>ui/colour/ScopeView.qml</file>
         <file>ui/colour/ScopePanel.qml</file>
         <file>ui/colour/ColourLayout.qml</file>

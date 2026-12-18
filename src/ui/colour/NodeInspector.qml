@@ -70,7 +70,7 @@ Rectangle {
         live[name] = value
         rev++
         pushLiveGrade({})
-        refreshTimer.restart()
+        liveRefresh.request()
     }
     // The stored grade with this node's params overridden by the running
     // gesture's values (+ `extra`), pushed to the live grade element.
@@ -87,7 +87,6 @@ Rectangle {
     function gestureEnd(label) {
         if (!gesturing) return
         gesturing = false
-        refreshTimer.stop()
         var p = live
         live = ({})
         var any = false
@@ -99,21 +98,27 @@ Rectangle {
             timelinePanel.abortUndoableEdit()
         }
         rev++
+        liveRefresh.flush()           // the exact end value on the monitor
     }
     // A non-gesture edit (typed number, double-click reset): one undo step.
     function commitParams(params, label) {
         if (!ops || nodeId === "") return
         ops.setNodeParams(nodeId, params, label)
+        liveRefresh.flush()
     }
-    // Same debounced redraw as EffectParamSlider: a paused pipeline does not
-    // repaint just because a property changed.
-    Timer {
-        id: refreshTimer
-        interval: 120
-        onTriggered: {
-            if (!root.gesturing || !root.timelineEngine || root.timelineEngine.playing) return
-            root.timelineEngine.seek(root.timelineEngine.position)
-        }
+    // A paused pipeline does not repaint just because a property changed:
+    // LiveRefresh re-renders the held frame continuously while a control is
+    // dragged (one seek in flight at a time) and once more at the end value.
+    LiveRefresh { id: liveRefresh; engine: root.timelineEngine }
+    readonly property alias refresher: liveRefresh
+    // Gesture in progress (a drag of a wheel / slider / curve point): the node
+    // boxes keep their thumbnails until it ends (ops.gestureCount).
+    readonly property bool busy: gesturing || curveEditor.dragging
+    property bool busyCounted: false
+    onBusyChanged: {
+        if (!ops || busy === busyCounted) return
+        busyCounted = busy
+        ops.gestureCount += busy ? 1 : -1
     }
 
     // A node switch or clip switch while a gesture runs must not leak a scope.
@@ -134,15 +139,23 @@ Rectangle {
         onAccepted: root.commitParams({ "lut-file": selectedFile.toString().replace("file://", "") }, "Set LUT file")
     }
 
-    // one labelled slider of the primaries palette (model entry: p, label, from, to, def)
-    component PSlider : ColourSlider {
+    // one numeric field of the primaries palette (model entry: p, label, from, to, def, dec, ul, scale?, shift?, off?)
+    component PField : ValueField {
         required property var modelData
         objectName: "slider_" + modelData.p
         Layout.fillWidth: true
+        Layout.preferredWidth: 1
         label: modelData.label
         from: modelData.from
         to: modelData.to
         defaultValue: modelData.def
+        decimals: modelData.dec
+        scale: modelData.scale !== undefined ? modelData.scale : 1
+        shift: modelData.shift !== undefined ? modelData.shift : 0
+        underline: modelData.ul
+        boxWidth: 62
+        enabled: !modelData.off
+        tip: modelData.off ? modelData.label + ": coming" : ""
         value: (root.rev, root.val(modelData.p, modelData.def))
         onGestureStarted: root.gestureBegin()
         onMoved: function(v) { root.liveParam(modelData.p, v) }
@@ -157,6 +170,23 @@ Rectangle {
         spacing: 4
         enabled: !(root.nodeData && root.nodeData.locked)     // a locked node is read-only
 
+        // the palette icons above the Curves panel (Resolve: Curves, Color Warper, Qualifier, Window, ...):
+        // only the palettes that exist; one more model line adds the next one
+        Rectangle {
+            objectName: "paletteIconRow"
+            visible: root.paletteKind === "curves"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            color: "#2a2d31"
+            PaletteTabs {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: 6
+                iconSize: 18
+                model: [ { kind: "curves", tip: "Curves - Custom", current: true } ]
+            }
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 26
@@ -165,16 +195,23 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 4
+                ToolGlyph { kind: root.paletteKind === "curves" ? "curves" : "wheels"; width: 16; height: 16
+                            visible: !root.nodeData || root.nodeType === "corrector" }
                 Text {
                     Layout.fillWidth: true
-                    text: root.paletteKind === "curves" ? "Curves" + (root.nodeData ? " - node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) : "")
-                          : !root.nodeData ? "Primaries - Color Wheels"
+                    text: root.paletteKind === "curves" ? "Curves - Custom"
+                          : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - Color Wheels"
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
-                            + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer"
-                               : root.nodeType === "parallel" ? "Parallel mixer" : "Corrector")
+                            + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
+                }
+                // mode icons of this panel (Resolve: Color Wheels, later Bars / Log / RGB Mixer)
+                PaletteTabs {
+                    visible: root.paletteKind === "primaries"
+                    iconSize: 14
+                    model: [ { kind: "wheels", tip: "Primaries - Color Wheels", current: true } ]
                 }
                 Button {
                     objectName: "resetNodeButton"
@@ -219,20 +256,25 @@ Rectangle {
 
             ColumnLayout {
                 id: primCol
-                width: Math.max(primaries.width, 780)
+                width: Math.max(primaries.width, 700)
                 spacing: 4
 
+                // Resolve's primaries layout: Temp / Tint / Contrast / Pivot / Mid-Detail, the four
+                // wheels, Color Boost / Shadows / Highlights / Saturation / Hue / Lum Mix. Display scales
+                // follow Resolve (Saturation 1.0 = 50.00); stored values are the engine's. The fields
+                // the engine does not have yet are laid out disabled ("coming").
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 6
                     Repeater {
                         model: [
-                            { p: "temperature", label: "Temp", from: -1, to: 1, def: 0 },
-                            { p: "tint", label: "Tint", from: -1, to: 1, def: 0 },
-                            { p: "contrast", label: "Contrast", from: 0, to: 2, def: 1 },
-                            { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435 }
+                            { p: "temperature", label: "Temp", from: -1, to: 1, def: 0, dec: 2, ul: "#e08a2e" },
+                            { p: "tint", label: "Tint", from: -1, to: 1, def: 0, dec: 2, ul: "#c24fb0" },
+                            { p: "contrast", label: "Contrast", from: 0, to: 2, def: 1, dec: 3, ul: "#e4e6e8" },
+                            { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" },
+                            { p: "midDetail", label: "Mid/Detail", from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6", off: true }
                         ]
-                        delegate: PSlider {}
+                        delegate: PField {}
                     }
                 }
                 RowLayout {
@@ -245,12 +287,17 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 6
                     Repeater {
                         model: [
-                            { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1 }
+                            { p: "color-boost", label: "Color Boost", from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a", off: true },
+                            { p: "shadows", label: "Shadows", from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56", off: true },
+                            { p: "highlights", label: "Highlights", from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8", off: true },
+                            { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1, dec: 2, ul: "#c24fb0", scale: 50 },
+                            { p: "hue", label: "Hue", from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50, off: true },
+                            { p: "lum-mix", label: "Lum Mix", from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6", off: true }
                         ]
-                        delegate: PSlider { Layout.maximumWidth: 220 }
+                        delegate: PField {}
                     }
                 }
                 // the node's LUT (right-click > LUT): runs after the corrections above
@@ -258,6 +305,7 @@ Rectangle {
                     Layout.fillWidth: true
                     visible: root.strVal("lut", "") !== ""
                     spacing: 8
+                    ToolGlyph { kind: "lut" }
                     Text { text: "LUT"; color: "#cccccc"; font.pixelSize: 11; Layout.preferredWidth: 30 }
                     Text {
                         objectName: "nodeLutText"
@@ -302,7 +350,7 @@ Rectangle {
                 value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
                 activeChannel: root.curveChannel
                 onChannelSelected: function(channel) { root.curveChannel = channel }
-                commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve") }
+                commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve"); liveRefresh.flush() }
                 liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }) }
             }
         }
