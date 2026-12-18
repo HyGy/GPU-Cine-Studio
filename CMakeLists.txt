@@ -111,6 +111,8 @@ set(SOURCES
     src/core/X11ThreadInit.cpp
     src/core/gl/gstgllut3d.c
     src/core/gl/gstglcurves.c
+    src/core/gl/gstglgrade.c
+    src/core/cpu/gstcsgrade.c
     src/core/gl/gstglbrightcontrast.c
     src/core/gl/gstglbalance.c
     src/core/gl/gstglgamma.c
@@ -163,6 +165,10 @@ set(HEADERS
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
     src/core/gl/gstglcurves.h
+    src/core/gl/gstcurvecommon.h
+    src/core/gl/gstgradecommon.h
+    src/core/gl/gstglgrade.h
+    src/core/cpu/gstcsgrade.h
     src/core/gl/gstglbrightcontrast.h
     src/core/gl/gstglbalance.h
     src/core/gl/gstglgamma.h

@@ -25,6 +25,7 @@ GL="$REPO_ROOT/src/core/gl"
 # shellcheck disable=SC2046
 cc -O2 -g -Wall -o "$OUT/equiv" "$SCRIPT_DIR/equiv.c" \
     "$GL/gstgllut3d.c" "$GL/gstglcurves.c" "$GL/gstglbrightcontrast.c" "$GL/gstglchroma.c" "$GL/gstglbalance.c" "$GL/gstglgamma.c" "$GL/gstgloverlay.c" \
-    -I"$GL" $(pkg-config --cflags --libs $PKGS) -lm \
+    "$GL/gstglgrade.c" "$REPO_ROOT/src/core/cpu/gstcsgrade.c" \
+    -I"$GL" -I"$REPO_ROOT/src/core/cpu" $(pkg-config --cflags --libs $PKGS) -lm \
     -Wl,-rpath,"$(pkg-config --variable=libdir gstreamer-1.0)"
 echo "built $OUT/equiv against $(pkg-config --modversion gstreamer-1.0) ($GST_PREFIX)"

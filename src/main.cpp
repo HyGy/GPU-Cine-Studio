@@ -36,6 +36,8 @@
 #include "core/HangWatchdog.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
+#include "core/gl/gstglgrade.h"
+#include "core/cpu/gstcsgrade.h"
 #include "core/gl/gstglbrightcontrast.h"
 #include "core/gl/gstglchroma.h"
 #include "core/gl/gstglbalance.h"
@@ -255,6 +257,15 @@ int main(int argc, char *argv[]) {
     // gcclut3d above.
     if (!gst_gl_curves_register()) {
         fprintf(stderr, "warning: could not register gcccurves; Curves effect unavailable\n");
+    }
+    // "gccgrade" (GPU) / "gcsgrade" (CPU): one colour-grade "corrector" node
+    // (ClipEffects.cpp's "corrector" registry entry, used by the Colour
+    // tab's grade). Same self-contained-registration rationale as above.
+    if (!gst_gl_grade_register()) {
+        fprintf(stderr, "warning: could not register gccgrade; GPU grade corrector unavailable (CPU fallback)\n");
+    }
+    if (!gst_cs_grade_register()) {
+        fprintf(stderr, "warning: could not register gcsgrade; CPU grade corrector unavailable\n");
     }
     // "gccbc" GPU brightness/contrast (frei0r-compatible) - used by the
     // "brightness"/"contrast" registry entries in GL timeline mode.
