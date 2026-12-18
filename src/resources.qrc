@@ -57,6 +57,8 @@
         <file>ui/colour/ColourWheel.qml</file>
         <file>ui/colour/ColourWheelGroup.qml</file>
         <file>ui/colour/ColourSlider.qml</file>
+        <file>ui/colour/ScopeView.qml</file>
+        <file>ui/colour/ScopePanel.qml</file>
         <file>ui/colour/ColourLayout.qml</file>
         <file>ui/colour/ColourMath.js</file>
         <file>ui/render/RenderWorkspace.qml</file>

@@ -1,0 +1,145 @@
+import QtQuick
+import QtQuick.Controls
+import VideoEditor 1.0
+
+// One scope: a kind selector above the picture (image://scope/<kind>/<rev>
+// from ScopeEngine) and a graticule drawn here, resolution independent.
+Item {
+    id: root
+
+    // "waveform" | "parade" | "vectorscope" | "histogram"
+    property string kind: "waveform"
+    readonly property var kinds: ["waveform", "parade", "vectorscope", "histogram"]
+    readonly property var kindNames: ["Waveform", "RGB Parade", "Vectorscope", "Histogram"]
+    property alias combo: kindBox
+
+    ComboBox {
+        id: kindBox
+        objectName: "scopeKindBox"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        height: 26
+        width: 130
+        model: root.kindNames
+        currentIndex: Math.max(0, root.kinds.indexOf(root.kind))
+        onActivated: root.kind = root.kinds[currentIndex]
+    }
+
+    Rectangle {
+        id: frame
+        anchors.top: kindBox.bottom
+        anchors.topMargin: 4
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        color: "#0a0c0e"
+        border.color: "#2a2d31"
+        clip: true
+
+        // the drawing area: square for the vectorscope, the full frame otherwise
+        Item {
+            id: plot
+            readonly property bool square: root.kind === "vectorscope"
+            readonly property real m: 22              // room for the labels on the left
+            x: square ? m + Math.max(0, (parent.width - m - Math.min(parent.width - m, parent.height - 8)) / 2) : m
+            y: 4
+            width: square ? Math.min(parent.width - m - 4, parent.height - 8) : parent.width - m - 4
+            height: square ? width : parent.height - 8
+
+            Image {
+                id: img
+                objectName: "scopeImage"
+                anchors.fill: parent
+                fillMode: Image.Stretch
+                cache: false
+                smooth: true
+                source: "image://scope/" + root.kind + "/" + Scopes.revision
+            }
+            Canvas {
+                id: grat
+                objectName: "scopeGraticule"
+                anchors.fill: parent
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                Connections { target: root; function onKindChanged() { grat.requestPaint() } }
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    var w = width, h = height
+                    ctx.lineWidth = 1
+                    ctx.font = "10px sans-serif"
+                    if (root.kind === "vectorscope") {
+                        var cx = w / 2, cy = h / 2
+                        ctx.strokeStyle = "rgba(255,255,255,0.28)"
+                        ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke()
+                        var radii = [0.5, 0.375, 0.25, 0.125]
+                        for (var i = 0; i < radii.length; i++) {
+                            ctx.beginPath(); ctx.arc(cx, cy, radii[i] * w, 0, Math.PI * 2); ctx.stroke()
+                        }
+                        // skin-tone line: 123 degrees from +Cb, +Cr up
+                        ctx.strokeStyle = "rgba(255,190,120,0.9)"
+                        var a = 123 * Math.PI / 180
+                        ctx.beginPath(); ctx.moveTo(cx, cy)
+                        ctx.lineTo(cx + Math.cos(a) * 0.5 * w, cy - Math.sin(a) * 0.5 * h); ctx.stroke()
+                        // 75% colour-bar targets
+                        var t = [["R", 1, 0, 0], ["Mg", 1, 0, 1], ["B", 0, 0, 1], ["Cy", 0, 1, 1], ["G", 0, 1, 0], ["Yl", 1, 1, 0]]
+                        ctx.fillStyle = "rgba(255,255,255,0.8)"
+                        ctx.strokeStyle = "rgba(255,255,255,0.8)"
+                        for (var k = 0; k < t.length; k++) {
+                            var r = 0.75 * t[k][1], g = 0.75 * t[k][2], b = 0.75 * t[k][3]
+                            var yy = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                            var u = (b - yy) / 1.8556, v = (r - yy) / 1.5748
+                            var px = cx + u * w, py = cy - v * h, s = Math.max(6, w * 0.035)
+                            ctx.strokeRect(px - s / 2, py - s / 2, s, s)
+                            ctx.fillText(t[k][0], px + s / 2 + 2, py - s / 2)
+                        }
+                    } else if (root.kind === "histogram") {
+                        ctx.strokeStyle = "rgba(255,255,255,0.22)"
+                        for (var q = 0; q <= 4; q++) {
+                            var x = Math.round(q * (w - 1) / 4) + 0.5
+                            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke()
+                        }
+                    } else {
+                        ctx.strokeStyle = "rgba(255,255,255,0.25)"
+                        for (var n = 0; n <= 4; n++) {
+                            var yv = Math.round((1 - n / 4) * (h - 1)) + 0.5
+                            ctx.beginPath(); ctx.moveTo(0, yv); ctx.lineTo(w, yv); ctx.stroke()
+                        }
+                        if (root.kind === "parade") {
+                            ctx.strokeStyle = "rgba(255,255,255,0.4)"
+                            for (var c = 1; c < 3; c++) {
+                                var xv = Math.round(c * w / 3) + 0.5
+                                ctx.beginPath(); ctx.moveTo(xv, 0); ctx.lineTo(xv, h); ctx.stroke()
+                            }
+                        }
+                    }
+                }
+            }
+            // level / bin labels in the left margin (waveform, parade, histogram)
+            Repeater {
+                model: root.kind === "vectorscope" || root.kind === "histogram" ? 0 : 5
+                delegate: Text {
+                    required property int index
+                    x: -plot.m
+                    y: Math.round((1 - index / 4) * (plot.height - 1)) - height / 2
+                    width: plot.m - 3
+                    horizontalAlignment: Text.AlignRight
+                    text: String(index * 25)
+                    color: "#8a8f96"
+                    font.pixelSize: 10
+                }
+            }
+            Repeater {
+                model: root.kind === "histogram" ? 5 : 0
+                delegate: Text {
+                    required property int index
+                    x: Math.round(index * (plot.width - 1) / 4) - width / 2
+                    y: plot.height - height - 1
+                    text: String(index * 25)
+                    color: "#8a8f96"
+                    font.pixelSize: 10
+                }
+            }
+        }
+    }
+}

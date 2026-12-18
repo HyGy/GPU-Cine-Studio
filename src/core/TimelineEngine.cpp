@@ -3436,7 +3436,9 @@ bool TimelineEngine::setClipEffectParam(const QString &clipId, const QString &ef
         qWarning() << "setClipEffectParam: no live clip for" << clipId;
         return false;
     }
-    return ClipEffects::setParam(clip, effectId, param, value, m_projectDir);
+    const bool ok = ClipEffects::setParam(clip, effectId, param, value, m_projectDir);
+    if (ok) emit clipEffectParamSet();
+    return ok;
 }
 
 bool TimelineEngine::setTitleParam(const QString &clipId, const QString &param,

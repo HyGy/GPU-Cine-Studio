@@ -19,6 +19,7 @@
 #include "core/Qml6GLSink.h"
 #include "core/TimelineEngine.h"
 #include "core/ClipThumbnailer.h"
+#include "core/ScopeEngine.h"
 #include "core/ProjectBinModel.h"
 #include "core/BackendManager.h"
 #include "core/GpuLoadMonitor.h"
@@ -563,6 +564,10 @@ int main(int argc, char *argv[]) {
     ClipThumbnailer clipThumbs;
     qmlRegisterSingletonInstance<ClipThumbnailer>("VideoEditor", 1, 0, "ClipThumbs", &clipThumbs);
 
+    // Colour tab scopes (src/core/ScopeEngine.h), image://scope/<kind>/<rev>.
+    ScopeEngine scopeEngine;
+    qmlRegisterSingletonInstance<ScopeEngine>("VideoEditor", 1, 0, "Scopes", &scopeEngine);
+
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
     ToolRegistry toolRegistry(&editCommands);
@@ -575,6 +580,7 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("clipthumb"), clipThumbs.createProvider());
+    engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the
     // engine's own import-path mechanism supports qrc paths directly,

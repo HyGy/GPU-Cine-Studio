@@ -7,7 +7,7 @@ import VideoEditor 1.0
 // TimelinePanel is NOT shown here - it is parked in a hidden slot; the tab
 // only navigates (mini-timeline + thumbnail strip) and grades (node editor +
 // inspector). Layout:
-//   top:    program monitor (reparented into monitorSlot) | scopes (M4)
+//   top:    program monitor (reparented into monitorSlot) | scopes
 //   middle: mini-timeline + thumbnail strip
 //   bottom: node editor | node inspector
 Item {
@@ -24,6 +24,7 @@ Item {
     property alias thumbnailStrip: thumbnailStrip
     property alias miniTimeline: miniTimeline
     property alias gradeOps: ops
+    property alias scopePanel: scopePanel
 
     readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
     readonly property string clipName: {
@@ -67,19 +68,14 @@ Item {
                 SplitView.minimumWidth: 400
                 SplitView.fillWidth: true
             }
-            Rectangle {
-                id: scopesPlaceholder
-                objectName: "scopesPlaceholder"
-                SplitView.minimumWidth: 200
-                SplitView.preferredWidth: 420
-                color: "#15171a"
-                border.color: "#1d1d1d"
-                Text {
-                    anchors.centerIn: parent
-                    text: "Scopes"
-                    color: "#555a61"
-                    font.pixelSize: 16
-                }
+            ScopePanel {
+                id: scopePanel
+                objectName: "scopePanel"
+                SplitView.minimumWidth: 240
+                SplitView.preferredWidth: 440
+                timelineEngine: root.timelineEngine
+                timelinePanel: root.timelinePanel
+                active: root.active
             }
         }
 

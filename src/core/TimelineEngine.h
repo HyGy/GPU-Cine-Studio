@@ -354,6 +354,7 @@ signals:
     void positionChanged();
     void transientSeekChanged();
     void canvasSizeChanged();
+    void clipEffectParamSet();   // a live effect/grade parameter was set (scopes refresh)
     void totalDurationChanged();
     void inGapChanged();
     void reloadingAssetsChanged();

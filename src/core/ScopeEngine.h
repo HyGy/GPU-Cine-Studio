@@ -1,0 +1,112 @@
+#ifndef SCOPEENGINE_H
+#define SCOPEENGINE_H
+
+#include <QElapsedTimer>
+#include <QImage>
+#include <QMutex>
+#include <QObject>
+#include <QPointer>
+#include <QQuickImageProvider>
+#include <QTimer>
+#include <QVariantMap>
+#include <atomic>
+#include <memory>
+
+#include "TimelineEngine.h"
+
+// Colour tab scopes: waveform (Rec.709 luma), RGB parade, vectorscope
+// (Rec.709 Cb/Cr) and histogram (RGB + luma) of the program monitor frame.
+//
+// Source: TimelineEngine::copyLastCanvasFrame() on the GUI thread (the one
+// readback CPU mode allows - no GPU work of our own, so it is identical in
+// CPU and GL mode). Only while `active` (Colour tab visible): a 40 ms poll
+// timer that is stopped otherwise. A new frame is read when lastCanvasPtsNs()
+// changed (paused/seek: right away; playing: at most every 200 ms) or when
+// touch() marked the picture dirty (a grade edit re-renders the same PTS).
+// Downscale + the four scopes run on a pool thread; while it is busy the
+// frame is not even read back (frames are dropped, never queued).
+//
+// The QImages are served to QML as image://scope/<kind>/<revision>
+// (kind: waveform | parade | vectorscope | histogram; QML re-binds the URL
+// on revisionChanged). Graticules are drawn by QML on top.
+class ScopeEngine : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
+    Q_PROPERTY(TimelineEngine *engine READ engine WRITE setEngine NOTIFY engineChanged)
+    Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    // diagnostics / tests
+    Q_PROPERTY(bool polling READ polling NOTIFY activeChanged)
+    Q_PROPERTY(int updateCount READ updateCount NOTIFY revisionChanged)
+    Q_PROPERTY(int pollCount READ pollCount)
+    Q_PROPERTY(double readbackMs READ readbackMs NOTIFY revisionChanged)
+    Q_PROPERTY(double computeMs READ computeMs NOTIFY revisionChanged)
+    Q_PROPERTY(double avgReadbackMs READ avgReadbackMs NOTIFY revisionChanged)
+    Q_PROPERTY(double avgComputeMs READ avgComputeMs NOTIFY revisionChanged)
+    Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY revisionChanged)
+public:
+    explicit ScopeEngine(QObject *parent = nullptr);
+    ~ScopeEngine() override;
+
+    bool active() const { return m_active; }
+    void setActive(bool on);
+    TimelineEngine *engine() const { return m_engine; }
+    void setEngine(TimelineEngine *e);
+    int revision() const { return m_revision; }
+    bool polling() const { return m_timer.isActive(); }
+    int updateCount() const { return m_updates; }
+    int pollCount() const { return m_polls; }
+    double readbackMs() const { return m_readbackMs; }
+    double computeMs() const { return m_computeMs; }
+    double avgReadbackMs() const { return m_updates ? m_readbackSum / m_updates : 0.0; }
+    double avgComputeMs() const { return m_updates ? m_computeSum / m_updates : 0.0; }
+    int sourceWidth() const { return m_srcW; }
+
+    // The picture may have changed without a new PTS (grade edit, effect
+    // edit): read the next frame once it re-rendered.
+    Q_INVOKABLE void touch();
+
+    QQuickImageProvider *createProvider();
+
+    // Test/diagnostic helper: {lit: pixels above black, meanX, meanY (centroid
+    // of the lit pixels, 0..1), sum: summed channel values} of one scope image.
+    Q_INVOKABLE QVariantMap imageStats(const QString &kind) const;
+
+    // Pure computation (also used by the tests/tools): downscale to <= 512
+    // px wide and build the four scope images from an RGBA8888 frame.
+    struct Result {
+        QImage waveform, parade, vectorscope, histogram;
+        int width = 0, height = 0;
+    };
+    static Result compute(const QImage &rgba);
+
+    struct Shared {
+        QMutex mutex;
+        Result result;
+    };
+
+signals:
+    void activeChanged();
+    void engineChanged();
+    void revisionChanged();
+
+private:
+    void poll();
+
+    bool m_active = false;
+    QPointer<TimelineEngine> m_engine;
+    QTimer m_timer;
+    QElapsedTimer m_clock;
+    qint64 m_lastPts = -2;
+    qint64 m_lastUpdateMs = -100000;
+    qint64 m_dirtyMs = -1;
+    std::atomic<bool> m_busy{false};
+    std::shared_ptr<Shared> m_shared;
+    int m_revision = 0;
+    int m_updates = 0;
+    int m_polls = 0;
+    int m_srcW = 0;
+    double m_readbackMs = 0, m_computeMs = 0, m_readbackSum = 0, m_computeSum = 0;
+};
+
+#endif // SCOPEENGINE_H

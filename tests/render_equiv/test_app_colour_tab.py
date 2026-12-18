@@ -147,6 +147,111 @@ def mean_diff(a, b):
     return G.mean_diff(a, b)
 
 
+def sstat(api, kind):
+    return api.eval(f"Scopes.imageStats({json.dumps(kind)})")
+
+
+def seek_wait(api, t, ms, rev0=None):
+    """Seek and wait for the scopes to deliver a new revision."""
+    rev0 = api.eval("Scopes.revision") if rev0 is None else rev0
+    api.exec(f"{E}.seek({ms}); return true;")
+    t.idle()
+    R.wait_until(lambda: api.eval("Scopes.revision") > rev0, 10, f"scope revision after seek {ms}")
+
+
+def check_scopes(api, t):
+    """M4: scope engine (waveform / parade / vectorscope / histogram)."""
+    t.wait("Scopes.polling === true", 10, "scope polling")
+    check("scopes: engine active while the Colour tab is visible", api.eval("Scopes.active") is True, {})
+    t.wait("Scopes.updateCount > 0", 15, "first scope update")
+    kinds = ["waveform", "parade", "vectorscope", "histogram"]
+    # picture: frame at 1 s (pic.mp4)
+    seek_wait(api, t, 1000)
+    a = {k: sstat(api, k) for k in kinds}
+    check("scopes: all four images non-empty", all(v["lit"] > 50 for v in a.values()), {"stats": a})
+    check("scopes: image sizes (waveform W x 256, parade 3W, vectorscope 256x256)",
+          a["waveform"]["h"] == 256 and a["waveform"]["w"] <= 512 and a["parade"]["w"] == 3 * a["waveform"]["w"]
+          and a["vectorscope"]["w"] == 256 and a["vectorscope"]["h"] == 256, {"stats": a})
+    # bars (4..8 s) look different from the picture
+    seek_wait(api, t, 5000)
+    b = {k: sstat(api, k) for k in kinds}
+    check("scopes: update after a seek (new content in every scope)",
+          all(abs(a[k]["sum"] - b[k]["sum"]) > 0.02 * max(a[k]["sum"], 1) or abs(a[k]["meanY"] - b[k]["meanY"]) > 0.01
+              or abs(a[k]["meanX"] - b[k]["meanX"]) > 0.01 for k in kinds), {"a": a, "b": b})
+    # source image shown by the Image item
+    ok = t.js(f"var i=F({CL}.scopePanel,'scopeImage'); return !!i && i.status===1 && i.source.toString().indexOf('image://scope/')===0"
+              " && i.width>20")
+    check("scopes: QML Image bound to the scope provider and ready", ok is True, {})
+    # a grade change visibly changes the scopes (same frame, same PTS)
+    api.exec(f'{P}.selectOnly("c1"); return true;'); seek_wait(api, t, 1000)
+    t.wait(f"{P}.selectedClipId === 'c1'", 5)
+    v0 = sstat(api, "vectorscope"); w0 = sstat(api, "waveform")
+    rev = api.eval("Scopes.revision")
+    g = {"id": "grade", "type": "grade", "enabled": True, "nodes": [
+        {"id": "n1", "type": "corrector", "enabled": True, "label": "",
+         "params": {"saturation": 2.2, "gain-r": 1.3, "lift-master": 0.1}}]}
+    api.exec(f"{P}.setClipGrade('c1', {json.dumps(g)}, 'scope test'); return true;")
+    t.idle()
+    R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, "scope update after a grade change")
+    time.sleep(0.5)
+    v1 = sstat(api, "vectorscope"); w1 = sstat(api, "waveform")
+    check("scopes: grade change at a paused frame moves the vectorscope", abs(v1["sum"] - v0["sum"]) > 0.05 * v0["sum"]
+          or v1["lit"] > v0["lit"] * 1.1 or abs(v1["meanX"] - v0["meanX"]) > 0.005, {"v0": v0, "v1": v1})
+    check("scopes: grade change at a paused frame changes the waveform",
+          abs(w1["sum"] - w0["sum"]) > 0.03 * w0["sum"] or abs(w1["meanY"] - w0["meanY"]) > 0.005, {"w0": w0, "w1": w1})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    # kind selector + 2-up
+    api.exec(f"{CL}.scopePanel.viewA.kind = 'parade'; return true;"); time.sleep(0.4)
+    check("scopes: selector switches the shown kind",
+          t.js(f"return F({CL}.scopePanel,'scopeImage').source.toString().indexOf('/parade/')>0") is True, {})
+    api.exec(f"{CL}.scopePanel.twoUp = true; return true;"); time.sleep(0.5)
+    n = t.js(f"return FA({CL}.scopePanel,'scopeImage',[]).filter(function(i){{return i.visible}}).length")
+    check("scopes: 2-up shows two scope images", n == 2, {"n": n})
+    # cost numbers
+    print(json.dumps({"scopeCost": {"avgReadbackMs": api.eval("Scopes.avgReadbackMs"),
+                                    "avgComputeMs": api.eval("Scopes.avgComputeMs"),
+                                    "srcWidth": api.eval("Scopes.sourceWidth"),
+                                    "updates": api.eval("Scopes.updateCount")}}), flush=True)
+    # cost at Full vs Half preview (last update after a seek at each scale)
+    cost = {}
+    for denom, name in ((1, "full"), (2, "half")):
+        api.exec(f"{E}.setPreviewScale({denom}); return true;"); time.sleep(1.0)
+        seek_wait(api, t, 2200 + denom * 300); time.sleep(0.3)
+        cost[name] = {"readbackMs": api.eval("Scopes.readbackMs"), "computeMs": api.eval("Scopes.computeMs"),
+                      "srcWidth": api.eval("Scopes.sourceWidth")}
+    api.exec(f"{E}.setPreviewScale(1); return true;"); time.sleep(0.8)
+    print(json.dumps({"scopeCostByPreviewScale": cost}), flush=True)
+    # playback: scopes update, throttled to <= 5 Hz; cadence with scopes on vs off
+    # frame counter: distinct preview PTS values seen by a 4 ms GUI timer
+    api.exec("var o = Qt.createQmlObject('import QtQuick; Item { objectName: \"fsCounter\"; property int n: 0;"
+             " property var eng: null; property real last: -5; Timer { interval: 4; repeat: true; running: true;"
+             " onTriggered: { if (!parent.eng) return; var p = parent.eng.lastCanvasPtsNs();"
+             " if (p !== parent.last) { parent.last = p; parent.n++ } } } }', root.contentItem);"
+             f" o.eng = {E}; return true;")
+
+    def play_run(sec):
+        api.exec(f"{E}.seek(200); return true;"); t.idle(); time.sleep(0.3)
+        u0 = api.eval("Scopes.updateCount"); f0 = t.js("return F(root.contentItem,'fsCounter').n"); p0 = t.pos()
+        t0 = time.time()
+        api.exec(f"{E}.play(); return true;")
+        time.sleep(sec)
+        u1 = api.eval("Scopes.updateCount"); f1 = t.js("return F(root.contentItem,'fsCounter').n"); p1 = t.pos()
+        dt = time.time() - t0
+        api.exec(f"{E}.pause(); return true;"); time.sleep(0.4)
+        return {"updatesPerSec": (u1 - u0) / dt, "swapsPerSec": (f1 - f0) / dt, "playedMs": p1 - p0, "wall": dt}
+    on = play_run(3.0)
+    api.exec("Scopes.active = false; return true;")
+    off = play_run(3.0)
+    api.exec("Scopes.active = true; return true;")
+    print(json.dumps({"playbackScopesOn": on, "playbackScopesOff": off}), flush=True)
+    check("scopes: playback updates the scopes, throttled (<= 5.5 Hz)", 0.5 < on["updatesPerSec"] <= 5.5, on)
+    check("scopes: no scope updates while the engine is deactivated", off["updatesPerSec"] == 0, off)
+    check("scopes: playback keeps real time and frame cadence with scopes on",
+          abs(on["playedMs"] / 1000 / on["wall"] - 1) < 0.15 and on["swapsPerSec"] > 0.8 * max(off["swapsPerSec"], 1),
+          {"on": on, "off": off})
+    api.exec(f"{CL}.scopePanel.twoUp = false; {CL}.scopePanel.viewA.kind = 'waveform'; return true;")
+
+
 def main():
     api = GcsApi(timeout=90)
     t = T(api)
@@ -166,7 +271,9 @@ def main():
     mon = api.eval(f"{WS}.projectMonitor.visible && {WS}.projectMonitor.parent === {CL}.monitorSlot"
                    f" && {WS}.projectMonitor.width > 300")
     check("Colour: monitor visible in the colour layout", mon is True, {"w": api.eval(f"{WS}.projectMonitor.width")})
-    check("Colour: scopes placeholder present", t.rect("scopesPlaceholder") is not None, {})
+    check("Colour: scope panel present (placeholder gone)",
+          t.rect("scopePanel") is not None and t.rect("scopesPlaceholder") is None, {})
+    check_scopes(api, t)
     check("Colour: no Colour 'coming soon' page, StackLayout shows the editing workspace",
           api.eval(f"{WS}.visible") is True, {})
 
@@ -450,7 +557,10 @@ def main():
     api.exec(f'{CL}.nodeInspector.commitParams({{"lift-r": 0.06, "lift-b": -0.04, "gain-r": 1.18, "gain-b": 0.9, "saturation": 1.25}}, "x"); return true;')
     t.idle(); time.sleep(0.8)
     if SHOT:
+        api.exec(f"{CL}.scopePanel.twoUp = true; {CL}.scopePanel.viewA.kind = 'parade'; {CL}.scopePanel.viewB.kind = 'vectorscope'; return true;")
+        time.sleep(1.0)
         api.screenshot(SHOT)
+        api.exec(f"{CL}.scopePanel.twoUp = false; {CL}.scopePanel.viewA.kind = 'waveform'; return true;")
 
     # reset grade: "No" keeps it, "Yes" removes it (confirmation dialog)
     rg = t.rect("resetGradeButton", f"{CL}.nodeEditor")
@@ -479,6 +589,12 @@ def main():
     api.exec('root.currentWorkspace = "Editing"; return true;')
     t.wait(f'{WS}.layoutMode === "editing"', 10, "editing layout")
     time.sleep(1)
+    pc, uc = api.eval("Scopes.pollCount"), api.eval("Scopes.updateCount")
+    check("scopes: engine inactive while the Colour tab is hidden", api.eval("Scopes.active") is False
+          and api.eval("Scopes.polling") is False, {})
+    api.exec(f"{E}.seek(7000); return true;"); time.sleep(1.0)
+    check("scopes: no scope work (polls/updates) while hidden",
+          api.eval("Scopes.pollCount") == pc and api.eval("Scopes.updateCount") == uc, {})
     check("Editing: timeline visible again, monitor back in its slot",
           api.eval(f"{P}.visible") is True and api.eval(f"{WS}.projectMonitor.parent !== {CL}.monitorSlot") is True, {})
     api.exec(f"{E}.seek(4000); return true;"); t.idle()
