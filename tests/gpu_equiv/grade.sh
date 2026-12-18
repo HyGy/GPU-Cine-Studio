@@ -9,7 +9,9 @@
 # Path A runs gcsgrade on the frame the GL source chain hands over (RGBA),
 # path B gccgrade on the GPU; R is gcsgrade with no GL at all. Bar on A-B:
 # RGB max <= 2 of 255, alpha identical; the neutral points (all defaults, and
-# an identity curve) must be identical to the input chain (B-N == 0).
+# an identity curve, the Resolve-style "adjustment controls" hue / lum-mix /
+# color-boost / shadows / highlights at their defaults, and lum-mix without
+# any per-channel adjustment) must be identical to the input chain (B-N == 0).
 # --bar-mean 1.0 instead of the harness default 0.25: values exactly on a
 # rounding tie (e.g. offset -0.1 -> x*255 - 25.5) round up on the CPU and,
 # after float maths, down on some GPUs - a mean of up to ~0.8 with max 1.
@@ -23,6 +25,13 @@ for pt in "" \
   "offset-master=-0.1,offset-g=0.05" "contrast=1.6" "contrast=0.5,pivot=0.2" "contrast=2,pivot=0.7" \
   "saturation=0" "saturation=2" "temperature=0.8" "temperature=-1,tint=0.6" \
   "lift-g=0.05,gamma-r=0.2,gain-b=1.2,offset-r=0.02,contrast=1.3,pivot=0.4,saturation=1.4,temperature=0.3,tint=-0.2" \
+  "hue=0,lum-mix=0,color-boost=0,shadows=0,highlights=0" "lum-mix=100" "lum-mix=100,gain-master=1.4,contrast=1.2" \
+  "hue=30" "hue=-120" "hue=180" "hue=-180,saturation=1.5" \
+  "lum-mix=100,gain-r=1.4" "lum-mix=50,lift-b=0.1,gamma-g=0.3,temperature=0.5" \
+  "lum-mix=100,gain-master=1.3,gamma-master=0.4,offset-r=0.05,tint=-0.4" \
+  "color-boost=100" "color-boost=-100" "color-boost=50,saturation=1.3" \
+  "shadows=100" "shadows=-100" "highlights=100" "highlights=-100" "shadows=-50,highlights=50,contrast=1.4" \
+  "shadows=60,highlights=-40,hue=20,color-boost=40,lum-mix=80,gain-b=1.2,contrast=1.3" \
   "curve-points=m:0,0;0.25,0.18;0.75,0.85;1,1|r:0,0.05;0.5,0.6;1,1|b:0,0;0.4,0.3;1,0.95" \
   "gain-master=1.3,saturation=1.5,curve-points=m:0,0;0.3,0.2;0.7,0.8;1,1" \
   "curve-points=m:0,0;1,1" ; do
@@ -34,4 +43,4 @@ INPUTS=()
 case " $* " in *" --input "*) ;; *) INPUTS=(--input pattern:640x360:alpha --input cube) ;; esac
 exec tests/gpu_equiv/run.sh "$BACKEND" --cpu "gcsgrade name=effect0" --gpu "gccgrade name=effect0" --ref \
    "${P[@]}" "${INPUTS[@]}" --bar colorbalance --bar-cmp A-B --bar-max 2 --bar-mean 1.0 \
-   --neutral "curve-points=m:0,0;1,1" "$@"
+   --neutral "curve-points=m:0,0;1,1" --neutral "lum-mix=100" "$@"

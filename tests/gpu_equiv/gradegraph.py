@@ -4,7 +4,7 @@ twin, src/core/cpu/gstcsgradegraph.c) on a set of grade graphs, and the
 backward-compatibility check against the old per-node elements.
 Build first: tests/gpu_equiv/build.sh
 
-    tests/gpu_equiv/gradegraph.py [BACKEND] [graphs|compat|all]
+    tests/gpu_equiv/gradegraph.py [BACKEND] [graphs|compat|defaults|direction|all]
       BACKEND: gpu (default) | gpu-gles | gpu-nvidia | gpu-mesa | llvmpipe
 
 graphs: one equiv run, every graph a --point "graph=<json>"; bar on A-B
@@ -16,8 +16,25 @@ compat: a links-less (serial) grade through the graph elements vs the old
   ClipEffects built before the graph): new GL vs old GL, new CPU vs old CPU,
   bar max <= 1 of 255 for the LUT chains, <= 2 (mean <= 0.25) for chains of
   steep correctors - see compat_chains() for why it is not 0.
+defaults: the Resolve-style corrector params (hue, lum-mix, color-boost,
+  shadows, highlights) written explicitly at their defaults into every
+  corrector of every graph must give byte-identical output (CPU path A, GPU
+  path B, no-GL path R) to the same graph without them. With
+  GG_BASE_EQUIV_OUT=<dir of an equiv binary built from the commit before
+  these params> the graphs WITHOUT the new keys are also run through that old
+  build and must be byte-identical to the new build (old projects unchanged).
+  Inputs: two random patterns; GG_DEFAULTS_CUBE=1 adds the 4096x4096 cube
+  (every 24-bit RGB value, ~25 GB of temporary dumps).
+direction: every new param moves the picture the documented way, measured
+  on the GPU (B) and the CPU (R) output of a random pattern: hue rotates the
+  Rec.709 CbCr angle by the given degrees with the luma kept, lum-mix keeps
+  the luma under a per-channel gain, color-boost raises the chroma of
+  low-chroma pixels much more than that of high-chroma ones (when negative:
+  lowers that of high-chroma ones much more than that of low-chroma ones),
+  shadows / highlights move the luma of dark / bright pixels only.
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -51,6 +68,14 @@ C5 = {"temperature": 0.9, "saturation": 1.8}
 C6 = {"offset-master": -0.05, "gain-g": 1.4}
 C7 = {"curve-points": "m:0,0.1;0.5,0.4;1,0.9|r:0,0;0.6,0.7;1,1"}
 CS = [C1, C2, C3, C4, C5, C6, C7]
+# Resolve-style adjustment controls (gstgradecommon.h steps 7-9, 11)
+NEW_DEFAULTS = {"hue": 0, "lum-mix": 0, "color-boost": 0, "shadows": 0, "highlights": 0}
+P1 = {"hue": 35, "saturation": 1.2}
+P2 = {"lum-mix": 100, "gain-r": 1.4, "lift-b": 0.05, "temperature": 0.4}
+P3 = {"color-boost": 70, "shadows": 40, "highlights": -60}
+P4 = {"color-boost": -80, "hue": -150, "lum-mix": 40, "gamma-g": 0.3,
+      "curve-points": "m:0,0;0.3,0.25;1,1"}
+PS = [P1, P2, P3, P4]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -114,6 +139,13 @@ def graphs(cube):
               "links": [L("src", "n1"), L("n1", "n2"), L("n1", "n3"), L("n2", "m1", 0), L("n3", "m1", 1),
                         L("src", "m2", 0), L("m1", "m2", 1), L("m2", "out")]}
     g.append(("nested: parallel into layer over src", nested, False))
+    for i, p in enumerate(PS):
+        g.append((f"primaries P{i + 1}", {"nodes": [corr("n1", p)]}, False))
+    g.append(("primaries in branches + layer", {
+        "nodes": [corr("n1", P1), corr("n2", P3), corr("n3", P2),
+                  {"id": "m1", "type": "layer", "params": {"mode": "overlay", "opacity": 0.6}}],
+        "links": [L("src", "n1"), L("src", "n2"), L("n1", "n3"), L("n3", "m1", 0), L("n2", "m1", 1),
+                  L("m1", "out")]}, False))
     # passthrough / invalid: must equal the input
     cyc = {"nodes": [corr("n1", C1), corr("n2", C2), {"id": "m1", "type": "parallel", "params": {}}],
            "links": [L("src", "m1", 0), L("n2", "m1", 1), L("m1", "n1"), L("n1", "n2"), L("n2", "out")]}
@@ -134,6 +166,9 @@ def graphs(cube):
     g.append(("passthrough: out unconnected", {"nodes": [corr("n1", C1)], "links": [L("src", "n1")]}, True))
     g.append(("passthrough: neutral nodes", {"nodes": [corr("n1", {}), lut("n2", cube, 0.0)]}, True))
     g.append(("passthrough: no nodes", {"nodes": []}, True))
+    g.append(("passthrough: new params at defaults", {"nodes": [corr("n1", dict(NEW_DEFAULTS))]}, True))
+    g.append(("passthrough: lum-mix without per-channel adjustments",
+              {"nodes": [corr("n1", {"lum-mix": 100})]}, True))
     return g
 
 
@@ -221,6 +256,188 @@ def run_compat(backend, cube):
     return rc
 
 
+def with_defaults(graph):
+    """`graph` with NEW_DEFAULTS written into every corrector's params."""
+    g = json.loads(json.dumps(graph))
+    for n in g.get("nodes", []):
+        if n.get("type") == "corrector":
+            p = dict(NEW_DEFAULTS)
+            p.update(n.get("params", {}))
+            n["params"] = p
+    return g
+
+
+def dump_run(backend, points, inp, outdir, env_extra=None):
+    """Runs the graph pair on `points` with GCS_EQUIV_DUMP; returns the exit
+    status. Files: outdir/<path>_<point index>.rgba (paths A, B, R)."""
+    env = dict(os.environ, GCS_EQUIV_DUMP=outdir)
+    env.update(env_extra or {})
+    args = [RUN, backend, "--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0",
+            "--ref", "--input", inp]
+    for p in points:
+        args += ["--point", p]
+    print("+ run.sh", backend, f"({len(points)} points, {inp}, dump {outdir})", flush=True)
+    return subprocess.call(args, env=env, stdout=subprocess.DEVNULL)
+
+
+def same_files(a, b):
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        return fa.read() == fb.read()
+
+
+def run_defaults(backend, cube):
+    base = os.environ.get("GG_BASE_EQUIV_OUT")
+    gs = [(n, g) for n, g, _ in graphs(cube)]
+    gs += [(f"single corrector C{i + 1}", {"nodes": [corr("n1", c)]}) for i, c in enumerate(CS)]
+    gs = [(n, g) for n, g in gs if "primaries" not in n and "new params" not in n
+          and "lum-mix" not in n]
+    plain = [point(g) for _, g in gs]
+    explicit = [point(with_defaults(g)) for _, g in gs]
+    rc = 0
+    # the 4096x4096 cube (every RGB value) dumps ~64 MB per graph and path,
+    # ~25 GB in all: opt-in with GG_DEFAULTS_CUBE=1
+    inputs = ["pattern:640x360:alpha", "pattern:1920x1080"]
+    if os.environ.get("GG_DEFAULTS_CUBE") == "1":
+        inputs.append("cube")
+    for inp in inputs:
+        with tempfile.TemporaryDirectory(prefix="gg-def-") as d:
+            dp, de, db = (os.path.join(d, x) for x in ("plain", "explicit", "base"))
+            for x in (dp, de, db):
+                os.mkdir(x)
+            if dump_run(backend, plain, inp, dp) or dump_run(backend, explicit, inp, de):
+                return 2
+            if base and dump_run(backend, plain, inp, db, {"GCS_EQUIV_OUT": base}):
+                return 2
+            bad = 0
+            for i, (name, _) in enumerate(gs):
+                for path in ("A", "B", "R"):
+                    f = f"{path}_{i}.rgba"
+                    if not same_files(os.path.join(dp, f), os.path.join(de, f)):
+                        print(f"FAIL defaults [{inp}] {name}: path {path} differs with explicit defaults")
+                        bad += 1
+                    if base and not same_files(os.path.join(dp, f), os.path.join(db, f)):
+                        print(f"FAIL defaults [{inp}] {name}: path {path} differs from the base build")
+                        bad += 1
+            print(f"defaults [{inp}]: {len(gs)} graphs x paths A/B/R, explicit defaults"
+                  f"{' and base build' if base else ''}: {'PASS' if not bad else f'{bad} FAIL'}",
+                  flush=True)
+            rc |= 1 if bad else 0
+    return rc
+
+
+def direction_cases():
+    """(name, params, check). check(inp, out) -> (ok, measurement text); inp/out
+    are float arrays (N, 3) in [0,1]."""
+    import numpy as np
+
+    def luma(x):
+        return x @ np.array([0.2126, 0.7152, 0.0722])
+
+    def cbcr(x):
+        y = luma(x)
+        return (x[:, 2] - y) / 1.8556, (x[:, 0] - y) / 1.5748
+
+    def hue_check(deg):
+        def f(i, o):
+            cb0, cr0 = cbcr(i)
+            cb1, cr1 = cbcr(o)
+            c0 = np.hypot(cb0, cr0)
+            # unclipped, clearly coloured pixels
+            m = (c0 > 0.08) & (o.min(1) > 0.01) & (o.max(1) < 0.99)
+            d = np.degrees(np.arctan2(cr1[m], cb1[m]) - np.arctan2(cr0[m], cb0[m]))
+            d = (d + 180.0) % 360.0 - 180.0
+            med = float(np.median(d))
+            dl = float(np.abs(luma(o[m]) - luma(i[m])).mean() * 255)
+            want = (deg + 180.0) % 360.0 - 180.0
+            err = min(abs(med - want), 360 - abs(med - want))
+            return err < 2.0 and dl < 1.0, f"median CbCr angle shift {med:+.2f} deg (want {want:+.0f}), mean |dY| {dl:.2f}/255 on {m.sum()} px"
+        return f
+
+    def lummix_check(i, o, o0):
+        m = (o0.max(1) < 0.99) & (o.max(1) < 0.99) & (o.min(1) > 0.01)
+        d1 = float(np.abs(luma(o[m]) - luma(i[m])).mean() * 255)
+        d0 = float(np.abs(luma(o0[m]) - luma(i[m])).mean() * 255)
+        return d1 < 1.0 and d0 > 5.0, f"mean |dY| vs input: lum-mix 100 {d1:.2f}/255, lum-mix 0 {d0:.2f}/255"
+
+    def chroma(x):
+        return x.max(1) - x.min(1)
+
+    def boost_check(sign):
+        def f(i, o):
+            c0, c1 = chroma(i), chroma(o)
+            ok_px = (o.max(1) < 0.99) & (o.min(1) > 0.01)
+            lo, hi = (c0 > 0.05) & (c0 < 0.25) & ok_px, (c0 > 0.75) & ok_px
+            rlo = float((c1[lo] / c0[lo]).mean() - 1.0) * 100
+            rhi = float((c1[hi] / c0[hi]).mean() - 1.0) * 100
+            if sign > 0:
+                ok = rlo > 50.0 and rlo > 3 * abs(rhi)
+            else:
+                ok = rhi < -50.0 and -rhi > 3 * abs(rlo)
+            return ok, f"mean relative chroma change: low-chroma px {rlo:+.1f}%, high-chroma px {rhi:+.1f}%"
+        return f
+
+    def tonal_check(which, sign):
+        def f(i, o):
+            y0, y1 = luma(i), luma(o)
+            dark, mid, bright = y0 < 0.3, (y0 > 0.45) & (y0 < 0.55), y0 > 0.7
+            dd = float((y1 - y0)[dark].mean() * 255)
+            dm = float(np.abs(y1 - y0)[mid].mean() * 255)
+            db = float((y1 - y0)[bright].mean() * 255)
+            tgt, other = (dd, db) if which == "s" else (db, dd)
+            ok = tgt * sign > 5.0 and abs(other) < 0.5 and dm < 1.5
+            return ok, f"mean dY: dark {dd:+.2f}, mid |dY| {dm:.2f}, bright {db:+.2f} (/255)"
+        return f
+
+    return [
+        ("hue +30", {"hue": 30}, hue_check(30)),
+        ("hue -90", {"hue": -90}, hue_check(-90)),
+        ("hue 180", {"hue": 180}, hue_check(180)),
+        ("lum-mix 100 vs 0, gain-r 1.4 + temperature 0.5", {"lum-mix": 100, "gain-r": 1.4, "temperature": 0.5},
+         ("vs", {"gain-r": 1.4, "temperature": 0.5}, lummix_check)),
+        ("color-boost +100", {"color-boost": 100}, boost_check(+1)),
+        ("color-boost -100", {"color-boost": -100}, boost_check(-1)),
+        ("shadows +100", {"shadows": 100}, tonal_check("s", +1)),
+        ("shadows -100", {"shadows": -100}, tonal_check("s", -1)),
+        ("highlights +100", {"highlights": 100}, tonal_check("h", +1)),
+        ("highlights -100", {"highlights": -100}, tonal_check("h", -1)),
+    ]
+
+
+def run_direction(backend):
+    import numpy as np
+    cases = direction_cases()
+    points = []
+    for _, p, chk in cases:
+        points.append(point({"nodes": [corr("n1", p)]}))
+        if isinstance(chk, tuple):
+            points.append(point({"nodes": [corr("n1", chk[1])]}))
+    with tempfile.TemporaryDirectory(prefix="gg-dir-") as d:
+        # identity first: the input as the paths see it (point 0)
+        if dump_run(backend, [point({"nodes": []})] + points, "pattern:640x360", d):
+            return 2
+
+        def img(path, i):
+            a = np.fromfile(os.path.join(d, f"{path}_{i}.rgba"), dtype=np.uint8)
+            return a.reshape(-1, 4)[:, :3].astype(np.float64) / 255.0
+
+        bad = 0
+        for path in ("B", "R"):
+            inp = img(path, 0)
+            k = 1
+            for name, _, chk in cases:
+                out = img(path, k)
+                k += 1
+                if isinstance(chk, tuple):
+                    ok, txt = chk[2](inp, out, img(path, k))
+                    k += 1
+                else:
+                    ok, txt = chk(inp, out)
+                print(f"direction [{'GPU' if path == 'B' else 'CPU'}] {name}: {txt} | {'PASS' if ok else 'FAIL'}",
+                      flush=True)
+                bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
 def main():
     backend = sys.argv[1] if len(sys.argv) > 1 else "gpu"
     what = sys.argv[2] if len(sys.argv) > 2 else "all"
@@ -232,6 +449,10 @@ def main():
             rc |= run_graphs(backend, cube)
         if what in ("compat", "all"):
             rc |= run_compat(backend, cube)
+        if what in ("defaults", "all"):
+            rc |= run_defaults(backend, cube)
+        if what in ("direction", "all"):
+            rc |= run_direction(backend)
     print("RESULT", "PASS" if rc == 0 else f"FAIL ({rc})", flush=True)
     return 1 if rc else 0
 

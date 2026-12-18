@@ -124,6 +124,7 @@ static const gchar *graph_frag_body =
     "uniform float contrast;\n"
     "uniform float pivot;\n"
     "uniform float saturation;\n"
+    GCC_GRADE_GLSL
     /* lut (gcclut3d's uniforms) */
     "uniform float lutok;\n"
     "uniform float lut_size;\n"
@@ -141,8 +142,10 @@ static const gchar *graph_frag_body =
     "  y = mix (y, pow (y, power), usepow);\n"
     "  y = y + offs;\n"
     "  y = (y - vec3 (pivot)) * contrast + vec3 (pivot);\n"
+    "  y = gcc_grade_mid (y, src);\n"
     "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n"
     "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
+    "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"
     "  y = clamp (y, 0.0, 1.0);\n"
     "  if (usecurves > 0.5) {\n"
     "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
@@ -516,6 +519,7 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "contrast", k->contrast);
       gst_gl_shader_set_uniform_1f (sh, "pivot", k->pivot);
       gst_gl_shader_set_uniform_1f (sh, "saturation", k->saturation);
+      gcc_grade_set_uniforms (sh, k);
       break;
     }
     case GG_OP_LUT3D:{

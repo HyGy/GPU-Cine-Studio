@@ -91,7 +91,9 @@ def grades(lut):
                       {"from": "m1", "to": "out", "port": 0}]},
         # stored FIRST in the array: must still run after the list
         "c2": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
-            corrector("n1", {"temperature": 0.6, "gamma-master": 0.2}),
+            # + the Resolve-style adjustment controls (hue, lum mix, color boost, shadows/highlights)
+            corrector("n1", {"temperature": 0.6, "gamma-master": 0.2, "hue": 25, "lum-mix": 100,
+                             "color-boost": 40, "shadows": 30, "highlights": -30}),
             {"id": "n2", "type": "lut3d", "enabled": True, "params": {"lut-file": lut, "intensity": 0.8}},
             corrector("n3", {"saturation": 0.0}, enabled=False)]},
         # whole grade off: nodes built inactive
@@ -651,6 +653,8 @@ def check_mcp(api, g):
     bad("layer opacity > 1", lambda x: x["nodes"][2]["params"].__setitem__("opacity", 1.5))
     bad("a parallel mixer param", lambda x: x["nodes"].append({"id": "p1", "type": "parallel", "params": {"k": 1}}))
     bad("a node id 'out'", lambda x: x["nodes"].append(corrector("out", {})))
+    bad("hue out of range", lambda x: x["nodes"][0]["params"].__setitem__("hue", 200))
+    bad("shadows out of range", lambda x: x["nodes"][1]["params"].__setitem__("shadows", -101))
     x = copy.deepcopy(gr)
     x["nodes"].append({"id": "p1", "type": "parallel", "enabled": True, "x": 300, "y": 40, "params": {}})
     x["links"] = [l for l in x["links"] if l["to"] != "out"] + [

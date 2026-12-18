@@ -56,6 +56,7 @@ static const gchar *grade_frag_body =
     "uniform float contrast;\n"
     "uniform float pivot;\n"
     "uniform float saturation;\n"
+    GCC_GRADE_GLSL
     "void main (void)\n"
     "{\n"
     "  vec4 src = TEX2D (tex, v_texcoord);\n"
@@ -70,9 +71,11 @@ static const gchar *grade_frag_body =
     "  y = mix (y, pow (y, power), usepow);\n"
     "  y = y + offs;\n"                                  /* 5 offset */
     "  y = (y - vec3 (pivot)) * contrast + vec3 (pivot);\n" /* 6 contrast */
-    "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n" /* 7 saturation */
+    "  y = gcc_grade_mid (y, src.rgb);\n"                /* 7-9 */
+    "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n" /* 10 saturation */
     "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
-    "  y = clamp (y, 0.0, 1.0);\n"                       /* 8 clamp, curves */
+    "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"  /* 11 color boost */
+    "  y = clamp (y, 0.0, 1.0);\n"                       /* 12 clamp, curves */
     "  if (usecurves > 0.5) {\n"
     "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
     "    y = vec3 (TEX2D (curves, vec2 (u.r, 0.5)).r,\n"
@@ -240,6 +243,7 @@ gst_gl_grade_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   gst_gl_shader_set_uniform_1f (self->shader, "contrast", k.contrast);
   gst_gl_shader_set_uniform_1f (self->shader, "pivot", k.pivot);
   gst_gl_shader_set_uniform_1f (self->shader, "saturation", k.saturation);
+  gcc_grade_set_uniforms (self->shader, &k);
 
   gst_gl_filter_render_to_target_with_shader (filter, in, out, self->shader);
   return TRUE;
