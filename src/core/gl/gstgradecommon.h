@@ -51,9 +51,13 @@
  * Lum (c) = 0.2126 r + 0.7152 g + 0.0722 b (Rec.709 luma weights, on the
  * non-linear values, like the saturation step always did).
  *
- * Steps 7, 8, 9 and 11 are skipped entirely at their default (lum-mix 0,
- * shadows 0, highlights 0, hue 0, color-boost 0), so a node that does not
- * use them computes exactly what it computed before they existed.
+ * Steps 8, 9 and 11 are skipped entirely at their default (shadows 0,
+ * highlights 0, hue 0, color-boost 0); step 7 at lum-mix 0 and whenever the
+ * node has no per-channel adjustment (white balance, -r/-g/-b). lum-mix
+ * defaults to 100 like Resolve, so a node WITH per-channel adjustments and
+ * no "lum-mix" key looks different from before lum-mix existed (a user
+ * decision, 2026-12-19: the feature had not been used yet); lum-mix 0
+ * reproduces the old output exactly.
  *
  * DaVinci Resolve's Primaries "adjustment controls" these follow (Resolve
  * does not publish its formulas; what is ours is marked):
@@ -67,9 +71,8 @@
  *    lesson 2, "Lum Mix down to 0"). Here the compensation covers the
  *    corrector's own per-channel controls (white balance, -r/-g/-b lift /
  *    gamma / gain / offset), not the per-channel curves (approximation).
- *    NOTE the default: Resolve defaults to 100, this element to 0 (= the
- *    behaviour before lum-mix existed, so old grades are unchanged; Resolve
- *    itself has a "Luminance mixer defaults to zero" project option).
+ *    Default 100, as in Resolve (0 = independent channels, the behaviour
+ *    before lum-mix existed).
  *  - Color Boost: Resolve's vibrance-like boost of low-saturation regions
  *    (negative: lowers the saturation of highly saturated regions). The
  *    chroma measure (max - min) and the linear weight are ours.
@@ -134,6 +137,7 @@ typedef struct
 
 #define GCC_GRADE_DEFAULT_PIVOT 0.435
 #define GCC_GRADE_DEFAULT_CURVES "m:0,0;1,1"
+#define GCC_GRADE_DEFAULT_LUM_MIX 100.0
 
 /* Property ids, relative to the element's own first id (the elements have
  * no other properties, so they use these directly). */
@@ -167,6 +171,7 @@ gcc_grade_params_init (GccGradeParams * p)
   p->contrast = 1.0;
   p->pivot = GCC_GRADE_DEFAULT_PIVOT;
   p->saturation = 1.0;
+  p->lum_mix = GCC_GRADE_DEFAULT_LUM_MIX;
   p->curve_points = g_strdup (GCC_GRADE_DEFAULT_CURVES);
 }
 
@@ -238,7 +243,7 @@ gcc_grade_install_properties (GObjectClass * klass)
   g_object_class_install_property (klass, GCC_GRADE_PROP_LUM_MIX,
       g_param_spec_double ("lum-mix", "Lum Mix",
           "luma compensation of the per-channel adjustments (0 = none)",
-          0.0, 100.0, 0.0, f));
+          0.0, 100.0, GCC_GRADE_DEFAULT_LUM_MIX, f));
   g_object_class_install_property (klass, GCC_GRADE_PROP_COLOR_BOOST,
       g_param_spec_double ("color-boost", "Color Boost",
           "saturation of low-saturation pixels (vibrance)",

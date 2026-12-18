@@ -17,12 +17,15 @@ compat: a links-less (serial) grade through the graph elements vs the old
   bar max <= 1 of 255 for the LUT chains, <= 2 (mean <= 0.25) for chains of
   steep correctors - see compat_chains() for why it is not 0.
 defaults: the Resolve-style corrector params (hue, lum-mix, color-boost,
-  shadows, highlights) written explicitly at their defaults into every
-  corrector of every graph must give byte-identical output (CPU path A, GPU
-  path B, no-GL path R) to the same graph without them. With
+  shadows, highlights) written explicitly at their defaults (lum-mix 100)
+  into every corrector of every graph must give byte-identical output (CPU
+  path A, GPU path B, no-GL path R) to the same graph without them. With
   GG_BASE_EQUIV_OUT=<dir of an equiv binary built from the commit before
-  these params> the graphs WITHOUT the new keys are also run through that old
-  build and must be byte-identical to the new build (old projects unchanged).
+  these params> the old build must also be byte-identical to the new one
+  for (1) the graphs without the new keys and without per-channel
+  adjustments, (2) every graph with lum-mix 0 written into its correctors
+  (lum-mix 0 = the old maths; with per-channel adjustments and lum-mix at its
+  default 100 a grade looks different from before - intended).
   Inputs: two random patterns; GG_DEFAULTS_CUBE=1 adds the 4096x4096 cube
   (every 24-bit RGB value, ~25 GB of temporary dumps).
 direction: every new param moves the picture the documented way, measured
@@ -69,7 +72,10 @@ C6 = {"offset-master": -0.05, "gain-g": 1.4}
 C7 = {"curve-points": "m:0,0.1;0.5,0.4;1,0.9|r:0,0;0.6,0.7;1,1"}
 CS = [C1, C2, C3, C4, C5, C6, C7]
 # Resolve-style adjustment controls (gstgradecommon.h steps 7-9, 11)
-NEW_DEFAULTS = {"hue": 0, "lum-mix": 0, "color-boost": 0, "shadows": 0, "highlights": 0}
+NEW_DEFAULTS = {"hue": 0, "lum-mix": 100, "color-boost": 0, "shadows": 0, "highlights": 0}
+# a corrector param that makes lum-mix (default 100) do something
+PER_CHANNEL = ("lift-r", "lift-g", "lift-b", "gamma-r", "gamma-g", "gamma-b", "gain-r", "gain-g",
+               "gain-b", "offset-r", "offset-g", "offset-b", "temperature", "tint")
 P1 = {"hue": 35, "saturation": 1.2}
 P2 = {"lum-mix": 100, "gain-r": 1.4, "lift-b": 0.05, "temperature": 0.4}
 P3 = {"color-boost": 70, "shadows": 40, "highlights": -60}
@@ -169,6 +175,7 @@ def graphs(cube):
     g.append(("passthrough: new params at defaults", {"nodes": [corr("n1", dict(NEW_DEFAULTS))]}, True))
     g.append(("passthrough: lum-mix without per-channel adjustments",
               {"nodes": [corr("n1", {"lum-mix": 100})]}, True))
+    g.append(("passthrough: lum-mix 0", {"nodes": [corr("n1", {"lum-mix": 0})]}, True))
     return g
 
 
@@ -209,7 +216,13 @@ def compat_chains(cube):
     where the old chain had 8 bits between nodes, so the difference is the old
     chain's own rounding, amplified by the steeper nodes after it. Measured
     2026-12-18 (NVIDIA): max 1 for the LUT chains, max 2 / mean ~0.2 for
-    contrast+saturation+gamma chains (also the 2-node one of test_app_grade)."""
+    contrast+saturation+gamma chains (also the 2-node one of test_app_grade).
+    The correctors carry lum-mix 0: this compares the graph against the old
+    one-element-per-node chain on the maths both had (the default lum-mix 100
+    compensation steepens the per-channel nodes and amplifies the old chain's
+    8-bit rounding to max 3; lum-mix itself is covered by graphs/direction)."""
+    def corr(nid, p, enabled=True):
+        return {"id": nid, "type": "corrector", "enabled": enabled, "params": dict(p, **{"lum-mix": 0})}
     return [
         ("2 correctors (test_app_grade c1)", [corr("n1", C1), corr("n2", C2)], 2),
         ("corrector + LUT 0.8 + disabled corrector", [corr("n1", C5), lut("n2", cube, 0.8),
@@ -256,15 +269,24 @@ def run_compat(backend, cube):
     return rc
 
 
-def with_defaults(graph):
-    """`graph` with NEW_DEFAULTS written into every corrector's params."""
+def with_defaults(graph, extra=None):
+    """`graph` with NEW_DEFAULTS (then `extra`) written into every
+    corrector's params."""
     g = json.loads(json.dumps(graph))
     for n in g.get("nodes", []):
         if n.get("type") == "corrector":
             p = dict(NEW_DEFAULTS)
             p.update(n.get("params", {}))
+            p.update(extra or {})
             n["params"] = p
     return g
+
+
+def per_channel(graph):
+    """True when a corrector of `graph` has a per-channel adjustment (lum-mix
+    at its default 100 then changes the picture)."""
+    return any(n.get("type") == "corrector" and any(k in n.get("params", {}) for k in PER_CHANNEL)
+               for n in graph.get("nodes", []))
 
 
 def dump_run(backend, points, inp, outdir, env_extra=None):
@@ -293,6 +315,8 @@ def run_defaults(backend, cube):
           and "lum-mix" not in n]
     plain = [point(g) for _, g in gs]
     explicit = [point(with_defaults(g)) for _, g in gs]
+    lm0 = [point(with_defaults(g, {"lum-mix": 0})) for _, g in gs]
+    pc = [per_channel(g) for _, g in gs]
     rc = 0
     # the 4096x4096 cube (every RGB value) dumps ~64 MB per graph and path,
     # ~25 GB in all: opt-in with GG_DEFAULTS_CUBE=1
@@ -301,10 +325,12 @@ def run_defaults(backend, cube):
         inputs.append("cube")
     for inp in inputs:
         with tempfile.TemporaryDirectory(prefix="gg-def-") as d:
-            dp, de, db = (os.path.join(d, x) for x in ("plain", "explicit", "base"))
-            for x in (dp, de, db):
+            dp, de, db, d0 = (os.path.join(d, x) for x in ("plain", "explicit", "base", "lm0"))
+            for x in (dp, de, db, d0):
                 os.mkdir(x)
             if dump_run(backend, plain, inp, dp) or dump_run(backend, explicit, inp, de):
+                return 2
+            if base and dump_run(backend, lm0, inp, d0):
                 return 2
             if base and dump_run(backend, plain, inp, db, {"GCS_EQUIV_OUT": base}):
                 return 2
@@ -315,12 +341,17 @@ def run_defaults(backend, cube):
                     if not same_files(os.path.join(dp, f), os.path.join(de, f)):
                         print(f"FAIL defaults [{inp}] {name}: path {path} differs with explicit defaults")
                         bad += 1
-                    if base and not same_files(os.path.join(dp, f), os.path.join(db, f)):
+                    if base and not pc[i] and not same_files(os.path.join(dp, f), os.path.join(db, f)):
                         print(f"FAIL defaults [{inp}] {name}: path {path} differs from the base build")
                         bad += 1
+                    if base and not same_files(os.path.join(d0, f), os.path.join(db, f)):
+                        print(f"FAIL defaults [{inp}] {name}: path {path} with lum-mix 0 differs from the "
+                              "base build")
+                        bad += 1
             print(f"defaults [{inp}]: {len(gs)} graphs x paths A/B/R, explicit defaults"
-                  f"{' and base build' if base else ''}: {'PASS' if not bad else f'{bad} FAIL'}",
-                  flush=True)
+                  + (f"; base build: {pc.count(False)} graphs without per-channel adjustments as they "
+                     f"are, all {len(gs)} with lum-mix 0" if base else "")
+                  + f": {'PASS' if not bad else f'{bad} FAIL'}", flush=True)
             rc |= 1 if bad else 0
     return rc
 
@@ -393,7 +424,9 @@ def direction_cases():
         ("hue -90", {"hue": -90}, hue_check(-90)),
         ("hue 180", {"hue": 180}, hue_check(180)),
         ("lum-mix 100 vs 0, gain-r 1.4 + temperature 0.5", {"lum-mix": 100, "gain-r": 1.4, "temperature": 0.5},
-         ("vs", {"gain-r": 1.4, "temperature": 0.5}, lummix_check)),
+         ("vs", {"lum-mix": 0, "gain-r": 1.4, "temperature": 0.5}, lummix_check)),
+        ("lum-mix missing (default 100) vs 0, gain-r 1.4 + temperature 0.5", {"gain-r": 1.4, "temperature": 0.5},
+         ("vs", {"lum-mix": 0, "gain-r": 1.4, "temperature": 0.5}, lummix_check)),
         ("color-boost +100", {"color-boost": 100}, boost_check(+1)),
         ("color-boost -100", {"color-boost": -100}, boost_check(-1)),
         ("shadows +100", {"shadows": 100}, tonal_check("s", +1)),

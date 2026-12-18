@@ -10,8 +10,11 @@
 # path B gccgrade on the GPU; R is gcsgrade with no GL at all. Bar on A-B:
 # RGB max <= 2 of 255, alpha identical; the neutral points (all defaults, and
 # an identity curve, the Resolve-style "adjustment controls" hue / lum-mix /
-# color-boost / shadows / highlights at their defaults, and lum-mix without
+# color-boost / shadows / highlights at their defaults, and lum-mix 0 without
 # any per-channel adjustment) must be identical to the input chain (B-N == 0).
+# lum-mix defaults to 100 (as in Resolve), so every point with a per-channel
+# adjustment and no lum-mix runs with luma compensation; the "lum-mix=0,..."
+# points are the old (uncompensated) maths.
 # --bar-mean 1.0 instead of the harness default 0.25: values exactly on a
 # rounding tie (e.g. offset -0.1 -> x*255 - 25.5) round up on the CPU and,
 # after float maths, down on some GPUs - a mean of up to ~0.8 with max 1.
@@ -25,7 +28,8 @@ for pt in "" \
   "offset-master=-0.1,offset-g=0.05" "contrast=1.6" "contrast=0.5,pivot=0.2" "contrast=2,pivot=0.7" \
   "saturation=0" "saturation=2" "temperature=0.8" "temperature=-1,tint=0.6" \
   "lift-g=0.05,gamma-r=0.2,gain-b=1.2,offset-r=0.02,contrast=1.3,pivot=0.4,saturation=1.4,temperature=0.3,tint=-0.2" \
-  "hue=0,lum-mix=0,color-boost=0,shadows=0,highlights=0" "lum-mix=100" "lum-mix=100,gain-master=1.4,contrast=1.2" \
+  "hue=0,lum-mix=100,color-boost=0,shadows=0,highlights=0" "lum-mix=0" "lum-mix=0,gain-master=1.4,contrast=1.2" \
+  "lum-mix=0,gain-r=0.6,gain-g=1.3" "lum-mix=0,lift-g=0.05,gamma-r=0.2,gain-b=1.2,offset-r=0.02,temperature=0.3,tint=-0.2" \
   "hue=30" "hue=-120" "hue=180" "hue=-180,saturation=1.5" \
   "lum-mix=100,gain-r=1.4" "lum-mix=50,lift-b=0.1,gamma-g=0.3,temperature=0.5" \
   "lum-mix=100,gain-master=1.3,gamma-master=0.4,offset-r=0.05,tint=-0.4" \
@@ -43,4 +47,4 @@ INPUTS=()
 case " $* " in *" --input "*) ;; *) INPUTS=(--input pattern:640x360:alpha --input cube) ;; esac
 exec tests/gpu_equiv/run.sh "$BACKEND" --cpu "gcsgrade name=effect0" --gpu "gccgrade name=effect0" --ref \
    "${P[@]}" "${INPUTS[@]}" --bar colorbalance --bar-cmp A-B --bar-max 2 --bar-mean 1.0 \
-   --neutral "curve-points=m:0,0;1,1" --neutral "lum-mix=100" "$@"
+   --neutral "curve-points=m:0,0;1,1" --neutral "lum-mix=0" "$@"

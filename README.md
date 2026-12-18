@@ -67,12 +67,12 @@ it (the selection also follows the playhead).
   *Hue* rotates all hues around the luma axis (degrees, -180..180; Resolve's
   0..100 knob is (value - 50) * 3.6), *Lum Mix* (0..100) makes the
   per-channel adjustments (white balance, the R/G/B wheel parts) keep the
-  luminance the master-only grade would give - Resolve's default is 100,
-  ours 0 so older grades look the same -, *Color Boost* (-100..100) is a
+  luminance the master-only grade would give (default 100 as in Resolve;
+  0 = independent channels), *Color Boost* (-100..100) is a
   vibrance that raises the saturation of low-saturation colours (negative:
   lowers that of saturated ones), *Shadows* / *Highlights* (-100..100)
   lift or darken only the dark / bright tones, black and white points
-  kept. All are neutral at 0. Resolve's *Mid/Detail* (local contrast) is
+  kept. All but Lum Mix are neutral at 0. Resolve's *Mid/Detail* (local contrast) is
   not available: it needs a blurred copy of the picture. These are
   approximations of Resolve's look, not its exact (unpublished) formulas.
   Nodes can be added (`+`, Add menu), reordered by dragging,
