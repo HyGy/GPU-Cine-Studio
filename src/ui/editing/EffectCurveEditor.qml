@@ -207,7 +207,11 @@ Item {
     // this param to fight, unlike the keyframe editor).
     function pushLive() {
         if (!root.timelineEngine) return
-        root.setLive(root.encodeCurves(root.curves))
+        // the dragged point lives in dragLive until release: fold it in
+        var c = {}
+        for (var k in root.curves) c[k] = root.curves[k]
+        c[root.activeChannel] = root.liveChannelPoints()
+        root.setLive(root.encodeCurves(c))
         // the Colour tab's liveHandler refreshes the monitor itself (LiveRefresh)
         if (!root.liveHandler) holdRefreshTimer.restart()
     }
@@ -353,6 +357,7 @@ Item {
 
         Rectangle {
             id: plot
+            objectName: "curvePlot"
             Layout.fillWidth: true
             Layout.preferredHeight: 160
             color: "#1d1d1d"

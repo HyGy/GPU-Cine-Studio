@@ -351,7 +351,7 @@ Rectangle {
                 activeChannel: root.curveChannel
                 onChannelSelected: function(channel) { root.curveChannel = channel }
                 commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve"); liveRefresh.flush() }
-                liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }) }
+                liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }); liveRefresh.request() }
             }
         }
 

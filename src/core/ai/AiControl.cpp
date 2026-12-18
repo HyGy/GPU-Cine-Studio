@@ -700,6 +700,24 @@ QJsonObject AiControl::getStatus() const
         });
     }
 
+    // What the user is working on: the timeline selection, and on the Colour
+    // workspace the clip being graded (= the selected clip) and its node.
+    QJsonObject selection{{QStringLiteral("clipId"), QString()}, {QStringLiteral("clipIds"), QJsonArray()}};
+    if (QObject *panel = m_edit ? m_edit->timelinePanel() : nullptr) {
+        selection.insert(QStringLiteral("clipId"), panel->property("selectedClipId").toString());
+        QVariant ids = panel->property("selectedClipIds");
+        if (ids.userType() == qMetaTypeId<QJSValue>()) ids = ids.value<QJSValue>().toVariant();
+        selection.insert(QStringLiteral("clipIds"), QJsonArray::fromStringList(ids.toStringList()));
+    }
+    QJsonValue colour = QJsonValue::Null;
+    if (ws == QLatin1String("Colour")) {
+        QObject *ne = m_root ? m_root->findChild<QObject *>(QStringLiteral("nodeEditor")) : nullptr;
+        colour = QJsonObject{
+            {QStringLiteral("clipId"), selection.value(QStringLiteral("clipId"))},
+            {QStringLiteral("nodeId"), ne ? ne->property("selectedNodeId").toString() : QString()},
+        };
+    }
+
     QJsonObject r{
         {QStringLiteral("ok"), true},
         {QStringLiteral("appReachable"), true},
@@ -715,6 +733,8 @@ QJsonObject AiControl::getStatus() const
                                                   {QStringLiteral("clients"), QJsonArray::fromStringList(clients())}}},
         {QStringLiteral("project"), project},
         {QStringLiteral("workspace"), ws},
+        {QStringLiteral("selection"), selection},
+        {QStringLiteral("colour"), colour},
         {QStringLiteral("busy"), QJsonObject{{QStringLiteral("reason"), busy}}},
         {QStringLiteral("playback"), playback},
         {QStringLiteral("revision"), double(m_edit ? m_edit->revision() : 0)},

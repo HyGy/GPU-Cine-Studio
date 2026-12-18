@@ -396,7 +396,7 @@ QJsonObject getStatusToolSpec()
     static const QJsonObject spec = QJsonDocument::fromJson(R"JSON({
   "name": "get_status",
   "title": "App status",
-  "description": "Status of the GPU Cine Studio window this client controls: app version and pid, whether a project is open (and has unsaved changes), workspace, playback position (seconds + timecode), timeline revision, busy reason, preview/decoder mode, AI control state (paused, read-only, clients), and the other running windows (pid, project; start the client with `gpu-cine-studio --mcp --pid N` to work on one of those). Always callable, also while the user has paused AI control (paused:true) and when no window is reachable (appReachable:false).",
+  "description": "Status of the GPU Cine Studio window this client controls: app version and pid, whether a project is open (and has unsaved changes), workspace, the user's clip selection (and on the Colour workspace the graded clip and selected node), playback position (seconds + timecode), timeline revision, busy reason, preview/decoder mode, AI control state (paused, read-only, clients), and the other running windows (pid, project; start the client with `gpu-cine-studio --mcp --pid N` to work on one of those). Always callable, also while the user has paused AI control (paused:true) and when no window is reachable (appReachable:false).",
   "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
   "outputSchema": {
     "type": "object",
@@ -417,6 +417,10 @@ QJsonObject getStatusToolSpec()
         "open": {"type": "boolean"}, "name": {"type": "string"}, "path": {"type": "string"},
         "unsaved": {"type": "boolean"}}},
       "workspace": {"type": "string"},
+      "selection": {"type": "object", "additionalProperties": true, "description": "The user's timeline selection: clipId (the current clip, '' = none) and clipIds (all selected clips).", "properties": {
+        "clipId": {"type": "string"}, "clipIds": {"type": "array", "items": {"type": "string"}}}},
+      "colour": {"type": ["object", "null"], "additionalProperties": true, "description": "Only on the Colour workspace (else null): clipId = the clip being graded (its grade: get_clip / set_clip_grade; the frame on screen is the playhead, see playback and preview_frame), nodeId = the node selected in the node editor ('' = none).", "properties": {
+        "clipId": {"type": "string"}, "nodeId": {"type": "string"}}},
       "busy": {"type": "object", "additionalProperties": true, "properties": {
         "reason": {"type": ["string", "null"]}}},
       "playback": {"type": "object", "additionalProperties": true, "properties": {

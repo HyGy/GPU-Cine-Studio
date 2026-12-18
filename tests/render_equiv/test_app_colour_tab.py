@@ -1115,6 +1115,37 @@ def canvas_frame(api, name):
     return G.read_rgba(p) if j else None
 
 
+def check_live_curve(api, t, NE):
+    """A curve point dragged with the real mouse on a PAUSED monitor: the monitor follows the drag
+    before release (the dragged point is part of the live value), and the release stores one undo step."""
+    pts = "m:0,0;0.5,0.5;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
+    G.set_grade(api, "c1", serial1({"curve-points": pts}), "live curve"); t.idle(); time.sleep(0.5)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.8)
+    pr = t.rect("curvePlot", f"{CL}.curvesInspector")
+    check("curve plot found", pr is not None, {})
+    if pr is None:
+        return
+    base = canvas_frame(api, "lc_base.rgba")
+    x, y = pr[0] + pr[2] * 0.5, pr[1] + pr[3] * 0.5
+    u0 = t.undo_count()
+    xd("mousemove", int(x), int(y)); time.sleep(0.2)
+    xd("mousedown", 1)
+    for i in range(1, 9):
+        xd("mousemove", int(x), int(y - 5 * i)); time.sleep(0.05)
+    time.sleep(1.2)
+    g1 = canvas_frame(api, "lc_g1.rgba")
+    u1 = t.undo_count()
+    xd("mouseup", 1); time.sleep(0.8); t.idle()
+    p = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
+    check("curve drag: monitor follows BEFORE release, nothing stored during the drag",
+          base is not None and g1 is not None and G.mean_diff(g1, base) > 1.0 and u1 == u0,
+          {"d": None if g1 is None or base is None else G.mean_diff(g1, base), "undo": [u0, u1]})
+    check("curve drag: release stores the moved point (one undo step)",
+          p != pts and t.undo_count() == u0 + 1, {"points": p, "undo": [u0, t.undo_count()]})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
 def check_live_monitor(api, t, NE):
     """Tasks A/B: while a colour control is dragged on a PAUSED monitor, the monitor frame follows the drag
     (before release), the node thumbnails stay fixed until release, and the end value is on the monitor."""
@@ -1594,6 +1625,7 @@ def main():
     check_resolve_ui(api, t, NE)
     check_node_drag(api, t, NE)
     check_live_monitor(api, t, NE)
+    check_live_curve(api, t, NE)
     check_app_menu(api, t)
 
     # screenshot of a graded clip
