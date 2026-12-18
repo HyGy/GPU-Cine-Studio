@@ -288,67 +288,6 @@ Window {
                         }
                     }
 
-                    // ============ FFMPEG SECTION ============
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 15
-
-                        // Section Header
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 50
-                            color: colorPanel
-                            border.color: "#e67e22"
-                            border.width: 2
-                            radius: 5
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 15
-                                spacing: 10
-
-                                Text {
-                                    text: "🎞️"
-                                    font.pixelSize: 24
-                                }
-
-                                Text {
-                                    text: "FFmpeg Backend"
-                                    font.pixelSize: 16
-                                    font.bold: true
-                                    color: colorText
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Text {
-                                    text: "Coming soon"
-                                    font.pixelSize: 12
-                                    color: colorSubText
-                                    font.italic: true
-                                }
-                            }
-                        }
-
-                        // Placeholder for FFmpeg
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 100
-                            color: colorPanel
-                            border.color: "#555555"
-                            border.width: 1
-                            radius: 5
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "FFmpeg backend detection will be implemented soon.\nThis will show NVENC, QSV, AMF, and other FFmpeg encoders."
-                                color: colorSubText
-                                font.pixelSize: 12
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                        }
-                    }
-
                     Item { Layout.preferredHeight: 20 }
                 }
             }
@@ -366,7 +305,7 @@ Window {
                 spacing: 15
 
                 Text {
-                    text: "GStreamer: " + Backend.gpuDevices.length + " device(s) | FFmpeg: Not yet detected"
+                    text: "GStreamer: " + Backend.gpuDevices.length + " device(s)"
                     font.pixelSize: 11
                     color: colorSubText
                 }
