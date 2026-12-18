@@ -958,6 +958,18 @@ void BackendManager::setThumbnailDecodeDevice(const QString &id)
     emit thumbnailDecodeChanged();
 }
 
+bool BackendManager::timelineThumbnails() const
+{
+    return QSettings().value("timeline/thumbnails", true).toBool();
+}
+
+void BackendManager::setTimelineThumbnails(bool on)
+{
+    if (timelineThumbnails() == on) return;
+    QSettings().setValue("timeline/thumbnails", on);
+    emit timelineThumbnailsChanged();
+}
+
 bool BackendManager::cpuMode() const
 {
     return m_preferredDecoder == QLatin1String("cpu") || !GlTimeline::enabled();

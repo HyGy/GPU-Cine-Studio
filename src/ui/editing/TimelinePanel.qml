@@ -418,6 +418,19 @@ Rectangle {
         var f = parseFloat(parts[0]) / (parts.length > 1 ? parseFloat(parts[1]) : 1)
         return f > 0 ? f : 30
     }
+    // Clip length as ss:ff / m:ss:ff / h:mm:ss:ff in the project's frame rate
+    // (nominal rate for counting, so 29.97 counts 30 frames per second).
+    function clipLengthText(sec) {
+        var fps = projectFps()
+        var nominal = Math.max(1, Math.round(fps))
+        var frames = Math.max(0, Math.round(sec * fps))
+        var ff = frames % nominal
+        var s = Math.floor(frames / nominal)
+        var p2 = function (n) { return (n < 10 ? "0" : "") + n }
+        if (s >= 3600) return Math.floor(s / 3600) + ":" + p2(Math.floor(s / 60) % 60) + ":" + p2(s % 60) + ":" + p2(ff)
+        if (s >= 60) return Math.floor(s / 60) + ":" + p2(s % 60) + ":" + p2(ff)
+        return p2(s) + ":" + p2(ff)
+    }
     property bool rippleEditEnabled: true
     property bool splitAllTracksMode: false  // false = csak kijelölt klip, true = minden track
     // Ripple on: close the gap on ALL unlocked tracks by the same amount

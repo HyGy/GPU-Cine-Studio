@@ -828,9 +828,23 @@ Window {
                         }
 
                         Label {
-                            text: "Colour tab thumbnails"
+                            text: "Thumbnails (timeline filmstrip and Colour tab)"
                             color: settingsWindow.colorSubText
                             font.pixelSize: 11
+                        }
+
+                        CheckBox {
+                            objectName: "timelineThumbnailsCheck"
+                            text: "Timeline thumbnails (filmstrip on video clips)"
+                            checked: Backend.timelineThumbnails
+                            onToggled: Backend.timelineThumbnails = checked
+                            contentItem: Label {
+                                text: parent.text
+                                color: settingsWindow.colorText
+                                font.pixelSize: 12
+                                verticalAlignment: Text.AlignVCenter
+                                leftPadding: parent.indicator.width + parent.spacing
+                            }
                         }
 
                         RowLayout {
@@ -868,7 +882,7 @@ Window {
                             wrapMode: Text.WordWrap
                             color: settingsWindow.colorSubText
                             font.pixelSize: 11
-                            text: "Which device decodes the video frames for the Colour tab's thumbnail strip. Applies to new thumbnails. "
+                            text: "Which device decodes the video frames for the timeline filmstrip and the Colour tab's thumbnail strip. Applies to new thumbnails. "
                                   + "A format the chosen device cannot decode falls back to the CPU. "
                                   + "In CPU mode (CPU backend selected) thumbnails are always decoded on the CPU, whatever is chosen here."
                                   + (Backend.cpuMode ? "\n\nCPU mode is active now: thumbnails are decoded on the CPU." : "")

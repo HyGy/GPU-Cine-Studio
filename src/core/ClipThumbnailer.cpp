@@ -229,6 +229,15 @@ ClipThumbResponse *ClipThumbnailer::request(const QString &id)
         QMutexLocker l(&m_mutex);
         // Newest request first: what the user scrolled to is what is on screen.
         m_queue.push_front(std::move(job));
+        // Bounded: under a fast scroll/zoom the oldest requests are stale;
+        // drop them (QML re-requests what is still visible on its next settle).
+        while (m_queue.size() > 256) {
+            Job old = std::move(m_queue.back());
+            m_queue.pop_back();
+            QPointer<ClipThumbResponse> r = old.response;
+            QMetaObject::invokeMethod(this, [r]() { if (r) r->finish(QImage(), QStringLiteral("dropped")); },
+                                      Qt::QueuedConnection);
+        }
     }
     m_wake.wakeOne();
     return resp;

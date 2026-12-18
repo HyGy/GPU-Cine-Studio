@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Timeline filmstrip on video clips (src/ui/editing/ClipFilmstrip.qml): the
+thumbnails appear, the bar shows the length text (ss:ff in the project fps),
+fast zoom/scroll does not flood the thumbnailer, the app-wide switch hides it
+all, CPU mode decodes on the CPU only. GL and CPU:
+
+    RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_timeline_filmstrip.py \\
+        [GCS_GL_TIMELINE=0] tests/render_equiv/run_app.sh filmstrip
+
+RE_SCREENSHOT=/path/x.png saves a screenshot of the timeline.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.join(HERE, "..", "ui"))
+sys.path.insert(0, HERE)
+from gcs_api import GcsApi  # noqa: E402
+import test_app_render as R  # noqa: E402
+
+WORK, MEDIA = R.WORK, R.MEDIA
+P, W, H = R.P, R.W, R.H
+CPU_MODE = os.environ.get("GCS_GL_TIMELINE") == "0"
+SHOT = os.environ.get("RE_SCREENSHOT", "")
+FIND = ("function FA(it,n,o){ if(it.objectName===n) o.push(it); var c=it.children;"
+        " for(var i=0;i<c.length;i++) FA(c[i],n,o); return o }"
+        " function IM(it,o){ if(it.status!==undefined && it.tileIdx!==undefined && it.want!=='') o.push(it); var c=it.children;"
+        " for(var i=0;i<c.length;i++) IM(c[i],o); return o }"
+        " function FL(it){ if(it.panning!==undefined && it.contentX!==undefined) return it;"
+        " for(var i=0;i<it.children.length;i++){var r=FL(it.children[i]); if(r) return r} return null } ")
+fails = []
+
+
+def check(name, cond, info=""):
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{info}]" if info != "" else ""), flush=True)
+    if not cond:
+        fails.append(name)
+
+
+def make_project(d):
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        if ".autosave" in f or f.endswith(".bak"):
+            os.remove(os.path.join(d, f))
+
+    def clip(cid, tr, name, start, dur, off=0.0, link="", hasA=False, vid=True):
+        return {"clipId": cid, "trackId": tr, "itemName": name,
+                "itemPath": "file://" + os.path.join(MEDIA, name),
+                "startTime": start, "durationSeconds": dur, "sourceOffset": off,
+                "hasVideo": vid, "hasAudio": hasA, "hasTransition": False,
+                "transitionDuration": 0, "transitionType": "", "transitionCutOffset": 0,
+                "transitionOriginalBId": "", "transitionOriginalStartB": 0,
+                "transitionAudioTrimA": 0, "linkGroupId": "g1" if link else "", "linkedClipId": link,
+                "isLinked": bool(link), "sourceItemId": "item_" + name, "waveformPath": "",
+                "effects": "", "clipKind": "", "titleParams": ""}
+
+    clips = [clip("c1", "V1", "pic.mp4", 0.0, 4.0), clip("c2", "V1", "bars.mp4", 4.5, 2.0, off=1.0),
+             clip("c3", "V1", "full.mp4", 7.0, 3.0),
+             clip("c4", "V2", "pic_a.mp4", 0.0, 4.0, link="c5", hasA=True),
+             clip("c5", "A1", "pic_a.mp4", 0.0, 4.0, link="c4", hasA=True, vid=False)]
+    src = [{"audioChannels": 2 if n == "pic_a.mp4" else 0, "duration": "00:00:04.00", "id": "item_" + n,
+            "metadata": {"duration": "00:00:04.00", "hasAudioStream": n == "pic_a.mp4", "frameRate": "25.00 fps",
+                         "resolution": "640x360", "videoCodec": "H.264"},
+            "name": n, "path": "file://" + os.path.join(MEDIA, n), "type": "video"}
+           for n in ("pic.mp4", "bars.mp4", "full.mp4", "pic_a.mp4")]
+    tr = lambda tid, typ: {"trackId": tid, "type": typ, "name": "", "disabled": False, "hidden": False,
+                           "muted": False, "volume": 1, "solo": False, "pan": 0, "locked": False}
+    proj = {"version": "1.0",
+            "projectSettings": {"fileName": "fs.gpucs", "location": d, "name": "fs", "description": "",
+                                "profile": {"width": W, "height": H, "fps": "25.00"},
+                                "videoTracks": 2, "audioTracks": 1,
+                                "thumbnails": {"video": False, "audio": False}, "decoder": "auto",
+                                "proxy": {"enabled": False, "targetResolution": "960x540",
+                                          "activeResolution": "Original (no proxy)", "format": "h264_intra",
+                                          "pauseDuringPlayback": False, "computeDevice": ""},
+                                "clipFitting": {"scaling": "fit", "anchorH": "center", "anchorV": "center"},
+                                "renderQuality": {}, "currentWorkspace": "Editing"},
+            "projectBin": {"sourceFiles": src},
+            "editing": {"clips": clips, "tracks": [tr("V2", "video"), tr("V1", "video"), tr("A1", "audio")],
+                        "pixelsPerSecond": 80, "totalSeconds": 20, "masterVolume": 1,
+                        "rippleAllTracks": False},
+            "audio": {}, "effects": {}}
+    path = os.path.join(d, "fs.gpucs")
+    with open(path, "w") as f:
+        json.dump(proj, f, indent=2)
+    return path, len(clips)
+
+
+def main():
+    api = GcsApi(timeout=90)
+    js = lambda body: api.exec(FIND + body)
+    path, n = make_project(os.path.join(WORK, "proj"))
+    R.wait_until(lambda: api.eval(f"!!(editingWorkspaceLoader.item && {P})") is True, 60, "workspace")
+    api.exec(f"root.loadProject({json.dumps(path)}); return true;")
+    R.wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
+                                  f" && {P}.clipsModel.count === {n})") is True, 90, "project load")
+    api.exec('root.currentWorkspace = "Editing"; root.autosaveEnabled = false; return true;')
+    time.sleep(2)
+    api.exec("Backend.timelineThumbnails = true; return true;")
+    js(f"{P}.pixelsPerSecond = 80; return 1")
+
+    def counts():
+        return json.loads(js(f"var im=IM({P},[]); var r=0; for(var i=0;i<im.length;i++) if(im[i].status===1) r++;"
+                             " return JSON.stringify([im.length, r])"))
+
+    def stats():
+        return json.loads(api.exec("return JSON.stringify([ClipThumbs.producedCount, ClipThumbs.diskHitCount,"
+                                   " ClipThumbs.failedCount, ClipThumbs.decodeDevice, ClipThumbs.lastDecoders])"))
+
+    # 1. tiles appear (V1 x3 + V2 x1 video clips; the audio clip has none)
+    R.wait_until(lambda: counts()[0] > 10 and counts()[1] == counts()[0], 60, "thumbnails ready")
+    tot, ready = counts()
+    check("filmstrip tiles are created and loaded", ready == tot and tot > 10, f"{ready}/{tot}")
+    texts = json.loads(js(f"var a=FA({P},'clipLengthText',[]); var r=[]; for(var i=0;i<a.length;i++) if(a[i].visible && a[i].enabled!==undefined && a[i].parent.parent.visible) r.push(a[i].text);"
+                          " return JSON.stringify(r.sort())"))
+    check("video clip lengths at 25 fps", texts == ["02:00", "03:00", "04:00", "04:00"], texts)
+    check("audio clip has length info", "04:00" in js(f"var a=FA({P},'audioClipInfoText',[]); return a.length? a[0].text : ''"))
+    # length text maths
+    f = lambda sec: js(f"return {P}.clipLengthText({sec})")
+    check("15 s 16 frames @25", f(15 + 16 / 25) == "15:16", f(15 + 16 / 25))
+    api.exec('Backend.setSetting("project/fps", "30000/1001"); return true;')
+    check("465 frames @29.97", f(465 / 29.97) == "15:15", f(465 / 29.97))
+    check("minutes @29.97 (non-drop count)", f(75.5) == "1:15:13", f(75.5))
+    check("hours @29.97 (non-drop count)", f(3725.0) == "1:02:01:08", f(3725.0))
+    api.exec('Backend.setSetting("project/fps", "25.00"); return true;')
+    check("0 frames", f(0) == "00:00", f(0))
+
+    # 2. thumbnailer device
+    dev = stats()
+    print("thumbnailer", dev, flush=True)
+    if CPU_MODE:
+        check("CPU mode: thumbnails decode on the CPU", dev[3] == "cpu" and not re.search(r"nv|va|cuda|vulkan", dev[4]),
+              dev[3:])
+
+    # 3. fast zoom: nothing is requested while the zoom changes
+    s0 = stats()
+    t0 = time.time()
+    for i in range(30):
+        js(f"{P}.pixelsPerSecond = {40 + (i * 37) % 160}; return 1")
+        time.sleep(0.04)
+    s1 = stats()
+    during = sum(s1[:3]) - sum(s0[:3])
+    check("no thumbnail requests during a fast zoom", during <= 6, f"{during} in {time.time() - t0:.1f}s")
+    time.sleep(1.5)
+    js(f"{P}.pixelsPerSecond = 120; return 1")
+    time.sleep(1.5)
+    R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles after zoom")
+    s2 = stats()
+    check("requests after the zoom settled are bounded", sum(s2[:3]) - sum(s1[:3]) <= 60, sum(s2[:3]) - sum(s1[:3]))
+
+    # 4. fast scroll over a long timeline
+    js(f"{P}.pixelsPerSecond = 400; return 1")
+    time.sleep(1.5)
+    s3 = stats()
+    for i in range(40):
+        js(f"var f=FL({P}); f.contentX = {(i * 91) % 1500}; return 1")
+        time.sleep(0.03)
+    s4 = stats()
+    check("few thumbnail requests during a fast scroll", sum(s4[:3]) - sum(s3[:3]) <= 12, sum(s4[:3]) - sum(s3[:3]))
+    time.sleep(1.5)
+    R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles after scroll")
+    check("tiles exist only near the viewport", counts()[0] < 120, counts()[0])
+
+    # 5. screenshot at a readable zoom
+    js(f"{P}.pixelsPerSecond = 90; var f=FL({P}); f.contentX = 0; return 1")
+    time.sleep(1.5)
+    R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles for screenshot")
+    time.sleep(0.5)
+    if SHOT:
+        env = dict(os.environ)
+        subprocess.run(["import", "-window", "root", SHOT], check=False, env=env)
+
+    # 6. switch off
+    api.exec("Backend.timelineThumbnails = false; return true;")
+    time.sleep(1)
+    check("switch off: no tiles", counts()[0] == 0, counts())
+    api.exec("Backend.timelineThumbnails = true; return true;")
+    time.sleep(1.5)
+    R.wait_until(lambda: counts()[0] > 0 and counts()[1] == counts()[0], 40, "tiles back on")
+    check("switch on again: tiles are back", True)
+
+    print("\nRESULT:", "PASS" if not fails else "FAIL " + ", ".join(fails))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
