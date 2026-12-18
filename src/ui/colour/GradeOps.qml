@@ -111,6 +111,58 @@ QtObject {
         return id
     }
 
+    // Right-click "Add Node": a node at the world point (x, y), linked to nothing.
+    function addFree(type, x, y) {
+        var id = ""
+        edit(type === "layer" ? "Add layer node" : type === "parallel" ? "Add parallel node" : "Add corrector node", function(g) {
+            var n = GG.addFree(g, type, x, y)
+            id = n ? n.id : ""
+            return !!n
+        })
+        return id
+    }
+
+    function cleanupGraph() {
+        return edit("Cleanup node graph", function(g) { return GG.cleanup(g) })
+    }
+
+    function addMixerInput(nodeId) {
+        return edit("Add mixer input", function(g) { return GG.addInput(g, nodeId) })
+    }
+
+    function removeMixerInput(nodeId) {
+        return edit("Remove mixer input", function(g) { return GG.removeInput(g, nodeId) })
+    }
+
+    // A plain field of the node itself (label / color / locked / enabled), not a grade param.
+    function setNodeField(nodeId, field, value, label) {
+        return edit(label, function(g) {
+            var n = GG.nodeById(g, nodeId)
+            if (!n) return false
+            n[field] = value
+            return true
+        })
+    }
+
+    function isLocked(nodeId) {
+        var n = node(nodeId)
+        return !!n && !!n.locked
+    }
+
+    // The node's LUT (corrector: params.lut / lutIntensity; the engine graph
+    // gets a lut3d behind it, ClipEffects::gradeGraphJson). "" = none.
+    function setNodeLut(nodeId, path, intensity) {
+        return edit(path === "" ? "Remove LUT" : "Set LUT", function(g) {
+            var n = GG.nodeById(g, nodeId)
+            if (!n || n.type !== "corrector" || n.locked) return false
+            var p = ({})
+            for (var k in (n.params || {})) if (k !== "lut" && k !== "lutIntensity") p[k] = n.params[k]
+            if (path !== "") { p["lut"] = path; p["lutIntensity"] = intensity === undefined ? 1.0 : intensity }
+            n.params = p
+            return true
+        })
+    }
+
     function removeNode(nodeId) {
         return edit("Remove node", function(g) { return GG.removeNode(g, nodeId) })
     }
@@ -118,7 +170,7 @@ QtObject {
     function moveNodeTo(nodeId, x, y) {
         return edit("Move node", function(g) {
             var n = GG.nodeById(g, nodeId)
-            if (!n) return false
+            if (!n || n.locked) return false
             GG.materialize(g)
             n.x = Math.round(x); n.y = Math.round(y)
             return true
@@ -186,7 +238,7 @@ QtObject {
     function setNodeParams(nodeId, params, label) {
         var g = grade()
         var i = nodeIndex(g, nodeId)
-        if (i < 0) return false
+        if (i < 0 || g.nodes[i].locked) return false
         if (!g.nodes[i].params) g.nodes[i].params = {}
         for (var k in params) g.nodes[i].params[k] = params[k]
         return write(g, label || "Adjust grade")

@@ -683,6 +683,9 @@ ApplicationWindow {
         case "quit":
             root.close()
             return
+        case "open_settings":
+            settingsWindow.show()
+            return
         case "ai_pause":
             AiControl.togglePaused()
             return
@@ -2067,6 +2070,39 @@ ApplicationWindow {
             }
         }
 
+        // The application menu (like DaVinci Resolve's): About, Settings, Quit.
+        Menu {
+            id: appMenu
+            objectName: "appMenu"
+            title: "GPU Cine Studio"
+            width: 300
+
+            MenuItem {
+                objectName: "menuAbout"
+                text: "About GPU Cine Studio"
+                onTriggered: aboutWindow.show()
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "menuSettings"
+                // App-wide preferences (decoder/encoder, debug log) -
+                // unlike "Project Settings..." in File, these are global
+                // and available with no project open.
+                text: root.shortcutMenuText("Settings...", "open_settings")
+                onTriggered: settingsWindow.show()
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "menuQuit"
+                text: root.shortcutMenuText("Quit GPU Cine Studio", "quit")
+                onTriggered: root.close()
+            }
+        }
+
         Menu {
             title: "&File"
             
@@ -2145,20 +2181,6 @@ ApplicationWindow {
                 }
             }
 
-            MenuItem {
-                // App-wide preferences (decoder/encoder, debug log) -
-                // unlike "Project Settings..." above, these are global
-                // and available with no project open.
-                text: "Settings..."
-                onTriggered: settingsWindow.show()
-            }
-
-            MenuSeparator {}
-
-			MenuItem {
-                text: root.shortcutMenuText("Quit", "quit") // A \t tabulátort tesz közéjük
-                onTriggered: root.close()
-            }            
         }
         
         Menu {
@@ -2169,12 +2191,6 @@ ApplicationWindow {
                 onTriggered: gpuInfoDialog.show()
             }
 
-            MenuSeparator {}
-
-            MenuItem {
-                text: "About"
-                onTriggered: aboutWindow.show()
-            }
         }
     }
 

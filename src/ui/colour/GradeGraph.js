@@ -73,7 +73,7 @@ function layout(g, drag) {
         var ins = 0
         ls.forEach(function(l) { if (l.to === n.id) ins++ })
         var mixer = isMixer(n)
-        var nin = mixer ? ins + 1 : 1
+        var nin = mixer ? Math.max(ins + 1, n.inputs || 0) : 1      // + the empty extra input (n.inputs: "Add One Input")
         var w = mixer ? MIX_W : NODE_W
         var h = mixer ? Math.max(44, nin * 16 + 12) : NODE_H
         var cx, cy
@@ -254,6 +254,7 @@ function removeLinksOf(g, pred) {
 function connect(g, from, to, port) {
     if (from === "out") return "nothing comes out of Output"
     if (to === "src") return "nothing goes into Source"
+    if (from === "src" && to === "out") return "Source cannot be linked straight to Output"
     if (from !== "src" && !nodeById(g, from)) return "unknown node " + from
     var tn = to === "out" ? null : nodeById(g, to)
     if (to !== "out" && !tn) return "unknown node " + to
@@ -285,9 +286,11 @@ function removeNode(g, id) {
     g.nodes.forEach(function(n, k) { if (n.id === id) i = k })
     if (i < 0) return false
     var n = g.nodes[i]
+    if (n.locked) return "the node is locked"
     var ins = g.links.filter(function(l) { return l.to === id })
     var outs = g.links.filter(function(l) { return l.from === id })
     var bridge = !isMixer(n) && ins.length === 1 && outs.length === 1
+    if (bridge && ins[0].from === "src" && outs[0].to === "out") bridge = false     // Source -> Output is not allowed
     var src = bridge ? ins[0].from : null, tgt = bridge ? outs[0].to : null, tport = bridge ? (outs[0].port || 0) : 0
     removeLinksOf(g, function(l) { return l.from === id || l.to === id })
     g.nodes.splice(i, 1)
@@ -311,6 +314,50 @@ function makeNode(g, type) {
     if (type === "lut3d") n.params = { "lut-file": "", intensity: 1.0 }
     if (type === "layer") n.params = { mode: "normal", opacity: 1.0 }
     return n
+}
+
+// Right-click "Add Node" on empty canvas: a node at (x, y), linked to nothing.
+function addFree(g, type, x, y) {
+    materialize(g)
+    var n = makeNode(g, type)
+    n.x = Math.round(x); n.y = Math.round(y)
+    g.nodes.push(n)
+    return n
+}
+
+// "Cleanup Node Graph": x/y of every node from its depth (columns) and its
+// order within the depth (rows), like the default layout.
+function cleanup(g) {
+    materialize(g)
+    var dp = depths(g), rows = {}
+    g.nodes.forEach(function(n) {
+        var d = dp[n.id] || 1
+        var r = rows[d] = (rows[d] === undefined ? 0 : rows[d] + 1)
+        n.x = d * COL; n.y = r * ROW
+    })
+    return true
+}
+
+// Mixer "Add One Input" / "Remove One Input": the number of visible input
+// ports (n.inputs, layout only; the engine takes any number of ports).
+function inputCount(g, id) {
+    var n = nodeById(g, id)
+    return n && isMixer(n) ? Math.max(inCount(g, id) + 1, n.inputs || 0) : 1
+}
+function canRemoveInput(g, id) {
+    var n = nodeById(g, id)
+    return !!n && isMixer(n) && inputCount(g, id) > 2 && inputCount(g, id) > inCount(g, id) + 1
+}
+function addInput(g, id) {
+    var n = nodeById(g, id)
+    if (!n || !isMixer(n)) return false
+    n.inputs = inputCount(g, id) + 1
+    return true
+}
+function removeInput(g, id) {
+    if (!canRemoveInput(g, id)) return false
+    nodeById(g, id).inputs = inputCount(g, id) - 1
+    return true
 }
 
 function shift(g, ids, dx) {
@@ -420,6 +467,7 @@ function morph(g, id, type) {
 function resetNode(g, id) {
     var n = nodeById(g, id)
     if (!n) return false
+    if (n.locked) return "the node is locked"
     if (n.type === "layer") n.params = { mode: "normal", opacity: 1.0 }
     else if (n.type === "lut3d") n.params = { intensity: 1.0 }
     else n.params = {}
@@ -436,12 +484,14 @@ function valid(g) {
         ids[n.id] = n
         if (["corrector", "lut3d", "parallel", "layer"].indexOf(n.type) < 0) return "bad type"
         if (n.type === "parallel" && n.params && Object.keys(n.params).length) return "parallel has no params"
+        if (n.locked !== undefined && typeof n.locked !== "boolean") return "bad locked"
     }
     if (!g.links) return ""
     var taken = {}
     for (var j = 0; j < g.links.length; j++) {
         var l = g.links[j], port = l.port || 0
         if (l.from === "out" || l.to === "src") return "bad link end"
+        if (l.from === "src" && l.to === "out") return "Source cannot be linked straight to Output"
         if (l.from !== "src" && !ids[l.from]) return "unknown from " + l.from
         if (l.to !== "out" && !ids[l.to]) return "unknown to " + l.to
         if (port < 0 || port >= 256 || port !== Math.floor(port)) return "bad port"
@@ -462,6 +512,8 @@ function tools(n) {
     if (n.type !== "corrector" || !n.params) return t
     for (var k in n.params) {
         var v = n.params[k]
+        if (k === "lut") { if (typeof v === "string" && v !== "") t.lut = true; continue }
+        if (k === "lutIntensity") continue
         if (k === "curve-points") {
             if (typeof v === "string" && v !== "" && v !== "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1") t.curves = true
             continue

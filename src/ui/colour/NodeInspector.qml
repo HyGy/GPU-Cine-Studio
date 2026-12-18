@@ -155,6 +155,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 5
         spacing: 4
+        enabled: !(root.nodeData && root.nodeData.locked)     // a locked node is read-only
 
         Rectangle {
             Layout.fillWidth: true
@@ -250,6 +251,31 @@ Rectangle {
                             { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1 }
                         ]
                         delegate: PSlider { Layout.maximumWidth: 220 }
+                    }
+                }
+                // the node's LUT (right-click > LUT): runs after the corrections above
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: root.strVal("lut", "") !== ""
+                    spacing: 8
+                    Text { text: "LUT"; color: "#cccccc"; font.pixelSize: 11; Layout.preferredWidth: 30 }
+                    Text {
+                        objectName: "nodeLutText"
+                        Layout.preferredWidth: 220
+                        text: root.strVal("lut", "").split("/").pop()
+                        color: "#888888"; font.pixelSize: 11; elide: Text.ElideMiddle
+                    }
+                    ColourSlider {
+                        objectName: "slider_lutIntensity"
+                        Layout.preferredWidth: 220
+                        label: "LUT intensity"
+                        from: 0; to: 1; defaultValue: 1
+                        value: (root.rev, root.val("lutIntensity", 1))
+                        onGestureStarted: root.gestureBegin()
+                        onMoved: function(v) { root.liveParam("lutIntensity", v) }
+                        onGestureFinished: root.gestureEnd("Adjust LUT intensity")
+                        onTyped: function(v) { root.commitParams({ lutIntensity: v }, "Set LUT intensity") }
+                        onResetRequested: root.commitParams({ lutIntensity: 1.0 }, "Reset LUT intensity")
                     }
                 }
             }

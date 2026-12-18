@@ -442,6 +442,28 @@ def menu_item(api, t, i):
                 " return [p.x,p.y,it.enabled,it.text]")
 
 
+def menu_click(api, t, menu, text, sub=None, must=True):
+    """Real click on the item `text` of a Qt Quick Menu (expression `menu`); with `sub`: open the
+    submenu item `text` first, then click `sub` in it. Returns the item's [x, y, enabled, visible]."""
+    def find(m, label):
+        return t.js(f"var m={m}; for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.text==={json.dumps(label)}){{"
+                    "var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y,it.enabled,it.visible]} } return null")
+    r = find(menu, text)
+    check(f"menu has '{text}'" + (f" > '{sub}'" if sub else ""), r is not None and (sub or (r[2] and r[3]) or not must), {"r": r})
+    if r is None:
+        return None
+    t.click(r[0], r[1]); time.sleep(0.5)
+    if sub:
+        sm = f"(function(){{var m={menu}; for(var i=0;i<m.count;i++) if(m.itemAt(i).text==={json.dumps(text)}) return m.itemAt(i).subMenu}})()"
+        r2 = find(sm, sub)
+        check(f"submenu '{text}' has '{sub}'", r2 is not None and r2[2] and r2[3], {"r": r2})
+        if r2 is None:
+            return None
+        t.click(r2[0], r2[1]); r = r2
+    t.idle(); time.sleep(0.4)
+    return r
+
+
 def right_click(t, xy):
     xd("mousemove", int(xy[0]), int(xy[1])); time.sleep(0.15)
     xd("click", 3)
@@ -766,7 +788,7 @@ def check_graph_edit(api, t, NE):
     check("layer mode (combo): stored, one undo step, preview changes",
           mode == "difference" and t.undo_count() == u0 + 1 and G.mean_diff(fB, fC) > 1.0, {"mode": mode, "mean": G.mean_diff(fB, fC)})
     # right-click menu: morph into parallel, back, reset
-    cm = f"{NE}.contextMenu"
+    cm = f"{NE}.mixerMenu"
 
     def menu_click(text):
         r = t.js(f"var m={cm}; for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.text==={json.dumps(text)}){{var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y,it.enabled,it.visible]}}}} return null")
@@ -775,9 +797,9 @@ def check_graph_edit(api, t, NE):
             t.click(r[0], r[1]); t.idle(); time.sleep(0.4)
     mc = t.pt(f"{NE}.nodeScreenCenter({json.dumps(lid)})")
     right_click(t, mc)
-    check("right-click on a node opens the context menu", api.eval(f"{cm}.visible") is True, {})
+    check("right-click on a mixer opens the mixer menu", api.eval(f"{cm}.visible") is True, {})
     u0 = t.undo_count()
-    menu_click("Morph into Parallel mixer")
+    menu_click("Morph into Parallel Mixer Node")
     n = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)
     fD = G.grab(api, fr, "layer_d.rgba")
     check("Morph into Parallel mixer: type changed, params cleared, one undo step, preview changes",
@@ -785,21 +807,15 @@ def check_graph_edit(api, t, NE):
           {"node": n, "mean": G.mean_diff(fC, fD)})
     right_click(t, mc)
     u0 = t.undo_count()
-    menu_click("Morph into Layer mixer")
+    menu_click("Morph into Layer Mixer Node")
     n = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)
     check("Morph into Layer mixer: back to a layer (mode normal, opacity 1)",
           n["type"] == "layer" and n["params"] == {"mode": "normal", "opacity": 1.0} and t.undo_count() == u0 + 1, {"node": n})
-    right_click(t, mc)
-    menu_click("Reset node")
-    # right-click on empty canvas also opens the menu
+    # right-click on empty canvas opens the canvas menu
     cv = t.rect("nodeCanvas", NE)
     right_click(t, (cv[0] + 8, cv[1] + cv[3] - 8))
-    check("right-click on the canvas opens the menu", api.eval(f"{cm}.visible") is True, {})
+    check("right-click on the canvas opens the canvas menu", api.eval(f"{NE}.canvasMenu.visible") is True, {})
     xd("key", "Escape"); time.sleep(0.3)
-    right_click(t, mc)
-    menu_click("Add LUT node")
-    check("menu 'Add LUT node' adds a LUT node after the selected node",
-          any(n["type"] == "lut3d" for n in t.grade("c1")["nodes"]), {})
 
     # ---------------- branched graph with thumbnails (screenshot) + off-path node
     nodes = [cnode("n1", {"saturation": 1.1, "gain-r": 1.06}, 0, 0, label="Balance"),
@@ -830,6 +846,267 @@ def check_graph_edit(api, t, NE):
                             "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "out", "port": 0}]}, "restore")
     t.idle(); time.sleep(0.4)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
+def pix(path, pts):
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    return [im.getpixel((int(x), int(y))) for x, y in pts]
+
+
+def grab_screen(path):
+    subprocess.run(["import", "-window", "root", path], check=True)
+
+
+def serial1(params=None, typ="corrector"):
+    return {"id": "grade", "type": "grade", "enabled": True,
+            "nodes": [cnode("n1", params or {}, 0, 0)],
+            "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "out", "port": 0}]}
+
+
+def check_app_menu(api, t):
+    """The 'GPU Cine Studio' application menu next to File."""
+    r = api.eval("(function(){var mb=root.menuBar; var out=[]; for(var i=0;i<mb.count;i++){var m=mb.menuAt(i); var it=[];"
+                 " for(var j=0;j<m.count;j++) it.push(m.itemAt(j).text||'-'); out.push([m.title,it])} return out})()")
+    titles = [m[0] for m in r]
+    check("menu bar: 'GPU Cine Studio' is the first menu, File follows", titles[:2] == ["GPU Cine Studio", "&File"], {"titles": titles})
+    app = dict(r).get("GPU Cine Studio", [])
+    check("app menu: About / Settings (Ctrl+,) / Quit (Ctrl+Q)",
+          len(app) == 5 and app[0] == "About GPU Cine Studio" and app[1] == "-" and app[2].startswith("Settings...") and "Ctrl+," in app[2]
+          and app[3] == "-" and app[4].startswith("Quit GPU Cine Studio") and "Ctrl+Q" in app[4], {"items": app})
+    file_items = " ".join(dict(r).get("&File", []))
+    help_items = dict(r).get("&Help", [])
+    check("File has no Settings/Quit any more, Help has no About but keeps GPU Information",
+          "Settings..." not in file_items.replace("Project Settings...", "") and "Quit" not in file_items
+          and help_items == ["GPU Information"], {"file": file_items, "help": help_items})
+    api.exec("settingsWindow.close(); return true;"); time.sleep(0.3)
+    xd("key", "ctrl+comma"); time.sleep(0.8)
+    check("Ctrl+, opens Settings", api.eval("settingsWindow.visible") is True, {})
+    api.exec("settingsWindow.close(); return true;"); time.sleep(0.4)
+
+
+def check_resolve_ui(api, t, NE):
+    """Plan 1.1-1.5: empty graph, Source -> Output refused, add parallel on an empty graph, free add from the
+    canvas menu, lock, node colour / label, mixer inputs, bypass all, LUT on a corrector, cleanup, hand mode."""
+    fr = 12
+    ops = f"{CL}.gradeOps"
+    api.exec(f"{P}.undoHistory.limit = 1000; return true;")      # this section adds more steps than the default 50
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    G.set_grade(api, "c1", None, "clear"); t.idle(); time.sleep(0.6)
+    fit_view(api, t, NE)
+    base0 = G.grab(api, fr, "rui_nograde.rgba")
+    # ---- empty graph: Source and Output tabs, NO line between them
+    check("empty graph: no links, no nodes", api.eval(f"{NE}.lay.links.length") == 0 and api.eval(f"{NE}.nodes.length") == 0, {})
+    a = t.pt(f"{NE}.portScreen('src', true, 0)"); b = t.pt(f"{NE}.portScreen('out', false, 0)")
+    shot = os.path.join(WORK, "rui_empty.png")
+    grab_screen(shot)
+    pts = [(a[0] + (b[0] - a[0]) * (0.1 + 0.8 * i / 30.0), a[1] + (b[1] - a[1]) * (0.1 + 0.8 * i / 30.0)) for i in range(31)]
+    dashed = [c for c in pix(shot, pts) if abs(c[0] - 61) < 5 and abs(c[1] - 64) < 5 and abs(c[2] - 69) < 5]
+    check("empty graph: nothing is drawn between Source and Output", not dashed, {"n": len(dashed), "a": a, "b": b})
+    # ---- Source -> Output directly: refused
+    u0 = t.undo_count(); seen = {}
+    drag_between(t, a, b, before_release=lambda: seen.update(refused=api.eval(f"{NE}.linkRefused"), status=api.eval(f"{NE}.statusText")))
+    check("Source -> Output drag: red 'refused' state, nothing written",
+          seen.get("refused") is True and "straight" in seen.get("status", "") and t.grade("c1") is None and t.undo_count() == u0, {"seen": seen})
+    res = api.tool("set_clip_grade", {"clipId": "c1", "grade": {"nodes": [{"id": "n1", "type": "corrector"}],
+                                                                 "links": [{"from": "src", "to": "out"}]}})
+    check("set_clip_grade refuses a direct src -> out link", res.get("ok") is False, {"res": res})
+    res = api.tool("set_clip_grade", {"clipId": "c1", "grade": {"nodes": [{"id": "n1", "type": "corrector", "locked": "yes"}]}})
+    check("set_clip_grade validates node.locked", res.get("ok") is False, {"res": res})
+    # ---- Add Parallel on an empty graph = a plain serial node
+    ap = t.rect("addParallelButton", NE)
+    u0 = t.undo_count()
+    t.click(ap[0] + ap[2] / 2, ap[1] + ap[3] / 2); t.idle()
+    g = t.grade("c1")
+    check("Add Parallel on an empty graph: one corrector, Source -> n1 -> Output, no mixer",
+          g and [n["type"] for n in g["nodes"]] == ["corrector"] and lset(g) == {("src", "n1", 0), ("n1", "out", 0)} and t.undo_count() == u0 + 1, {"grade": g})
+    # ---- right-click on empty canvas > Add Node: where clicked, linked to nothing
+    cv = t.rect("nodeCanvas", NE)
+    fit_view(api, t, NE)
+    pt = (cv[0] + cv[2] * 0.55, cv[1] + cv[3] * 0.82)
+    links0 = lset(t.grade("c1")); u0 = t.undo_count()
+    right_click(t, pt)
+    check("right-click on empty canvas opens the canvas menu", api.eval(f"{NE}.canvasMenu.visible") is True, {})
+    items = t.js(f"var m={NE}.canvasMenu; var o=[]; for(var i=0;i<m.count;i++) o.push(m.itemAt(i).text||'-'); return o")
+    check("canvas menu items (Add Node, Zoom In/Out/to Window, Reset All, Cleanup)",
+          [x for x in items if x != "-"] == ["Add Node", "Zoom In", "Zoom Out", "Zoom to Window", "Reset All Grades and Nodes", "Cleanup Node Graph"], {"items": items})
+    sub = t.js(f"var m={NE}.canvasMenu; var s=m.itemAt(0).subMenu; if(!s) return null; var o=[]; for(var i=0;i<s.count;i++) o.push(s.itemAt(i).text); return o")
+    check("Add Node offers Corrector / Parallel Mixer / Layer Mixer only", sub == ["Corrector", "Parallel Mixer", "Layer Mixer"], {"sub": sub})
+    menu_click(api, t, f"{NE}.canvasMenu", "Add Node", sub="Corrector")
+    g = t.grade("c1")
+    nn = next((n for n in g["nodes"] if n["id"] != "n1"), None)
+    mw = api.eval(f"[{NE}.menuWorld.x, {NE}.menuWorld.y]")
+    check("free Add Node > Corrector: at the click point, NOT linked, one undo step",
+          nn is not None and nn["type"] == "corrector" and lset(g) == links0 and t.undo_count() == u0 + 1
+          and abs(nn["x"] - mw[0]) < 2 and abs(nn["y"] - mw[1]) < 2, {"node": nn, "links": sorted(lset(g)), "menuWorld": mw})
+    fid = nn["id"] if nn else "n2"
+    right_click(t, (cv[0] + cv[2] * 0.25, cv[1] + cv[3] * 0.85))
+    menu_click(api, t, f"{NE}.canvasMenu", "Add Node", sub="Parallel Mixer")
+    g = t.grade("c1")
+    mx = next((n for n in g["nodes"] if n["type"] == "parallel"), None)
+    check("free Add Node > Parallel Mixer: a mixer linked to nothing", mx is not None and lset(g) == links0, {"links": sorted(lset(g))})
+    mid_ = mx["id"] if mx else "?"
+    # ---- mixer menu: Add One Input / Remove One Input
+    fit_view(api, t, NE)
+    mc = t.pt(f"{NE}.nodeScreenCenter({json.dumps(mid_)})")
+    right_click(t, mc)
+    check("right-click on a mixer opens the mixer menu", api.eval(f"{NE}.mixerMenu.visible") is True, {})
+    mi = t.js(f"var m={NE}.mixerMenu; var o=[]; for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.visible) o.push(it.text||'-')}} return o")
+    check("mixer menu items", [x.split(" (")[0] for x in mi if x != "-"] ==
+          ["Add Node", "Lock Node", "Delete Node", "Add One Input", "Remove One Input", "Morph into Layer Mixer Node"], {"items": mi})
+    menu_click(api, t, f"{NE}.mixerMenu", "Add One Input")
+    right_click(t, mc); menu_click(api, t, f"{NE}.mixerMenu", "Add One Input")
+    n3 = api.eval(f"{NE}.lay.nodes[{json.dumps(mid_)}].ins.length")
+    check("Add One Input twice: the mixer shows 3 input ports", n3 == 3 and next(n for n in t.grade("c1")["nodes"] if n["id"] == mid_).get("inputs") == 3, {"ports": n3})
+    right_click(t, mc); menu_click(api, t, f"{NE}.mixerMenu", "Remove One Input")
+    n2p = api.eval(f"{NE}.lay.nodes[{json.dumps(mid_)}].ins.length")
+    check("Remove One Input: back to 2 ports", n2p == 2, {"ports": n2p})
+    # ---- node menu: items, colour, label
+    fc = t.pt(f"{NE}.nodeScreenCenter({json.dumps(fid)})")
+    right_click(t, fc)
+    items = t.js(f"var m={NE}.contextMenu; var o=[]; for(var i=0;i<m.count;i++) o.push(m.itemAt(i).text||'-'); return o")
+    check("node menu items (Reset Node Grade, Label, Color, Lock, Add Node, Delete, Enable, LUT; no Composite Mode)",
+          [x.split(" (")[0] for x in items if x != "-"] == ["Reset Node Grade", "Node Label...", "Node Color", "Lock Node", "Add Node",
+                                                           "Delete Node", "Disable Node", "LUT"], {"items": items})
+    menu_click(api, t, f"{NE}.contextMenu", "Node Color", sub="Red")
+    right_click(t, fc)
+    menu_click(api, t, f"{NE}.contextMenu", "Node Label...")
+    R.wait_until(lambda: api.eval(f"{NE}.labelDialog.visible") is True, 5, "label dialog")
+    xd("key", "ctrl+a"); xd("type", "Sky"); xd("key", "Return"); time.sleep(0.6); t.idle()
+    nd = next(n for n in t.grade("c1")["nodes"] if n["id"] == fid)
+    bar = t.js(f"return F({NE},'nodeColorBar_{fid}').color.toString()")
+    check("Node Color Red + Node Label: stored in the node, bar coloured", nd.get("color") == "#d64545" and nd.get("label") == "Sky"
+          and str(bar).lower() == "#d64545", {"node": nd, "bar": bar})
+    # ---- lock: not movable, not deletable, params not editable
+    right_click(t, fc)
+    menu_click(api, t, f"{NE}.contextMenu", "Lock Node")
+    nd0 = next(n for n in t.grade("c1")["nodes"] if n["id"] == fid)
+    check("Lock Node stores locked: true", nd0.get("locked") is True, {"node": nd0})
+    u0 = t.undo_count()
+    t.drag(fc[0], fc[1] + 20, fc[0] + 60, fc[1] - 40); t.idle()
+    nd1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == fid)
+    check("locked node: a drag does not move it", nd1["x"] == nd0["x"] and nd1["y"] == nd0["y"] and t.undo_count() == u0, {"before": nd0, "after": nd1})
+    t.click(*fc); xd("key", "Delete"); time.sleep(0.5); t.idle()
+    xd("key", "shift+BackSpace"); time.sleep(0.5); t.idle()
+    check("locked node: Delete and Shift+Backspace refused", any(n["id"] == fid for n in t.grade("c1")["nodes"]) and t.undo_count() == u0, {})
+    r = api.eval(f"{ops}.setNodeParam({json.dumps(fid)}, 'saturation', 0.2, 'x')")
+    check("locked node: parameters refuse edits", r is False and "saturation" not in (next(n for n in t.grade("c1")["nodes"] if n["id"] == fid).get("params") or {}), {"r": r})
+    tb = t.rect("lockNodeButton", NE)
+    t.click(tb[0] + tb[2] / 2, tb[1] + tb[3] / 2); t.idle()
+    check("toolbar lock button unlocks it", not next(n for n in t.grade("c1")["nodes"] if n["id"] == fid).get("locked"), {})
+    t.click(*fc); xd("key", "shift+BackSpace"); time.sleep(0.6); t.idle()
+    check("Shift+Backspace deletes the selected node", not any(n["id"] == fid for n in t.grade("c1")["nodes"]), {})
+    # ---- hand mode: a left drag pans instead of moving a node
+    hb = t.rect("handModeButton", NE)
+    t.click(hb[0] + hb[2] / 2, hb[1] + hb[3] / 2)
+    n1c = t.pt(f"{NE}.nodeScreenCenter('n1')")
+    p0 = api.eval(f"[{NE}.panX, {NE}.panY]"); x0 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("x")
+    t.drag(n1c[0], n1c[1] + 10, n1c[0] + 30, n1c[1] + 10)
+    p1 = api.eval(f"[{NE}.panX, {NE}.panY]")
+    check("hand mode: left drag on a node pans the view, the node stays",
+          abs(p1[0] - p0[0] - 30) < 3 and next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("x") == x0, {"p0": p0, "p1": p1})
+    pb = t.rect("pointerModeButton", NE)
+    t.click(pb[0] + pb[2] / 2, pb[1] + pb[3] / 2)
+    check("pointer mode back", api.eval(f"{NE}.handMode") is False, {})
+    zs = t.js(f"return F({NE},'zoomSlider').value")
+    check("zoom slider follows the zoom", abs(zs - api.eval(f"{NE}.zoom")) < 0.01, {"slider": zs})
+    # ---- Cleanup Node Graph
+    G.set_grade(api, "c1", {**serial_grade(), "nodes": [cnode("n1", {}, 33, 77), cnode("n2", {}, -50, 12)]}, "messy"); t.idle(); time.sleep(0.4)
+    u0 = t.undo_count()
+    fit_view(api, t, NE)
+    right_click(t, (cv[0] + 8, cv[1] + cv[3] - 8))
+    menu_click(api, t, f"{NE}.canvasMenu", "Cleanup Node Graph")
+    g = t.grade("c1")
+    pos = [(n["x"], n["y"]) for n in g["nodes"]]
+    check("Cleanup Node Graph: tidy columns by depth, one undo step", pos == [(150, 0), (300, 0)] and t.undo_count() == u0 + 1, {"pos": pos})
+    # ---- Bypass all grades: preview = no grade, live (no rebuild)
+    G.set_grade(api, "c1", serial1({"saturation": 0.2, "gain-b": 0.6, "lift-r": 0.1}), "strong"); t.idle(); time.sleep(0.6)
+    gA = G.grab(api, fr, "rui_graded.rgba")
+    check("grade visibly changes the preview", G.mean_diff(gA, base0) > 3, {"mean": G.mean_diff(gA, base0)})
+    s0 = G.stats(api); bb = t.rect("bypassButton", NE)
+    t.click(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2); t.idle(); time.sleep(0.5)
+    gB = G.grab(api, fr, "rui_bypassed.rgba")
+    check("Bypass all grades: preview == the clip without a grade, grade stays stored, live (no rebuild)",
+          G.mean_diff(gB, base0) < 0.3 and t.grade("c1")["enabled"] is False and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
+          {"mean_vs_nograde": G.mean_diff(gB, base0), "rebuilds": [s0["fullRebuilds"], G.stats(api)["fullRebuilds"]]})
+    t.click(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2); t.idle(); time.sleep(0.5)
+    check("Bypass toggled back: graded again", G.mean_diff(G.grab(api, fr, "rui_graded2.rgba"), gA) < 0.3, {})
+    # ---- LUT on a corrector node (params.lut): expands to corrector -> lut3d in the engine graph only
+    lut = os.path.join(WORK, "proj", "warm.cube")
+    G.write_cube(lut)
+    G.set_grade(api, "c1", serial1({"saturation": 1.2}), "lut base"); t.idle(); time.sleep(0.5)
+    gN = G.grab(api, fr, "rui_nolut.rgba")
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    s0 = G.stats(api); u0 = t.undo_count()
+    api.exec(f"{NE}.applyLut({json.dumps(lut)}); return true;"); t.idle(); time.sleep(0.6)
+    nd = t.grade("c1")["nodes"][0]
+    eg = G.graph(api, "c1")
+    gL = G.grab(api, fr, "rui_lut.rgba")
+    check("LUT on a corrector: params.lut + lutIntensity stored, still ONE node, one undo step",
+          len(t.grade("c1")["nodes"]) == 1 and nd["params"].get("lut") == lut and nd["params"].get("lutIntensity") == 1.0 and t.undo_count() == u0 + 1, {"node": nd, "undo": [u0, t.undo_count()]})
+    check("engine graph: corrector n1 -> lut3d 'n1~lut' (no lut key left on the corrector), live (no rebuild)",
+          eg is not None and [n["id"] for n in eg["nodes"]] == ["n1", "n1~lut"] and eg["nodes"][1]["type"] == "lut3d"
+          and eg["nodes"][1]["params"].get("lut-file") == lut and "lut" not in eg["nodes"][0]["params"]
+          and {(l["from"], l["to"]) for l in eg["links"]} == {("src", "n1"), ("n1", "n1~lut"), ("n1~lut", "out")}
+          and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"graph": eg, "rebuilds": [s0["fullRebuilds"], G.stats(api)["fullRebuilds"]]})
+    check("LUT changes the preview", G.mean_diff(gL, gN) > 1.0, {"mean": G.mean_diff(gL, gN)})
+    G.set_grade(api, "c1", {"id": "grade", "type": "grade", "enabled": True,
+                            "nodes": [cnode("n1", {"saturation": 1.2}, 0, 0), {"id": "n2", "type": "lut3d", "enabled": True, "label": "", "params": {"lut-file": lut, "intensity": 1.0}}]}, "chain")
+    t.idle(); time.sleep(0.6)
+    gC = G.grab(api, fr, "rui_lutchain.rgba")
+    check("corrector with LUT == corrector followed by a lut3d node (pixel exact)", G.max_diff(gL, gC) <= 1, {"max": G.max_diff(gL, gC), "mean": G.mean_diff(gL, gC)})
+    G.set_grade(api, "c1", serial1({"saturation": 1.2, "lut": lut, "lutIntensity": 1.0}), "lut again"); t.idle(); time.sleep(0.5)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    check("node box shows the LUT tag", t.js(f"return F({NE},'nodeBox_n1').tools.lut") is True, {})
+    s0 = G.stats(api); u0 = t.undo_count()
+    api.exec(f"{CL}.nodeInspector.commitParams({{lutIntensity: 0.3}}, 'LUT intensity'); return true;"); t.idle(); time.sleep(0.5)
+    gI = G.grab(api, fr, "rui_lut03.rgba")
+    check("LUT intensity change: live (no rebuild), preview between no-LUT and full LUT",
+          G.stats(api)["fullRebuilds"] == s0["fullRebuilds"] and t.undo_count() == u0 + 1
+          and G.mean_diff(gI, gN) > 0.3 and G.mean_diff(gI, gL) > 0.3, {"d_no": G.mean_diff(gI, gN), "d_full": G.mean_diff(gI, gL), "undo": [u0, t.undo_count()], "rebuilds": [s0["fullRebuilds"], G.stats(api)["fullRebuilds"]]})
+    lut2 = os.path.join(WORK, "proj", "warm2.cube")
+    G.write_cube(lut2, 5)
+    s0 = G.stats(api)
+    api.exec(f"{NE}.applyLut({json.dumps(lut2)}); return true;"); t.idle(); time.sleep(0.5)
+    check("LUT file change on a node: live (no rebuild)", G.stats(api)["fullRebuilds"] == s0["fullRebuilds"]
+          and (G.gnode(api, "c1", "n1~lut") or {}).get("params", {}).get("lut-file") == lut2, {"rebuilds": [s0["fullRebuilds"], G.stats(api)["fullRebuilds"]]})
+    right_click(t, t.pt(f"{NE}.nodeScreenCenter('n1')"))
+    menu_click(api, t, f"{NE}.contextMenu", "LUT", sub="None")
+    nd = t.grade("c1")["nodes"][0]
+    check("LUT > None removes it: no lut params, engine graph back to the single corrector",
+          "lut" not in nd["params"] and "lutIntensity" not in nd["params"] and [n["id"] for n in G.graph(api, "c1")["nodes"]] == ["n1"], {"node": nd})
+    shots(api, t, NE, lut)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
+def shots(api, t, NE, lut):
+    """RE_NODE_SHOT / RE_MENU_SHOT: screenshots of the node area (parallel branch + mixer, a LUT, a locked node,
+    the node menu open) and of the open application menu."""
+    ns, ms = os.environ.get("RE_NODE_SHOT", ""), os.environ.get("RE_MENU_SHOT", "")
+    if ns:
+        nodes = [cnode("n1", {"saturation": 1.1, "gain-r": 1.06}, 0, 0, label="Balance"),
+                 cnode("n2", {"lift-b": 0.1, "lut": lut, "lutIntensity": 1.0, "curve-points": "m:0,0;0.3,0.22;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"}, 0, 130, label="Look"),
+                 {"id": "n3", "type": "parallel", "enabled": True, "label": "", "x": 170, "y": 65, "params": {}},
+                 {**cnode("n4", {"saturation": 0.8}, 340, 0), "locked": True, "color": "#e8913b", "label": "Locked"},
+                 cnode("n5", {}, 170, 190, label="Free")]
+        g = {"id": "grade", "type": "grade", "enabled": True, "nodes": nodes,
+             "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "n2", "port": 0},
+                       {"from": "n1", "to": "n3", "port": 0}, {"from": "n2", "to": "n3", "port": 1},
+                       {"from": "n3", "to": "n4", "port": 0}, {"from": "n4", "to": "out", "port": 0}]}
+        G.set_grade(api, "c1", g, "shot"); t.idle(); time.sleep(0.8)
+        fit_view(api, t, NE)
+        api.exec(f"{E}.seek(1000); return true;"); t.idle(); time.sleep(1.2)
+        t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle()
+        right_click(t, t.pt(f"{NE}.nodeScreenCenter('n2')"))
+        time.sleep(0.5)
+        grab_screen(ns)
+        xd("key", "Escape"); time.sleep(0.3)
+    if ms:
+        mb = t.js("var it=root.menuBar.itemAt(0); var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y]")
+        t.click(*mb); time.sleep(0.6)
+        grab_screen(ms)
+        xd("key", "Escape"); time.sleep(0.3)
 
 
 def check_layout(api, t):
@@ -995,12 +1272,12 @@ def main():
     base_p = os.path.join(WORK, "base.rgba")
     R.grab(api, fr, base_p)
     base = G.read_rgba(base_p)
-    add = t.rect("addCorrectorButton", f"{CL}.nodeEditor")
+    add = t.rect("addSerialButton", f"{CL}.nodeEditor")
     u0 = t.undo_count()
     t.click(add[0] + add[2] / 2, add[1] + add[3] / 2)
     t.idle()
     g = t.grade("c1")
-    check("'+' creates the grade with one corrector node (one undo step)",
+    check("Add Serial creates the grade with one corrector node (one undo step)",
           g and g["id"] == "grade" and len(g["nodes"]) == 1 and g["nodes"][0]["type"] == "corrector"
           and g["nodes"][0]["id"] == "n1" and t.undo_count() == u0 + 1, {"grade": g, "undo": [u0, t.undo_count()]})
     check("new node is selected", api.eval(f"{CL}.nodeEditor.selectedNodeId") == "n1", {})
@@ -1174,17 +1451,19 @@ def main():
     check("disabled node is dimmed", op < 0.8, {"opacity": op})
     xd("key", "ctrl+d"); time.sleep(0.5); t.idle()
     check("Ctrl+D again enables it", t.grade("c1")["nodes"][0]["enabled"] is True, {})
-    gs = t.rect("gradeSwitch", NE)
-    t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()
+    gs = t.rect("bypassButton", NE)
+    t.click(gs[0] + gs[2] / 2, gs[1] + gs[3] / 2); t.idle()
     g = t.grade("c1")
     act = {d["id"]: d["active"] for d in G.debug(api, "c1")}
-    check("grade toggle: disabled, live (no rebuild)",
+    check("Bypass all grades: grade disabled, live (no rebuild)",
           g["enabled"] is False and not any(act.values()) and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
           {"active": act})
-    t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()
+    t.click(gs[0] + gs[2] / 2, gs[1] + gs[3] / 2); t.idle()
     check("grade toggled back on", t.grade("c1")["enabled"] is True, {})
 
     check_graph_edit(api, t, NE)
+    check_resolve_ui(api, t, NE)
+    check_app_menu(api, t)
 
     # screenshot of a graded clip
     api.exec(f'{CL}.nodeInspector.commitParams({{"lift-r": 0.06, "lift-b": -0.04, "gain-r": 1.18, "gain-b": 0.9, "saturation": 1.25}}, "x"); return true;')
@@ -1198,15 +1477,15 @@ def main():
         api.exec(f"{E}.seek(1000); return true;"); t.idle()
 
     # reset grade: "No" keeps it, "Yes" removes it (confirmation dialog)
-    rg = t.rect("resetGradeButton", f"{CL}.nodeEditor")
+    mb = t.rect("moreButton", f"{CL}.nodeEditor")
     u0 = t.undo_count()
-    t.click(rg[0] + rg[2] / 2, rg[1] + rg[3] / 2)
-    print(json.dumps({"dbg_rg": rg, "enabled": t.js(f"return F({CL}.nodeEditor,'resetGradeButton').enabled"),
-                      "grade": t.grade("c1") is not None}), flush=True)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    menu_click(api, t, f"{NE}.moreMenu", "Reset grade")
     t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
     api.exec(f"{CL}.nodeEditor.resetDialog.reject(); return true;"); time.sleep(0.4)
     check("Reset grade: 'No' keeps the grade", t.grade("c1") is not None and t.undo_count() == u0, {})
-    t.click(rg[0] + rg[2] / 2, rg[1] + rg[3] / 2)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    menu_click(api, t, f"{NE}.moreMenu", "Reset grade")
     t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
     api.exec(f"{CL}.nodeEditor.resetDialog.accept(); return true;"); time.sleep(0.5); t.idle()
     check("Reset grade: 'Yes' removes the grade (one undo step)", t.grade("c1") is None and t.undo_count() == u0 + 1, {})

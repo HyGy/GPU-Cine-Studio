@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import "GradeGraph.js" as GG
 
 // The grade's node graph (Colour tab, bottom left): a free canvas like
@@ -15,8 +16,12 @@ import "GradeGraph.js" as GG
 //   - click a link = select it, Delete removes it (or the selected node)
 //   - pan: middle/right drag or drag on empty space (touch too), zoom: wheel
 //     or pinch, "Fit"
-//   - Alt+S serial / Alt+P parallel / Alt+L layer node, Ctrl+D enable (the
-//     registry's "colour" scope, run through runShortcut()), right-click menu
+//   - Alt+S serial / Alt+P parallel / Alt+L layer node, Ctrl+D enable,
+//     Shift+Backspace delete (the registry's "colour" scope, run through
+//     runShortcut()); right-click menus (node, mixer, link, empty canvas)
+//   - toolbar like Resolve's: bypass all grades | pointer / hand mode |
+//     add serial / parallel / layer ... lock / delete | fit, zoom, "..." menu
+//   - a locked node cannot be moved, edited or deleted (node.locked)
 // Every edit goes through GradeOps = one undo step (setClipGrade). Geometry,
 // hit testing and every structural edit live in GradeGraph.js.
 Rectangle {
@@ -32,6 +37,15 @@ Rectangle {
     property string selectedLinkKey: ""
     property alias resetDialog: resetDialog
     property alias contextMenu: ctxMenu
+    property alias mixerMenu: mixerMenu
+    property alias labelDialog: labelDialog
+    property alias moreMenu: moreMenu
+    property alias canvasMenu: canvasMenu
+    property bool handMode: false           // left drag pans (hand tool) instead of moving / linking
+    property point menuWorld: Qt.point(0, 0)  // where the canvas menu was opened (world)
+    property var recentLuts: []             // this session's LUT files (newest first)
+    readonly property var selNode: nodeMap[selectedNodeId]
+    readonly property bool selLocked: !!selNode && !!selNode.locked
     readonly property var grade: {
         timelinePanel ? timelinePanel.effectsRevision : 0
         ops ? ops.clipId : ""
@@ -163,9 +177,11 @@ Rectangle {
         if (id !== "") select(id)
     }
     function toggleSelected() { if (selectedNodeId !== "") ops.toggleNode(selectedNodeId) }
+    function flash(msg) { statusText = msg; statusTimer.restart() }
     function deleteSelected() {
         if (selectedLinkKey !== "") { ops.removeLink(selectedLinkKey); selectedLinkKey = ""; return }
         if (selectedNodeId === "") return
+        if (selLocked) { flash("The node is locked"); return }
         var idx = ops.nodeIndex(grade, selectedNodeId)
         var next = nodes.length > 1 ? nodes[idx > 0 ? idx - 1 : 1].id : ""
         ops.removeNode(selectedNodeId)
@@ -179,7 +195,30 @@ Rectangle {
         else if (id === "colour_add_parallel") addBranch("parallel")
         else if (id === "colour_add_layer") addBranch("layer")
         else if (id === "colour_toggle_node") toggleSelected()
+        else if (id === "colour_delete_node") deleteSelected()
     }
+    function toggleLockSelected() {
+        if (selectedNodeId !== "") ops.setNodeField(selectedNodeId, "locked", !selLocked, selLocked ? "Unlock node" : "Lock node")
+    }
+    function zoomBy(f) { setZoomAt(view.width / 2, view.height / 2, zoom * f) }
+    function browseLut() { lutDialog.open() }
+    function applyLut(path) {
+        if (selectedNodeId === "" || path === "") return
+        var l = recentLuts.filter(function(x) { return x !== path })
+        l.unshift(path)
+        recentLuts = l.slice(0, 5)
+        ops.setNodeLut(selectedNodeId, path, 1.0)
+    }
+    // the typed label of the selected node (Node Label...)
+    function labelSelected() {
+        if (selectedNodeId === "") return
+        labelField.text = selNode && selNode.label ? selNode.label : ""
+        labelDialog.open()
+    }
+    readonly property var nodeColors: [
+        { name: "Blue", hex: "#3b7dd8" }, { name: "Cyan", hex: "#2ab5c4" }, { name: "Green", hex: "#4caf50" },
+        { name: "Yellow", hex: "#d8c13a" }, { name: "Orange", hex: "#e8913b" }, { name: "Red", hex: "#d64545" },
+        { name: "Pink", hex: "#d867a8" }, { name: "Purple", hex: "#8e5bd0" } ]
 
     Dialog {
         id: resetDialog
@@ -195,37 +234,203 @@ Rectangle {
         onAccepted: root.ops.resetGrade()
     }
 
-    Menu {
-        id: addMenu
-        objectName: "addNodeMenu"
-        MenuItem { text: "Serial node (Alt+S)"; onTriggered: root.addSerial("corrector") }
-        MenuItem { text: "Parallel node (Alt+P)"; onTriggered: root.addBranch("parallel") }
-        MenuItem { text: "Layer node (Alt+L)"; onTriggered: root.addBranch("layer") }
-        MenuItem { text: "LUT node (3D LUT)"; onTriggered: root.addSerial("lut3d") }
+    FileDialog {
+        id: lutDialog
+        title: "Choose a 3D LUT"
+        nameFilters: ["3D LUT (*.cube)", "All files (*)"]
+        onAccepted: root.applyLut(selectedFile.toString().replace("file://", ""))
     }
 
-    // right-click menu: on a node, on a link, or on the canvas (acts on the selection)
+    Dialog {
+        id: labelDialog
+        objectName: "nodeLabelDialog"
+        title: "Node label"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        TextField { id: labelField; objectName: "nodeLabelField"; width: 260; selectByMouse: true
+                    onAccepted: labelDialog.accept() }
+        onAccepted: root.ops.setNodeField(root.selectedNodeId, "label", labelField.text, "Set node label")
+        onOpened: { labelField.forceActiveFocus(); labelField.selectAll() }
+    }
+
+    // "Add Node >" of a node's menu: relative to the selected node
+    component AddRelativeMenu : Menu {
+        title: "Add Node"
+        MenuItem { text: "Serial (Alt+S)"; onTriggered: root.addSerial("corrector") }
+        MenuItem { text: "Parallel (Alt+P)"; onTriggered: root.addBranch("parallel") }
+        MenuItem { text: "Layer (Alt+L)"; onTriggered: root.addBranch("layer") }
+    }
+
+    // right-click on a corrector / LUT node (acts on the selection)
     property string menuLinkKey: ""
     Menu {
         id: ctxMenu
         objectName: "nodeContextMenu"
-        readonly property var sel: root.nodeMap[root.selectedNodeId]
-        readonly property bool isMixer: !!sel && (sel.type === "layer" || sel.type === "parallel")
-        MenuItem { text: "Delete link"; visible: root.menuLinkKey !== ""; height: visible ? implicitHeight : 0
-                   onTriggered: { root.ops.removeLink(root.menuLinkKey); root.menuLinkKey = "" } }
-        MenuItem { text: "Add serial node (Alt+S)"; onTriggered: root.addSerial("corrector") }
-        MenuItem { text: "Add parallel node (Alt+P)"; onTriggered: root.addBranch("parallel") }
-        MenuItem { text: "Add layer node (Alt+L)"; onTriggered: root.addBranch("layer") }
-        MenuItem { text: "Add LUT node"; onTriggered: root.addSerial("lut3d") }
+        readonly property var sel: root.selNode
+        MenuItem { text: "Reset Node Grade"; enabled: !!ctxMenu.sel && !root.selLocked; onTriggered: root.ops.resetNode(root.selectedNodeId) }
         MenuSeparator {}
-        MenuItem { text: ctxMenu.sel && !ctxMenu.sel.enabled ? "Enable node (Ctrl+D)" : "Disable node (Ctrl+D)"
+        MenuItem { text: "Node Label..."; enabled: !!ctxMenu.sel; onTriggered: root.labelSelected() }
+        Menu {
+            title: "Node Color"
+            MenuItem { text: "Default"; onTriggered: root.ops.setNodeField(root.selectedNodeId, "color", "", "Set node color") }
+            Repeater {
+                model: root.nodeColors
+                delegate: MenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: root.ops.setNodeField(root.selectedNodeId, "color", modelData.hex, "Set node color")
+                }
+            }
+        }
+        MenuItem { text: root.selLocked ? "Unlock Node" : "Lock Node"; enabled: !!ctxMenu.sel; onTriggered: root.toggleLockSelected() }
+        AddRelativeMenu {}
+        MenuItem { text: "Delete Node (Shift+Backspace)"; enabled: !!ctxMenu.sel && !root.selLocked; onTriggered: root.deleteSelected() }
+        MenuItem { text: ctxMenu.sel && !ctxMenu.sel.enabled ? "Enable Node (Ctrl+D)" : "Disable Node (Ctrl+D)"
                    enabled: !!ctxMenu.sel; onTriggered: root.toggleSelected() }
-        MenuItem { text: "Morph into Layer mixer"; visible: ctxMenu.isMixer && ctxMenu.sel.type === "parallel"
-                   height: visible ? implicitHeight : 0; onTriggered: root.ops.morph(root.selectedNodeId, "layer") }
-        MenuItem { text: "Morph into Parallel mixer"; visible: ctxMenu.isMixer && ctxMenu.sel.type === "layer"
-                   height: visible ? implicitHeight : 0; onTriggered: root.ops.morph(root.selectedNodeId, "parallel") }
-        MenuItem { text: "Reset node"; enabled: !!ctxMenu.sel; onTriggered: root.ops.resetNode(root.selectedNodeId) }
-        MenuItem { text: "Delete node"; enabled: !!ctxMenu.sel; onTriggered: root.deleteSelected() }
+        MenuSeparator {}
+        Menu {
+            id: lutMenu
+            objectName: "nodeLutMenu"
+            title: "LUT"
+            enabled: !!ctxMenu.sel && ctxMenu.sel.type === "corrector" && !root.selLocked
+            MenuItem { text: "Browse..."; onTriggered: root.browseLut() }
+            Repeater {
+                model: root.recentLuts
+                delegate: MenuItem {
+                    required property string modelData
+                    text: modelData.split("/").pop()
+                    onTriggered: root.applyLut(modelData)
+                }
+            }
+            MenuSeparator {}
+            MenuItem { text: "None"; onTriggered: root.ops.setNodeLut(root.selectedNodeId, "") }
+        }
+        // Resolve's "Composite Mode >" is left out: the grade engine has no
+        // per-node composite mode (only the layer mixer blends).
+    }
+
+    // right-click on a mixer
+    Menu {
+        id: mixerMenu
+        objectName: "mixerContextMenu"
+        readonly property var sel: root.selNode
+        AddRelativeMenu {}
+        MenuItem { text: root.selLocked ? "Unlock Node" : "Lock Node"; enabled: !!mixerMenu.sel; onTriggered: root.toggleLockSelected() }
+        MenuItem { text: "Delete Node (Shift+Backspace)"; enabled: !!mixerMenu.sel && !root.selLocked; onTriggered: root.deleteSelected() }
+        MenuSeparator {}
+        MenuItem { text: "Add One Input"; enabled: !!mixerMenu.sel && !root.selLocked; onTriggered: root.ops.addMixerInput(root.selectedNodeId) }
+        MenuItem { text: "Remove One Input"; enabled: !!mixerMenu.sel && !root.selLocked && GG.canRemoveInput(root.grade, root.selectedNodeId)
+                   onTriggered: root.ops.removeMixerInput(root.selectedNodeId) }
+        MenuItem { text: "Morph into Layer Mixer Node"; visible: !!mixerMenu.sel && mixerMenu.sel.type === "parallel"
+                   height: visible ? implicitHeight : 0; enabled: !root.selLocked; onTriggered: root.ops.morph(root.selectedNodeId, "layer") }
+        MenuItem { text: "Morph into Parallel Mixer Node"; visible: !!mixerMenu.sel && mixerMenu.sel.type === "layer"
+                   height: visible ? implicitHeight : 0; enabled: !root.selLocked; onTriggered: root.ops.morph(root.selectedNodeId, "parallel") }
+    }
+
+    // right-click on a link
+    Menu {
+        id: linkMenu
+        objectName: "linkContextMenu"
+        MenuItem { text: "Delete link"; onTriggered: { root.ops.removeLink(root.menuLinkKey); root.menuLinkKey = "" } }
+    }
+
+    // right-click on empty canvas
+    Menu {
+        id: canvasMenu
+        objectName: "canvasContextMenu"
+        Menu {
+            title: "Add Node"
+            MenuItem { text: "Corrector"; onTriggered: root.addFreeAt("corrector") }
+            MenuItem { text: "Parallel Mixer"; onTriggered: root.addFreeAt("parallel") }
+            MenuItem { text: "Layer Mixer"; onTriggered: root.addFreeAt("layer") }
+        }
+        MenuSeparator {}
+        MenuItem { text: "Zoom In"; onTriggered: root.zoomBy(1.25) }
+        MenuItem { text: "Zoom Out"; onTriggered: root.zoomBy(0.8) }
+        MenuItem { text: "Zoom to Window"; onTriggered: root.fit() }
+        MenuSeparator {}
+        MenuItem { text: "Reset All Grades and Nodes"; enabled: !!root.grade; onTriggered: resetDialog.open() }
+        MenuItem { text: "Cleanup Node Graph"; enabled: !!root.grade; onTriggered: root.ops.cleanupGraph() }
+    }
+
+    function addFreeAt(type) {
+        if (clipId === "") return
+        var id = ops.addFree(type, menuWorld.x, menuWorld.y)
+        if (id !== "") select(id)
+    }
+
+    // the toolbar's "..." menu
+    Menu {
+        id: moreMenu
+        objectName: "nodeMoreMenu"
+        MenuItem { text: "Reset grade"; enabled: !!root.grade; onTriggered: resetDialog.open() }
+        MenuItem { text: "Cleanup node graph"; enabled: !!root.grade; onTriggered: root.ops.cleanupGraph() }
+    }
+
+    // a small drawn toolbar icon
+    component ToolIcon : Canvas {
+        id: ic
+        property string kind: ""
+        property color tint: "#d4d7db"
+        width: 18; height: 18
+        onKindChanged: requestPaint()
+        onTintChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d"); c.reset()
+            c.strokeStyle = tint; c.fillStyle = tint; c.lineWidth = 1.5; c.lineCap = "round"; c.lineJoin = "round"
+            if (kind === "pointer") {
+                c.beginPath(); c.moveTo(4, 2); c.lineTo(4, 14); c.lineTo(7.5, 11); c.lineTo(10, 16); c.lineTo(12, 15); c.lineTo(9.5, 10); c.lineTo(14, 10); c.closePath(); c.fill()
+            } else if (kind === "hand") {
+                c.beginPath(); c.moveTo(5, 9); c.lineTo(5, 4); c.moveTo(8, 8); c.lineTo(8, 2.5); c.moveTo(11, 8); c.lineTo(11, 3.5); c.moveTo(14, 9); c.lineTo(14, 6)
+                c.moveTo(5, 9); c.lineTo(5, 11); c.lineTo(7.5, 16); c.lineTo(13, 16); c.lineTo(15, 12); c.lineTo(14, 9); c.stroke()
+            } else if (kind === "serial") {
+                c.strokeRect(3, 2.5, 12, 3.5); c.strokeRect(3, 7.5, 12, 3.5); c.strokeRect(3, 12.5, 12, 3.5)
+            } else if (kind === "parallel") {
+                c.strokeRect(3, 2.5, 12, 3.5); c.strokeRect(3, 12.5, 12, 3.5)
+                c.beginPath(); c.moveTo(9, 6); c.lineTo(9, 12.5); c.stroke()
+            } else if (kind === "layer") {
+                c.beginPath(); c.moveTo(9, 2.5); c.lineTo(16, 6); c.lineTo(9, 9.5); c.lineTo(2, 6); c.closePath(); c.stroke()
+                c.beginPath(); c.moveTo(2, 9.5); c.lineTo(9, 13); c.lineTo(16, 9.5); c.moveTo(2, 13); c.lineTo(9, 16.5); c.lineTo(16, 13); c.stroke()
+            } else if (kind === "lock" || kind === "unlock") {
+                c.strokeRect(3.5, 8, 11, 7.5)
+                c.beginPath()
+                if (kind === "lock") c.arc(9, 8, 3.2, Math.PI, 0); else { c.moveTo(5.8, 8); c.arc(9, 4.8, 3.2, Math.PI * 0.95, Math.PI * 1.9) }
+                c.stroke()
+            } else if (kind === "trash") {
+                c.strokeRect(4.5, 6, 9, 10); c.beginPath(); c.moveTo(3, 5); c.lineTo(15, 5); c.moveTo(7, 5); c.lineTo(7, 3); c.lineTo(11, 3); c.lineTo(11, 5)
+                c.moveTo(7.5, 8); c.lineTo(7.5, 14); c.moveTo(10.5, 8); c.lineTo(10.5, 14); c.stroke()
+            } else if (kind === "more") {
+                c.beginPath(); c.arc(3.5, 9, 1.4, 0, 7); c.arc(9, 9, 1.4, 0, 7); c.arc(14.5, 9, 1.4, 0, 7); c.fill()
+            } else if (kind === "fit") {
+                c.strokeRect(3, 4, 12, 10); c.beginPath(); c.moveTo(1.5, 9); c.lineTo(4.5, 9); c.moveTo(13.5, 9); c.lineTo(16.5, 9); c.stroke()
+            } else if (kind === "bypass") {      // the colour circle with stars (bypass all grades)
+                var g = c.createLinearGradient(2, 2, 16, 16)
+                g.addColorStop(0, "#e5484d"); g.addColorStop(0.5, "#46a758"); g.addColorStop(1, "#3e63dd")
+                c.fillStyle = g; c.beginPath(); c.arc(9, 9, 7.5, 0, 7); c.fill()
+                c.fillStyle = "white"
+                function star(x, y, r) { c.beginPath(); for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r
+                                         c.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a)) } c.closePath(); c.fill() }
+                star(7, 7.5, 3); star(11.5, 11.5, 2.4)
+            }
+        }
+    }
+    component TBtn : Rectangle {
+        id: tb
+        property string icon: ""
+        property bool checkedState: false
+        property string tip: ""
+        signal clicked()
+        implicitWidth: 28; implicitHeight: 24
+        radius: 4
+        enabled: true
+        color: checkedState ? "#4a4f56" : (ma.containsMouse && tb.enabled ? "#383c41" : "transparent")
+        opacity: tb.enabled ? 1.0 : 0.4
+        ToolIcon { anchors.centerIn: parent; kind: tb.icon }
+        MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: tb.clicked() }
+        ToolTip.visible: ma.containsMouse && tip !== ""
+        ToolTip.delay: 500
+        ToolTip.text: tip
     }
 
     ColumnLayout {
@@ -234,70 +439,61 @@ Rectangle {
         spacing: 4
 
         Rectangle {
+            id: toolbar
+            objectName: "nodeToolbar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 26
-            color: "#3d3d3d"
+            Layout.preferredHeight: 30
+            color: "#2f3236"
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 8
+                anchors.leftMargin: 4
                 anchors.rightMargin: 4
-                spacing: 6
-                Text {
-                    text: "Nodes"
-                    color: "white"
-                    font.pixelSize: 13
-                    font.bold: true
+                spacing: 2
+                TBtn {
+                    objectName: "bypassButton"
+                    icon: "bypass"
+                    checkedState: !!root.grade && !root.grade.enabled
+                    enabled: !!root.grade
+                    tip: "Bypass all grades"
+                    onClicked: root.ops.toggleGrade()
                 }
+                Rectangle { width: 1; Layout.preferredHeight: 18; color: "#4a4f56"; Layout.leftMargin: 3; Layout.rightMargin: 3 }
+                TBtn { objectName: "pointerModeButton"; icon: "pointer"; checkedState: !root.handMode; tip: "Pointer mode"
+                       onClicked: root.handMode = false }
+                TBtn { objectName: "handModeButton"; icon: "hand"; checkedState: root.handMode; tip: "Hand mode (drag to pan)"
+                       onClicked: root.handMode = true }
+                Rectangle { width: 1; Layout.preferredHeight: 18; color: "#4a4f56"; Layout.leftMargin: 3; Layout.rightMargin: 3 }
+                TBtn { objectName: "addSerialButton"; icon: "serial"; enabled: root.clipId !== ""; tip: "Add Serial node (Alt+S)"
+                       onClicked: root.addSerial("corrector") }
+                TBtn { objectName: "addParallelButton"; icon: "parallel"; enabled: root.clipId !== ""; tip: "Add Parallel node (Alt+P)"
+                       onClicked: root.addBranch("parallel") }
+                TBtn { objectName: "addLayerButton"; icon: "layer"; enabled: root.clipId !== ""; tip: "Add Layer node (Alt+L)"
+                       onClicked: root.addBranch("layer") }
                 Text {
                     Layout.fillWidth: true
-                    text: root.clipName
-                    color: "#aaaaaa"
-                    font.pixelSize: 11
+                    text: root.clipName !== "" ? root.clipName : "Clip"
+                    color: "#d4d7db"
+                    font.pixelSize: 12
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideMiddle
                 }
-                Switch {
-                    id: gradeSwitch
-                    objectName: "gradeSwitch"
-                    visible: !!root.grade
-                    text: "Grade"
-                    checked: root.grade ? root.grade.enabled : false
-                    font.pixelSize: 11
-                    implicitHeight: 22
-                    onToggled: root.ops.toggleGrade()
+                TBtn { objectName: "lockNodeButton"; icon: root.selLocked ? "lock" : "unlock"; enabled: !!root.selNode
+                       checkedState: root.selLocked; tip: "Lock / unlock the node"; onClicked: root.toggleLockSelected() }
+                TBtn { objectName: "deleteNodeButton"; icon: "trash"; enabled: !!root.selNode && !root.selLocked
+                       tip: "Delete node (Shift+Backspace)"; onClicked: root.deleteSelected() }
+                Rectangle { width: 1; Layout.preferredHeight: 18; color: "#4a4f56"; Layout.leftMargin: 3; Layout.rightMargin: 3 }
+                TBtn { objectName: "fitButton"; icon: "fit"; tip: "Fit the graph to the window"; onClicked: root.fit() }
+                Slider {
+                    id: zoomSlider
+                    objectName: "zoomSlider"
+                    Layout.preferredWidth: 70
+                    implicitHeight: 20
+                    from: 0.25; to: 3
+                    value: root.zoom
+                    onMoved: root.setZoomAt(view.width / 2, view.height / 2, value)
                 }
-                Button {
-                    objectName: "fitButton"
-                    text: "Fit"
-                    implicitWidth: 40; implicitHeight: 22
-                    font.pixelSize: 11
-                    onClicked: root.fit()
-                }
-                Button {
-                    objectName: "addCorrectorButton"
-                    text: "+"
-                    enabled: root.clipId !== ""
-                    implicitWidth: 28; implicitHeight: 22
-                    font.pixelSize: 13
-                    ToolTip.visible: hovered
-                    ToolTip.text: "Add a serial corrector node after the selected one (Alt+S)"
-                    onClicked: root.addSerial("corrector")
-                }
-                Button {
-                    objectName: "addMenuButton"
-                    text: "Add ▾"
-                    enabled: root.clipId !== ""
-                    implicitHeight: 22
-                    font.pixelSize: 11
-                    onClicked: addMenu.popup(x, y + height)
-                }
-                Button {
-                    objectName: "resetGradeButton"
-                    text: "Reset grade"
-                    enabled: !!root.grade
-                    implicitHeight: 22
-                    font.pixelSize: 11
-                    onClicked: resetDialog.open()
-                }
+                TBtn { objectName: "moreButton"; icon: "more"; tip: "More"; onClicked: moreMenu.popup() }
             }
         }
 
@@ -321,7 +517,7 @@ Rectangle {
             onWidthChanged: if (!viewFitted && width > 40 && height > 40) { viewFitted = true; root.fit() }
             property bool viewFitted: false
             Keys.onDeletePressed: root.deleteSelected()
-            Keys.onBackPressed: root.deleteSelected()
+            Keys.onBackPressed: function(e) { if (!(e.modifiers & Qt.ShiftModifier)) root.deleteSelected() }
 
             Rectangle { anchors.fill: parent; color: "#1c1e21" }
 
@@ -359,13 +555,6 @@ Rectangle {
                     var z = root.zoom, ox = root.panX, oy = root.panY
                     ctx.lineCap = "round"
                     var ls = root.lay.links
-                    if (!ls.length && root.nodes.length === 0 && root.clipId !== "") {
-                        ctx.strokeStyle = "#3d4045"; ctx.lineWidth = 2; ctx.setLineDash([6, 6])
-                        ctx.beginPath()
-                        ctx.moveTo(root.lay.src.out.x * z + ox, root.lay.src.out.y * z + oy)
-                        ctx.lineTo(root.lay.out.ins[0].x * z + ox, root.lay.out.ins[0].y * z + oy)
-                        ctx.stroke(); ctx.setLineDash([])
-                    }
                     for (var i = 0; i < ls.length; i++) {
                         var l = ls[i]
                         if (l.key === root.hiddenLinkKey) continue
@@ -492,7 +681,14 @@ Rectangle {
                             radius: 6
                             color: "#25282c"
                             border.width: nb.selected ? 2 : 1
-                            border.color: nb.selected ? "#e0553a" : "#454a50"
+                            border.color: nb.selected ? "#e8743b" : "#454a50"
+                        }
+                        Canvas {       // a locked node: small padlock top right, above the box
+                            visible: !!nb.nd && !!nb.nd.locked
+                            objectName: "nodeLockIcon_" + nb.nid
+                            x: parent.width - 12; y: -16; width: 12; height: 12
+                            onPaint: { var c = getContext("2d"); c.reset(); c.strokeStyle = "#e8b04a"; c.fillStyle = "#e8b04a"; c.lineWidth = 1.3
+                                c.fillRect(1.5, 5.5, 9, 6); c.beginPath(); c.arc(6, 5.5, 3, Math.PI, 0); c.stroke() }
                         }
                         // thumbnail
                         Rectangle {
@@ -510,7 +706,8 @@ Rectangle {
                                         ? "image://nodethumb/" + root.clipId + "/" + nb.nid + "/" + root.thumbRev : ""
                             }
                         }
-                        Rectangle { visible: !nb.mixer; x: 4; y: 59; width: parent.width - 8; height: 2; color: "#4f7fae" }
+                        Rectangle { objectName: "nodeColorBar_" + nb.nid; visible: !nb.mixer; x: 4; y: 58; width: parent.width - 8; height: 3
+                                    color: nb.nd && nb.nd.color ? nb.nd.color : "#4f7fae" }
                         // bar: number + tool icons
                         Text {
                             visible: !nb.mixer
@@ -595,7 +792,7 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 10
-                text: "No grade on this clip yet. Press + (or Alt+S) to add a corrector node."
+                text: "No grade on this clip yet. Add Serial (Alt+S) adds the first corrector node."
                 color: "#888888"
                 font.pixelSize: 11
             }
@@ -633,14 +830,16 @@ Rectangle {
                         var g = JSON.parse(JSON.stringify(root.grade))
                         if (!g.links) g.links = GG.links(g)
                         if (mode === "relink") GG.removeLink(g, root.hiddenLinkKey)
-                        refused = t.id === root.linkFrom || GG.wouldCycle(g, root.linkFrom, t.id)
+                        var direct = root.linkFrom === "src" && t.id === "out"
+                        refused = t.id === root.linkFrom || direct || GG.wouldCycle(g, root.linkFrom, t.id)
                         if (t.id === "src") t = null
+                        if (refused) root.statusText = direct ? "Source cannot be linked straight to Output" : "A link may not create a cycle"
                     } else if (t && !root.grade) {
-                        refused = false
+                        refused = root.linkFrom === "src" && t.id === "out"
+                        if (refused) root.statusText = "Source cannot be linked straight to Output"
                     }
                     root.linkTarget = t
                     root.linkRefused = refused
-                    if (refused) root.statusText = "A link may not create a cycle"
                 }
 
                 onPressed: function(m) {
@@ -650,7 +849,7 @@ Rectangle {
                     pressWorld = root.toWorld(m.x, m.y)
                     moved = false
                     pressHit = null
-                    if (m.button !== Qt.LeftButton) { mode = "pan"; return }
+                    if (m.button !== Qt.LeftButton || root.handMode) { mode = "pan"; return }
                     var h = GG.hit(root.lay, pressWorld.x, pressWorld.y, portR, root.selectedNodeId)
                     pressHit = h
                     if (h.kind === "out") {
@@ -661,7 +860,8 @@ Rectangle {
                         root.lay.links.forEach(function(l) { if (l.key === h.key) from = l.from })
                         root.hiddenLinkKey = h.key; root.linkFrom = from; root.linkEnd = pressWorld; root.linkTarget = null
                     } else if (h.kind === "node") {
-                        mode = "move"
+                        var locked = root.nodeMap[h.id] && root.nodeMap[h.id].locked
+                        mode = locked ? "click" : "move"
                         root.select(h.id)
                         var b = root.lay.nodes[h.id]
                         startX = b.x; startY = b.y
@@ -714,9 +914,17 @@ Rectangle {
                     } else if (mode === "pan" && button === Qt.RightButton && !moved) {
                         var h = GG.hit(root.lay, wp.x, wp.y, portR, root.selectedNodeId)
                         root.menuLinkKey = ""
-                        if (h.kind === "node") root.select(h.id)
-                        else if (h.kind === "link") { root.selectedLinkKey = h.key; root.menuLinkKey = h.key }
-                        ctxMenu.popup()
+                        root.menuWorld = wp
+                        if (h.kind === "node") {
+                            root.select(h.id)
+                            var nn = root.nodeMap[h.id]
+                            if (nn && (nn.type === "parallel" || nn.type === "layer")) mixerMenu.popup(); else ctxMenu.popup()
+                        } else if (h.kind === "link") {
+                            root.selectedLinkKey = h.key; root.menuLinkKey = h.key
+                            linkMenu.popup()
+                        } else {
+                            canvasMenu.popup()
+                        }
                     }
                     mode = ""
                 }
