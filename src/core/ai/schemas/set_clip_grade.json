@@ -1,7 +1,7 @@
 {
   "name": "set_clip_grade",
   "title": "Set or remove a clip's colour grade",
-  "description": "Sets (grade object) or removes (grade null, or a grade with no nodes) the Colour-tab grade of ONE video or title clip: a node graph (like DaVinci Resolve's node editor) of corrector | lut3d nodes and parallel | layer mixers. Without `links` the nodes run in array order (serial chain); with `links` they form a graph from the pseudo node \"src\" (the clip's picture after its effect list) to \"out\". A parallel mixer averages its inputs equally; a layer mixer starts with its port-0 input (bottom layer) and composites every higher port on top with `mode` and `opacity`. Only nodes on a src -> out path run; a disabled node passes its input through (a disabled mixer: its lowest connected input). The grade runs AFTER the clip's effect list (set_clip_effects / add_effect), and before the tracks are composited - exactly like Resolve's order; effects in the list and grade nodes of the same kind (curves, LUT, balance) can coexist. The grade is NOT part of the effect list: get_clip shows it as `grade` (get_timeline as `grades`), set_clip_effects / add_effect / remove_effect never touch it, and copyEffectsFromClipId copies the list only, not the grade - copy a grade by reading it with get_clip and sending it here. Replaces the whole grade (send back the nodes and links you keep, with their ids and x/y). Validated first (node types, unique ids, parameter types, link ends, one link per input port, no cycles); one undo step.",
+  "description": "Sets (grade object) or removes (grade null, or a grade with no nodes) the Colour-tab grade of ONE video or title clip: a node graph (like DaVinci Resolve's node editor) of corrector | lut3d nodes and parallel | layer mixers. Without `links` the nodes run in array order (serial chain); with `links` they form a graph from the pseudo node \"src\" (the clip's picture after its effect list) to \"out\". A parallel mixer averages its inputs equally; a layer mixer starts with its port-0 input (bottom layer) and composites every higher port on top with `mode` and `opacity`. Only nodes on a src -> out path run; a disabled node passes its input through (a disabled mixer: its lowest connected input). The grade runs AFTER the clip's effect list (set_clip_effects / add_effect), and before the tracks are composited - exactly like Resolve's order; effects in the list and grade nodes of the same kind (curves, LUT, balance) can coexist. The grade is NOT part of the effect list: get_clip shows it as `grade` (get_timeline as `grades`), set_clip_effects / add_effect / remove_effect never touch it, and copyEffectsFromClipId copies the list only, not the grade - copy a grade by reading it with get_clip and sending it here. Replaces the whole grade (send back the nodes and links you keep, with their ids and x/y). A direct src -> out link is refused (as in Resolve; leave `links` empty / the node list empty instead). Validated first (node types, unique ids, parameter types, link ends, one link per input port, no cycles); one undo step.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -58,7 +58,7 @@
                   "type": "object",
                   "additionalProperties": true,
                   "properties": {},
-                  "description": "corrector: lift-master/-r/-g/-b (0), gamma-master/-r/-g/-b (0), gain-master/-r/-g/-b (1), offset-master/-r/-g/-b (0), contrast (1), pivot (0.435), saturation (1), temperature (0), tint (0) as numbers - omitted = neutral value - and curve-points (string: master and per-channel curve points, same format as the curves effect, e.g. \"m:0,0;0.25,0.2;1,1|b:0,0.03;1,0.95\"). lut3d: lut-file (string, path of a .cube file) and intensity (0..1, number). parallel: no parameters. layer: mode (string: normal, add, subtract, multiply, screen, overlay, softlight, hardlight, difference, lighten, darken, color, luminosity; default normal) and opacity (0..1, default 1) - how each higher input is composited over the result below it."
+                  "description": "corrector: lift-master/-r/-g/-b (0), gamma-master/-r/-g/-b (0), gain-master/-r/-g/-b (1), offset-master/-r/-g/-b (0), contrast (1), pivot (0.435), saturation (1), temperature (0), tint (0) as numbers - omitted = neutral value - and curve-points (string: master and per-channel curve points, same format as the curves effect, e.g. \"m:0,0;0.25,0.2;1,1|b:0,0.03;1,0.95\") and an optional node LUT: lut (string, path of a .cube file, runs AFTER the node's corrections, as in Resolve) with lutIntensity (0..1, default 1). lut3d: lut-file (string, path of a .cube file) and intensity (0..1, number). parallel: no parameters. layer: mode (string: normal, add, subtract, multiply, screen, overlay, softlight, hardlight, difference, lighten, darken, color, luminosity; default normal) and opacity (0..1, default 1) - how each higher input is composited over the result below it."
                 },
                 "x": {
                   "type": "number",
@@ -67,6 +67,14 @@
                 "y": {
                   "type": "number",
                   "description": "See x."
+                },
+                "locked": {
+                  "type": "boolean",
+                  "description": "Editor lock (Colour tab): a locked node cannot be moved, edited or deleted in the UI. No effect on the picture."
+                },
+                "color": {
+                  "type": "string",
+                  "description": "Editor node colour tag (a colour name or #rrggbb). No effect on the picture."
                 }
               }
             },

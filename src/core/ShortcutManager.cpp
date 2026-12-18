@@ -93,6 +93,7 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("save",        "Save project",                    "File",       "app",     false, {"Ctrl+S"});
     add("save_as",     "Save project as",                 "File",       "app",     false, {"Ctrl+Shift+S"});
     add("quit",        "Quit",                            "File",       "app",     false, {"Ctrl+Q"});
+    add("open_settings", "Settings",                      "File",       "app",     false, {"Ctrl+,"});
     // AI pause (AiControl.paused): app scope, so it works in every
     // workspace and with no project open - but, like every shortcut here,
     // only in the active main window.
@@ -103,6 +104,7 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("colour_add_parallel", "Add parallel node",           "Colour",     "colour",  false, {"Alt+P"});
     add("colour_add_layer",    "Add layer node",              "Colour",     "colour",  false, {"Alt+L"});
     add("colour_toggle_node",  "Enable / disable node",       "Colour",     "colour",  false, {"Ctrl+D"});
+    add("colour_delete_node",  "Delete node",                 "Colour",     "colour",  false, {"Shift+Backspace"});
 
     Q_ASSERT(!ProjectSettings::isProjectKey(QString::fromLatin1(kSettingsPrefix) + "x"));
 

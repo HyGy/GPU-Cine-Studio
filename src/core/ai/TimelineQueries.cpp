@@ -283,6 +283,8 @@ static QJsonValue gradeJson(const QJsonObject &c)
         if (!str(n, "label").isEmpty()) o.insert(QStringLiteral("label"), str(n, "label"));
         for (const char *k : {"x", "y"})
             if (n.value(QLatin1String(k)).isDouble()) o.insert(QLatin1String(k), n.value(QLatin1String(k)));
+        if (n.value(QStringLiteral("locked")).toBool()) o.insert(QStringLiteral("locked"), true);
+        if (!str(n, "color").isEmpty()) o.insert(QStringLiteral("color"), str(n, "color"));
         nodes.append(o);
     }
     QJsonObject out{{QStringLiteral("enabled"), g.contains(QStringLiteral("enabled")) ? g.value(QStringLiteral("enabled")).toBool() : true},

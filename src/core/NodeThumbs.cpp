@@ -60,7 +60,11 @@ QImage cell(const QString &clipId, const QString &nodeId)
     QMutexLocker l(&g_mutex);
     auto it = g_atlases.constFind(clipId);
     if (it == g_atlases.constEnd()) return QImage();
-    return cellOf(*it, it->ids.indexOf(nodeId));
+    // A corrector with a LUT is two graph nodes (ClipEffects::gradeGraphJson):
+    // its picture is the LUT node's output ("<id>~lut"), when there is one.
+    int i = it->ids.indexOf(nodeId + QStringLiteral("~lut"));
+    if (i < 0) i = it->ids.indexOf(nodeId);
+    return cellOf(*it, i);
 }
 
 QVariantMap info(const QString &clipId)

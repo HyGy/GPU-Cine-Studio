@@ -658,6 +658,7 @@ QJsonObject withItem(QJsonObject err, int index)
 namespace {
 
 // A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer
+// (a corrector may carry params.lut / lutIntensity; nodes may carry locked / color)
 // with unique non-empty ids (not "src"/"out"), params of the right types, and
 // optional links forming a valid graph (endpoints exist or src/out, one link
 // per input port, port 0 for one-input nodes and out, no cycle). The engine
@@ -697,6 +698,10 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 return bad(QStringLiteral("node %1: %2 must be a number.").arg(id, QLatin1String(k)));
         if (n.contains(QStringLiteral("label")) && !n.value(QStringLiteral("label")).isString())
             return bad(QStringLiteral("node %1: label must be a string.").arg(id));
+        if (n.contains(QStringLiteral("locked")) && !n.value(QStringLiteral("locked")).isBool())
+            return bad(QStringLiteral("node %1: locked must be true or false.").arg(id));
+        if (n.contains(QStringLiteral("color")) && !n.value(QStringLiteral("color")).isString())
+            return bad(QStringLiteral("node %1: color must be a string (a colour name or #rrggbb).").arg(id));
         const QJsonValue pv = n.value(QStringLiteral("params"));
         if (!pv.isUndefined() && !pv.isObject()) return bad(QStringLiteral("node %1: params must be an object.").arg(id));
         const QJsonObject params = pv.toObject();
@@ -716,7 +721,14 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 }
                 continue;
             }
-            const bool stringParam = (type == QLatin1String("corrector") && it.key() == QLatin1String("curve-points"))
+            if (type == QLatin1String("corrector") && it.key() == QLatin1String("lutIntensity")) {
+                const double o = it.value().toDouble(-1);
+                if (!it.value().isDouble() || o < 0.0 || o > 1.0)
+                    return bad(QStringLiteral("node %1: lutIntensity must be a number 0..1.").arg(id));
+                continue;
+            }
+            const bool stringParam = (type == QLatin1String("corrector")
+                                      && (it.key() == QLatin1String("curve-points") || it.key() == QLatin1String("lut")))
                                   || (type == QLatin1String("lut3d") && it.key() == QLatin1String("lut-file"));
             if (stringParam ? !it.value().isString() : !it.value().isDouble())
                 return bad(QStringLiteral("node %1: parameter %2 must be a %3.")
@@ -748,6 +760,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 return bad(QStringLiteral("link %1: port must be an integer 0..%2.").arg(li).arg(kMaxPorts - 1));
             port = int(d);
         }
+        if (from == QLatin1String("src") && to == QLatin1String("out"))
+            return bad(QStringLiteral("link %1: src cannot be linked straight to out (as in Resolve).").arg(li));
         if (from == QLatin1String("out")) return bad(QStringLiteral("link %1: nothing can come from out.").arg(li));
         if (to == QLatin1String("src")) return bad(QStringLiteral("link %1: nothing can go into src.").arg(li));
         if (from != QLatin1String("src") && !nodeType.contains(from))

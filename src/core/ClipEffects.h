@@ -64,6 +64,9 @@ QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade);
 // "links":[{from,to,port}...]} as compact JSON (label/x/y dropped, "links"
 // only when the grade has it). LUT paths stay as stored (relative ones are
 // resolved when the value reaches the element, resolveGraphPaths()).
+// A corrector with params.lut / params.lutIntensity expands here, in the
+// generated graph only, into corrector -> lut3d (id "<id>~lut", the
+// corrector's outgoing links moved behind it); the stored grade is unchanged.
 QString gradeGraphJson(const QJsonObject &grade);
 // The graph JSON with every lut3d node's "lut-file" resolved against the
 // project dir (unparsable JSON comes back unchanged).

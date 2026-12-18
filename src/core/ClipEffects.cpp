@@ -6,7 +6,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QHash>
 #include <QSet>
+#include <QVector>
 #include <QDebug>
 #include <cmath>
 #include <gst/controller/gstinterpolationcontrolsource.h>
@@ -692,28 +694,75 @@ QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade)
 
 QString gradeGraphJson(const QJsonObject &grade)
 {
+    // Stored links, or the implicit serial chain of the node order.
+    const QJsonArray nodesIn = grade.value(QLatin1String("nodes")).toArray();
+    const QJsonValue lv = grade.value(QLatin1String("links"));
+    const bool hasLinks = lv.isArray();
+    struct Link { QString from, to; int port; };
+    QVector<Link> links;
+    if (hasLinks) {
+        for (const QJsonValue &v : lv.toArray()) {
+            const QJsonObject l = v.toObject();
+            links.append({l.value(QLatin1String("from")).toString(), l.value(QLatin1String("to")).toString(),
+                          l.value(QLatin1String("port")).toInt(0)});
+        }
+    }
+
+    // A corrector with params.lut (+ lutIntensity) runs "correction -> LUT"
+    // (Resolve: the node's LUT works after the node's corrections). The
+    // stored grade keeps the ONE corrector node; only this generated graph
+    // gets a lut3d node behind it, fed by the corrector and taking over its
+    // outgoing links, so the engine needs no extra node type or code.
+    QSet<QString> used;
+    for (const QJsonValue &nv : nodesIn) used.insert(nv.toObject().value(QLatin1String("id")).toString());
     QJsonArray nodes;
-    for (const QJsonValue &nv : grade.value(QLatin1String("nodes")).toArray()) {
+    QHash<QString, QString> lutOf;      // corrector id -> generated lut3d id
+    for (const QJsonValue &nv : nodesIn) {
         const QJsonObject node = nv.toObject();
+        const QString id = node.value(QLatin1String("id")).toString();
+        const QString type = node.value(QLatin1String("type")).toString();
+        QJsonObject params = node.value(QLatin1String("params")).toObject();
+        const QString lut = type == QLatin1String("corrector") ? params.value(QLatin1String("lut")).toString() : QString();
+        const QJsonValue li = params.value(QLatin1String("lutIntensity"));
+        if (type == QLatin1String("corrector")) { params.remove(QStringLiteral("lut")); params.remove(QStringLiteral("lutIntensity")); }
+        const bool enabled = node.value(QLatin1String("enabled")).toBool(true);
         QJsonObject n;
-        n.insert(QStringLiteral("id"), node.value(QLatin1String("id")).toString());
-        n.insert(QStringLiteral("type"), node.value(QLatin1String("type")).toString());
-        n.insert(QStringLiteral("enabled"), node.value(QLatin1String("enabled")).toBool(true));
-        n.insert(QStringLiteral("params"), node.value(QLatin1String("params")).toObject());
+        n.insert(QStringLiteral("id"), id);
+        n.insert(QStringLiteral("type"), type);
+        n.insert(QStringLiteral("enabled"), enabled);
+        n.insert(QStringLiteral("params"), params);
         nodes.append(n);
+        if (lut.isEmpty()) continue;
+        QString lid = id + QStringLiteral("~lut");
+        while (used.contains(lid)) lid += QLatin1Char('_');
+        used.insert(lid);
+        lutOf.insert(id, lid);
+        nodes.append(QJsonObject{{QStringLiteral("id"), lid},
+                                 {QStringLiteral("type"), QStringLiteral("lut3d")},
+                                 {QStringLiteral("enabled"), enabled},
+                                 {QStringLiteral("params"), QJsonObject{{QStringLiteral("lut-file"), lut},
+                                                                       {QStringLiteral("intensity"), li.isDouble() ? li.toDouble() : 1.0}}}});
     }
     QJsonObject g;
     g.insert(QStringLiteral("nodes"), nodes);
-    const QJsonValue lv = grade.value(QLatin1String("links"));
-    if (lv.isArray()) {
-        QJsonArray links;
-        for (const QJsonValue &v : lv.toArray()) {
-            const QJsonObject l = v.toObject();
-            links.append(QJsonObject{{QStringLiteral("from"), l.value(QLatin1String("from")).toString()},
-                                     {QStringLiteral("to"), l.value(QLatin1String("to")).toString()},
-                                     {QStringLiteral("port"), l.value(QLatin1String("port")).toInt(0)}});
+    if (hasLinks || !lutOf.isEmpty()) {
+        if (!hasLinks) {        // the implicit chain, made explicit for the rewiring
+            QString prev = QStringLiteral("src");
+            for (const QJsonValue &nv : nodesIn) {
+                const QString id = nv.toObject().value(QLatin1String("id")).toString();
+                links.append({prev, id, 0});
+                prev = id;
+            }
+            if (!nodesIn.isEmpty()) links.append({prev, QStringLiteral("out"), 0});
         }
-        g.insert(QStringLiteral("links"), links);
+        QJsonArray out;
+        for (const Link &l : std::as_const(links)) {
+            const QString from = lutOf.value(l.from, l.from);     // the LUT sits behind its corrector
+            out.append(QJsonObject{{QStringLiteral("from"), from}, {QStringLiteral("to"), l.to}, {QStringLiteral("port"), l.port}});
+        }
+        for (auto it = lutOf.constBegin(); it != lutOf.constEnd(); ++it)
+            out.append(QJsonObject{{QStringLiteral("from"), it.key()}, {QStringLiteral("to"), it.value()}, {QStringLiteral("port"), 0}});
+        g.insert(QStringLiteral("links"), out);
     }
     return QString::fromUtf8(QJsonDocument(g).toJson(QJsonDocument::Compact));
 }
