@@ -1814,12 +1814,64 @@ Rectangle {
     // force a refresh.
     property int effectsRevision: 0
 
-    function clipEffects(clipId) {
+    // ---- Colour grade entry (Colour tab) ----
+    // The stored effects array may also hold ONE {"type":"grade", nodes:[...]}
+    // entry (ClipEffects.h: it always runs after the list, wherever it sits).
+    // Only setClipGrade() writes it. clipEffects() is the LIST (grade left
+    // out) - every effect writer works on that, and indexes into it - and
+    // setClipEffects() puts the clip's current grade back untouched, so no
+    // writer can lose or move it. These are the only places that know.
+    function isGradeEntry(e) { return !!e && e.type === "grade" }
+
+    // Every stored entry, grade included ([] when none / unparsable).
+    function clipEffectsRaw(clipId) {
         var row = findClipRowById(clipId)
         if (row < 0) return []
         var raw = clipsModel.get(row).effects || ""
         if (raw === "" || raw === "[]") return []
         try { return JSON.parse(raw) } catch (e) { console.error("clipEffects: corrupt effects JSON for", clipId, e); return [] }
+    }
+
+    // The effect list WITHOUT the grade entry.
+    function clipEffects(clipId) {
+        return clipEffectsRaw(clipId).filter(function(e) { return !isGradeEntry(e) })
+    }
+
+    // The clip's grade entry, or null.
+    function clipGrade(clipId) {
+        var all = clipEffectsRaw(clipId)
+        for (var i = 0; i < all.length; i++) if (isGradeEntry(all[i])) return all[i]
+        return null
+    }
+
+    // list (any grade entry in it dropped) + grade appended (if not null).
+    function withGrade(list, grade) {
+        var out = (list || []).filter(function(e) { return !isGradeEntry(e) })
+        if (grade) out.push(grade)
+        return out
+    }
+
+    // Sets (gradeObj) or removes (null) the clip's grade as ONE undo step
+    // ("Edit grade"), the list untouched. gradeObj: {id, type: "grade",
+    // enabled, nodes: [...]} (type is forced to "grade", a missing id is
+    // "grade", missing enabled = true). false = no such clip.
+    function setClipGrade(clipId, gradeObj, label) {
+        var row = findClipRowById(clipId)
+        if (row < 0) return false
+        var g = null
+        if (gradeObj) {
+            g = JSON.parse(JSON.stringify(gradeObj))
+            g.type = "grade"
+            if (g.id === undefined || g.id === "") g.id = "grade"
+            if (g.enabled === undefined) g.enabled = true
+            if (!g.nodes) g.nodes = []
+        }
+        beginUndoableEdit()
+        clipsModel.setProperty(row, "effects", JSON.stringify(withGrade(clipEffects(clipId), g)))
+        effectsRevision++
+        if (updateTimelineEngine) updateTimelineEngine()
+        commitUndoableEdit(label || (g ? "Edit grade" : "Remove grade"))
+        return true
     }
 
     // Used by EffectKeyframeEditor.qml to map its own time axis (clip
@@ -1838,10 +1890,13 @@ Rectangle {
     // pushToEngine=true (default) also calls updateTimelineEngine() so GES
     // picks up the change immediately - callers doing a batch of changes
     // (e.g. drag-reorder of several entries) can pass false and update once.
+    // effectsArray is the LIST (clipEffects()); the clip's current grade entry
+    // is kept as it is (a grade entry inside effectsArray is ignored - only
+    // setClipGrade() writes the grade).
     function setClipEffects(clipId, effectsArray, pushToEngine) {
         var row = findClipRowById(clipId)
         if (row < 0) return
-        clipsModel.setProperty(row, "effects", JSON.stringify(effectsArray || []))
+        clipsModel.setProperty(row, "effects", JSON.stringify(withGrade(effectsArray, clipGrade(clipId))))
         effectsRevision++
         if (pushToEngine !== false && updateTimelineEngine) updateTimelineEngine()
     }

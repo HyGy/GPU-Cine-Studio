@@ -2,6 +2,7 @@
 #include "UndoStack.h"
 #include "EffectParamInfo.h"
 #include "core/ai/TimeFmt.h"
+#include "core/ClipEffects.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -62,11 +63,14 @@ void diffArrays(const QJsonArray &before, const QJsonArray &after, const QString
     }
 }
 
+// The clip's effect LIST: its grade entry (Colour tab, ClipEffects.h) is
+// left out - effect ids/indexes of the MCP tools address the list only, and
+// copyEffectsFromClipId copies the list only.
 QJsonArray effectsOf(const QJsonObject &clip)
 {
     const QString raw = clip.value(QStringLiteral("effects")).toString();
     if (raw.isEmpty()) return {};
-    return QJsonDocument::fromJson(raw.toUtf8()).array();
+    return ClipEffects::listEffects(QJsonDocument::fromJson(raw.toUtf8()).array());
 }
 
 bool hasEffect(const QJsonObject &clip, const QString &effectId)
@@ -345,7 +349,17 @@ QJsonObject EditCommands::setClipEffects(const QString &clipId, const QJsonArray
         return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
     const QJsonObject bad = checkEffectList(effects);
     if (!bad.isEmpty()) return bad;
-    return run("writeClipEffects", {clipId, effects.toVariantList(), label}, ctx, before);
+    // The grade is the Colour tab's: the clip keeps its own, whatever the
+    // list says (TimelinePanel.setClipEffects()).
+    const bool gradeGiven = !ClipEffects::gradeOf(effects).isEmpty();
+    QJsonObject res = run("writeClipEffects", {clipId, ClipEffects::listEffects(effects).toVariantList(), label},
+                          ctx, before);
+    if (gradeGiven && res.value(QStringLiteral("ok")).toBool()) {
+        QJsonArray w = res.value(QStringLiteral("warnings")).toArray();
+        w.append(QStringLiteral("The grade entry was not written: the clip keeps its own grade (the Colour tab edits it)."));
+        res.insert(QStringLiteral("warnings"), w);
+    }
+    return res;
 }
 
 QJsonObject EditCommands::addEffect(const QStringList &clipIds, const QJsonObject &preset,
@@ -580,9 +594,51 @@ QJsonObject withItem(QJsonObject err, int index)
 
 } // namespace
 
+namespace {
+
+// A grade entry (ClipEffects.h): nodes of type corrector|lut3d with unique
+// non-empty ids, params an object of numbers (plus the two string params
+// curve-points / lut-file). {} when fine.
+QJsonObject checkGradeEntry(const QJsonObject &g)
+{
+    auto bad = [](const QString &m) { return EditCommands::error(QStringLiteral("invalid_argument"), QStringLiteral("grade: ") + m); };
+    if (g.contains(QStringLiteral("enabled")) && !g.value(QStringLiteral("enabled")).isBool())
+        return bad(QStringLiteral("enabled must be true or false."));
+    const QJsonValue nv = g.value(QStringLiteral("nodes"));
+    if (!nv.isUndefined() && !nv.isArray()) return bad(QStringLiteral("nodes must be an array."));
+    QSet<QString> nodeIds;
+    for (const QJsonValue &v : nv.toArray()) {
+        if (!v.isObject()) return bad(QStringLiteral("every node must be an object."));
+        const QJsonObject n = v.toObject();
+        const QString id = n.value(QStringLiteral("id")).toString();
+        if (id.isEmpty()) return bad(QStringLiteral("every node needs an id."));
+        if (nodeIds.contains(id)) return bad(QStringLiteral("duplicate node id %1.").arg(id));
+        nodeIds.insert(id);
+        const QString type = n.value(QStringLiteral("type")).toString();
+        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d"))
+            return bad(QStringLiteral("node %1: type must be corrector or lut3d.").arg(id));
+        if (n.contains(QStringLiteral("enabled")) && !n.value(QStringLiteral("enabled")).isBool())
+            return bad(QStringLiteral("node %1: enabled must be true or false.").arg(id));
+        const QJsonValue pv = n.value(QStringLiteral("params"));
+        if (!pv.isUndefined() && !pv.isObject()) return bad(QStringLiteral("node %1: params must be an object.").arg(id));
+        const QJsonObject params = pv.toObject();
+        for (auto it = params.begin(); it != params.end(); ++it) {
+            const bool stringParam = (type == QLatin1String("corrector") && it.key() == QLatin1String("curve-points"))
+                                  || (type == QLatin1String("lut3d") && it.key() == QLatin1String("lut-file"));
+            if (stringParam ? !it.value().isString() : !it.value().isDouble())
+                return bad(QStringLiteral("node %1: parameter %2 must be a %3.")
+                               .arg(id, it.key(), stringParam ? QStringLiteral("string") : QStringLiteral("number")));
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 QJsonObject EditCommands::checkEffectList(const QJsonArray &effects)
 {
     QSet<QString> ids;
+    int grades = 0;
     for (const QJsonValue &v : effects) {
         const QJsonObject e = v.toObject();
         if (!v.isObject() || e.value(QStringLiteral("type")).toString().isEmpty())
@@ -591,6 +647,12 @@ QJsonObject EditCommands::checkEffectList(const QJsonArray &effects)
         if (!id.isEmpty() && ids.contains(id))
             return error(QStringLiteral("invalid_argument"), QStringLiteral("Duplicate effect id %1").arg(id));
         ids.insert(id);
+        if (ClipEffects::isGradeEntry(v)) {
+            if (++grades > 1)
+                return error(QStringLiteral("invalid_argument"), QStringLiteral("At most one grade entry per clip."));
+            const QJsonObject g = checkGradeEntry(e);
+            if (!g.isEmpty()) return g;
+        }
     }
     return {};
 }
@@ -650,6 +712,12 @@ QJsonObject EditCommands::planEffects(const AddClipSpec &spec, const Snapshot &b
         src = spec.effects;
     }
     int skippedVideo = 0, skippedAudio = 0;
+    // A new clip's grade is the Colour tab's to make (TimelinePanel.setClipEffects()
+    // would drop it anyway); copyEffectsFromClipId never has one (effectsOf()).
+    if (!ClipEffects::gradeOf(src).isEmpty()) {
+        warnings->append(QStringLiteral("The grade entry was not written: grades are edited in the Colour tab."));
+        src = ClipEffects::listEffects(src);
+    }
     for (const QJsonValue &v : std::as_const(src)) {
         QJsonObject fx = v.toObject();
         const QString type = fx.value(QStringLiteral("type")).toString();

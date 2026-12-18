@@ -136,7 +136,9 @@ public:
     // warnings}] in input order.
     QJsonObject addClips(const QList<AddClipSpec> &specs, const EditContext &ctx = {});
     // Shared validation of an effects list (what set_clip_effects checks):
-    // every entry an object with a type. {} when fine.
+    // every entry an object with a type, ids unique, at most one grade entry
+    // (ClipEffects.h) whose nodes are corrector/lut3d with unique ids and
+    // numeric params (curve-points / lut-file strings). {} when fine.
     static QJsonObject checkEffectList(const QJsonArray &effects);
 
     // --- tracks ---

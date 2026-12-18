@@ -84,6 +84,15 @@ const QHash<QString, RegistryEntry> &registry()
         // for its exact format.
         { "curves",       { "glupload ! glcolorconvert ! gcccurves name=effect0 ! glcolorconvert ! gldownload",
                             "glcolorconvert ! gcccurves name=effect0 ! glcolorconvert" } },
+        // Colour-grade "corrector" node (Colour tab; a grade's nodes reach
+        // applyToClip() as ordinary entries via flatten()). GPU:
+        // "gccgrade" (src/core/gl/gstglgrade.c); CPU: its twin "gcsgrade"
+        // (src/core/cpu/gstcsgrade.c) - same properties and maths
+        // (src/core/gl/gstgradecommon.h), so CPU mode and a non-GL export
+        // never touch the GPU for a corrector node. Kill switch:
+        // GCS_GPU_EFFECTS=-corrector.
+        { "corrector",    { "videoconvert ! video/x-raw,format=RGBA ! gcsgrade name=effect0 ! videoconvert",
+                            "glcolorconvert ! gccgrade name=effect0 ! glcolorconvert" } },
         // GL mode: "gccoverlay" (src/core/gl/gstgloverlay.c) is a GPU port of
         // gdkpixbufoverlay (same decoder, properties and blend arithmetic;
         // bit-identical to the CPU element on RGBA frames, measured with
@@ -633,6 +642,52 @@ GESBaseEffect *findEffectById(GESClip *clip, const QString &effectId)
 
 } // namespace
 
+bool isGradeEntry(const QJsonValue &v)
+{
+    return v.isObject() && v.toObject().value(QLatin1String("type")).toString() == QLatin1String(kGradeType);
+}
+
+QJsonArray listEffects(const QJsonArray &effects)
+{
+    QJsonArray out;
+    for (const QJsonValue &v : effects)
+        if (!isGradeEntry(v)) out.append(v);
+    return out;
+}
+
+QJsonObject gradeOf(const QJsonArray &effects)
+{
+    for (const QJsonValue &v : effects)
+        if (isGradeEntry(v)) return v.toObject();
+    return QJsonObject();
+}
+
+QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade)
+{
+    QJsonArray out = listEffects(list);
+    if (!grade.isEmpty()) out.append(grade);
+    return out;
+}
+
+QJsonArray flatten(const QJsonArray &effects)
+{
+    QJsonArray out = listEffects(effects);
+    const QJsonObject grade = gradeOf(effects);
+    if (grade.isEmpty()) return out;
+    const QString gradeId = grade.value(QLatin1String("id")).toString();
+    const bool gradeEnabled = grade.value(QLatin1String("enabled")).toBool(true);
+    for (const QJsonValue &nv : grade.value(QLatin1String("nodes")).toArray()) {
+        const QJsonObject node = nv.toObject();
+        QJsonObject e;
+        e.insert(QStringLiteral("id"), gradeId + QLatin1Char('/') + node.value(QLatin1String("id")).toString());
+        e.insert(QStringLiteral("type"), node.value(QLatin1String("type")).toString());
+        e.insert(QStringLiteral("enabled"), gradeEnabled && node.value(QLatin1String("enabled")).toBool(true));
+        e.insert(QStringLiteral("params"), node.value(QLatin1String("params")).toObject());
+        out.append(e);
+    }
+    return out;
+}
+
 // Public re-export of the internal helper above, so TitleClips (and any
 // future shared GES-application layer) writes child properties through
 // exactly one implementation.
@@ -663,8 +718,11 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
         return;
     }
 
+    // A grade entry runs after the list (flatten()); an old app version
+    // without flatten() skips the unknown "grade" type below.
+    const QJsonArray entries = flatten(doc.array());
     const auto &reg = registry();
-    for (const QJsonValue &v : doc.array()) {
+    for (const QJsonValue &v : entries) {
         QJsonObject obj = v.toObject();
         const bool enabled = obj.value("enabled").toBool(true);
         QString type = obj.value("type").toString();
@@ -926,7 +984,15 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
     };
     QJsonArray a, b;
     if (!parse(oldJson, a) || !parse(newJson, b)) return false;
+    // Compared on what applyToClip() builds: grade nodes are effects
+    // "<gradeId>/<nodeId>" after the list (a node param -> SetParam, a grade
+    // or node enable toggle -> SetEnabled; node add/remove/reorder -> rebuild).
+    a = flatten(a);
+    b = flatten(b);
     if (a.size() != b.size()) return false;
+    // Nothing that applyToClip() uses changed (e.g. only a grade node's
+    // label or x/y): no op, no rebuild.
+    if (a == b) return true;
     QSet<QString> seen;
     QVector<LiveOp> planned;
     for (int i = 0; i < a.size(); ++i) {

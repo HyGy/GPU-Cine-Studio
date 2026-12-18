@@ -19,6 +19,8 @@ Item {
     property alias sourceMonitor: sourceMonitor
     // For main.qml's runAction() (Play/Pause shortcut).
     property alias projectMonitor: projectMonitor
+    // The Effect Stack (tests drive its toggle/move/remove directly).
+    property alias effectInspectorPanel: effectInspectorPanel
 
     // Flag to hide drag proxy when over timeline drop area
     property bool timelineDropActive: false

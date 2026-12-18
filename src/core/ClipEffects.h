@@ -5,6 +5,9 @@
 #include <QVariant>
 #include <QVariantList>
 #include <QVector>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
 
 // Qt "signals" kulcsszó ütközik a GLib-bel (lásd TimelineEngine.h)
 #ifdef signals
@@ -31,6 +34,31 @@ namespace ClipEffects {
 // the effect chain receives/returns GLMemory - effects with a GPU
 // implementation drop their glupload/gldownload bracket, CPU-only ones get
 // a gldownload/glupload bracket instead.
+// ---- Colour grade (Colour tab) ----
+// A clip's effects array may hold at most ONE grade entry:
+//   {"id":"grade","type":"grade","enabled":true,
+//    "nodes":[{"id":"n1","type":"corrector","enabled":true,"label":"",
+//              "params":{...},"x":0,"y":0}, ...]}
+// Wherever it sits in the array it runs LAST, after the list (Resolve's
+// order: the Edit-page effects first, then the colour grade). Its nodes
+// (types "corrector" | "lut3d") become ordinary effects there.
+// Only the Colour tab writes the grade; every other effect writer keeps it
+// untouched and addresses the list WITHOUT it (listEffects()/withGrade()).
+constexpr const char *kGradeType = "grade";
+bool isGradeEntry(const QJsonValue &v);
+// The array without its grade entry (the "list" the Effect Stack shows).
+QJsonArray listEffects(const QJsonArray &effects);
+// The grade entry, or an empty object.
+QJsonObject gradeOf(const QJsonArray &effects);
+// `list` (any grade in it dropped) + `grade` appended (none if empty).
+QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade);
+// What applyToClip()/planLiveUpdate() work on: the list entries in order,
+// then the grade's nodes in order as ordinary entries
+//   {id: "<gradeId>/<nodeId>", type: node.type,
+//    enabled: grade.enabled && node.enabled, params: node.params}
+// (label/x/y dropped). An array without a grade comes back unchanged.
+QJsonArray flatten(const QJsonArray &effects);
+
 enum class DisabledEffects { Skip, AddInactive };
 void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode = false,
                  DisabledEffects disabled = DisabledEffects::Skip);
