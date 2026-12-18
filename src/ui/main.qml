@@ -2006,8 +2006,11 @@ ApplicationWindow {
                     id: workspaceGroup
                 }
                 
+                // "Audio" is hidden until it offers more than the mixer that
+                // the Editing workspace already shows (its StackLayout page
+                // and the "Audio" case below are kept for when it returns).
                 Repeater {
-                    model: ["Logging", "Editing", "Audio", "Effects", "Colour", "Render"]
+                    model: ["Logging", "Editing", "Effects", "Colour", "Render"]
                     
                     Rectangle {
                         width: 75
