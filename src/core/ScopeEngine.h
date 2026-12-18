@@ -75,6 +75,8 @@ public:
     // Test/diagnostic helper: {lit: pixels above black, meanX, meanY (centroid
     // of the lit pixels, 0..1), sum: summed channel values} of one scope image.
     Q_INVOKABLE QVariantMap imageStats(const QString &kind) const;
+    // Test helper: writes one scope image (kind as in imageStats) to a PNG file.
+    Q_INVOKABLE bool saveImage(const QString &kind, const QString &path) const;
 
     // Pure computation (also used by the tests/tools): downscale to <= 512
     // px wide and build the four scope images from an RGBA8888 frame.

@@ -195,10 +195,12 @@ def check_thumb_device(api, t, project_path):
         ms = 100 + 7 * seq[0]
         n0 = api.eval("ClipThumbs.producedCount")
         url = api.eval(f"ClipThumbs.url({json.dumps(media)}, {ms}, 97)")
-        api.exec(f"""var o = Qt.createQmlObject('import QtQuick; Image {{ objectName: "devProbe"; asynchronous: true; cache: false }}', {WS});
+        api.exec(f"""var o = Qt.createQmlObject('import QtQuick; Image {{ objectName: "devProbe"; visible: false; asynchronous: true; cache: false }}', {WS});
                      o.source = {json.dumps(url)}; return true;""")
         t.wait(f"ClipThumbs.producedCount > {n0}", 30, "fresh thumbnail")
         time.sleep(0.2)
+        # a probe left behind would draw a clip frame over the window origin (monitor header)
+        api.exec(FIND + f"var o = F({WS}, 'devProbe'); if (o) o.destroy(); return true;")
         return api.eval("ClipThumbs.lastDecoders"), api.eval("ClipThumbs.decodeDevice")
 
     cpu_mode = api.eval("Backend.cpuMode")
@@ -231,6 +233,22 @@ def check_thumb_device(api, t, project_path):
     api.exec('Backend.thumbnailDecodeDevice = "no-such-device"; return true;')
     check("unknown device id resolves to software", api.eval("Backend.thumbnailDecodeEffective") == "cpu", {})
     api.exec('Backend.thumbnailDecodeDevice = "auto"; return true;')
+
+
+def check_header_clean(api, t, what):
+    """Nothing image-like may be drawn over the Project Monitor header strip (a stray clip
+    frame once sat there): the strip left of the title must be one flat colour."""
+    from PIL import Image
+    r = api.eval(f"(function(){{var m={CL}.monitorSlot; var p=m.mapToItem(null,0,0); return [p.x,p.y,m.width]}})()")
+    shot = os.path.join(WORK, "header_check.png")
+    api.screenshot(shot)
+    im = Image.open(shot).convert("RGB")
+    x0, y0 = int(r[0]) + 2, int(r[1]) + 2
+    box = im.crop((x0 + 4, y0 + 8, x0 + 140, y0 + 22))   # inside the header bar, left of its title
+    px = list(box.getdata())
+    base = max(set(px), key=px.count)
+    dev = max(max(abs(a - b) for a, b in zip(p, base)) for p in px)
+    check(f"monitor header strip is clean ({what}): no stray image over it", dev <= 8, {"base": base, "maxDev": dev, "at": [x0, y0]})
 
 
 def mean_diff(a, b):
@@ -272,6 +290,7 @@ def check_scopes(api, t):
     pk = {k: b[k]["peak"] for k in ("waveform", "parade", "vectorscope")}
     check("scopes: sparse image (colour bars) traces are bright in waveform, parade and vectorscope",
           all(v >= 200 for v in pk.values()), {"peaks": pk})
+    check_parade_bars(api, t)
     # brightness control scales the traces (dense picture)
     seek_wait(api, t, 1000)
     s1 = sstat(api, "waveform")["sum"]
@@ -380,6 +399,42 @@ def check_scopes(api, t):
           abs(on["playedMs"] / 1000 / on["wall"] - 1) < 0.15 and on["swapsPerSec"] > 0.8 * max(off["swapsPerSec"], 1),
           {"on": on, "off": off})
     api.exec(f"{CL}.scopePanel.viewA.kind = 'waveform'; return true;")
+
+
+def check_parade_bars(api, t):
+    """The RGB parade of a colour-bar frame: each channel panel must show, for every bar, a flat
+    horizontal segment at that bar's level across the bar's width (ground truth from the frame)."""
+    import numpy as np
+    from PIL import Image
+    time.sleep(1.0)
+    rev = api.eval("Scopes.revision")
+    time.sleep(1.0)
+    check("parade bars: scopes settled on the bars frame", api.eval("Scopes.revision") == rev, {})
+    fp, pp = os.path.join(WORK, "bars_frame.rgba"), os.path.join(WORK, "bars_parade.png")
+    g = json.loads(api.eval(f"{E}.grabCanvasFrame({json.dumps(fp)})"))
+    ok = api.eval(f"Scopes.saveImage('parade', {json.dumps(pp)})")
+    fr = np.fromfile(fp, dtype=np.uint8).reshape(g["height"], g["stride"] // 4, 4)[:, :g["width"], :3].astype(int)
+    pa = np.array(Image.open(pp).convert("RGB")).astype(int)
+    sw = api.eval("Scopes.sourceWidth")
+    step = max(1, (sw + 511) // 512)
+    PW = pa.shape[1] // 3
+    # bar edges from the top (colour bar) rows of the frame
+    top = fr[: g["height"] // 2]
+    row = top[top.shape[0] // 2]
+    edges = [0] + [x for x in range(1, g["width"]) if np.abs(row[x] - row[x - 1]).sum() > 60] + [g["width"]]
+    bars = [(a, b) for a, b in zip(edges, edges[1:]) if b - a >= 40]
+    bad = []
+    for (a, b) in bars:
+        lo, hi = a + 8, b - 8
+        for c in range(3):
+            lvl = int(np.median(top[:, lo:hi, c]))
+            cols = sorted({c * PW + min(PW - 1, (x // step) // 4) for x in range(lo, hi)})
+            for col in cols:
+                win = pa[max(0, 255 - lvl - 1): 255 - lvl + 2, col, c]
+                if win.max() < 60:
+                    bad.append((a, c, lvl, col))
+    check("parade bars: every bar is a flat horizontal segment at its level in each channel panel",
+          ok is True and len(bars) >= 7 and not bad, {"bars": bars, "bad": bad[:12], "nbad": len(bad)})
 
 
 def menu_item(api, t, i):
@@ -866,6 +921,7 @@ def main():
         if eff == "cpu":
             check("log: every thumbnail decoded in software", bool(lines) and not bad, {"n": len(lines), "bad": bad[:2]})
     check_thumb_device(api, t, path)
+    check_header_clean(api, t, "after the thumbnail device probes")
     # cache on disk
     cdir = os.path.join(os.path.dirname(path), ".cache", "thumbs")
     files = os.listdir(cdir) if os.path.isdir(cdir) else []

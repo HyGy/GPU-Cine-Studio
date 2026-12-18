@@ -268,6 +268,19 @@ QQuickImageProvider *ScopeEngine::createProvider()
     return new ScopeProvider(m_shared);
 }
 
+bool ScopeEngine::saveImage(const QString &kind, const QString &path) const
+{
+    QImage img;
+    {
+        QMutexLocker l(&m_shared->mutex);
+        const auto &r = m_shared->result;
+        img = kind == QLatin1String("waveform") ? r.waveform
+            : kind == QLatin1String("parade") ? r.parade
+            : kind == QLatin1String("vectorscope") ? r.vectorscope : kind == QLatin1String("cie") ? r.cie : r.histogram;
+    }
+    return !img.isNull() && img.save(path);
+}
+
 QVariantMap ScopeEngine::imageStats(const QString &kind) const
 {
     QImage img;
