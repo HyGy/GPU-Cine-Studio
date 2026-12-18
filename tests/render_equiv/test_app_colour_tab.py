@@ -411,7 +411,8 @@ def check_clipboard(api, t, cells):
     check("pasted grades are independent copies", t.grade("c3")["enabled"] is True and t.grade("c2")["enabled"] is True, {})
     api.exec(f"{P}.undo(); return true;"); t.idle()
     ids = [d["id"] for d in G.debug(api, "c1")]
-    check("engine chain of the pasted clip has the grade node", "grade/n1" in ids, {"ids": ids})
+    check("engine chain of the pasted clip has the grade (node n1 in its graph)",
+          "grade" in ids and G.gnode(api, "c1", "n1") is not None, {"ids": ids})
     api.exec(f"{P}.undo(); return true;"); t.idle()
     check("one Undo removes the paste from both clips", t.grade("c1") is None and t.grade("c3") is None
           and t.grade("c2") == base["c2"], {"c1": t.grade("c1"), "c3": t.grade("c3")})
@@ -574,7 +575,7 @@ def main():
           and g["nodes"][0]["id"] == "n1" and t.undo_count() == u0 + 1, {"grade": g, "undo": [u0, t.undo_count()]})
     check("new node is selected", api.eval(f"{CL}.nodeEditor.selectedNodeId") == "n1", {})
     ids = [d["id"] for d in reversed(G.debug(api, "c1"))]
-    check("engine chain has grade/n1", ids == ["grade/n1"], {"ids": ids})
+    check("engine chain has the grade with n1", ids == ["grade"] and G.gnode(api, "c1", "n1") is not None, {"ids": ids})
 
     # wheel drag (lift)
     wr = t.rect("liftWheel", f"{CL}.nodeInspector")
@@ -586,7 +587,7 @@ def main():
     seen = {}
 
     def during():
-        seen["val"] = G.pvalue(api, "c1", "grade/n1", "lift-r")
+        seen["val"] = G.gparam(api, "c1", "n1", "lift-r")
         seen["stats"] = G.stats(api)
         seen["undo"] = t.undo_count()
         seen["model"] = t.grade("c1")["nodes"][0]["params"]
@@ -636,7 +637,7 @@ def main():
     seen = {}
 
     def during2():
-        seen["val"] = G.pvalue(api, "c1", "grade/n1", "contrast")
+        seen["val"] = G.gparam(api, "c1", "n1", "contrast")
         seen["stats"] = G.stats(api)
         seen["undo"] = t.undo_count()
     t.drag(x0, sy, x1, sy, before_release=during2)
@@ -691,9 +692,10 @@ def main():
     s0 = G.stats(api); u0 = t.undo_count()
     api.exec(f'{CL}.nodeEditor.addAfterSelected("lut3d"); return true;'); t.idle()
     g = t.grade("c1")
-    check("LUT node added after the selected node (one undo step, rebuild)",
+    check("LUT node added after the selected node (one undo step, live: no rebuild)",
           [x["type"] for x in g["nodes"]] == ["corrector", "lut3d"] and g["nodes"][1]["id"] == "n2"
-          and t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"] + 1, {"grade": g})
+          and t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"]
+          and G.gnode(api, "c1", "n2") is not None, {"grade": g})
     check("LUT node selected, inspector shows LUT", api.eval(f"{CL}.nodeInspector.nodeType") == "lut3d", {})
     api.exec(f"{CL}.nodeInspector.commitParams({{'lut-file': {json.dumps(lut)}}}, 'Set LUT file'); return true;"); t.idle()
     ir = t.rect("slider_intensity", f"{CL}.nodeInspector")
@@ -712,9 +714,9 @@ def main():
     t.drag(b2[0] + b2[2] / 2, b2[1] + b2[3] / 2, b1[0] + b1[2] / 2 - 20, b1[1] + b1[3] / 2)
     t.idle()
     order = [x["id"] for x in t.grade("c1")["nodes"]]
-    ids = [d["id"] for d in reversed(G.debug(api, "c1"))]
-    check("drag reorders the nodes (one undo step, engine chain follows)",
-          order == ["n2", "n1"] and t.undo_count() == u0 + 1 and ids == ["grade/n2", "grade/n1"],
+    ids = [n["id"] for n in (G.graph(api, "c1") or {}).get("nodes", [])]
+    check("drag reorders the nodes (one undo step, engine graph follows)",
+          order == ["n2", "n1"] and t.undo_count() == u0 + 1 and ids == ["n2", "n1"],
           {"order": order, "ids": ids})
     api.exec(f"{P}.undo(); return true;"); t.idle()
     check("undo restores the node order", [x["id"] for x in t.grade("c1")["nodes"]] == ["n1", "n2"], {})
@@ -724,9 +726,9 @@ def main():
     en = t.rect("nodeEnable_n1", f"{CL}.nodeEditor")
     t.click(en[0] + en[2] / 2, en[1] + en[3] / 2); t.idle()
     g = t.grade("c1")
-    act = {d["id"]: d["active"] for d in G.debug(api, "c1")}
+    act = (G.gnode(api, "c1", "n1") or {}).get("enabled")
     check("node toggle: disabled, live (no rebuild), one undo step",
-          g["nodes"][0]["enabled"] is False and act.get("grade/n1") is False and t.undo_count() == u0 + 1
+          g["nodes"][0]["enabled"] is False and act is False and t.undo_count() == u0 + 1
           and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"active": act})
     gs = t.rect("gradeSwitch", f"{CL}.nodeEditor")
     t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()

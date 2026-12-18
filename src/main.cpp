@@ -40,6 +40,9 @@
 #include "core/gl/gstglcurves.h"
 #include "core/gl/gstglgrade.h"
 #include "core/cpu/gstcsgrade.h"
+#include "core/gl/gstglgradegraph.h"
+#include "core/cpu/gstcsgradegraph.h"
+#include "core/NodeThumbs.h"
 #include "core/gl/gstglbrightcontrast.h"
 #include "core/gl/gstglchroma.h"
 #include "core/gl/gstglbalance.h"
@@ -268,6 +271,14 @@ int main(int argc, char *argv[]) {
     }
     if (!gst_cs_grade_register()) {
         fprintf(stderr, "warning: could not register gcsgrade; CPU grade corrector unavailable\n");
+    }
+    // "gccgradegraph" (GPU) / "gcsgradegraph" (CPU): a clip's whole grade
+    // as one node-graph element (ClipEffects.cpp's "gradegraph" entry).
+    if (!gst_gl_grade_graph_register()) {
+        fprintf(stderr, "warning: could not register gccgradegraph; GPU colour grade unavailable (CPU fallback)\n");
+    }
+    if (!gst_cs_grade_graph_register()) {
+        fprintf(stderr, "warning: could not register gcsgradegraph; CPU colour grade unavailable\n");
     }
     // "gccbc" GPU brightness/contrast (frei0r-compatible) - used by the
     // "brightness"/"contrast" registry entries in GL timeline mode.
@@ -581,6 +592,7 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("clipthumb"), clipThumbs.createProvider());
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
+    engine.addImageProvider(QStringLiteral("nodethumb"), NodeThumbs::createProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the
     // engine's own import-path mechanism supports qrc paths directly,

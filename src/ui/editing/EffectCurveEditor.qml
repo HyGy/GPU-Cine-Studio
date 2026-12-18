@@ -29,9 +29,16 @@ Item {
     property string paramName: "curve-points"
     // Colour tab: the curves live in a grade node, not in the effect list.
     // Set = function(curveString) that stores the string (e.g. through
-    // setClipGrade) INSTEAD of the effect-list write below; effectId is then
-    // the live-update id ("grade/n1").
+    // setClipGrade) INSTEAD of the effect-list write below.
     property var commitHandler: null
+    // Colour tab: function(curveString) that pushes a drag's live value
+    // (the grade is one element: TimelineEngine.setClipGradeLive) INSTEAD of
+    // setClipEffectParam(clipId, effectId, ...).
+    property var liveHandler: null
+    function setLive(str) {
+        if (root.liveHandler) root.liveHandler(str)
+        else if (root.timelineEngine) root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, str)
+    }
     // Current committed value (the raw GES property string), bound by
     // the caller from effectData.params["curve-points"].
     property string value: "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
@@ -200,7 +207,7 @@ Item {
     // this param to fight, unlike the keyframe editor).
     function pushLive() {
         if (!root.timelineEngine) return
-        root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, root.encodeCurves(root.curves))
+        root.setLive(root.encodeCurves(root.curves))
         holdRefreshTimer.restart()
     }
 
@@ -490,7 +497,7 @@ Item {
                             } else if (root.timelinePanel) {
                                 root.timelinePanel.abortUndoableEdit()
                                 if (root.timelineEngine)
-                                    root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, root.value)
+                                    root.setLive(root.value)
                             }
                         }
                         onCanceled: {
@@ -500,7 +507,7 @@ Item {
                             root.dragging = false
                             if (root.timelinePanel) root.timelinePanel.abortUndoableEdit()
                             if (root.timelineEngine)
-                                root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, root.value)
+                                root.setLive(root.value)
                         }
                         onDoubleClicked: {
                             if (!dot.isEndpoint) root.deletePoint(index)

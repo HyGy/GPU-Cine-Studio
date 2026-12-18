@@ -223,6 +223,74 @@ gcc_grade_get_property (GccGradeParams * p, guint prop_id, GValue * value)
   return TRUE;
 }
 
+/* Sets one parameter by its property name - what the grade graph elements
+ * (gstgradegraphcommon.h) use for a corrector node's JSON params. Same
+ * names and ranges as gcc_grade_install_properties(); like a GObject
+ * property write, a value outside the range is REJECTED (the parameter keeps
+ * its value) so a node in a graph computes exactly what the standalone
+ * gccgrade/gcsgrade element computes for the same params. Returns FALSE for
+ * an unknown name or a rejected value. */
+G_GNUC_UNUSED static gboolean
+gcc_grade_set_double_by_name (GccGradeParams * p, const gchar * name, gdouble v)
+{
+  static const struct
+  {
+    const char *prefix;
+    guint base;
+    gdouble lo, hi;
+  } groups[] = {
+    { "lift-", GCC_GRADE_PROP_LIFT_M, -2.0, 2.0 },
+    { "gamma-", GCC_GRADE_PROP_GAMMA_M, -8.0, 8.0 },
+    { "gain-", GCC_GRADE_PROP_GAIN_M, 0.0, 16.0 },
+    { "offset-", GCC_GRADE_PROP_OFFSET_M, -2.0, 2.0 },
+  };
+  static const struct
+  {
+    const char *name;
+    guint id;
+    gdouble lo, hi;
+  } singles[] = {
+    { "contrast", GCC_GRADE_PROP_CONTRAST, 0.0, 8.0 },
+    { "pivot", GCC_GRADE_PROP_PIVOT, 0.0, 1.0 },
+    { "saturation", GCC_GRADE_PROP_SATURATION, 0.0, 8.0 },
+    { "temperature", GCC_GRADE_PROP_TEMPERATURE, -5.0, 5.0 },
+    { "tint", GCC_GRADE_PROP_TINT, -5.0, 5.0 },
+  };
+  static const char *chan[4] = { "master", "r", "g", "b" };
+  guint id = 0;
+  gdouble lo = 0.0, hi = 0.0;
+
+  if (!name)
+    return FALSE;
+  for (guint i = 0; i < G_N_ELEMENTS (groups) && !id; i++) {
+    gsize n = strlen (groups[i].prefix);
+    if (strncmp (name, groups[i].prefix, n) != 0)
+      continue;
+    for (guint c = 0; c < 4; c++) {
+      if (strcmp (name + n, chan[c]) == 0) {
+        id = groups[i].base + c;
+        lo = groups[i].lo;
+        hi = groups[i].hi;
+        break;
+      }
+    }
+  }
+  for (guint i = 0; i < G_N_ELEMENTS (singles) && !id; i++) {
+    if (strcmp (name, singles[i].name) == 0) {
+      id = singles[i].id;
+      lo = singles[i].lo;
+      hi = singles[i].hi;
+    }
+  }
+  if (!id || !(v >= lo && v <= hi))
+    return FALSE;
+  gdouble *slot = gcc_grade_double_slot (p, id);
+  if (!slot)
+    return FALSE;
+  *slot = v;
+  return TRUE;
+}
+
 /* ---- derived per-frame constants (float, as the GPU uses them) ---- */
 
 typedef struct

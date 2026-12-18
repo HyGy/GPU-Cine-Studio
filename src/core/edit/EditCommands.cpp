@@ -1,4 +1,7 @@
 #include "EditCommands.h"
+
+#include <cmath>
+#include <functional>
 #include "UndoStack.h"
 #include "EffectParamInfo.h"
 #include "core/ai/TimeFmt.h"
@@ -394,6 +397,17 @@ QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &
             nodes.append(n);
         }
         e.insert(QStringLiteral("nodes"), nodes);
+        if (e.value(QStringLiteral("links")).isArray()) {
+            QJsonArray links;
+            for (const QJsonValue &lv : e.value(QStringLiteral("links")).toArray()) {
+                QJsonObject l = lv.toObject();
+                if (!l.contains(QStringLiteral("port"))) l.insert(QStringLiteral("port"), 0);
+                links.append(l);
+            }
+            e.insert(QStringLiteral("links"), links);
+        } else {
+            e.remove(QStringLiteral("links"));   // null = serial chain
+        }
         if (nodes.isEmpty())
             notes << QStringLiteral("The grade had no nodes: it was removed (an empty grade is no grade).");
         else
@@ -643,33 +657,65 @@ QJsonObject withItem(QJsonObject err, int index)
 
 namespace {
 
-// A grade entry (ClipEffects.h): nodes of type corrector|lut3d with unique
-// non-empty ids, params an object of numbers (plus the two string params
-// curve-points / lut-file). {} when fine.
+// A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer
+// with unique non-empty ids (not "src"/"out"), params of the right types, and
+// optional links forming a valid graph (endpoints exist or src/out, one link
+// per input port, port 0 for one-input nodes and out, no cycle). The engine
+// re-checks the same rules (src/core/gl/gstgradegraphcommon.h) and passes an
+// invalid graph through. {} when fine.
 QJsonObject checkGradeEntry(const QJsonObject &g)
 {
     auto bad = [](const QString &m) { return EditCommands::error(QStringLiteral("invalid_argument"), QStringLiteral("grade: ") + m); };
+    static const QStringList kModes{
+        QStringLiteral("normal"), QStringLiteral("add"), QStringLiteral("subtract"), QStringLiteral("multiply"),
+        QStringLiteral("screen"), QStringLiteral("overlay"), QStringLiteral("softlight"), QStringLiteral("hardlight"),
+        QStringLiteral("difference"), QStringLiteral("lighten"), QStringLiteral("darken"), QStringLiteral("color"),
+        QStringLiteral("luminosity")};
+    constexpr int kMaxPorts = 256;
     if (g.contains(QStringLiteral("enabled")) && !g.value(QStringLiteral("enabled")).isBool())
         return bad(QStringLiteral("enabled must be true or false."));
     const QJsonValue nv = g.value(QStringLiteral("nodes"));
     if (!nv.isUndefined() && !nv.isArray()) return bad(QStringLiteral("nodes must be an array."));
-    QSet<QString> nodeIds;
+    QHash<QString, QString> nodeType;       // id -> type
     for (const QJsonValue &v : nv.toArray()) {
         if (!v.isObject()) return bad(QStringLiteral("every node must be an object."));
         const QJsonObject n = v.toObject();
         const QString id = n.value(QStringLiteral("id")).toString();
         if (id.isEmpty()) return bad(QStringLiteral("every node needs an id."));
-        if (nodeIds.contains(id)) return bad(QStringLiteral("duplicate node id %1.").arg(id));
-        nodeIds.insert(id);
+        if (id == QLatin1String("src") || id == QLatin1String("out") || id.contains(QLatin1Char('/')))
+            return bad(QStringLiteral("node id %1 is reserved or contains '/'.").arg(id));
+        if (nodeType.contains(id)) return bad(QStringLiteral("duplicate node id %1.").arg(id));
         const QString type = n.value(QStringLiteral("type")).toString();
-        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d"))
-            return bad(QStringLiteral("node %1: type must be corrector or lut3d.").arg(id));
+        const bool mixer = type == QLatin1String("parallel") || type == QLatin1String("layer");
+        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer)
+            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel or layer.").arg(id));
+        nodeType.insert(id, type);
         if (n.contains(QStringLiteral("enabled")) && !n.value(QStringLiteral("enabled")).isBool())
             return bad(QStringLiteral("node %1: enabled must be true or false.").arg(id));
+        for (const char *k : {"x", "y"})
+            if (n.contains(QLatin1String(k)) && !n.value(QLatin1String(k)).isDouble())
+                return bad(QStringLiteral("node %1: %2 must be a number.").arg(id, QLatin1String(k)));
+        if (n.contains(QStringLiteral("label")) && !n.value(QStringLiteral("label")).isString())
+            return bad(QStringLiteral("node %1: label must be a string.").arg(id));
         const QJsonValue pv = n.value(QStringLiteral("params"));
         if (!pv.isUndefined() && !pv.isObject()) return bad(QStringLiteral("node %1: params must be an object.").arg(id));
         const QJsonObject params = pv.toObject();
         for (auto it = params.begin(); it != params.end(); ++it) {
+            if (type == QLatin1String("parallel"))
+                return bad(QStringLiteral("node %1: a parallel mixer has no parameters (%2).").arg(id, it.key()));
+            if (type == QLatin1String("layer")) {
+                if (it.key() == QLatin1String("mode")) {
+                    if (!kModes.contains(it.value().toString()))
+                        return bad(QStringLiteral("node %1: mode must be one of %2.").arg(id, kModes.join(QStringLiteral(", "))));
+                } else if (it.key() == QLatin1String("opacity")) {
+                    const double o = it.value().toDouble(-1);
+                    if (!it.value().isDouble() || o < 0.0 || o > 1.0)
+                        return bad(QStringLiteral("node %1: opacity must be a number 0..1.").arg(id));
+                } else {
+                    return bad(QStringLiteral("node %1: a layer mixer has only mode and opacity (%2).").arg(id, it.key()));
+                }
+                continue;
+            }
             const bool stringParam = (type == QLatin1String("corrector") && it.key() == QLatin1String("curve-points"))
                                   || (type == QLatin1String("lut3d") && it.key() == QLatin1String("lut-file"));
             if (stringParam ? !it.value().isString() : !it.value().isDouble())
@@ -677,6 +723,61 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                                .arg(id, it.key(), stringParam ? QStringLiteral("string") : QStringLiteral("number")));
         }
     }
+
+    const QJsonValue lv = g.value(QStringLiteral("links"));
+    if (lv.isUndefined() || lv.isNull()) return {};
+    if (!lv.isArray()) return bad(QStringLiteral("links must be an array."));
+    QSet<QString> takenPorts;                    // "<to>#<port>"
+    QHash<QString, QStringList> inputsOf;        // node -> from nodes
+    int li = 0;
+    for (const QJsonValue &v : lv.toArray()) {
+        ++li;
+        if (!v.isObject()) return bad(QStringLiteral("link %1 must be an object.").arg(li));
+        const QJsonObject l = v.toObject();
+        for (auto it = l.begin(); it != l.end(); ++it)
+            if (it.key() != QLatin1String("from") && it.key() != QLatin1String("to") && it.key() != QLatin1String("port"))
+                return bad(QStringLiteral("link %1: unknown field %2.").arg(li).arg(it.key()));
+        const QString from = l.value(QStringLiteral("from")).toString();
+        const QString to = l.value(QStringLiteral("to")).toString();
+        if (from.isEmpty() || to.isEmpty()) return bad(QStringLiteral("link %1 needs from and to.").arg(li));
+        int port = 0;
+        if (l.contains(QStringLiteral("port"))) {
+            const QJsonValue pv = l.value(QStringLiteral("port"));
+            const double d = pv.toDouble(-1);
+            if (!pv.isDouble() || d < 0 || d != std::floor(d) || d >= kMaxPorts)
+                return bad(QStringLiteral("link %1: port must be an integer 0..%2.").arg(li).arg(kMaxPorts - 1));
+            port = int(d);
+        }
+        if (from == QLatin1String("out")) return bad(QStringLiteral("link %1: nothing can come from out.").arg(li));
+        if (to == QLatin1String("src")) return bad(QStringLiteral("link %1: nothing can go into src.").arg(li));
+        if (from != QLatin1String("src") && !nodeType.contains(from))
+            return bad(QStringLiteral("link %1: unknown node %2.").arg(li).arg(from));
+        if (to != QLatin1String("out") && !nodeType.contains(to))
+            return bad(QStringLiteral("link %1: unknown node %2.").arg(li).arg(to));
+        const QString toType = to == QLatin1String("out") ? QString() : nodeType.value(to);
+        const bool toMixer = toType == QLatin1String("parallel") || toType == QLatin1String("layer");
+        if (!toMixer && port != 0)
+            return bad(QStringLiteral("link %1: %2 has one input (port 0).").arg(li).arg(to));
+        const QString key = to + QLatin1Char('#') + QString::number(port);
+        if (takenPorts.contains(key))
+            return bad(QStringLiteral("link %1: port %2 of %3 already has a link (one link per input).").arg(li).arg(port).arg(to));
+        takenPorts.insert(key);
+        if (from != QLatin1String("src") && to != QLatin1String("out")) inputsOf[to].append(from);
+    }
+    // cycle check (DFS over the inputs)
+    QHash<QString, int> state;                   // 1 = on the stack, 2 = done
+    std::function<bool(const QString &)> cyclic = [&](const QString &n) {
+        const int st = state.value(n);
+        if (st == 1) return true;
+        if (st == 2) return false;
+        state.insert(n, 1);
+        for (const QString &f : inputsOf.value(n))
+            if (cyclic(f)) return true;
+        state.insert(n, 2);
+        return false;
+    };
+    for (auto it = nodeType.constBegin(); it != nodeType.constEnd(); ++it)
+        if (cyclic(it.key())) return bad(QStringLiteral("the links form a cycle through node %1.").arg(it.key()));
     return {};
 }
 

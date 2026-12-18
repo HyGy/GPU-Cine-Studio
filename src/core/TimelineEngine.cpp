@@ -1,5 +1,8 @@
 //===== core/TimelineEngine.cpp =====
 #include "TimelineEngine.h"
+#include "NodeThumbs.h"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "MediaAvailability.h"
 #include "FrameRate.h"
 #include "ClipEffects.h"
@@ -1035,6 +1038,8 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                     // layer belonging to a timeline.
                     ClipEffects::applyToClip(addedClip, effectsJson, m_projectDir, m_glMode,
                                              ClipEffects::DisabledEffects::AddInactive);
+                    if (!m_nodeThumbClip.isEmpty() && clipId == m_nodeThumbClip)
+                        ClipEffects::setGradeNodeThumbs(addedClip, true, m_nodeThumbWidth);
 
                     // Stage C2/C3: hidden per-track metering and panning.
                     // Pan is added first (so the meter measures its output);
@@ -3441,6 +3446,46 @@ bool TimelineEngine::setClipEffectParam(const QString &clipId, const QString &ef
     return ok;
 }
 
+bool TimelineEngine::setClipGradeLive(const QString &clipId, const QString &gradeJson) {
+    GESClip *clip = m_clipObjects.value(clipId, nullptr);
+    if (!clip) {
+        qWarning() << "setClipGradeLive: no live clip for" << clipId;
+        return false;
+    }
+    QJsonParseError err;
+    const QJsonDocument d = QJsonDocument::fromJson(gradeJson.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !d.isObject()) {
+        qWarning() << "setClipGradeLive: invalid grade JSON:" << err.errorString();
+        return false;
+    }
+    const QJsonObject grade = d.object();
+    const QString gradeId = grade.value(QLatin1String("id")).toString(QStringLiteral("grade"));
+    const bool ok = ClipEffects::setParam(clip, gradeId, QString::fromLatin1(ClipEffects::kGradeGraphParam),
+                                          ClipEffects::gradeGraphJson(grade), m_projectDir);
+    if (ok) emit clipEffectParamSet();
+    return ok;
+}
+
+bool TimelineEngine::setGradeNodeThumbs(const QString &clipId, bool on, int width) {
+    const QString target = on ? clipId : QString();
+    if (!m_nodeThumbClip.isEmpty() && m_nodeThumbClip != target) {
+        ClipEffects::setGradeNodeThumbs(m_clipObjects.value(m_nodeThumbClip, nullptr), false, m_nodeThumbWidth);
+        NodeThumbs::clear(m_nodeThumbClip);
+    }
+    m_nodeThumbClip = target;
+    m_nodeThumbWidth = qBound(8, width, 512);
+    if (target.isEmpty()) return true;
+    const bool found = ClipEffects::setGradeNodeThumbs(m_clipObjects.value(target, nullptr), true, m_nodeThumbWidth);
+    // A paused pipeline renders nothing until asked: refresh the frame once
+    // so the first atlas arrives now.
+    if (found && !m_playing && m_totalDuration > 0) seek(m_position);
+    return found;
+}
+
+QVariantMap TimelineEngine::gradeNodeThumbsInfo(const QString &clipId) const {
+    return NodeThumbs::info(clipId);
+}
+
 bool TimelineEngine::setTitleParam(const QString &clipId, const QString &param,
                                     const QVariant &value) {
     GESClip *clip = m_clipObjects.value(clipId, nullptr);
@@ -3610,6 +3655,40 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
 
     case GST_MESSAGE_ELEMENT: {
         const GstStructure *s = gst_message_get_structure(msg);
+        if (s && gst_structure_has_name(s, "gcs-node-thumbs")) {
+            // Grade node thumbnails (gstgradegraphcommon.h): only the clip
+            // they were switched on for; a stale element (rebuilt clip,
+            // other clip) is ignored.
+            const QString cid = engine->m_nodeThumbClip;
+            GESClip *clip = cid.isEmpty() ? nullptr : engine->m_clipObjects.value(cid, nullptr);
+            GstElement *el = clip ? ClipEffects::gradeGraphElement(clip) : nullptr;
+            if (!el || GST_MESSAGE_SRC(msg) != GST_OBJECT(el)) break;
+            NodeThumbs::Atlas a;
+            gint count = 0, cols = 1, cw = 0, ch = 0;
+            guint64 pts = 0;
+            GstBuffer *buf = nullptr;
+            gst_structure_get(s, "count", G_TYPE_INT, &count, "columns", G_TYPE_INT, &cols,
+                              "cell-width", G_TYPE_INT, &cw, "cell-height", G_TYPE_INT, &ch,
+                              "pts", G_TYPE_UINT64, &pts, "data", GST_TYPE_BUFFER, &buf, NULL);   // buf: transfer full
+            const gchar *ids = gst_structure_get_string(s, "ids");
+            if (buf && ids && count > 0 && cols > 0 && cw > 0 && ch > 0) {
+                const int rows = (count + cols - 1) / cols;
+                GstMapInfo mi;
+                if (gst_buffer_map(buf, &mi, GST_MAP_READ)) {
+                    if (mi.size >= gsize(cw) * cols * ch * rows * 4) {
+                        a.image = QImage(mi.data, cw * cols, ch * rows, cw * cols * 4,
+                                         QImage::Format_RGBA8888).copy();
+                        a.ids = QString::fromUtf8(ids).split(QLatin1Char('\n'));
+                        a.cellW = cw; a.cellH = ch; a.columns = cols; a.pts = pts;
+                        const int rev = NodeThumbs::store(cid, std::move(a));
+                        emit engine->gradeNodeThumbsChanged(cid, rev);
+                    }
+                    gst_buffer_unmap(buf, &mi);
+                }
+            }
+            if (buf) gst_buffer_unref(buf);
+            break;
+        }
         if (s && gst_structure_has_name(s, "level")) {
             const gchar *srcRaw = GST_OBJECT_NAME(GST_MESSAGE_SRC(msg));
             const QString src = srcRaw ? QString::fromUtf8(srcRaw) : QString();

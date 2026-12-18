@@ -199,7 +199,7 @@
       "grades": {
         "type": "object",
         "additionalProperties": true,
-        "description": "clipId -> {on, nodes: [[id, type, enabled, params], ...]}: the clip's Colour-tab grade (only clips that have one; part `effects`). It runs AFTER the clip's effects row list and is not in `effects`. Params omitted = neutral; write it with set_clip_grade."
+        "description": "clipId -> {on, nodes: [[id, type, enabled, params], ...], links: [[from, to, port], ...] (only for a graph; absent = serial chain)}: the clip's Colour-tab grade (only clips that have one; part `effects`). It runs AFTER the clip's effects row list and is not in `effects`. Params omitted = neutral; write it with set_clip_grade."
       }
     }
   },

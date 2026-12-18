@@ -46,6 +46,18 @@
                 "properties": {}
               },
               "description": "Only on a type \"grade\" entry (the clip's colour grade from the Colour tab, as get_clip shows it). It is validated but never written: the clip keeps its own grade, so send it back unchanged or leave it out."
+            },
+            "links": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {}
+              },
+              "description": "Only on a type \"grade\" entry: the grade's graph links (as get_clip shows them). Validated, never written, like nodes."
             }
           },
           "required": [

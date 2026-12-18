@@ -94,6 +94,7 @@ set(SOURCES
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
     src/core/ClipEffects.cpp
+    src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
     src/core/KdenliveImporter.cpp
     src/core/GesTransitions.cpp
@@ -115,6 +116,8 @@ set(SOURCES
     src/core/gl/gstglcurves.c
     src/core/gl/gstglgrade.c
     src/core/cpu/gstcsgrade.c
+    src/core/gl/gstglgradegraph.c
+    src/core/cpu/gstcsgradegraph.c
     src/core/gl/gstglbrightcontrast.c
     src/core/gl/gstglbalance.c
     src/core/gl/gstglgamma.c
@@ -150,6 +153,7 @@ set(HEADERS
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
     src/core/ClipEffects.h
+    src/core/NodeThumbs.h
     src/core/TitleClips.h
     src/core/KdenliveImporter.h
     src/core/GesTransitions.h
@@ -173,6 +177,10 @@ set(HEADERS
     src/core/gl/gstgradecommon.h
     src/core/gl/gstglgrade.h
     src/core/cpu/gstcsgrade.h
+    src/core/gl/gstglgradegraph.h
+    src/core/cpu/gstcsgradegraph.h
+    src/core/gl/gstgradegraphcommon.h
+    src/core/gl/gstlut3dcommon.h
     src/core/gl/gstglbrightcontrast.h
     src/core/gl/gstglbalance.h
     src/core/gl/gstglgamma.h

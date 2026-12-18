@@ -281,10 +281,22 @@ static QJsonValue gradeJson(const QJsonObject &c)
                       {QStringLiteral("enabled"), n.contains(QStringLiteral("enabled")) ? n.value(QStringLiteral("enabled")).toBool() : true},
                       {QStringLiteral("params"), n.value(QStringLiteral("params")).toObject()}};
         if (!str(n, "label").isEmpty()) o.insert(QStringLiteral("label"), str(n, "label"));
+        for (const char *k : {"x", "y"})
+            if (n.value(QLatin1String(k)).isDouble()) o.insert(QLatin1String(k), n.value(QLatin1String(k)));
         nodes.append(o);
     }
-    return QJsonObject{{QStringLiteral("enabled"), g.contains(QStringLiteral("enabled")) ? g.value(QStringLiteral("enabled")).toBool() : true},
-                       {QStringLiteral("nodes"), nodes}};
+    QJsonObject out{{QStringLiteral("enabled"), g.contains(QStringLiteral("enabled")) ? g.value(QStringLiteral("enabled")).toBool() : true},
+                    {QStringLiteral("nodes"), nodes}};
+    if (g.value(QStringLiteral("links")).isArray()) {
+        QJsonArray links;
+        for (const QJsonValue &lv : g.value(QStringLiteral("links")).toArray()) {
+            const QJsonObject l = lv.toObject();
+            links.append(QJsonObject{{QStringLiteral("from"), str(l, "from")}, {QStringLiteral("to"), str(l, "to")},
+                                     {QStringLiteral("port"), l.value(QStringLiteral("port")).toInt(0)}});
+        }
+        out.insert(QStringLiteral("links"), links);
+    }
+    return out;
 }
 
 
@@ -809,7 +821,16 @@ QJsonObject compactGrade(const QJsonObject &c)
         if (!p.isEmpty()) row.append(p);
         nodes.append(row);
     }
-    return QJsonObject{{QStringLiteral("on"), g.value(QStringLiteral("enabled")).toBool()}, {QStringLiteral("nodes"), nodes}};
+    QJsonObject out{{QStringLiteral("on"), g.value(QStringLiteral("enabled")).toBool()}, {QStringLiteral("nodes"), nodes}};
+    if (g.contains(QStringLiteral("links"))) {
+        QJsonArray links;
+        for (const QJsonValue &lv : g.value(QStringLiteral("links")).toArray()) {
+            const QJsonObject l = lv.toObject();
+            links.append(QJsonArray{str(l, "from"), str(l, "to"), l.value(QStringLiteral("port")).toInt(0)});
+        }
+        out.insert(QStringLiteral("links"), links);
+    }
+    return out;
 }
 
 // A title clip as {text, ...style keys that differ from the defaults of a
@@ -959,7 +980,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
                                   QStringLiteral("height"), QStringLiteral("missing"), QStringLiteral("hasVideo"),
                                   QStringLiteral("hasAudio")});
     if (wantFx)
-        columns.insert(QStringLiteral("grades"), QStringLiteral("clipId -> {on, nodes: [[id, type, enabled, params]]}: the Colour tab grade, runs AFTER the effects list"));
+        columns.insert(QStringLiteral("grades"), QStringLiteral("clipId -> {on, nodes: [[id, type, enabled, params]], links: [[from, to, port]] (graph only)}: the Colour tab grade, runs AFTER the effects list"));
     columns.insert(QStringLiteral("flags"), QStringLiteral("V video, A audio, T title clip, M media missing"));
     QJsonObject project{
         {QStringLiteral("name"), ps("project/name").toString()},

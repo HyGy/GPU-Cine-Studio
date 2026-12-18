@@ -227,6 +227,25 @@ public:
     Q_INVOKABLE bool setClipEffectParam(const QString &clipId, const QString &effectId,
                                          const QString &param, const QVariant &value);
 
+    // Live grade update during a Colour-tab drag: the clip's whole grade
+    // entry (JSON object, as stored in its effects) goes to the built grade
+    // element's "graph" param in place - no model write, no rebuild, no undo
+    // step (the release writes the grade through TimelinePanel.setClipGrade).
+    // False when the clip has no live grade element (e.g. the drag started on
+    // a clip without a grade yet - then the commit rebuilds).
+    Q_INVOKABLE bool setClipGradeLive(const QString &clipId, const QString &gradeJson);
+    // Node thumbnails of ONE clip's grade (the Colour tab's selected clip,
+    // while the tab is visible): switches the grade element's "node-thumbs"
+    // on (any other clip's off) or off (clipId "" or on=false). Live, kept
+    // across rebuilds of that clip. Atlases arrive as gradeNodeThumbsChanged()
+    // and are served as image://nodethumb/<clipId>/<nodeId>/<rev>
+    // (NodeThumbs.h). Returns whether the clip's grade element was found
+    // (the flag is remembered either way).
+    Q_INVOKABLE bool setGradeNodeThumbs(const QString &clipId, bool on, int width = 128);
+    Q_INVOKABLE QString gradeNodeThumbsClip() const { return m_nodeThumbClip; }
+    // Test seam: NodeThumbs::info() of the clip's newest atlas.
+    Q_INVOKABLE QVariantMap gradeNodeThumbsInfo(const QString &clipId) const;
+
     // Same contract as setClipEffectParam() above, for a TITLE clip's
     // GES child properties (text / font-desc / colours / xpos / ypos /
     // ...). Used by the title inspector panel for responsive editing.
@@ -355,6 +374,8 @@ signals:
     void transientSeekChanged();
     void canvasSizeChanged();
     void clipEffectParamSet();   // a live effect/grade parameter was set (scopes refresh)
+    // A new node-thumbnail atlas of the clip's grade (see setGradeNodeThumbs()).
+    void gradeNodeThumbsChanged(const QString &clipId, int rev);
     void totalDurationChanged();
     void inGapChanged();
     void reloadingAssetsChanged();
@@ -758,6 +779,8 @@ private:
     // See setProjectDir() - resolves relative effect-asset paths (LUT
     // files, overlay images) embedded in a clip's effects JSON.
     QString m_projectDir;
+    QString m_nodeThumbClip;      // clip whose grade posts node thumbnails
+    int m_nodeThumbWidth = 128;
 
     // === Incremental-update scaffolding (Stage 4/5 prep, Step 2) ===
     // Master switch for the remove-only fast path in setClips(): when the

@@ -38,13 +38,21 @@ namespace ClipEffects {
 // A clip's effects array may hold at most ONE grade entry:
 //   {"id":"grade","type":"grade","enabled":true,
 //    "nodes":[{"id":"n1","type":"corrector","enabled":true,"label":"",
-//              "params":{...},"x":0,"y":0}, ...]}
+//              "params":{...},"x":0,"y":0}, ...],
+//    "links":[{"from":"src","to":"n1","port":0}, ..., {"from":"n1","to":"out","port":0}]}
+// Node types: corrector | lut3d (one input) | parallel | layer (mixers, any
+// number of input ports; layer params mode + opacity). "links" is optional:
+// without it the nodes run in array order (the Colour tab's first, serial
+// format). Semantics (src/out pseudo nodes, passthrough rules, blend modes):
+// src/core/gl/gstgradegraphcommon.h.
 // Wherever it sits in the array it runs LAST, after the list (Resolve's
-// order: the Edit-page effects first, then the colour grade). Its nodes
-// (types "corrector" | "lut3d") become ordinary effects there.
+// order: the Edit-page effects first, then the colour grade).
 // Only the Colour tab writes the grade; every other effect writer keeps it
 // untouched and addresses the list WITHOUT it (listEffects()/withGrade()).
 constexpr const char *kGradeType = "grade";
+// The grade's single effect (flatten()): type and its one param.
+constexpr const char *kGradeGraphType = "gradegraph";
+constexpr const char *kGradeGraphParam = "graph";
 bool isGradeEntry(const QJsonValue &v);
 // The array without its grade entry (the "list" the Effect Stack shows).
 QJsonArray listEffects(const QJsonArray &effects);
@@ -52,12 +60,27 @@ QJsonArray listEffects(const QJsonArray &effects);
 QJsonObject gradeOf(const QJsonArray &effects);
 // `list` (any grade in it dropped) + `grade` appended (none if empty).
 QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade);
+// The grade's "graph" param: {"nodes":[{id,type,enabled,params}...],
+// "links":[{from,to,port}...]} as compact JSON (label/x/y dropped, "links"
+// only when the grade has it). LUT paths stay as stored (relative ones are
+// resolved when the value reaches the element, resolveGraphPaths()).
+QString gradeGraphJson(const QJsonObject &grade);
+// The graph JSON with every lut3d node's "lut-file" resolved against the
+// project dir (unparsable JSON comes back unchanged).
+QString resolveGraphPaths(const QString &graphJson, const QString &projectDir);
 // What applyToClip()/planLiveUpdate() work on: the list entries in order,
-// then the grade's nodes in order as ordinary entries
-//   {id: "<gradeId>/<nodeId>", type: node.type,
-//    enabled: grade.enabled && node.enabled, params: node.params}
-// (label/x/y dropped). An array without a grade comes back unchanged.
+// then the grade as ONE entry
+//   {id: <gradeId>, type: "gradegraph", enabled: grade.enabled,
+//    params: {graph: gradeGraphJson(grade)}}
+// (none for a grade without nodes). An array without a grade comes back
+// unchanged.
 QJsonArray flatten(const QJsonArray &effects);
+// The clip's built grade element (gccgradegraph / gcsgradegraph; borrowed,
+// owned by the clip's effect bin) or nullptr.
+GstElement *gradeGraphElement(GESClip *clip);
+// Live "node-thumbs" switch of the clip's grade element (no rebuild).
+// False when the clip has no built grade.
+bool setGradeNodeThumbs(GESClip *clip, bool on, int width = 128);
 
 enum class DisabledEffects { Skip, AddInactive };
 void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode = false,

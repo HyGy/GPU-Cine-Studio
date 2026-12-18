@@ -8,8 +8,9 @@ import "../editing"
 // Corrector: Primaries (4 wheels + 5 sliders) / Curves. LUT: file + intensity.
 //
 // Drag gestures follow the Effect Stack sliders' pattern: press opens an undo
-// scope, every move only pushes the value to GES (setClipEffectParam on
-// "<gradeId>/<nodeId>", no model write, no rebuild), release writes all the
+// scope, every move only pushes the value to GES (the whole grade with the
+// live values folded in, timelineEngine.setClipGradeLive(): the grade is one
+// element, no model write, no rebuild), release writes all the
 // touched params with ONE setClipGrade() and commits the scope = one undo
 // step, whatever number of params the drag changed (a wheel changes three).
 Rectangle {
@@ -68,9 +69,20 @@ Rectangle {
         if (!gesturing) return
         live[name] = value
         rev++
-        if (timelineEngine)
-            timelineEngine.setClipEffectParam(clipId, gradeId + "/" + nodeId, name, value)
+        pushLiveGrade({})
         refreshTimer.restart()
+    }
+    // The stored grade with this node's params overridden by the running
+    // gesture's values (+ `extra`), pushed to the live grade element.
+    function pushLiveGrade(extra) {
+        if (!timelineEngine || !ops) return
+        var g = ops.grade()
+        var i = g ? ops.nodeIndex(g, nodeId) : -1
+        if (i < 0) return
+        if (!g.nodes[i].params) g.nodes[i].params = {}
+        for (var k in live) g.nodes[i].params[k] = live[k]
+        for (var e in extra) g.nodes[i].params[e] = extra[e]
+        timelineEngine.setClipGradeLive(clipId, JSON.stringify(g))
     }
     function gestureEnd(label) {
         if (!gesturing) return
@@ -269,6 +281,7 @@ Rectangle {
                 activeChannel: root.curveChannel
                 onChannelSelected: function(channel) { root.curveChannel = channel }
                 commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve") }
+                liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }) }
             }
         }
 

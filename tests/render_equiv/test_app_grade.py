@@ -1,21 +1,31 @@
 #!/usr/bin/env python3
-"""In-app check of the colour grade (Colour tab data model, milestone M1):
-a clip's {"type":"grade", nodes:[...]} entry runs after its effect list, its
-"corrector" nodes are gccgrade (GL mode) / gcsgrade (CPU mode), and every
-other effect writer keeps the grade untouched. Run through run_app.sh (own
-Xephyr display, throwaway config, null audio, silent synthetic media):
+"""In-app check of the colour grade (Colour tab data model): a clip's
+{"type":"grade", nodes:[...], links:[...]} entry runs after its effect list
+as ONE node-graph element (gccgradegraph in GL mode / gcsgradegraph in CPU
+mode, effect id = the grade's id, its "graph" property = the nodes + links),
+and every other effect writer keeps the grade untouched. Run through
+run_app.sh (own Xephyr display, throwaway config, null audio, silent
+synthetic media):
 
     RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_grade.py \\
         [GCS_GL_TIMELINE=0] tests/render_equiv/run_app.sh grade
 
 Checks (one JSON line each, exit 0 only if all pass):
-  - the flattened chains are built (ids "<gradeId>/<nodeId>", grade after the
-    list even when stored first, disabled grade/node -> inactive, path gpu in
-    GL mode / cpu in CPU mode for corrector nodes)
-  - preview vs export (x264enc): L1 tap == grab in GL mode, L2 PSNR >= 45
-    against the preview's codec-free 4:2:0 reference, in both modes
+  - the flattened chains are built (list ids, then ONE "grade" entry of type
+    gradegraph even when stored first, disabled grade -> inactive, path gpu
+    in GL mode / cpu in CPU mode; the graph param carries the nodes, links
+    and the LUT path; CPU mode: no GL element in the grade's bin)
+  - preview vs export (x264enc) with a BRANCHED grade (c1: two branches into
+    a layer mixer) and a serial one with a LUT (c2, old shape without
+    links): L1 tap == grab in GL mode, L2 PSNR >= 45 against the preview's
+    codec-free 4:2:0 reference, in both modes
   - live updates without a rebuild: node param, grade enable, node enable,
-    setClipEffectParam("grade/n1") during a "drag"; node add -> rebuild
+    link change, node add/remove, TimelineEngine.setClipGradeLive() during a
+    "drag"; only grade add/remove rebuild; undo/redo
+  - node thumbnails (setGradeNodeThumbs): an atlas per node on the path,
+    preview pixel-identical with thumbnails on, new atlas on a param change,
+    <= 4/s while playing, none after switching off, image://nodethumb serves
+    the cells
   - Effect Stack (inspector toggle/move/remove, preset add) and the MCP
     tools (set_clip_effects/add_effect/remove_effect/add_clip copy) keep
     the grade; set_clip_effects validates a grade entry
@@ -68,9 +78,15 @@ def corrector(nid, params, enabled=True):
 
 def grades(lut):
     return {
+        # branched: src -> n1 -> m1 port 0 (bottom), src -> n2 -> m1 port 1
+        # (softlight 0.7) -> out
         "c1": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
             corrector("n1", {"lift-master": 0.04, "gain-r": 1.15, "saturation": 1.3, "contrast": 1.2}),
-            corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95"})]},
+            corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95", "saturation": 0.4}),
+            {"id": "m1", "type": "layer", "enabled": True, "label": "", "params": {"mode": "softlight", "opacity": 0.7}}],
+            "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "n2", "port": 0},
+                      {"from": "n1", "to": "m1", "port": 0}, {"from": "n2", "to": "m1", "port": 1},
+                      {"from": "m1", "to": "out", "port": 0}]},
         # stored FIRST in the array: must still run after the list
         "c2": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
             corrector("n1", {"temperature": 0.6, "gamma-master": 0.2}),
@@ -99,7 +115,7 @@ def stored_effects(cid, g):
 
 def flat_ids(cid, g):
     gr = g.get(cid)
-    return [e["id"] for e in list_fx(cid)] + ([f"grade/{n['id']}" for n in gr["nodes"]] if gr else [])
+    return [e["id"] for e in list_fx(cid)] + (["grade"] if gr and gr["nodes"] else [])
 
 
 def make_project(d):
@@ -168,6 +184,27 @@ def pvalue(api, cid, eid, param):
     return api.eval(f"{E}.clipEffectParamDebug({json.dumps(cid)}, {json.dumps(eid)}, {json.dumps(param)}, [])")
 
 
+def graph(api, cid, gid="grade"):
+    """The built grade element's "graph" property, parsed (None if none)."""
+    v = pvalue(api, cid, gid, "graph").get("value")
+    return json.loads(v) if isinstance(v, str) and v else None
+
+
+def gnode(api, cid, nid):
+    gr = graph(api, cid) or {"nodes": []}
+    return next((n for n in gr["nodes"] if n["id"] == nid), None)
+
+
+def gparam(api, cid, nid, param):
+    """Drop-in for the old pvalue(api, cid, "grade/<nid>", param)."""
+    n = gnode(api, cid, nid)
+    return {"value": (n or {}).get("params", {}).get(param), "found": n is not None}
+
+
+def grade_entry(api, cid):
+    return next((d for d in debug(api, cid) if d["id"] == "grade"), None)
+
+
 def grade_of(api, cid):
     return api.eval(f"{P}.clipGrade({json.dumps(cid)})")
 
@@ -211,18 +248,34 @@ def check_chains(api, g, gl):
         ids = [d["id"] for d in reversed(dbg)]
         exp = flat_ids(cid, g)
         ok = ids == exp
-        for d in dbg:
-            if d["id"].startswith("grade/"):
-                node = next(n for n in g[cid]["nodes"] if "grade/" + n["id"] == d["id"])
-                active = g[cid]["enabled"] and node["enabled"]
-                ok = ok and d["active"] is active and d["type"] == node["type"]
-                if node["type"] == "corrector":
-                    ok = ok and d["path"] == want and d["gldownloadCount"] == 0
-        check(f"chain {cid}: list then grade nodes, path {want}", ok, {"ids": ids, "expected": exp, "debug": dbg})
+        info = {"ids": ids, "expected": exp, "debug": dbg}
+        gr = g.get(cid)
+        d = grade_entry(api, cid)
+        if gr:
+            fac = d["factories"] if d else []
+            ok = ok and d["active"] is gr["enabled"] and d["type"] == "gradegraph" and d["path"] == want \
+                and d["gldownloadCount"] == 0
+            if gl:
+                ok = ok and "gccgradegraph" in fac and "gcsgradegraph" not in fac
+            else:
+                gl_els = [f for f in fac if f.startswith("gl") or f.startswith("gcc")]
+                ok = ok and "gcsgradegraph" in fac and not gl_els
+            built = graph(api, cid)
+            info["graph"] = built
+            ok = ok and built is not None and [n["id"] for n in built["nodes"]] == [n["id"] for n in gr["nodes"]] \
+                and ("links" in built) == ("links" in gr)
+            if "links" in gr:
+                ok = ok and len(built["links"]) == len(gr["links"])
+            for n in built["nodes"] if built else []:
+                lf = n.get("params", {}).get("lut-file")
+                if lf:
+                    ok = ok and os.path.isabs(lf) and os.path.exists(lf)
+        check(f"chain {cid}: list then one gradegraph entry, path {want}", ok, info)
     if APP_LOG and not gl:
         text = open(APP_LOG, errors="replace").read()
-        bad = [l for l in text.splitlines() if "gccgrade" in l and "register" not in l]
-        check("CPU mode: gccgrade never used", not bad, {"lines": bad[:3]})
+        bad = [l for l in text.splitlines() if re.search(r"gccgrade|gcclut3d|glupload|glcolorconvert", l)
+               and "register" not in l]
+        check("CPU mode: no GL grade element mentioned in the log", not bad, {"lines": bad[:3]})
 
 
 def check_render(api, gl):
@@ -269,7 +322,7 @@ def check_render(api, gl):
             # (mean delta up to ~3 in B) WITHOUT any grade - test_app_render.py
             # equiv fails the same bar the same way in CPU mode (pre-existing,
             # measured 2026-12-18 on the pre-grade build too). The grade runs the
-            # same gcsgrade chain in both, so it must not make that worse than
+            # same gcsgradegraph element in both, so it must not make that worse than
             # the ungraded control clip c4 by more than its own contrast/
             # saturation boost can amplify (3 dB).
             ok = r["psnr"] >= min(45.0, control - 3.0) and r["psnr"] >= 39.0
@@ -285,20 +338,20 @@ def check_live(api, g, grabs):
     base = read_rgba(grabs[fr])
     s0 = stats(api)
 
-    # node param change -> SetParam on grade/n1
+    # node param change -> SetParam of the graph
     g1 = copy.deepcopy(g["c1"])
     g1["nodes"][0]["params"]["gain-master"] = 1.4
     set_grade(api, "c1", g1)
     idle(api)
     s1 = stats(api)
-    v = pvalue(api, "c1", "grade/n1", "gain-master")
+    v = gparam(api, "c1", "n1", "gain-master")
     check("live: node param, no rebuild", s1["fullRebuilds"] == s0["fullRebuilds"]
           and s1["liveEffectUpdates"] == s0["liveEffectUpdates"] + 1 and abs((v.get("value") or 0) - 1.4) < 1e-9,
           {"before": s0, "after": s1, "param": v})
     img = grab(api, fr, "live_param.rgba")
     check("live: node param changed the picture", mean_diff(img, base) > 1.0, {"mean": mean_diff(img, base)})
 
-    # grade off -> both nodes inactive, in place
+    # grade off -> the element inactive, in place
     g2 = copy.deepcopy(g1)
     g2["enabled"] = False
     set_grade(api, "c1", g2)
@@ -307,7 +360,7 @@ def check_live(api, g, grabs):
     dbg = {d["id"]: d["active"] for d in debug(api, "c1")}
     check("live: grade disable, no rebuild", s2["fullRebuilds"] == s1["fullRebuilds"]
           and s2["liveEffectUpdates"] == s1["liveEffectUpdates"] + 1
-          and dbg.get("grade/n1") is False and dbg.get("grade/n2") is False and dbg.get("fx_gamma_c1") is True,
+          and dbg.get("grade") is False and dbg.get("fx_gamma_c1") is True,
           {"stats": s2, "active": dbg})
     off = grab(api, fr, "live_off.rgba")
     check("live: grade disable changed the picture", mean_diff(off, img) > 1.0, {"mean": mean_diff(off, img)})
@@ -320,16 +373,35 @@ def check_live(api, g, grabs):
     check("live: grade enable round trip", s3["fullRebuilds"] == s2["fullRebuilds"] and max_diff(on, img) <= 1,
           {"stats": s3, "max": max_diff(on, img)})
 
-    # node off -> only that node inactive
+    # node off -> only that node passes through (graph param)
     g4 = copy.deepcopy(g1)
     g4["nodes"][1]["enabled"] = False
     set_grade(api, "c1", g4)
     idle(api)
     s4 = stats(api)
-    dbg = {d["id"]: d["active"] for d in debug(api, "c1")}
+    n1, n2 = gnode(api, "c1", "n1"), gnode(api, "c1", "n2")
     check("live: node disable, no rebuild", s4["fullRebuilds"] == s3["fullRebuilds"]
           and s4["liveEffectUpdates"] == s3["liveEffectUpdates"] + 1
-          and dbg.get("grade/n1") is True and dbg.get("grade/n2") is False, {"stats": s4, "active": dbg})
+          and n1 and n1["enabled"] is True and n2 and n2["enabled"] is False
+          and (grade_entry(api, "c1") or {}).get("active") is True, {"stats": s4, "n1": n1, "n2": n2})
+    img4 = grab(api, fr, "live_node_off.rgba")
+    check("live: node disable changed the picture", mean_diff(img4, on) > 0.5, {"mean": mean_diff(img4, on)})
+
+    # link change: out fed straight from n2 (the mixer and n1 drop out)
+    g4b = copy.deepcopy(g4)
+    g4b["nodes"][1]["enabled"] = True
+    g4b["links"][4] = {"from": "n2", "to": "out", "port": 0}
+    set_grade(api, "c1", g4b)
+    idle(api)
+    s4b = stats(api)
+    links = (graph(api, "c1") or {}).get("links", [])
+    check("live: link change, no rebuild", s4b["fullRebuilds"] == s4["fullRebuilds"]
+          and s4b["liveEffectUpdates"] == s4["liveEffectUpdates"] + 1
+          and {"from": "n2", "to": "out", "port": 0} in links, {"stats": s4b, "links": links})
+    img4b = grab(api, fr, "live_link.rgba")
+    check("live: link change changed the picture", mean_diff(img4b, on) > 0.5, {"mean": mean_diff(img4b, on)})
+    set_grade(api, "c1", g4)
+    idle(api)
 
     # label / x / y only: no rebuild either (nothing the pipeline uses changed)
     g5 = copy.deepcopy(g4)
@@ -340,35 +412,144 @@ def check_live(api, g, grabs):
     s5 = stats(api)
     check("live: node label/x change, no rebuild", s5["fullRebuilds"] == s4["fullRebuilds"], {"stats": s5})
 
-    # drag: setClipEffectParam on "grade/n1" (no model write)
-    ok = api.eval(f'{E}.setClipEffectParam("c1", "grade/n1", "saturation", 0.2)')
+    # drag: setClipGradeLive (no model write)
+    gd = copy.deepcopy(g5)
+    gd["nodes"][0]["params"]["saturation"] = 0.2
+    ok = api.eval(f'{E}.setClipGradeLive("c1", {json.dumps(json.dumps(gd))})')
     idle(api)
     s6 = stats(api)
-    v = pvalue(api, "c1", "grade/n1", "saturation")
-    check("drag: setClipEffectParam(grade/n1) live", ok is True and abs((v.get("value") or 0) - 0.2) < 1e-9
-          and s6["fullRebuilds"] == s5["fullRebuilds"], {"ok": ok, "param": v})
-    set_grade(api, "c1", g5)             # "release": commit through the model
+    v = gparam(api, "c1", "n1", "saturation")
+    check("drag: setClipGradeLive live, no rebuild, no model write",
+          ok is True and abs((v.get("value") or 0) - 0.2) < 1e-9 and s6["fullRebuilds"] == s5["fullRebuilds"]
+          and grade_of(api, "c1") == g5, {"ok": ok, "param": v})
+    # cancel: the UI pushes the stored grade back live
+    api.eval(f'{E}.setClipGradeLive("c1", {json.dumps(json.dumps(g5))})')
+    idle(api)
+    v = gparam(api, "c1", "n1", "saturation")
+    check("drag cancel: stored value back in the element", abs((v.get("value") or 0) - 1.3) < 1e-9, {"param": v})
+    set_grade(api, "c1", g5)             # (release of an unchanged value: a no-op)
     idle(api)
 
-    # node add -> rebuild, new node built
+    # node add -> still live (the graph param), node in the graph
     g7 = copy.deepcopy(g5)
     g7["nodes"].append(corrector("n3", {"offset-b": 0.05}))
+    g7["links"][-1] = {"from": "m1", "to": "n3", "port": 0}
+    g7["links"].append({"from": "n3", "to": "out", "port": 0})
+    s6 = stats(api)
     set_grade(api, "c1", g7)
     idle(api)
     s7 = stats(api)
     ids = [d["id"] for d in reversed(debug(api, "c1"))]
-    check("node add rebuilds and builds the node", s7["fullRebuilds"] == s6["fullRebuilds"] + 1
-          and ids == ["fx_gamma_c1", "grade/n1", "grade/n2", "grade/n3"], {"ids": ids, "stats": s7})
+    check("node add: live, no rebuild, node in the graph", s7["fullRebuilds"] == s6["fullRebuilds"]
+          and ids == ["fx_gamma_c1", "grade"] and gnode(api, "c1", "n3") is not None, {"ids": ids, "stats": s7})
 
-    # undo of setClipGrade
+    # undo / redo of setClipGrade: model AND element follow
     api.exec(f"{P}.undo(); return true;")
     idle(api)
-    check("undo restores the previous grade", grade_of(api, "c1") == g5, {"grade": grade_of(api, "c1")})
+    check("undo restores the previous grade (model and element)", grade_of(api, "c1") == g5
+          and gnode(api, "c1", "n3") is None, {"grade": grade_of(api, "c1")})
+    api.exec(f"{P}.redo(); return true;")
+    idle(api)
+    check("redo brings the node back (model and element)", grade_of(api, "c1") == g7
+          and gnode(api, "c1", "n3") is not None, {"grade": grade_of(api, "c1")})
 
-    # back to the project's grade for the later checks
+    # grade remove / add: the only rebuilds
+    s8 = stats(api)
+    set_grade(api, "c1", None, "Remove grade")
+    idle(api)
+    s9 = stats(api)
+    ids = [d["id"] for d in reversed(debug(api, "c1"))]
+    check("grade remove rebuilds, element gone", s9["fullRebuilds"] == s8["fullRebuilds"] + 1
+          and ids == ["fx_gamma_c1"], {"ids": ids})
     set_grade(api, "c1", g["c1"])
     idle(api)
+    s10 = stats(api)
+    ids = [d["id"] for d in reversed(debug(api, "c1"))]
+    check("grade add rebuilds, element back", s10["fullRebuilds"] == s9["fullRebuilds"] + 1
+          and ids == ["fx_gamma_c1", "grade"], {"ids": ids})
+    again = grab(api, fr, "live_back.rgba")
+    check("back to the project's grade: same picture as at the start", max_diff(again, base) <= 1,
+          {"max": max_diff(again, base)})
     return g
+
+
+def thumbs_info(api, cid):
+    return api.eval(f"{E}.gradeNodeThumbsInfo({json.dumps(cid)})") or {}
+
+
+def check_thumbs(api, g, grabs, gl):
+    fr = FRAMES[0]                       # inside c1
+    base = read_rgba(grabs[fr])
+    t0 = time.time()
+    found = api.eval(f'{E}.setGradeNodeThumbs("c1", true)')
+    R.wait_until(lambda: thumbs_info(api, "c1").get("rev", 0) > 0, 20, "first node thumbnails")
+    first_s = time.time() - t0
+    info = thumbs_info(api, "c1")
+    check("thumbs: switched on (live, element found), first atlas while paused",
+          found is True and info.get("ids") == ["src", "n1", "n2", "m1"]
+          and info.get("cellW") == 128 and info.get("cellH") == 72,
+          {"found": found, "ids": info.get("ids"), "cell": [info.get("cellW"), info.get("cellH")], "seconds": first_s})
+    cells = info.get("cells", {})
+    check("thumbs: cells hold pictures (src coloured, not black)",
+          all(cells.get(k, {}).get("r", 0) + cells.get(k, {}).get("g", 0) > 10 for k in ("src", "n1", "n2", "m1"))
+          and cells["src"]["chroma"] > 5, {"cells": cells})
+    img = grab(api, fr, "thumbs_on.rgba")
+    check("thumbs: preview pixel-identical with thumbnails on", max_diff(img, base) == 0,
+          {"max": max_diff(img, base), "mean": mean_diff(img, base)})
+
+    # node param change -> new atlas, n1's cell changes, src's does not
+    rev0 = thumbs_info(api, "c1")["rev"]
+    before = thumbs_info(api, "c1")["cells"]
+    g1 = copy.deepcopy(g["c1"])
+    g1["nodes"][0]["params"]["gain-master"] = 0.5
+    set_grade(api, "c1", g1)
+    idle(api)
+    R.wait_until(lambda: thumbs_info(api, "c1").get("rev", 0) > rev0, 20, "thumbnails after a param change")
+    time.sleep(0.5)
+    after = thumbs_info(api, "c1")["cells"]
+    dn1 = abs(after["n1"]["r"] - before["n1"]["r"]) + abs(after["n1"]["g"] - before["n1"]["g"])
+    dsrc = abs(after["src"]["r"] - before["src"]["r"]) + abs(after["src"]["g"] - before["src"]["g"])
+    check("thumbs: node param change -> new atlas, n1 changed, src not", dn1 > 10 and dsrc < 1.0,
+          {"n1": [before["n1"], after["n1"]], "src_delta": dsrc})
+
+    # image provider serves the cells
+    sz = api.exec(f"""var it = Qt.createQmlObject('import QtQuick; Image {{ asynchronous: false; cache: false }}', root);
+        it.source = "image://nodethumb/c1/n1/" + {E}.gradeNodeThumbsInfo("c1").rev;
+        var r = [it.status, it.implicitWidth, it.implicitHeight]; it.destroy(); return r;""")
+    check("thumbs: image://nodethumb/<clip>/<node>/<rev> serves the cell", sz == [1, 128, 72], {"image": sz})
+
+    # playback: <= 4 atlases per second
+    set_grade(api, "c1", g["c1"])
+    idle(api)
+    api.exec(f"{E}.seek(200); return true;")
+    idle(api)
+    time.sleep(0.5)
+    r0 = thumbs_info(api, "c1")["rev"]
+    api.exec(f"{E}.play(); return true;")
+    t0 = time.time()
+    time.sleep(2.5)
+    api.exec(f"{E}.pause(); return true;")
+    secs = time.time() - t0
+    idle(api)
+    time.sleep(0.5)
+    n = thumbs_info(api, "c1")["rev"] - r0
+    check("thumbs: <= 4 atlases per second while playing", 1 <= n <= int(4 * secs) + 2,
+          {"atlases": n, "seconds": secs})
+
+    # off -> nothing more
+    api.exec(f'{E}.setGradeNodeThumbs("c1", false); return true;')
+    r1 = (thumbs_info(api, "c1") or {}).get("rev", 0)
+    g1["nodes"][0]["params"]["gain-master"] = 1.6
+    set_grade(api, "c1", g1)
+    idle(api)
+    grab(api, FRAMES[0] + 5, "thumbs_off.rgba")
+    time.sleep(0.5)
+    r2 = (thumbs_info(api, "c1") or {}).get("rev", 0)
+    fac = (grade_entry(api, "c1") or {})
+    check("thumbs: none after switching off", r2 == r1 and api.eval(f"{E}.gradeNodeThumbsClip()") == "",
+          {"rev_before": r1, "rev_after": r2})
+    set_grade(api, "c1", g["c1"])
+    idle(api)
 
 
 def check_stack(api, g):
@@ -403,8 +584,7 @@ def check_stack(api, g):
     lst = same("inspector remove")
     check("inspector remove removed list index 0", lst == ["colorbalance"], {"list": lst})
     ids = [d["id"] for d in reversed(debug(api, "c2"))]
-    check("c2 chain after the stack edits: list then grade", ids == ["fx_colorbalance_c2"] +
-          [f"grade/{n['id']}" for n in want["nodes"]], {"ids": ids})
+    check("c2 chain after the stack edits: list then grade", ids == ["fx_colorbalance_c2", "grade"], {"ids": ids})
 
 
 def check_mcp(api, g):
@@ -451,6 +631,43 @@ def check_mcp(api, g):
     check("MCP add_clip refuses a grade entry", r.get("ok") is False, {"result": r})
     check("add_clip undone", api.eval(f"{P}.clipsModel.count") == 4, {})
 
+    # set_clip_grade: graph validation (links), read back through get_clip
+    gr = {k: v for k, v in copy.deepcopy(want).items() if k not in ("id", "type")}
+    def bad(name, mutate):
+        x = copy.deepcopy(gr)
+        mutate(x)
+        r = api.tool("set_clip_grade", {"clipId": "c1", "grade": x})
+        check(f"MCP set_clip_grade rejects {name}", r.get("ok") is False and grade_of(api, "c1") == want,
+              {"result": r})
+    bad("a cycle", lambda x: x["links"].extend([{"from": "m1", "to": "n2", "port": 0}]) or
+        x["links"].__delitem__(1))
+    bad("two links into one port", lambda x: x["links"].append({"from": "src", "to": "m1", "port": 1}))
+    bad("port 1 of a corrector", lambda x: x["links"].__setitem__(1, {"from": "src", "to": "n2", "port": 1}))
+    bad("an unknown link end", lambda x: x["links"].append({"from": "nX", "to": "m1", "port": 2}))
+    bad("a link into src", lambda x: x["links"].append({"from": "n1", "to": "src"}))
+    bad("an unknown layer mode", lambda x: x["nodes"][2]["params"].__setitem__("mode", "dodge"))
+    bad("layer opacity > 1", lambda x: x["nodes"][2]["params"].__setitem__("opacity", 1.5))
+    bad("a parallel mixer param", lambda x: x["nodes"].append({"id": "p1", "type": "parallel", "params": {"k": 1}}))
+    bad("a node id 'out'", lambda x: x["nodes"].append(corrector("out", {})))
+    x = copy.deepcopy(gr)
+    x["nodes"].append({"id": "p1", "type": "parallel", "enabled": True, "x": 300, "y": 40, "params": {}})
+    x["links"] = [l for l in x["links"] if l["to"] != "out"] + [
+        {"from": "m1", "to": "p1", "port": 0}, {"from": "src", "to": "p1", "port": 1}, {"from": "p1", "to": "out"}]
+    r = api.tool("set_clip_grade", {"clipId": "c1", "grade": x})
+    idle(api)
+    gc = api.tool("get_clip", {"clipId": "c1"})
+    cg = (gc.get("clip") or gc).get("grade") or {}
+    built = graph(api, "c1") or {}
+    check("MCP set_clip_grade accepts a graph (parallel mixer, x/y), get_clip shows the links",
+          r.get("ok") is True and len(cg.get("links", [])) == 7 and any(n.get("x") == 300 for n in cg.get("nodes", []))
+          and len(built.get("links", [])) == 7, {"result": r, "get_clip_grade": cg})
+    tl = api.tool("get_timeline", {"include": ["effects"]})
+    gl_ = (tl.get("grades") or {}).get("c1") or {}
+    check("MCP get_timeline grades carry the links", ["p1", "out", 0] in gl_.get("links", []), {"grade": gl_})
+    api.exec(f"{P}.undo(); return true;")
+    idle(api)
+    check("set_clip_grade undone", grade_of(api, "c1") == want, {})
+
 
 def check_save_load(api, g, path, n):
     ok = api.exec("return root.saveProject();")
@@ -465,7 +682,9 @@ def check_save_load(api, g, path, n):
     check("reloaded project has the grades", lg["c1"] == g["c1"] and lg["c2"] == g["c2"] and lg["c3"] == g["c3"]
           and lg["c4"] is None, {"loaded": lg})
     ids = [d["id"] for d in reversed(debug(api, "c1"))]
-    check("reloaded c1 chain", ids[-2:] == ["grade/n1", "grade/n2"], {"ids": ids})
+    built = graph(api, "c1") or {}
+    check("reloaded c1 chain (graph with links)", ids[-1:] == ["grade"] and len(built.get("links", [])) == 5,
+          {"ids": ids, "graph": built})
 
 
 def check_split(api, g):
@@ -483,7 +702,8 @@ def check_split(api, g):
           {"rows": rows, "count": clips})
     for cid in rows:
         ids = [d["id"] for d in reversed(debug(api, cid))]
-        check(f"split half {cid} chain", ids[-2:] == ["grade/n1", "grade/n2"], {"ids": ids})
+        check(f"split half {cid} chain", ids[-1:] == ["grade"] and len((graph(api, cid) or {}).get("links", [])) == 5,
+              {"ids": ids})
 
 
 def main(argv):
@@ -513,6 +733,7 @@ def main(argv):
     chroma = float(np.abs(c3[..., 0].astype(int) - c3[..., 1].astype(int)).mean())
     check("disabled grade does nothing (c3 still coloured)", chroma > 10, {"mean_abs_r_minus_g": chroma})
     check_live(api, g, grabs)
+    check_thumbs(api, g, grabs, gl)
     check_stack(api, g)
     check_mcp(api, g)
     check_save_load(api, g, path, n)
@@ -523,7 +744,7 @@ def main(argv):
         text = open(APP_LOG, errors="replace").read()
         bad = [l for l in text.splitlines() if re.search(
             r"not-negotiated|CRITICAL|GL error|failed to compile|ges_effect_new failed|GPU chain unavailable|"
-            r"unknown effect type|could not register gccgrade|could not register gcsgrade", l)]
+            r"unknown effect type|could not register gcc|could not register gcs|gccgradegraph:|gcsgradegraph:", l)]
         check("no GL/GStreamer errors in app log", not bad, {"lines": bad[:6]})
     check("app alive", api.eval("1+1") == 2, {})
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
