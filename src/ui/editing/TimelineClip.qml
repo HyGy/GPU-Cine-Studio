@@ -165,8 +165,10 @@ Item {
     property real dragStartY: 0
     property string itemStartTrackId: ""
     property real itemStartTime: 0
-    property real lastMouseX: 0
-    property real lastMouseY: 0
+    // Pointer position in the viewport (flickable), see updateDragPosition()
+    property real lastViewX: 0
+    property real lastViewY: 0
+    property real pressViewX: 0
     property bool actuallyMoved: false
     // Set in onPressed when a plain (no-modifier) click landed on a clip
     // that's already part of a larger selection - we deliberately don't
@@ -555,20 +557,24 @@ Item {
     function updateDragPosition() {
         if (!clipItem.isDragging) return
 
-        var parentPos = clipItem.mapToItem(container, clipItem.lastMouseX, clipItem.lastMouseY)
+        // The pointer is kept in VIEWPORT coordinates: edgeScrollTimer calls
+        // this again without a mouse event, after the view (and the clip)
+        // moved. With a clip-local position every tick added the clip's own
+        // last step once more, and the clip ran off by itself, minutes away.
+        var parentPos = flickable.mapToItem(container, clipItem.lastViewX, clipItem.lastViewY)
         var targetX = parentPos.x - clipItem.dragStartX
         var targetCenterY = parentPos.y - clipItem.dragStartY + (clipItem.height / 2)
 
         // Automatikus görgetés logika (változatlan)
-        var viewportPos = clipItem.mapToItem(flickable, clipItem.lastMouseX, clipItem.lastMouseY)
+        // Only the POINTER near an edge scrolls, not the clip's own edge: a
+        // clip wider than the view would scroll on any move. And only when
+        // dragged towards that edge, not when grabbed there.
         var viewportWidth = flickable.width
         var scrollZone = 50
-        var clipVisualX = clipItem.mapToItem(flickable, 0, 0).x
-        var clipVisualRight = clipVisualX + clipItem.width
 
-        if (viewportPos.x > viewportWidth - scrollZone || (clipVisualRight > viewportWidth - scrollZone && clipItem.lastMouseX > clipItem.dragStartX)) {
+        if (clipItem.lastViewX > viewportWidth - scrollZone && clipItem.lastViewX > clipItem.pressViewX) {
             timeline.scrollDirection = 1
-        } else if (viewportPos.x < scrollZone || (clipVisualX < scrollZone && clipItem.lastMouseX < clipItem.dragStartX)) {
+        } else if (clipItem.lastViewX < scrollZone && clipItem.lastViewX < clipItem.pressViewX) {
             timeline.scrollDirection = -1
         } else {
             timeline.scrollDirection = 0
@@ -1086,8 +1092,9 @@ Item {
             clipItem.dragStartY = mouse.y
             clipItem.itemStartTrackId = model.trackId
             clipItem.itemStartTime = model.startTime
-            clipItem.lastMouseX = mouse.x
-            clipItem.lastMouseY = mouse.y
+            var pressPos = clipItem.mapToItem(flickable, mouse.x, mouse.y)
+            clipItem.pressViewX = clipItem.lastViewX = pressPos.x
+            clipItem.lastViewY = pressPos.y
 
             if (clipItem.isLinked && clipItem.linkedClipId) {
                 // Megkeressük a csatolt elem eredeti sávját az adatmodellből
@@ -1280,8 +1287,9 @@ Item {
                 clipItem.undoScopeOpen = timeline.beginUndoableGesture()
             }
 
-            clipItem.lastMouseX = mouse.x
-            clipItem.lastMouseY = mouse.y
+            var viewPos = clipItem.mapToItem(flickable, mouse.x, mouse.y)
+            clipItem.lastViewX = viewPos.x
+            clipItem.lastViewY = viewPos.y
             clipItem.updateDragPosition()
         }
 

@@ -3962,6 +3962,17 @@ Rectangle {
     // it at the position rate is cheap.
     // Last playhead position (ms) the follow logic has seen; -1 = none yet.
     property real lastFollowedPositionMs: -1
+    // The user scrolled away by hand during playback: do not pull the view
+    // back until the playhead is in it again (or playback is restarted).
+    property bool followHeld: false
+    function holdPlayheadFollow() {
+        followHeld = timelineEngine ? timelineEngine.playing : false
+    }
+    Connections {
+        target: timelineEngine
+        function onPlayingChanged() { timelineContainer.followHeld = false }
+    }
+
     function updatePlayheadScroll() {
         if (!timelineEngine) return
         // A clip drag/trim already owns contentX via edgeScrollTimer
@@ -3987,6 +3998,12 @@ Rectangle {
         // same ballpark as Kdenlive/Premiere/Resolve.
         var parkedMargin = Math.max(80, Math.min(vw * 0.2, 240))
         var parkedX = vw - parkedMargin
+
+        if (followHeld) {
+            if (tracksContentFlickable.panning || tracksContentFlickable.flicking) return
+            if (px < vx + Math.min(60, vw * 0.1) || px > vx + parkedX) return
+            followHeld = false
+        }
 
         // --- Backward recovery (seek/loop/jump going backward) - a
         // one-shot jump back into view. Dead-zone-plus-landing-margin IS
@@ -4259,12 +4276,17 @@ Rectangle {
                     color: palette.base
                     clip: true
 
-                    MouseArea {
+                    // Empty timeline space: drag (mouse or finger) scrolls,
+                    // a plain click deselects the transition. Clips,
+                    // transitions and scrollbars lie above and accept their
+                    // own presses first.
+                    TimelinePanArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        acceptedButtons: Qt.NoButton
-                        propagateComposedEvents: true
+                        acceptedButtons: Qt.LeftButton
                         z: 0
+                        flickable: tracksContentFlickable
+                        onPanStarted: timelineContainer.holdPlayheadFollow()
 
                         onPositionChanged: function(mouse) {
                             var timeX = mouse.x + tracksContentFlickable.contentX
@@ -4274,14 +4296,17 @@ Rectangle {
                         onExited: {
                             timelineContainer.mouseTimeSeconds = 0
                         }
+
+                        onClicked: if (!moved) timelineContainer.clearTransitionSelection()
                     }
 
-                    // Click on empty timeline space deselects the transition
-                    // (clips/transitions/scrollbars accept their own presses
-                    // first, so this only sees genuinely empty clicks).
-                    TapHandler {
-                        acceptedButtons: Qt.LeftButton
-                        onTapped: timelineContainer.clearTransitionSelection()
+                    // Middle button: scrolls from anywhere, over clips too.
+                    TimelinePanArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.MiddleButton
+                        z: 90
+                        flickable: tracksContentFlickable
+                        onPanStarted: timelineContainer.holdPlayheadFollow()
                     }
 
                     WheelHandler {
@@ -4301,6 +4326,7 @@ Rectangle {
 
                     Flickable {
                         id: tracksContentFlickable
+                        property bool panning: false   // set by TimelinePanArea
                         anchors.fill: parent
                         contentWidth: pixelsPerSecond * totalSeconds
                         contentHeight: tracksContentList.contentHeight
@@ -4315,6 +4341,8 @@ Rectangle {
                         // already inequality-guarded).
                         onContentXChanged: timelineContainer.scheduleRefilter()
                         onWidthChanged: timelineContainer.scheduleRefilter()
+                        // Track headers scroll with their tracks
+                        onContentYChanged: if (tracksHeadersList.contentY !== contentY) tracksHeadersList.contentY = contentY
 
                         Rectangle {
                             x: timelineEngine ? (timelineEngine.position / 1000) * pixelsPerSecond - 1 : -1

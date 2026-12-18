@@ -37,6 +37,7 @@
         <file>ui/editing/TimelineTransition.qml</file>
         <file>ui/editing/TimelineTrackHeader.qml</file>
         <file>ui/editing/TimelineToolbar.qml</file>
+        <file>ui/editing/TimelinePanArea.qml</file>
         <file>ui/editing/TimelineRuler.qml</file>
         <file>ui/editing/TimelineDropArea.qml</file>
         <file>ui/editing/WaveformView.qml</file>
