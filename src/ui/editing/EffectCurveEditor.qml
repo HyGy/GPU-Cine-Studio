@@ -208,7 +208,8 @@ Item {
     function pushLive() {
         if (!root.timelineEngine) return
         root.setLive(root.encodeCurves(root.curves))
-        holdRefreshTimer.restart()
+        // the Colour tab's liveHandler refreshes the monitor itself (LiveRefresh)
+        if (!root.liveHandler) holdRefreshTimer.restart()
     }
 
     function commitCurves(label) {
