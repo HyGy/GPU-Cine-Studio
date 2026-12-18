@@ -150,15 +150,11 @@ Item {
                             ctx.lineTo(cx + Math.cos(an) * (R - len), cy - Math.sin(an) * (R - len))
                         }
                         ctx.stroke()
-                        // skin-tone line: 123 degrees from +Cb, +Cr up
-                        ctx.strokeStyle = goldDim
-                        var a = 123 * Math.PI / 180
-                        ctx.beginPath(); ctx.moveTo(cx, cy)
-                        ctx.lineTo(cx + Math.cos(a) * R, cy - Math.sin(a) * R); ctx.stroke()
                         // 75% colour-bar targets: corner brackets + label
                         var t = [["R", 1, 0, 0], ["M", 1, 0, 1], ["B", 0, 0, 1], ["C", 0, 1, 1], ["G", 0, 1, 0], ["Y", 1, 1, 0]]
                         ctx.fillStyle = gold
                         ctx.strokeStyle = gold
+                        ctx.font = "bold 13px sans-serif"
                         var s = Math.max(10, R * 0.09), q = s * 0.32
                         for (var k = 0; k < t.length; k++) {
                             var r = 0.75 * t[k][1], g = 0.75 * t[k][2], b = 0.75 * t[k][3]
@@ -171,7 +167,7 @@ Item {
                             ctx.moveTo(x0, y1 - q); ctx.lineTo(x0, y1); ctx.lineTo(x0 + q, y1)
                             ctx.moveTo(x1 - q, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - q)
                             ctx.stroke()
-                            ctx.fillText(t[k][0], bx + s * 0.55, by + s * 1.05)
+                            ctx.fillText(t[k][0], x1 + 5, y1 + 11)
                         }
                     } else if (root.kind === "histogram") {
                         // 10-bit scale: vertical lines every 128 codes, minor ticks every 32 at the top
@@ -245,7 +241,7 @@ Item {
                     horizontalAlignment: Text.AlignRight
                     text: String(index === 8 ? 1023 : index * 128)
                     color: plot.gold
-                    font.pixelSize: 11
+                    font.pixelSize: 13
                 }
             }
             Repeater {
@@ -256,7 +252,7 @@ Item {
                     y: -height - 4
                     text: String(index === 8 ? 1023 : index * 128)
                     color: plot.gold
-                    font.pixelSize: 11
+                    font.pixelSize: 13
                 }
             }
         }

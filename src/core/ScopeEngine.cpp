@@ -24,12 +24,12 @@ struct ShadeLut {
     // linear = true: trace curve (waveform/parade): any sample is a dim speckle,
     // dense bins climb to full intensity at `ref` (a power law, no log: sparse
     // traces stay dim and only the dense core goes to white, like Resolve)
-    ShadeLut(float ref_, float gain_, bool linear = false) : ref(ref_), gain(gain_), scale(float(N) / ref_)
+    ShadeLut(float ref_, float gain_, bool linear = false, float gamma = 0.85f, float floor_ = 0.05f) : ref(ref_), gain(gain_), scale(float(N) / ref_)
     {
         const float lr = std::log1p(ref_);
         for (int i = 0; i <= N + 1; ++i) {
             const float c = float(i) / scale;
-            if (linear) v[i] = i == 0 ? 0.f : 0.10f + 0.90f * std::pow(std::min(1.f, c / ref_), 0.5f);
+            if (linear) v[i] = i == 0 ? 0.f : floor_ + (1.f - floor_) * std::pow(std::min(1.f, c / ref_), gamma);
             else v[i] = std::pow(std::min(1.f, std::log1p(c) / lr), 0.85f) * 1.0f;
         }
     }
@@ -72,14 +72,42 @@ void boxBlur(std::vector<float> &p, int w, int h, int r)
 // Per-column level histograms (cols x 256 counts) -> shaded intensity plane
 // cols x H (level 255 at the top). Crisp: every bin is binned at full panel
 // resolution, nearest level per row (no vertical or horizontal smoothing).
-std::vector<float> tracePlane(const unsigned *cnt, int cols, int H, float ref, float gain)
+std::vector<float> tracePlane(const unsigned *cnt0, int cols, int H, float ref, float gain, const std::vector<float> &colScale, float gamma = 0.85f, float floor_ = 0.05f)
 {
-    const ShadeLut shade(ref, gain, true);
+    const ShadeLut shade(ref, gain, true, gamma, floor_);
     std::vector<float> pl(size_t(cols) * H);
+    // 8-bit sources (limited range expanded, 4:2:0) leave empty or double-filled levels that
+    // would show as stripes: a [1 2 1] smoothing across the levels fills them (10-bit in Resolve)
+    std::vector<float> sm(size_t(cols) * 256);
+    for (int x = 0; x < cols; ++x) {
+        const unsigned *c = cnt0 + size_t(x) * 256;
+        float *o = &sm[size_t(x) * 256];
+        const float k = 0.25f * colScale[size_t(x)];      // bins of 2 and 3 source columns alike
+        for (int v = 0; v < 256; ++v)
+            o[v] = float(c[v] * 2 + c[v > 0 ? v - 1 : 0] + c[v < 255 ? v + 1 : 255]) * k;
+    }
+    const float *cnt = sm.data();
     for (int y = 0; y < H; ++y) {
-        const int lv = std::clamp(int((H - 1 - y) * 255.f / float(std::max(1, H - 1)) + 0.5f), 0, 255);
+        // the row covers the level interval [lo, hi) (level v = [v, v+1)): no row stays empty
+        // and there are no stripes (levels are interpolated between their centres)
+        const float lo = float(H - 1 - y) * 256.f / float(H), hi = lo + 256.f / float(H);
         float *row = &pl[size_t(y) * cols];
-        for (int x = 0; x < cols; ++x) row[x] = shade(float(cnt[size_t(x) * 256 + lv]));
+        if (hi - lo >= 1.f) {                  // more levels than rows: the strongest level wins
+            const int v0 = std::clamp(int(lo), 0, 255), v1 = std::clamp(int(std::ceil(hi)) - 1, 0, 255);
+            for (int x = 0; x < cols; ++x) {
+                float m = 0;
+                for (int v = v0; v <= v1; ++v) m = std::max(m, cnt[size_t(x) * 256 + v]);
+                row[x] = shade(m);
+            }
+        } else {                                // more rows than levels: interpolate level centres
+            const float u = std::clamp((lo + hi) * 0.5f - 0.5f, 0.f, 255.f);
+            const int i = std::min(254, int(u));
+            const float fr = u - float(i);
+            for (int x = 0; x < cols; ++x) {
+                const float *c = cnt + size_t(x) * 256 + i;
+                row[x] = shade(c[0] * (1.f - fr) + c[1] * fr);
+            }
+        }
     }
     return pl;
 }
@@ -88,7 +116,7 @@ std::vector<float> tracePlane(const unsigned *cnt, int cols, int H, float ref, f
 // high density desaturates towards white. `s` is the shaded density 0..1;
 // returns the channel's own value, `spill` is added to the other two.
 inline float toneMain(float s) { return std::pow(s, 0.7f); }
-inline float toneSpill(float s) { return s * s * s * 1.0f; }
+inline float toneSpill(float s) { const float m = std::pow(s, 0.7f); return 0.32f * m + 0.45f * std::pow(m, 8.f); }
 
 // Vectorscope / CIE: density bins with the summed colour of their pixels ->
 // image whose points show the average colour of the pixels landing there.
@@ -101,6 +129,7 @@ QImage colourScatter(const std::vector<unsigned> &cnt, const std::vector<unsigne
     std::vector<float> d(n), r(n), g(n), b(n);
     for (size_t i = 0; i < n; ++i) { d[i] = float(cnt[i]); r[i] = float(sr[i]); g[i] = float(sg[i]); b[i] = float(sb[i]); }
     
+    for (auto *pl : {&d, &r, &g, &b}) boxBlur(*pl, S, S, 1);     // one light 3x3 pass: fills the 8-bit chroma lattice
     QImage img(S, S, QImage::Format_RGB32);
     img.fill(Qt::black);
     for (int y = 0; y < S; ++y) {
@@ -182,6 +211,13 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
         colW[size_t(x)] = int(qint64(x) * BW / SW);
         colP[size_t(x)] = int(qint64(x) * PBW / SW);
     }
+    std::vector<float> scW(size_t(BW), 1.f), scP(size_t(PBW), 1.f);
+    {
+        std::vector<int> nW(size_t(BW), 0), nP(size_t(PBW), 0);
+        for (int x = 0; x < SW; ++x) { nW[size_t(colW[size_t(x)])]++; nP[size_t(colP[size_t(x)])]++; }
+        for (int i = 0; i < BW; ++i) scW[size_t(i)] = nW[size_t(i)] ? float(SW) / BW / nW[size_t(i)] : 1.f;
+        for (int i = 0; i < PBW; ++i) scP[size_t(i)] = nP[size_t(i)] ? float(SW) / PBW / nP[size_t(i)] : 1.f;
+    }
     // 1: every pixel -> waveform, parade and histogram
     for (int y = 0; y < SH; ++y) {
         const uchar *row = src.constScanLine(y);
@@ -228,16 +264,16 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     // waveform: x = picture column, y = level (255 at the top); R, G and B
     // traces overlaid additively (white where they coincide)
     {
-        const float ref = std::max(16.f, float(SH) * float(SW) / float(BW) / 3.f);
+        const float ref = std::max(16.f, float(SH) * float(SW) / float(BW) / 40.f);
         std::vector<float> pl[3];
-        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&wfc[size_t(c) * BW * 256], BW, outH, ref, gain);
+        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&wfc[size_t(c) * BW * 256], BW, outH, ref, gain, scW, 0.95f, 0.02f);
         QImage img(BW, outH, QImage::Format_RGB32);
         for (int y = 0; y < outH; ++y) {
             auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
             for (int x = 0; x < BW; ++x) {
                 const size_t i = size_t(y) * BW + x;
                 const float r = pl[0][i], g = pl[1][i], b = pl[2][i];
-                const float sr = toneSpill(r), sg = toneSpill(g), sb = toneSpill(b);
+                const float sr = 0.7f * toneSpill(r), sg = 0.7f * toneSpill(g), sb = 0.7f * toneSpill(b);
                 line[x] = qRgb(clamp255(int(clamp1(toneMain(r) + sg + sb) * 255.f + 0.5f)),
                                clamp255(int(clamp1(toneMain(g) + sr + sb) * 255.f + 0.5f)),
                                clamp255(int(clamp1(toneMain(b) + sr + sg) * 255.f + 0.5f)));
@@ -247,11 +283,11 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     }
     // parade: three panels side by side, each tinted in its channel colour
     {
-        const float ref = std::max(16.f, float(SH) * float(SW) / float(PBW) / 40.f);
+        const float ref = std::max(16.f, float(SH) * float(SW) / float(PBW) / 110.f);
         QImage img(PBW * 3 + 2 * gap, outH, QImage::Format_RGB32);
         img.fill(Qt::black);
         std::vector<float> pl[3];
-        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&pr[size_t(c) * PBW * 256], PBW, outH, ref, gain);
+        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&pr[size_t(c) * PBW * 256], PBW, outH, ref, gain, scP);
         for (int y = 0; y < outH; ++y) {
             auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
             for (int c = 0; c < 3; ++c)
@@ -270,6 +306,15 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     // histogram data: three lanes, each normalised to its own peak (the 0 / 255 spikes excluded)
     res.hist.assign(3 * 256, 0.f);
     for (int c = 0; c < 3; ++c) {
+        // 8-bit sources with a range expansion leave a comb of empty bins: smooth [1 2 1], twice
+        float h[256];
+        for (int v = 0; v < 256; ++v) h[v] = float(hist[c * 256 + v]);
+        for (int pass = 0; pass < 2; ++pass) {
+            float t[256];
+            for (int v = 1; v < 255; ++v) t[v] = (h[v - 1] + 2.f * h[v] + h[v + 1]) * 0.25f;
+            for (int v = 1; v < 255; ++v) h[v] = t[v];
+        }
+        for (int v = 0; v < 256; ++v) hist[c * 256 + v] = unsigned(h[v] + 0.5f);
         unsigned mx = 1;
         for (int v = 1; v < 255; ++v) mx = std::max(mx, hist[c * 256 + v]);
         for (int v = 0; v < 256; ++v) res.hist[size_t(c) * 256 + v] = std::min(1.f, float(hist[c * 256 + v]) / float(mx));
