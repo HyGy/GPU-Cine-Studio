@@ -9,7 +9,7 @@ import VideoEditor 1.0
 // inspector). Layout:
 //   top:    program monitor (reparented into monitorSlot) | scopes (M4)
 //   middle: mini-timeline + thumbnail strip
-//   bottom: node editor | node inspector (M3)
+//   bottom: node editor | node inspector
 Item {
     id: root
 
@@ -19,8 +19,11 @@ Item {
     property bool active: false
     property alias monitorSlot: monitorSlot
     property alias clipList: clipList
+    property alias nodeEditor: nodeEditor
+    property alias nodeInspector: nodeInspector
     property alias thumbnailStrip: thumbnailStrip
     property alias miniTimeline: miniTimeline
+    property alias gradeOps: ops
 
     readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
     readonly property string clipName: {
@@ -34,6 +37,12 @@ Item {
         target: ClipThumbs
         property: "cacheDir"
         value: Backend.cacheManager.cacheDir ? Backend.cacheManager.cacheDir + "/thumbs" : ""
+    }
+
+    GradeOps {
+        id: ops
+        timelinePanel: root.timelinePanel
+        clipId: root.clipId
     }
 
     ColourClipList {
@@ -107,16 +116,31 @@ Item {
             }
         }
 
-        // node editor + inspector: next milestone
-        Rectangle {
+        SplitView {
             SplitView.minimumHeight: 290
             SplitView.preferredHeight: 300
-            color: palette.window
-            Text {
-                anchors.centerIn: parent
-                text: "Nodes"
-                color: "#555a61"
-                font.pixelSize: 16
+            orientation: Qt.Horizontal
+
+            NodeEditor {
+                id: nodeEditor
+                objectName: "nodeEditor"
+                SplitView.minimumWidth: 300
+                SplitView.fillWidth: true
+                timelinePanel: root.timelinePanel
+                ops: ops
+                clipId: root.clipId
+                clipName: root.clipName
+            }
+            NodeInspector {
+                id: nodeInspector
+                objectName: "nodeInspector"
+                SplitView.minimumWidth: 420
+                SplitView.preferredWidth: 640
+                timelinePanel: root.timelinePanel
+                timelineEngine: root.timelineEngine
+                ops: ops
+                clipId: root.clipId
+                nodeId: nodeEditor.selectedNodeId
             }
         }
     }

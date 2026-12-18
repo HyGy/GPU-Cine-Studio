@@ -1,0 +1,326 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+import "../editing"
+
+// Inspector of the selected grade node (Colour tab, bottom right).
+// Corrector: Primaries (4 wheels + 5 sliders) / Curves. LUT: file + intensity.
+//
+// Drag gestures follow the Effect Stack sliders' pattern: press opens an undo
+// scope, every move only pushes the value to GES (setClipEffectParam on
+// "<gradeId>/<nodeId>", no model write, no rebuild), release writes all the
+// touched params with ONE setClipGrade() and commits the scope = one undo
+// step, whatever number of params the drag changed (a wheel changes three).
+Rectangle {
+    id: root
+
+    property var timelinePanel: null
+    property var timelineEngine: null
+    property var ops: null
+    property string clipId: ""
+    property string nodeId: ""
+
+    color: palette.window
+    border.color: "#1d1d1d"
+    border.width: 1
+
+    // ---- data ----
+    readonly property var nodeData: {
+        timelinePanel ? timelinePanel.effectsRevision : 0
+        ops ? ops.clipId : ""
+        return ops && nodeId !== "" ? ops.node(nodeId) : null
+    }
+    readonly property string nodeType: nodeData ? nodeData.type : ""
+    readonly property string gradeId: {
+        timelinePanel ? timelinePanel.effectsRevision : 0
+        var g = ops ? ops.grade() : null
+        return g ? g.id : "grade"
+    }
+
+    // Live values of a running gesture, folded into val(). rev changes with
+    // every live value and every node change: bindings read it to refresh.
+    property var live: ({})
+    property int rev: 0
+    property bool gesturing: false
+    onNodeDataChanged: { rev++ }
+
+    function val(name, def) {
+        rev
+        if (gesturing && live[name] !== undefined) return live[name]
+        var p = nodeData && nodeData.params ? nodeData.params[name] : undefined
+        return typeof p === "number" ? p : def
+    }
+    function strVal(name, def) {
+        rev
+        var p = nodeData && nodeData.params ? nodeData.params[name] : undefined
+        return typeof p === "string" && p !== "" ? p : def
+    }
+
+    // ---- gestures ----
+    function gestureBegin() {
+        if (!timelinePanel || nodeId === "") return
+        timelinePanel.beginUndoableGesture()
+        live = ({})
+        gesturing = true
+    }
+    function liveParam(name, value) {
+        if (!gesturing) return
+        live[name] = value
+        rev++
+        if (timelineEngine)
+            timelineEngine.setClipEffectParam(clipId, gradeId + "/" + nodeId, name, value)
+        refreshTimer.restart()
+    }
+    function gestureEnd(label) {
+        if (!gesturing) return
+        gesturing = false
+        refreshTimer.stop()
+        var p = live
+        live = ({})
+        var any = false
+        for (var k in p) any = true
+        if (any) {
+            ops.setNodeParams(nodeId, p, label)       // nested in the open scope
+            timelinePanel.commitUndoableEdit(label)
+        } else {
+            timelinePanel.abortUndoableEdit()
+        }
+        rev++
+    }
+    // A non-gesture edit (typed number, double-click reset): one undo step.
+    function commitParams(params, label) {
+        if (!ops || nodeId === "") return
+        ops.setNodeParams(nodeId, params, label)
+    }
+    // Same debounced redraw as EffectParamSlider: a paused pipeline does not
+    // repaint just because a property changed.
+    Timer {
+        id: refreshTimer
+        interval: 120
+        onTriggered: {
+            if (!root.gesturing || !root.timelineEngine || root.timelineEngine.playing) return
+            root.timelineEngine.seek(root.timelineEngine.position)
+        }
+    }
+
+    // A node switch or clip switch while a gesture runs must not leak a scope.
+    onNodeIdChanged: if (gesturing) gestureEnd("Adjust grade")
+    onClipIdChanged: if (gesturing) gestureEnd("Adjust grade")
+
+    property string curveChannel: "m"
+    property int page: 0                 // 0 Primaries, 1 Curves
+
+    FileDialog {
+        id: lutDialog
+        title: "Choose a 3D LUT"
+        nameFilters: ["3D LUT (*.cube)", "All files (*)"]
+        onAccepted: root.commitParams({ "lut-file": selectedFile.toString().replace("file://", "") }, "Set LUT file")
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 5
+        spacing: 4
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 26
+            color: "#3d3d3d"
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 4
+                Text {
+                    Layout.fillWidth: true
+                    text: !root.nodeData ? "Node inspector"
+                          : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
+                            + (root.nodeType === "lut3d" ? "3D LUT" : "Corrector")
+                    color: "white"
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                TabBar {
+                    id: pageTabs
+                    visible: root.nodeType === "corrector"
+                    currentIndex: root.page
+                    onCurrentIndexChanged: root.page = currentIndex
+                    background: Rectangle { color: "transparent" }
+                    component PageTab : TabButton {
+                        id: tb
+                        implicitHeight: 22
+                        implicitWidth: 76
+                        contentItem: Text {
+                            text: tb.text
+                            font.pixelSize: 11
+                            font.bold: tb.checked
+                            color: tb.checked ? "white" : "#8a8f96"
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle { color: tb.checked ? "#4a4a4a" : "transparent"; radius: 3 }
+                    }
+                    PageTab { text: "Primaries"; objectName: "primariesTab" }
+                    PageTab { text: "Curves"; objectName: "curvesTab" }
+                }
+                Button {
+                    objectName: "resetNodeButton"
+                    visible: !!root.nodeData
+                    text: "Reset node"
+                    implicitHeight: 22
+                    font.pixelSize: 11
+                    onClicked: {
+                        var p = {}
+                        if (root.nodeType === "lut3d") p = { intensity: 1.0 }
+                        // a corrector: back to defaults = no params stored
+                        if (root.nodeType === "corrector") root.resetCorrector()
+                        else root.commitParams(p, "Reset node")
+                    }
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: !root.nodeData
+            text: root.clipId === "" ? "Select a clip to grade it."
+                  : "Select a node in the node editor to edit it."
+            color: "#888888"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+
+        // ---- Primaries ----
+        Flickable {
+            id: primaries
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 0
+            clip: true
+            contentWidth: Math.max(width, primCol.implicitWidth)
+            contentHeight: primCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+
+            ColumnLayout {
+                id: primCol
+                width: Math.max(primaries.width, 560)
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "lift"; title: "Lift"; masterFrom: -0.5; masterTo: 0.5 }
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "gamma"; title: "Gamma"; masterFrom: -1; masterTo: 1 }
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "gain"; title: "Gain"; masterFrom: 0; masterTo: 2 }
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "offset"; title: "Offset"; masterFrom: -0.5; masterTo: 0.5 }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Repeater {
+                        model: [
+                            { p: "contrast", label: "Contrast", from: 0, to: 2, def: 1 },
+                            { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435 },
+                            { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1 },
+                            { p: "temperature", label: "Temperature", from: -1, to: 1, def: 0 },
+                            { p: "tint", label: "Tint", from: -1, to: 1, def: 0 }
+                        ]
+                        delegate: ColourSlider {
+                            id: sl
+                            required property var modelData
+                            objectName: "slider_" + modelData.p
+                            Layout.fillWidth: true
+                            label: modelData.label
+                            from: modelData.from
+                            to: modelData.to
+                            defaultValue: modelData.def
+                            value: (root.rev, root.val(modelData.p, modelData.def))
+                            onGestureStarted: root.gestureBegin()
+                            onMoved: function(v) { root.liveParam(modelData.p, v) }
+                            onGestureFinished: root.gestureEnd("Adjust " + modelData.label)
+                            onTyped: function(v) { var p = {}; p[modelData.p] = v; root.commitParams(p, "Set " + modelData.label) }
+                            onResetRequested: { var p = {}; p[modelData.p] = modelData.def; root.commitParams(p, "Reset " + modelData.label) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Curves ----
+        Flickable {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 1
+            clip: true
+            contentWidth: width
+            contentHeight: curveEditor.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            EffectCurveEditor {
+                id: curveEditor
+                objectName: "gradeCurveEditor"
+                width: parent.width
+                timelinePanel: root.timelinePanel
+                timelineEngine: root.timelineEngine
+                clipId: root.clipId
+                effectId: root.gradeId + "/" + root.nodeId
+                paramName: "curve-points"
+                value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
+                activeChannel: root.curveChannel
+                onChannelSelected: function(channel) { root.curveChannel = channel }
+                commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve") }
+            }
+        }
+
+        // ---- LUT ----
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "lut3d"
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: "LUT file"; color: "#cccccc"; font.pixelSize: 11; Layout.preferredWidth: 60 }
+                Text {
+                    objectName: "lutFileText"
+                    Layout.fillWidth: true
+                    text: root.strVal("lut-file", "(none)")
+                    color: "#888888"
+                    font.pixelSize: 11
+                    elide: Text.ElideMiddle
+                }
+                Button {
+                    objectName: "lutFileButton"
+                    text: "..."
+                    implicitWidth: 32; implicitHeight: 22
+                    onClicked: lutDialog.open()
+                }
+            }
+            ColourSlider {
+                objectName: "slider_intensity"
+                Layout.fillWidth: true
+                Layout.maximumWidth: 320
+                label: "Intensity"
+                from: 0; to: 1; defaultValue: 1
+                value: (root.rev, root.val("intensity", 1))
+                onGestureStarted: root.gestureBegin()
+                onMoved: function(v) { root.liveParam("intensity", v) }
+                onGestureFinished: root.gestureEnd("Adjust LUT intensity")
+                onTyped: function(v) { root.commitParams({ intensity: v }, "Set LUT intensity") }
+                onResetRequested: root.commitParams({ intensity: 1.0 }, "Reset LUT intensity")
+            }
+            Item { Layout.fillHeight: true }
+        }
+
+        Item { Layout.fillHeight: true; visible: !root.nodeData }
+    }
+
+    // Corrector back to defaults: the stored params are replaced, not merged.
+    function resetCorrector() {
+        var g = ops.grade()
+        var i = ops.nodeIndex(g, nodeId)
+        if (i < 0) return
+        g.nodes[i].params = {}
+        ops.write(g, "Reset node")
+    }
+}

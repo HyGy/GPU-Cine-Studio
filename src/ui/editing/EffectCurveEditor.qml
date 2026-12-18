@@ -27,6 +27,11 @@ Item {
     property string clipId: ""
     property string effectId: ""
     property string paramName: "curve-points"
+    // Colour tab: the curves live in a grade node, not in the effect list.
+    // Set = function(curveString) that stores the string (e.g. through
+    // setClipGrade) INSTEAD of the effect-list write below; effectId is then
+    // the live-update id ("grade/n1").
+    property var commitHandler: null
     // Current committed value (the raw GES property string), bound by
     // the caller from effectData.params["curve-points"].
     property string value: "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
@@ -201,14 +206,18 @@ Item {
 
     function commitCurves(label) {
         if (!root.timelinePanel) return
-        var effects = root.timelinePanel.clipEffects(root.clipId)
         var str = root.encodeCurves(root.curves)
-        for (var i = 0; i < effects.length; i++) {
-            if (effects[i].id !== root.effectId) continue
-            effects[i].params[root.paramName] = str
-            break
+        if (root.commitHandler) {
+            root.commitHandler(str)
+        } else {
+            var effects = root.timelinePanel.clipEffects(root.clipId)
+            for (var i = 0; i < effects.length; i++) {
+                if (effects[i].id !== root.effectId) continue
+                effects[i].params[root.paramName] = str
+                break
+            }
+            root.timelinePanel.setClipEffects(root.clipId, effects, true)
         }
-        root.timelinePanel.setClipEffects(root.clipId, effects, true)
         root.timelinePanel.commitUndoableEdit(label)
         root.value = str
     }

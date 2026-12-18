@@ -1,0 +1,50 @@
+.pragma library
+
+// Colour wheel <-> R/G/B parameter mapping (plan_colour_tab.md, M3).
+// A wheel point (u, v) in the unit disc is a Cb/Cr direction: u = Cb (right),
+// v = Cr (up). Channel deltas (Rec.709 chroma -> RGB):
+//   r = 1.5748 v,  g = -0.1873 u - 0.4681 v,  b = 1.8556 u
+// times the strength k of the control. lift/gamma/offset store the deltas as
+// the per-channel params; gain stores 1 + delta.
+
+var KR = 1.5748
+var KG_U = -0.1873
+var KG_V = -0.4681
+var KB = 1.8556
+
+var strengths = { "lift": 0.25, "gamma": 0.25, "gain": 0.5, "offset": 0.25 }
+
+function neutral(kind) { return kind === "gain" ? 1.0 : 0.0 }
+
+// (u, v) -> [r, g, b] params of the control `kind`.
+function wheelToRgb(kind, u, v) {
+    var k = strengths[kind]
+    var n = neutral(kind)
+    return [n + k * KR * v, n + k * (KG_U * u + KG_V * v), n + k * KB * u]
+}
+
+// Stored [r, g, b] -> {u, v}: least-squares inverse of wheelToRgb (the three
+// channels over-determine the two coordinates; a pure brightness shift of all
+// three maps to the centre). Not clamped to the disc.
+function rgbToWheel(kind, r, g, b) {
+    var k = strengths[kind]
+    var n = neutral(kind)
+    var d0 = (r - n) / k, d1 = (g - n) / k, d2 = (b - n) / k
+    var a11 = KG_U * KG_U + KB * KB
+    var a12 = KG_U * KG_V
+    var a22 = KR * KR + KG_V * KG_V
+    var b1 = KG_U * d1 + KB * d2
+    var b2 = KR * d0 + KG_V * d1
+    var det = a11 * a22 - a12 * a12
+    return { u: (b1 * a22 - a12 * b2) / det, v: (a11 * b2 - a12 * b1) / det }
+}
+
+// Colour of the wheel ring at angle a (radians, 0 = right = +Cb): the
+// Cb/Cr direction at luma 0.5, as "rgb(r,g,b)".
+function ringColor(a, amp) {
+    var cb = Math.cos(a) * 0.5 * amp, cr = Math.sin(a) * 0.5 * amp
+    var y = 0.55
+    var r = y + KR * cr, g = y + KG_U * cb + KG_V * cr, b = y + KB * cb
+    var c = function(x) { return Math.round(255 * Math.max(0, Math.min(1, x))) }
+    return "rgb(" + c(r) + "," + c(g) + "," + c(b) + ")"
+}

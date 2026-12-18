@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""In-app check of the Colour tab (milestones M2 + M3): layout, mini-timeline,
+thumbnail strip + thumbnailer, node editor, inspector (wheels, sliders,
+curves, LUT). Real mouse/keyboard events through xdotool where practical.
+Run through run_app.sh (own Xephyr display, throwaway config, null audio,
+silent synthetic media); GL and CPU mode:
+
+    RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_colour_tab.py \\
+        [GCS_GL_TIMELINE=0] tests/render_equiv/run_app.sh colour
+
+Set RE_SCREENSHOT=/path/x.png to save a screenshot of the Colour tab.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.join(HERE, "..", "ui"))
+sys.path.insert(0, HERE)
+from gcs_api import GcsApi  # noqa: E402
+import test_app_render as R  # noqa: E402
+import test_app_grade as G  # noqa: E402
+
+WORK, MEDIA = R.WORK, R.MEDIA
+APP_LOG = R.APP_LOG
+P, E, W, H = R.P, R.E, R.W, R.H
+WS = "editingWorkspaceLoader.item"
+CL = f"{WS}.colourLayout"
+check = R.check
+SHOT = os.environ.get("RE_SCREENSHOT", "")
+
+FIND = ("function F(it,n){ if(it.objectName===n) return it; var c=it.children;"
+        " for(var i=0;i<c.length;i++){var r=F(c[i],n); if(r) return r} return null }"
+        "function FA(it,n,o){ if(it.objectName===n) o.push(it); var c=it.children;"
+        " for(var i=0;i<c.length;i++) FA(c[i],n,o); return o } ")
+
+
+def xd(*a):
+    subprocess.run(["xdotool", *map(str, a)], check=True)
+
+
+def make_project(d):
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        if ".autosave" in f or f.endswith(".bak"):
+            os.remove(os.path.join(d, f))
+
+    def clip(cid, tr, name, start, dur, off=0.0, kind="", tp=""):
+        return {"clipId": cid, "trackId": tr, "itemName": name,
+                "itemPath": "" if kind else "file://" + os.path.join(MEDIA, name),
+                "startTime": start, "durationSeconds": dur, "sourceOffset": off,
+                "hasVideo": True, "hasAudio": False, "hasTransition": False,
+                "transitionDuration": 0, "transitionType": "", "transitionCutOffset": 0,
+                "transitionOriginalBId": "", "transitionOriginalStartB": 0,
+                "transitionAudioTrimA": 0, "linkGroupId": "", "linkedClipId": "",
+                "isLinked": False, "sourceItemId": "" if kind else "item_" + name, "waveformPath": "",
+                "effects": "", "clipKind": kind, "titleParams": tp}
+
+    graded = {"id": "grade", "type": "grade", "enabled": True, "nodes": [
+        {"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {"saturation": 1.2}}]}
+    clips = [clip("c1", "V1", "pic.mp4", 0.0, 4.0), clip("c2", "V1", "bars.mp4", 4.0, 4.0),
+             clip("c3", "V1", "full.mp4", 8.0, 4.0),
+             # on the upper track, over the tail of c1 (selection follow: topmost wins)
+             clip("c4", "V2", "pic.mp4", 2.0, 2.0, off=1.0)]
+    clips[1]["effects"] = json.dumps([graded])
+    src = [{"audioChannels": 0, "duration": "00:00:04.00", "id": "item_" + n,
+            "metadata": {"duration": "00:00:04.00", "hasAudioStream": False, "frameRate": "25.00 fps",
+                         "resolution": "640x360", "videoCodec": "H.264"},
+            "name": n, "path": "file://" + os.path.join(MEDIA, n), "type": "video"}
+           for n in ("pic.mp4", "bars.mp4", "full.mp4")]
+    tr = lambda tid, typ: {"trackId": tid, "type": typ, "name": "", "disabled": False, "hidden": False,
+                           "muted": False, "volume": 1, "solo": False, "pan": 0, "locked": False}
+    proj = {"version": "1.0",
+            "projectSettings": {"fileName": "colour.gpucs", "location": d, "name": "colour", "description": "",
+                                "profile": {"width": W, "height": H, "fps": "25.00"},
+                                "videoTracks": 2, "audioTracks": 1,
+                                "thumbnails": {"video": False, "audio": False}, "decoder": "auto",
+                                "proxy": {"enabled": False, "targetResolution": "960x540",
+                                          "activeResolution": "Original (no proxy)", "format": "h264_intra",
+                                          "pauseDuringPlayback": False, "computeDevice": ""},
+                                "clipFitting": {"scaling": "fit", "anchorH": "center", "anchorV": "center"},
+                                "renderQuality": {}, "currentWorkspace": "Editing"},
+            "projectBin": {"sourceFiles": src},
+            "editing": {"clips": clips, "tracks": [tr("V2", "video"), tr("V1", "video"), tr("A1", "audio")],
+                        "pixelsPerSecond": 60, "totalSeconds": 20, "masterVolume": 1,
+                        "rippleAllTracks": False},
+            "audio": {}, "effects": {}}
+    path = os.path.join(d, "colour.gpucs")
+    with open(path, "w") as f:
+        json.dump(proj, f, indent=2)
+    return path, len(clips)
+
+
+class T:
+    def __init__(self, api):
+        self.api = api
+
+    def js(self, body):
+        return self.api.exec(FIND + body)
+
+    def rect(self, name, root=None):
+        r = self.js(f"var it=F({root or CL},{json.dumps(name)}); if(!it) return null;"
+                    " var p=it.mapToGlobal(0,0); return [p.x,p.y,it.width,it.height]")
+        return r
+
+    def idle(self):
+        G.idle(self.api)
+
+    def wait(self, expr, timeout=20, what=""):
+        R.wait_until(lambda: self.api.eval(expr), timeout, what or expr)
+
+    def undo_count(self):
+        return self.api.eval(f"{P}.undoCount")
+
+    def grade(self, cid="c1"):
+        return self.api.eval(f"{P}.clipGrade({json.dumps(cid)})")
+
+    def pos(self):
+        return self.api.eval(f"{E}.position")
+
+    def sel(self):
+        return self.api.eval(f"{P}.selectedClipId")
+
+    def drag(self, x0, y0, x1, y1, steps=12, hold=0.15, before_release=None):
+        xd("mousemove", int(x0), int(y0)); time.sleep(0.15)
+        xd("mousedown", 1)
+        for i in range(1, steps + 1):
+            xd("mousemove", int(x0 + (x1 - x0) * i / steps), int(y0 + (y1 - y0) * i / steps))
+            time.sleep(0.03)
+        time.sleep(hold)
+        if before_release:
+            before_release()
+        xd("mouseup", 1)
+        time.sleep(0.4)
+
+    def click(self, x, y, n=1):
+        xd("mousemove", int(x), int(y)); time.sleep(0.15)
+        for _ in range(n):
+            xd("click", 1)
+            time.sleep(0.08)
+        time.sleep(0.4)
+
+
+def mean_diff(a, b):
+    return G.mean_diff(a, b)
+
+
+def main():
+    api = GcsApi(timeout=90)
+    t = T(api)
+    path, n = make_project(os.path.join(WORK, "proj"))
+    R.load(api, path, n)
+    gl = api.eval(f"{E}.glMode")
+    print(json.dumps({"glMode": gl}), flush=True)
+    log0 = R.log_pos()
+
+    # ---------------------------------------------------------------- layout
+    check("starts in Editing: timeline visible", api.eval(f"{P}.visible") is True
+          and api.eval(f"{WS}.layoutMode") == "editing", {})
+    api.exec('root.currentWorkspace = "Colour"; return true;')
+    t.wait(f'{WS}.layoutMode === "colour" && {CL}.visible', 10, "colour layout")
+    time.sleep(1.5)
+    check("Colour: timeline panel not visible", api.eval(f"{P}.visible") is False, {})
+    mon = api.eval(f"{WS}.projectMonitor.visible && {WS}.projectMonitor.parent === {CL}.monitorSlot"
+                   f" && {WS}.projectMonitor.width > 300")
+    check("Colour: monitor visible in the colour layout", mon is True, {"w": api.eval(f"{WS}.projectMonitor.width")})
+    check("Colour: scopes placeholder present", t.rect("scopesPlaceholder") is not None, {})
+    check("Colour: no Colour 'coming soon' page, StackLayout shows the editing workspace",
+          api.eval(f"{WS}.visible") is True, {})
+
+    # thumbnails
+    t.wait(f"{CL}.clipList.count === 4", 10, "clip list")
+    order = api.eval(f"(function(){{var o=[];var m={CL}.clipList.model;for(var i=0;i<m.count;i++)o.push(m.get(i).clipId);return o}})()")
+    check("strip order: time, then tracks top to bottom", order == ["c1", "c4", "c2", "c3"], {"order": order})
+    t.wait(f"""(function(){{var o=[];{FIND.replace('function F','function F')} FA({CL}.thumbnailStrip,"thumbImage",o);
+        if(o.length!==4) return false; for(var i=0;i<o.length;i++) if(o[i].status!==Image.Ready) return false; return true}})()""".replace("Image.Ready", "1"),
+           30, "thumbnails ready")
+    produced = api.eval("ClipThumbs.producedCount + ClipThumbs.diskHitCount")
+    failed = api.eval("ClipThumbs.failedCount")
+    check("thumbnailer produced an image per clip", produced >= 3 and failed == 0, {"produced": produced, "failed": failed})
+    dec = api.eval("ClipThumbs.lastDecoders")
+    check("thumbnailer used a software decoder", bool(dec) and not any(k in dec for k in ("nv", "va")),
+          {"decoders": dec})
+    if APP_LOG:
+        text = open(APP_LOG, errors="replace").read()
+        lines = [l for l in text.splitlines() if "ClipThumbnailer:" in l and "decoder" in l]
+        bad = [l for l in lines if any(k in l.split("decoder", 1)[1] for k in ("nvh26", "nvh2", "vah26", "vah2", "nvav1", "nvvp", "vavp", "nvmpeg", "nvjpeg", "vampeg", "vajpeg"))]
+        check("log: every thumbnail decoded in software", bool(lines) and not bad, {"n": len(lines), "bad": bad[:2]})
+    # cache on disk
+    cdir = os.path.join(os.path.dirname(path), ".cache", "thumbs")
+    files = os.listdir(cdir) if os.path.isdir(cdir) else []
+    check("thumbnails cached on disk", len(files) >= 3, {"files": len(files)})
+    marks = api.eval(f"(function(){{var o=[];FA({CL}.thumbnailStrip,'gradeMark',o);return o.filter(function(m){{return m.visible}}).length}})()"
+                     .replace("FA(", FIND + "FA("))
+    check("grade mark on the graded clip only", marks == 1, {"marks": marks})
+
+    # mini-timeline click -> seek
+    mt = t.rect("miniTimelineArea")
+    total = api.eval(f"{CL}.miniTimeline.total")
+    t.click(mt[0] + 4 + (mt[2] - 8) * 6.0 / total, mt[1] + 20)
+    t.idle()
+    check("mini-timeline click seeks", abs(t.pos() - 6000) < 150, {"pos": t.pos(), "total": total})
+    # drag seeks to the release position
+    t.drag(mt[0] + 4 + (mt[2] - 8) * 5.0 / total, mt[1] + 20, mt[0] + 4 + (mt[2] - 8) * 9.5 / total, mt[1] + 20)
+    t.idle()
+    check("mini-timeline drag seeks to the release point", abs(t.pos() - 9500) < 150, {"pos": t.pos()})
+    mini_ok = api.eval(f"{CL}.miniTimeline.lanes") == 2
+    check("mini-timeline has a lane per video track", mini_ok, {})
+
+    # thumbnail click -> seek + select
+    cells = t.js(f"var o=FA({CL}.thumbnailStrip.list.contentItem, 'thumbImage', []);"
+                 " return o.map(function(i){var p=i.mapToGlobal(i.width/2,i.height/2);return [p.x,p.y]})")
+    t.click(*cells[2])           # c2
+    t.idle()
+    check("thumbnail click selects + seeks to the clip start", t.sel() == "c2" and abs(t.pos() - 4000) < 100,
+          {"sel": t.sel(), "pos": t.pos()})
+    t.click(*cells[1])           # c4 on V2, overlapping c1
+    t.idle()
+    time.sleep(0.5)
+    check("overlapping upper-track clip: selection sticks", t.sel() == "c4" and abs(t.pos() - 2000) < 100,
+          {"sel": t.sel(), "pos": t.pos()})
+    # selection follows a seek
+    api.exec(f"{E}.seek(9000); return true;"); t.idle(); time.sleep(0.3)
+    check("seek onto another clip: selection follows", t.sel() == "c3", {"sel": t.sel()})
+    api.exec(f"{E}.seek(500); return true;"); t.idle(); time.sleep(0.3)
+    check("seek to c1: selection follows", t.sel() == "c1", {"sel": t.sel()})
+    # playback across a cut
+    api.exec(f"{E}.seek(3500); return true;"); t.idle(); time.sleep(0.3)
+    check("seek within the selected clip (c1, c4 above it): selection stays", t.sel() == "c1", {"sel": t.sel()})
+    api.exec(f"{E}.seek(9000); return true;"); t.idle(); time.sleep(0.3)
+    api.exec(f"{E}.seek(3500); return true;"); t.idle(); time.sleep(0.3)
+    check("seek from elsewhere into the overlap: topmost track wins", t.sel() == "c4", {"sel": t.sel()})
+    api.exec(f"{E}.play(); return true;")
+    time.sleep(1.4)
+    api.exec(f"{E}.pause(); return true;"); time.sleep(0.5)
+    check("playback past the end of c4: selection follows to c2", t.sel() == "c2", {"sel": t.sel(), "pos": t.pos()})
+    # selected clip kept in view
+    vis = api.eval(f"(function(){{var l={CL}.thumbnailStrip.list; var i={CL}.clipList.indexOfClip({P}.selectedClipId);"
+                   " var it=l.itemAtIndex(i); return !!it && it.x + it.width > l.contentX && it.x < l.contentX + l.width}())")
+    check("selected clip in view in the strip", vis is True, {})
+
+    # shortcuts: playback keys work, editing keys do not (S would split)
+    api.exec(f"{E}.seek(1000); return true;"); t.idle()
+    cnt = api.eval(f"{P}.clipsModel.count")
+    p0 = t.pos()
+    xd("key", "Right"); time.sleep(0.5)
+    check("Colour tab: arrow key steps a frame", t.pos() > p0, {"before": p0, "after": t.pos()})
+    xd("key", "s"); time.sleep(0.5)
+    check("Colour tab: S (split) does nothing", api.eval(f"{P}.clipsModel.count") == cnt, {})
+    xd("key", "Left"); time.sleep(0.3)
+
+    # ---------------------------------------------------------------- nodes
+    t.click(*cells[0])                   # c1
+    t.idle()
+    check("c1 selected, no grade", t.sel() == "c1" and t.grade("c1") is None, {})
+    fr = 12
+    base_p = os.path.join(WORK, "base.rgba")
+    R.grab(api, fr, base_p)
+    base = G.read_rgba(base_p)
+    add = t.rect("addCorrectorButton", f"{CL}.nodeEditor")
+    u0 = t.undo_count()
+    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2)
+    t.idle()
+    g = t.grade("c1")
+    check("'+' creates the grade with one corrector node (one undo step)",
+          g and g["id"] == "grade" and len(g["nodes"]) == 1 and g["nodes"][0]["type"] == "corrector"
+          and g["nodes"][0]["id"] == "n1" and t.undo_count() == u0 + 1, {"grade": g, "undo": [u0, t.undo_count()]})
+    check("new node is selected", api.eval(f"{CL}.nodeEditor.selectedNodeId") == "n1", {})
+    ids = [d["id"] for d in reversed(G.debug(api, "c1"))]
+    check("engine chain has grade/n1", ids == ["grade/n1"], {"ids": ids})
+
+    # wheel drag (lift)
+    wr = t.rect("liftWheel", f"{CL}.nodeInspector")
+    cx, cy = wr[0] + wr[2] / 2, wr[1] + wr[3] / 2
+    rad = min(wr[2], wr[3]) / 2 - 3
+    tx, ty = cx + 0.6 * rad, cy - 0.5 * rad
+    s0 = G.stats(api)
+    u0 = t.undo_count()
+    seen = {}
+
+    def during():
+        seen["val"] = G.pvalue(api, "c1", "grade/n1", "lift-r")
+        seen["stats"] = G.stats(api)
+        seen["undo"] = t.undo_count()
+        seen["model"] = t.grade("c1")["nodes"][0]["params"]
+    t.drag(cx, cy, tx, ty, before_release=during)
+    t.idle()
+    u = (tx - cx) / rad
+    v = -(ty - cy) / rad
+    import math
+    L = math.hypot(u, v)
+    if L > 1:
+        u, v = u / L, v / L
+    exp = [0.25 * 1.5748 * v, 0.25 * (-0.1873 * u - 0.4681 * v), 0.25 * 1.8556 * u]
+    p = t.grade("c1")["nodes"][0]["params"]
+    got = [p.get("lift-r"), p.get("lift-g"), p.get("lift-b")]
+    check("wheel drag: stored lift r/g/b follow the mapping",
+          all(x is not None and abs(x - e) < 0.01 for x, e in zip(got, exp)), {"got": got, "expected": exp})
+    check("wheel drag: live value reached the engine during the drag",
+          abs((seen["val"].get("value") or 0) - exp[0]) < 0.02, {"seen": seen.get("val")})
+    check("wheel drag: no rebuild and no model write during the drag",
+          seen["stats"]["fullRebuilds"] == s0["fullRebuilds"] and "lift-r" not in seen["model"]
+          and seen["undo"] == u0, {"before": s0, "during": seen["stats"], "undo": seen["undo"]})
+    s1 = G.stats(api)
+    check("wheel drag: no rebuild at release, exactly one undo step",
+          s1["fullRebuilds"] == s0["fullRebuilds"] and t.undo_count() == u0 + 1,
+          {"stats": s1, "undo": [u0, t.undo_count()]})
+    img_p = os.path.join(WORK, "lift.rgba")
+    R.grab(api, fr, img_p)
+    lift = G.read_rgba(img_p)
+    check("wheel drag changed the preview", mean_diff(lift, base) > 0.5, {"mean": mean_diff(lift, base)})
+    dot = api.eval(f"{CL}.nodeInspector.nodeData.params['lift-b']")
+    wu = t.js(f"var w=F({CL}.nodeInspector,'liftWheel'); return [w.u, w.v]")
+    check("wheel dot derived back from the stored r/g/b", abs(wu[0] - u) < 0.03 and abs(wu[1] - v) < 0.03,
+          {"wheel": wu, "uv": [u, v]})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    p = (t.grade("c1")["nodes"][0]["params"])
+    check("undo restores the node before the wheel drag", "lift-r" not in p, {"params": p})
+    api.exec(f"{P}.redo(); return true;"); t.idle()
+    p = (t.grade("c1")["nodes"][0]["params"])
+    check("redo brings the wheel drag back", abs(p.get("lift-r", 9) - exp[0]) < 0.01, {"params": p})
+
+    # slider drag (contrast)
+    sr = t.rect("slider_contrast", f"{CL}.nodeInspector")
+    sy = sr[1] + sr[3] - 9
+    x0 = sr[0] + sr[2] * 0.5
+    x1 = sr[0] + sr[2] * 0.85
+    s0 = G.stats(api); u0 = t.undo_count()
+    seen = {}
+
+    def during2():
+        seen["val"] = G.pvalue(api, "c1", "grade/n1", "contrast")
+        seen["stats"] = G.stats(api)
+        seen["undo"] = t.undo_count()
+    t.drag(x0, sy, x1, sy, before_release=during2)
+    t.idle()
+    p = t.grade("c1")["nodes"][0]["params"]
+    cval = p.get("contrast")
+    check("slider drag: stored contrast raised", cval is not None and cval > 1.3, {"params": p})
+    check("slider drag: live in the engine, no rebuild, no undo before release",
+          abs((seen["val"].get("value") or 0) - 1.0) > 0.2 and seen["stats"]["fullRebuilds"] == s0["fullRebuilds"]
+          and seen["undo"] == u0, {"seen": seen})
+    check("slider drag: exactly one undo step, no rebuild",
+          t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"undo": [u0, t.undo_count()]})
+    sp = os.path.join(WORK, "contrast.rgba")
+    R.grab(api, fr, sp)
+    check("slider drag changed the preview", mean_diff(G.read_rgba(sp), lift) > 0.5, {})
+    # double click resets
+    u0 = t.undo_count()
+    t.click(sr[0] + sr[2] * 0.5, sy, n=2)
+    t.idle()
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("double-click on a slider resets it", abs(p.get("contrast", 0) - 1.0) < 1e-6, {"params": p})
+    # typed number
+    api.exec(f"{CL}.nodeInspector.commitParams({{'gain-r': 1.25}}, 'Set Gain R'); return true;"); t.idle()
+    f = t.rect("gain_r", f"{CL}.nodeInspector")
+    t.click(f[0] + f[2] / 2, f[1] + f[3] / 2)
+    xd("key", "ctrl+a"); xd("type", "1.4"); xd("key", "Return"); time.sleep(0.5); t.idle()
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("typed R number commits", abs(p.get("gain-r", 0) - 1.4) < 1e-6, {"params": p})
+    # double-click on the wheel resets lift r/g/b
+    t.click(cx, cy, n=2); t.idle()
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("double-click on a wheel resets its r/g/b",
+          all(abs(p.get("lift-" + c, 9)) < 1e-9 for c in "rgb"), {"params": p})
+
+    # curves page via the real tab button, commit through the handler
+    ct = t.rect("curvesTab", f"{CL}.nodeInspector")
+    t.click(ct[0] + ct[2] / 2, ct[1] + ct[3] / 2)
+    ce = api.eval(f"{CL}.nodeInspector.page")
+    check("Curves tab opens the curve editor", ce == 1 and t.rect("gradeCurveEditor", f"{CL}.nodeInspector") is not None, {"page": ce})
+    u0 = t.undo_count()
+    api.exec(f"var ce=F({CL}.nodeInspector,'gradeCurveEditor'); ce.addPointAt(ce.width*0.3 , 20); return true;".replace("var ce", FIND + "var ce"))
+    t.idle()
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("curve edit lands in the node (one undo step)", "curve-points" in p and t.undo_count() == u0 + 1,
+          {"params": p, "undo": [u0, t.undo_count()]})
+    pt = t.rect("primariesTab", f"{CL}.nodeInspector")
+    t.click(pt[0] + pt[2] / 2, pt[1] + pt[3] / 2)
+
+    # LUT node
+    lut = os.path.join(WORK, "proj", "warm.cube")
+    G.write_cube(lut)
+    s0 = G.stats(api); u0 = t.undo_count()
+    api.exec(f'{CL}.nodeEditor.addAfterSelected("lut3d"); return true;'); t.idle()
+    g = t.grade("c1")
+    check("LUT node added after the selected node (one undo step, rebuild)",
+          [x["type"] for x in g["nodes"]] == ["corrector", "lut3d"] and g["nodes"][1]["id"] == "n2"
+          and t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"] + 1, {"grade": g})
+    check("LUT node selected, inspector shows LUT", api.eval(f"{CL}.nodeInspector.nodeType") == "lut3d", {})
+    api.exec(f"{CL}.nodeInspector.commitParams({{'lut-file': {json.dumps(lut)}}}, 'Set LUT file'); return true;"); t.idle()
+    ir = t.rect("slider_intensity", f"{CL}.nodeInspector")
+    s0 = G.stats(api); u0 = t.undo_count()
+    t.drag(ir[0] + ir[2] * 0.95, ir[1] + ir[3] - 9, ir[0] + ir[2] * 0.4, ir[1] + ir[3] - 9)
+    t.idle()
+    inten = t.grade("c1")["nodes"][1]["params"].get("intensity")
+    check("LUT intensity slider: value changed, one undo step, no rebuild",
+          inten is not None and inten < 0.7 and t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
+          {"intensity": inten})
+    check("LUT file shown", t.js(f"return F({CL}.nodeInspector,'lutFileText').text").endswith("warm.cube"), {})
+
+    # reorder by dragging node 2 in front of node 1
+    b1 = t.rect("nodeBox_n1", f"{CL}.nodeEditor"); b2 = t.rect("nodeBox_n2", f"{CL}.nodeEditor")
+    u0 = t.undo_count()
+    t.drag(b2[0] + b2[2] / 2, b2[1] + b2[3] / 2, b1[0] + b1[2] / 2 - 20, b1[1] + b1[3] / 2)
+    t.idle()
+    order = [x["id"] for x in t.grade("c1")["nodes"]]
+    ids = [d["id"] for d in reversed(G.debug(api, "c1"))]
+    check("drag reorders the nodes (one undo step, engine chain follows)",
+          order == ["n2", "n1"] and t.undo_count() == u0 + 1 and ids == ["grade/n2", "grade/n1"],
+          {"order": order, "ids": ids})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    check("undo restores the node order", [x["id"] for x in t.grade("c1")["nodes"]] == ["n1", "n2"], {})
+
+    # node toggle (real click), grade toggle (real click): live, no rebuild
+    s0 = G.stats(api); u0 = t.undo_count()
+    en = t.rect("nodeEnable_n1", f"{CL}.nodeEditor")
+    t.click(en[0] + en[2] / 2, en[1] + en[3] / 2); t.idle()
+    g = t.grade("c1")
+    act = {d["id"]: d["active"] for d in G.debug(api, "c1")}
+    check("node toggle: disabled, live (no rebuild), one undo step",
+          g["nodes"][0]["enabled"] is False and act.get("grade/n1") is False and t.undo_count() == u0 + 1
+          and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"active": act})
+    gs = t.rect("gradeSwitch", f"{CL}.nodeEditor")
+    t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()
+    g = t.grade("c1")
+    act = {d["id"]: d["active"] for d in G.debug(api, "c1")}
+    check("grade toggle: disabled, live (no rebuild)",
+          g["enabled"] is False and not any(act.values()) and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
+          {"active": act})
+    t.click(gs[0] + 20, gs[1] + gs[3] / 2); t.idle()
+    t.click(en[0] + en[2] / 2, en[1] + en[3] / 2); t.idle()
+    g = t.grade("c1")
+    check("toggled back on", g["enabled"] is True and g["nodes"][0]["enabled"] is True, {"grade": g})
+
+    # delete node with the Delete key
+    b2 = t.rect("nodeBox_n2", f"{CL}.nodeEditor")
+    u0 = t.undo_count()
+    t.click(b2[0] + b2[2] / 2, b2[1] + b2[3] - 10)
+    xd("key", "Delete"); time.sleep(0.5); t.idle()
+    order = [x["id"] for x in t.grade("c1")["nodes"]]
+    check("Delete key removes the selected node (one undo step)", order == ["n1"] and t.undo_count() == u0 + 1,
+          {"order": order})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    api.exec(f"{P}.redo(); return true;"); t.idle()
+
+    # screenshot of a graded clip
+    api.exec(f'{CL}.nodeInspector.commitParams({{"lift-r": 0.06, "lift-b": -0.04, "gain-r": 1.18, "gain-b": 0.9, "saturation": 1.25}}, "x"); return true;')
+    t.idle(); time.sleep(0.8)
+    if SHOT:
+        api.screenshot(SHOT)
+
+    # reset grade: "No" keeps it, "Yes" removes it (confirmation dialog)
+    rg = t.rect("resetGradeButton", f"{CL}.nodeEditor")
+    u0 = t.undo_count()
+    t.click(rg[0] + rg[2] / 2, rg[1] + rg[3] / 2)
+    t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
+    api.exec(f"{CL}.nodeEditor.resetDialog.reject(); return true;"); time.sleep(0.4)
+    check("Reset grade: 'No' keeps the grade", t.grade("c1") is not None and t.undo_count() == u0, {})
+    t.click(rg[0] + rg[2] / 2, rg[1] + rg[3] / 2)
+    t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
+    api.exec(f"{CL}.nodeEditor.resetDialog.accept(); return true;"); time.sleep(0.5); t.idle()
+    check("Reset grade: 'Yes' removes the grade (one undo step)", t.grade("c1") is None and t.undo_count() == u0 + 1, {})
+    ids = [d["id"] for d in G.debug(api, "c1")]
+    check("engine chain empty after reset", ids == [], {"ids": ids})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    check("undo of the reset brings the grade back", t.grade("c1") is not None, {})
+
+    # no QML errors from the colour files
+    if APP_LOG:
+        text = R.log_tail_since(log0)
+        errs = [l for l in text.splitlines() if "qrc:/ui/colour" in l or "ColourLayout" in l and "Error" in l]
+        errs = [l for l in errs if "ClipThumbnailer" not in l]
+        check("no QML errors/warnings from the colour files", not errs, {"lines": errs[:5]})
+
+    # ------------------------------------------------------- back to Editing
+    api.exec('root.currentWorkspace = "Editing"; return true;')
+    t.wait(f'{WS}.layoutMode === "editing"', 10, "editing layout")
+    time.sleep(1)
+    check("Editing: timeline visible again, monitor back in its slot",
+          api.eval(f"{P}.visible") is True and api.eval(f"{WS}.projectMonitor.parent !== {CL}.monitorSlot") is True, {})
+    api.exec(f"{E}.seek(4000); return true;"); t.idle()
+    api.exec(f'{P}.selectOnly("c3"); return true;')
+    check("Editing: timeline engine still works (seek)", abs(t.pos() - 4000) < 100, {"pos": t.pos()})
+    # fx badge: a grade-only clip (c2) has none; a clip with a list effect does
+    api.exec(f"{P}.setClipEffects('c3', [{{id:'e1', type:'gamma', name:'g', enabled:true, params:{{gamma:1.1}}}}], true); return true;")
+    t.idle(); time.sleep(0.5)
+    badges = t.js(f"var o=FA({P},'fxBadge',[]); return o.filter(function(b){{return b.visible}}).length")
+    check("fx badge: only the clip with a list effect lights up (grade-only c2 and c1 do not)", badges == 1,
+          {"visible badges": badges})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    print(json.dumps({"alive": api.eval("1+1") == 2}), flush=True)
+    print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
+    return 0 if not R.fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
