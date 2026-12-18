@@ -348,6 +348,11 @@ void ToolRegistry::registerEditTools()
         return m_edit->setClipEffects(a.value(S("clipId")).toString(), a.value(S("effects")).toArray(),
                                       a.value(S("label")).toString(), editContext(c));
     });
+    reg("set_clip_grade", [this, noEdit](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        return m_edit->setClipGrade(a.value(S("clipId")).toString(), a.value(S("grade")),
+                                    a.value(S("label")).toString(), editContext(c));
+    });
     reg("add_effect", [this, noEdit](const QJsonObject &a, const CallContext &c) {
         if (!m_edit) return noEdit();
         return m_edit->addEffect(strList(a.value(S("clipIds"))), a.value(S("effect")).toObject(), editContext(c));

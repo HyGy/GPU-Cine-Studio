@@ -252,6 +252,107 @@ def check_scopes(api, t):
     api.exec(f"{CL}.scopePanel.twoUp = false; {CL}.scopePanel.viewA.kind = 'waveform'; return true;")
 
 
+def menu_item(api, t, i):
+    return t.js(f"var m={CL}.thumbnailStrip.contextMenu; var it=m.itemAt({i}); var p=it.mapToGlobal(it.width/2,it.height/2);"
+                " return [p.x,p.y,it.enabled,it.text]")
+
+
+def right_click(t, xy):
+    xd("mousemove", int(xy[0]), int(xy[1])); time.sleep(0.15)
+    xd("click", 3)
+    time.sleep(0.5)
+
+
+def modclick(t, xy, key):
+    xd("keydown", key)
+    try:
+        t.click(*xy)
+    finally:
+        xd("keyup", key)
+
+
+def check_clipboard(api, t, cells):
+    """M5: multi-select on the thumbnail strip, Copy / Paste / Remove grade."""
+    st = f"{CL}.thumbnailStrip"
+    base = {c: t.grade(c) for c in ("c1", "c2", "c3", "c4")}
+    check("clipboard: start state (only c2 graded)", base["c2"] is not None and all(base[c] is None for c in ("c1", "c3", "c4")), {})
+    # plain click selects one clip; Ctrl+click adds, Shift+click ranges (strip order c1 c4 c2 c3)
+    t.click(*cells[0]); t.idle()
+    modclick(t, cells[3], "ctrl"); t.idle()
+    ids = api.eval(f"{P}.selectedClipIds")
+    check("strip: Ctrl+click adds a clip to the selection, no seek",
+          sorted(ids) == ["c1", "c3"] and t.sel() == "c3" and abs(t.pos() - 0) < 150, {"ids": ids, "pos": t.pos()})
+    modclick(t, cells[3], "ctrl"); t.idle()
+    check("strip: Ctrl+click again removes it", api.eval(f"{P}.selectedClipIds") == ["c1"], {})
+    t.click(*cells[0]); t.idle()
+    modclick(t, cells[3], "shift"); t.idle()
+    ids = api.eval(f"{P}.selectedClipIds")
+    check("strip: Shift+click selects the range", sorted(ids) == ["c1", "c2", "c3", "c4"] and t.sel() == "c3", {"ids": ids})
+
+    # Copy: right click on the graded clip (c2). Not in the selection of 4? it is - keep the selection
+    t.click(*cells[2]); t.idle()                              # c2 alone
+    right_click(t, cells[2])
+    check("context menu opens on right click", api.eval(f"{st}.contextMenu.visible") is True, {})
+    cp = menu_item(api, t, 0); pa = menu_item(api, t, 1); rm = menu_item(api, t, 2)
+    check("menu: Copy + Remove enabled on a graded clip, Paste disabled (empty clipboard)",
+          cp[2] is True and rm[2] is True and pa[2] is False and cp[3] == "Copy grade", {"items": [cp, pa, rm]})
+    u0 = t.undo_count()
+    t.click(cp[0], cp[1]); t.idle()
+    check("Copy grade fills the clipboard, no undo step, grade untouched",
+          api.eval(f"{CL}.gradeOps.hasClipboard") is True and t.undo_count() == u0 and t.grade("c2") == base["c2"], {})
+    # no grade on c4: Copy disabled
+    t.click(*cells[1]); t.idle()
+    right_click(t, cells[1])
+    cp = menu_item(api, t, 0); pa = menu_item(api, t, 1)
+    check("menu on an ungraded clip: Copy disabled, Paste enabled", cp[2] is False and pa[2] is True, {"items": [cp, pa]})
+    xd("key", "Escape"); time.sleep(0.4)
+
+    # Paste onto the multi-selection c1 + c3 (Ctrl+click), right click inside it
+    t.click(*cells[0]); t.idle()
+    modclick(t, cells[3], "ctrl"); t.idle()
+    s0 = G.stats(api)
+    right_click(t, cells[3])
+    pa = menu_item(api, t, 1)
+    check("menu: Paste names the number of clips", "2 clips" in pa[3] and pa[2] is True, {"item": pa})
+    u0 = t.undo_count()
+    t.click(pa[0], pa[1]); t.idle()
+    g1, g2, g3 = t.grade("c1"), t.grade("c2"), t.grade("c3")
+    check("Paste grade: both selected clips got a copy of the grade (ids kept), one undo step",
+          g1 == g2 and g3 == g2 and g1 is not None and t.undo_count() == u0 + 1 and t.grade("c4") is None
+          and api.eval(f"{P}.selectedClipIds.length") == 2, {"g3": g3, "c4": t.grade("c4"), "sel": api.eval(f"{P}.selectedClipIds"), "undo": [u0, t.undo_count()]})
+    # deep copies: changing one does not touch the others
+    api.exec(f"{P}.setClipGrade('c1', Object.assign({{}}, {P}.clipGrade('c1'), {{enabled: false}}), 'x'); return true;"); t.idle()
+    check("pasted grades are independent copies", t.grade("c3")["enabled"] is True and t.grade("c2")["enabled"] is True, {})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    ids = [d["id"] for d in G.debug(api, "c1")]
+    check("engine chain of the pasted clip has the grade node", "grade/n1" in ids, {"ids": ids})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    check("one Undo removes the paste from both clips", t.grade("c1") is None and t.grade("c3") is None
+          and t.grade("c2") == base["c2"], {"c1": t.grade("c1"), "c3": t.grade("c3")})
+    api.exec(f"{P}.redo(); return true;"); t.idle()
+    check("Redo pastes it again on both", t.grade("c1") is not None and t.grade("c3") is not None, {})
+
+    # Remove grade on a Shift+click range (c1..c3 = all four clips): c1, c2, c3 lose theirs, one step
+    t.click(*cells[0]); t.idle()
+    modclick(t, cells[3], "shift"); t.idle()
+    right_click(t, cells[3])
+    rm = menu_item(api, t, 2)
+    u0 = t.undo_count()
+    t.click(rm[0], rm[1]); t.idle()
+    check("Remove grade: every graded clip of the selection loses it in one undo step",
+          all(t.grade(c) is None for c in ("c1", "c2", "c3", "c4")) and t.undo_count() == u0 + 1, {"undo": [u0, t.undo_count()]})
+    ids = [d["id"] for d in G.debug(api, "c3")]
+    check("engine chain empty after Remove grade", ids == [], {"ids": ids})
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    check("Undo restores the three grades", all(t.grade(c) is not None for c in ("c1", "c2", "c3")) and t.grade("c4") is None, {})
+    # back to the start state: undo the paste, c2 keeps its original grade
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    check("clipboard section undone: back to the start state",
+          t.grade("c1") is None and t.grade("c3") is None and t.grade("c2") == base["c2"], {})
+    # the strip's grade marks follow
+    t.click(*cells[0]); t.idle()
+
+
 def main():
     api = GcsApi(timeout=90)
     t = T(api)
@@ -357,6 +458,8 @@ def main():
     xd("key", "s"); time.sleep(0.5)
     check("Colour tab: S (split) does nothing", api.eval(f"{P}.clipsModel.count") == cnt, {})
     xd("key", "Left"); time.sleep(0.3)
+
+    check_clipboard(api, t, cells)
 
     # ---------------------------------------------------------------- nodes
     t.click(*cells[0])                   # c1

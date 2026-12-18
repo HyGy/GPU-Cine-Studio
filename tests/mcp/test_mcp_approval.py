@@ -135,7 +135,7 @@ def main():
     A.exec("AiControl.allowPending(); return true;")
     r1.wait_notification(LIST_CHANGED, timeout=5, after_count=lc)
     check(True, "list_changed after Allow")
-    check(len(r1.list_tools()) == 33, "all 33 tools after Allow")
+    check(len(r1.list_tools()) == 34, "all 34 tools after Allow")
     data, is_err, _ = r1.call_tool("undo")
     check(err_code(data) not in ("approval_pending", "instance_changed") and err_code(data) == "no_project",
           f"tools work after Allow ({err_code(data)})")
@@ -150,7 +150,7 @@ def main():
     # ---- 4 reconnect same name
     log("== 4: same client name again")
     r3 = relay("--pid", str(A.pid), name="claude-x")
-    check(len(r3.list_tools()) == 33, "claude-x reconnect: all tools at once, not asked again")
+    check(len(r3.list_tools()) == 34, "claude-x reconnect: all tools at once, not asked again")
     check(A.eval("AiControl.pendingCount") == 1, "no new prompt")
 
     # ---- 5 deny
@@ -194,7 +194,7 @@ def main():
     log("== 7: askBeforeConnect off, read-only")
     A.exec("AiControl.askBeforeConnect = false; return true;")
     r6 = relay("--pid", str(A.pid), name="new-name")
-    check(len(r6.list_tools()) == 33 and A.eval("AiControl.pendingCount") == 0, "ask off: no prompt")
+    check(len(r6.list_tools()) == 34 and A.eval("AiControl.pendingCount") == 0, "ask off: no prompt")
     lc = r6.notification_count(LIST_CHANGED)
     A.exec("AiControl.readOnly = true; return true;")
     r6.wait_notification(LIST_CHANGED, timeout=5, after_count=lc)

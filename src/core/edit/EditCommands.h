@@ -62,6 +62,11 @@ public:
     // --- effects ---
     QJsonObject setClipEffects(const QString &clipId, const QJsonArray &effects,
                                const QString &label, const EditContext &ctx = {});
+    // The clip's Colour-tab grade (ClipEffects.h): `grade` = {enabled?, nodes:[...]}
+    // or null/empty nodes = remove it. Validated with the checkEffectList grade
+    // rules, one undo step (label default "Edit grade"). The effect list is untouched.
+    QJsonObject setClipGrade(const QString &clipId, const QJsonValue &grade, const QString &label,
+                             const EditContext &ctx = {});
     QJsonObject addEffect(const QStringList &clipIds, const QJsonObject &preset,
                           const EditContext &ctx = {});
     QJsonObject setEffectParams(const QString &clipId, const QString &effectId,

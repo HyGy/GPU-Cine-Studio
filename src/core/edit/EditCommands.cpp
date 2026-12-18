@@ -362,6 +362,53 @@ QJsonObject EditCommands::setClipEffects(const QString &clipId, const QJsonArray
     return res;
 }
 
+QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &grade,
+                                       const QString &label, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Snapshot before = snapshot();
+    const QJsonObject clip = before.clip(clipId);
+    if (clip.isEmpty())
+        return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (clip.value(QStringLiteral("clipKind")).toString().isEmpty() && !clip.value(QStringLiteral("hasVideo")).toBool())
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("Clip %1 has no video; only video and title clips take a grade.").arg(clipId));
+    if (!grade.isNull() && !grade.isUndefined() && !grade.isObject())
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("grade must be an object or null."));
+    QVariant entry;            // invalid = remove
+    QStringList notes;
+    if (grade.isObject()) {
+        QJsonObject e = grade.toObject();
+        e.remove(QStringLiteral("id"));
+        e.insert(QStringLiteral("id"), QStringLiteral("grade"));
+        e.insert(QStringLiteral("type"), QStringLiteral("grade"));
+        const QJsonObject bad = checkEffectList(QJsonArray{e});
+        if (!bad.isEmpty()) return bad;
+        if (!e.contains(QStringLiteral("enabled"))) e.insert(QStringLiteral("enabled"), true);
+        QJsonArray nodes;
+        for (const QJsonValue &nv : e.value(QStringLiteral("nodes")).toArray()) {
+            QJsonObject n = nv.toObject();
+            if (!n.contains(QStringLiteral("enabled"))) n.insert(QStringLiteral("enabled"), true);
+            if (!n.contains(QStringLiteral("label"))) n.insert(QStringLiteral("label"), QString());
+            if (!n.contains(QStringLiteral("params"))) n.insert(QStringLiteral("params"), QJsonObject());
+            nodes.append(n);
+        }
+        e.insert(QStringLiteral("nodes"), nodes);
+        if (nodes.isEmpty())
+            notes << QStringLiteral("The grade had no nodes: it was removed (an empty grade is no grade).");
+        else
+            entry = e.toVariantMap();
+    }
+    QJsonObject res = run("setClipGrade", {clipId, entry, label.isEmpty() ? (entry.isValid() ? QStringLiteral("Edit grade") : QStringLiteral("Remove grade")) : label},
+                          ctx, before);
+    if (!notes.isEmpty() && res.value(QStringLiteral("ok")).toBool()) {
+        QJsonArray w = res.value(QStringLiteral("warnings")).toArray();
+        for (const QString &n : notes) w.append(n);
+        res.insert(QStringLiteral("warnings"), w);
+    }
+    return res;
+}
+
 QJsonObject EditCommands::addEffect(const QStringList &clipIds, const QJsonObject &preset,
                                     const EditContext &ctx)
 {

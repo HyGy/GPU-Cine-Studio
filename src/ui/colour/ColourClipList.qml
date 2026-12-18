@@ -94,6 +94,9 @@ Item {
     // on a lower-track clip is not undone by an overlapping upper one.
     function followPlayhead() {
         if (!active || !timelinePanel || !timelineEngine) return
+        // A multi-selection (Ctrl/Shift on the strip) stays as it is until the
+        // next plain click: following the playhead would collapse it.
+        if (timelinePanel.selectedClipIds && timelinePanel.selectedClipIds.length > 1) return
         var sec = timelineEngine.position / 1000.0
         var cur = indexOfClip(timelinePanel.selectedClipId)
         if (cur >= 0) {

@@ -57,6 +57,7 @@
             "transitionIn",
             "effects",
             "status",
+            "grade",
             "effects.params"
           ]
         },
@@ -285,7 +286,7 @@
                   "enabled"
                 ]
               },
-              "description": "Effect stack in order (id, type, name, enabled; params only with fields 'effects.params' or in get_clip)."
+              "description": "Effect list in order (the colour grade is not part of it; see `graded`). Effect stack in order (id, type, name, enabled; params only with fields 'effects.params' or in get_clip)."
             },
             "title": {
               "type": [
@@ -306,6 +307,10 @@
                 }
               },
               "description": "Clip health as last known (no disk access)."
+            },
+            "graded": {
+              "type": "boolean",
+              "description": "Present (true) only on clips that have a colour grade (Colour tab; read it with get_clip, write it with set_clip_grade). Request field name: 'grade'."
             }
           },
           "required": [

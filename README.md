@@ -36,6 +36,9 @@ codecs where available.
   (GPU shaders), brightness/contrast and chroma key (GPU shaders in GL preview, frei0r for
   export), image overlay,
   position/zoom, fade to/from black, volume
+- Colour tab: per-clip node grade (primaries wheels, contrast, saturation,
+  curves, 3D LUT) with waveform, RGB parade, vectorscope and histogram
+  (see [Colour tab](#colour-tab))
 - Audio mixer with per-track volume/pan and level meters, audio scrubbing,
   waveforms
 - Proxy generation and proxy/original switching
@@ -44,6 +47,42 @@ codecs where available.
 - Kdenlive project import (a subset: clips, tracks, common transitions and
   effects; unsupported items are listed in the import dialog)
 - Undo/redo, autosave with crash recovery
+
+## Colour tab
+
+The Colour tab grades one clip at a time, DaVinci Resolve style. The layout
+is: program monitor and scopes on top, a clip chooser in the middle (a thin
+mini-timeline over a strip of clip thumbnails), the node editor and the node
+inspector at the bottom. The normal timeline is not shown here; click in the
+mini-timeline to seek, or click a thumbnail to jump to that clip and select
+it (the selection also follows the playhead).
+
+- **Nodes.** A clip's grade is a chain `Source -> 1 -> 2 -> ... -> Output`.
+  A *corrector* node has Lift / Gamma / Gain / Offset colour wheels with a
+  master slider and R/G/B numbers, Contrast, Pivot, Saturation, Temperature,
+  Tint and a Curves page; a *LUT* node loads a `.cube` file with an intensity
+  slider. Nodes can be added (`+`, Add menu), reordered by dragging,
+  switched on/off, and deleted with Delete; the whole grade has its own
+  on/off switch. Double-click a wheel or slider to reset it. Dragging is live
+  and one drag is one undo step.
+- **Order.** The clip's effect list (Editing / Effects tab) runs first, the
+  grade runs after it, then the tracks are composited. A curve, balance or
+  LUT can live in the list and as a grade node at the same time. The MCP
+  `copyEffectsFromClipId` copies the effect list only, not the grade. Preview and render use the same code.
+- **Scopes.** Waveform (Rec.709 luma), RGB parade, vectorscope (Rec.709
+  Cb/Cr, 75% colour-bar targets and the skin-tone line) and histogram
+  (RGB + luma), computed from the program monitor frame. Pick the kind above
+  the scope; the *2-up* button shows two scopes side by side. Scopes are
+  computed only while the Colour tab is visible, on a background thread, at
+  most 5 times per second during playback.
+- **Copy / paste grades.** Right-click a thumbnail: *Copy grade*, *Paste
+  grade*, *Remove grade*. Ctrl+click adds clips to the selection and
+  Shift+click selects a range; paste and remove then apply to all selected
+  clips as one undo step.
+- **AI / MCP.** `get_clip` shows the grade as `grade` (`get_timeline`: `grades`),
+  and `set_clip_grade` sets or removes it (undoable, validated).
+
+The grade is stored with the clip's effects in the `.gpucs` file.
 
 ## Known limitations
 

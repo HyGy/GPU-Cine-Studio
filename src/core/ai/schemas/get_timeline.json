@@ -29,7 +29,7 @@
           ]
         },
         "maxItems": 5,
-        "description": "Optional parts to return (clips and tracks always come). Default: effects, titles, transitions, media. effects = per-clip effect list (animated params as a keyframe count), keyframes = effects with the full keyframe lists (implies effects), titles = text of title clips, transitions = transitions between clips, media = the table of source files. [] returns tracks and clip rows only."
+        "description": "Optional parts to return (clips and tracks always come). Default: effects, titles, transitions, media. effects = per-clip effect list plus the clips' colour grades (`grades`, run after the list) (animated params as a keyframe count), keyframes = effects with the full keyframe lists (implies effects), titles = text of title clips, transitions = transitions between clips, media = the table of source files. [] returns tracks and clip rows only."
       },
       "trackId": {
         "type": "string",
@@ -195,6 +195,11 @@
       "hasMore": {
         "type": "boolean",
         "description": "True whenever nextOffset is not null (the byte cap or `limit` ended the page before the last clip)."
+      },
+      "grades": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "clipId -> {on, nodes: [[id, type, enabled, params], ...]}: the clip's Colour-tab grade (only clips that have one; part `effects`). It runs AFTER the clip's effects row list and is not in `effects`. Params omitted = neutral; write it with set_clip_grade."
       }
     }
   },

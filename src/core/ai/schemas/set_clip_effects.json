@@ -1,7 +1,7 @@
 {
   "name": "set_clip_effects",
   "title": "Replace a clip's effect stack",
-  "description": "Replaces the WHOLE effect stack of one clip with `effects` (array order = processing order; [] removes all). Use get_clip first and send back every effect you want to keep with its id. One undo step. For one parameter use set_effect_params, for animation set_keyframes.",
+  "description": "Replaces the WHOLE effect stack of one clip with `effects` (array order = processing order; [] removes all). Use get_clip first and send back every effect you want to keep with its id. The Colour-tab grade (see set_clip_grade) is not part of this stack: it always runs after it and is never changed by this tool. One undo step. For one parameter use set_effect_params, for animation set_keyframes.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

@@ -11,6 +11,33 @@ QtObject {
     property var timelinePanel: null
     property string clipId: ""
 
+    // Grade clipboard (Copy / Paste grade on the thumbnail strip): the copied
+    // grade entry as JSON text, so every paste is its own deep copy. Node ids
+    // stay as copied (they are per clip). Not shared with the system clipboard.
+    property string clipboardJson: ""
+    readonly property bool hasClipboard: clipboardJson !== ""
+
+    function copyGradeOf(id) {
+        var g = timelinePanel ? timelinePanel.clipGrade(id) : null
+        if (!g) return false
+        clipboardJson = JSON.stringify(g)
+        return true
+    }
+
+    // The clipboard grade onto every clip of `ids`: ONE undo step.
+    function pasteGrade(ids) {
+        if (!hasClipboard || !timelinePanel || !ids || !ids.length) return 0
+        return timelinePanel.setClipsGrade(ids, JSON.parse(clipboardJson), ids.length > 1 ? "Paste grade (" + ids.length + " clips)" : "Paste grade")
+    }
+
+    // Removes the grade of every clip in `ids` that has one: ONE undo step.
+    function removeGrades(ids) {
+        if (!timelinePanel || !ids) return 0
+        var graded = ids.filter(function(id) { return timelinePanel.clipGrade(id) !== null })
+        if (!graded.length) return 0
+        return timelinePanel.setClipsGrade(graded, null, graded.length > 1 ? "Remove grade (" + graded.length + " clips)" : "Remove grade")
+    }
+
     // The clip's grade entry or null.
     function grade() {
         if (!timelinePanel || clipId === "") return null

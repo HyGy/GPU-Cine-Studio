@@ -8,7 +8,7 @@ Run: tests/mcp/run_mcp_test.sh test_mcp_edits.py
 Everything goes through the stdio relay (`gpu-cine-studio --mcp`) with
 typed JSON arguments, numbers as numbers (the way Claude sends them):
 
-  1  schemas: 33 tools, every edit tool typed (no `properties: {}`), strict
+  1  schemas: 34 tools, every edit tool typed (no `properties: {}`), strict
      subset, described, expectedRevision everywhere
   2  strictness: "0.5" for a number, a JSON-encoded object, unknown /
      missing arguments, ranges -> invalid_argument with a helpful message,
@@ -61,7 +61,7 @@ XENV = {**os.environ, "DISPLAY": mcp_env.DISPLAY}
 READ_TOOLS = {"get_status", "get_project", "list_tracks", "list_clips", "get_clip", "list_transitions",
               "list_bin_items", "get_bin_item", "list_effect_types", "list_keyframes", "get_undo_history",
               "get_timeline"}
-EDIT_TOOLS = {"set_clip_effects", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
+EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
               "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items"}
 
@@ -181,7 +181,7 @@ def click_item(inst, expr, what):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 33, f"33 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
+    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 34, f"34 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})
@@ -448,6 +448,56 @@ def section_tools(c, E):
               f"{name}: {what} ({data.get('undoLabel') if not is_err else data})")
         return data
 
+    # --- colour grade: set_clip_grade / get_clip.grade / get_timeline.grades ---
+    gr = {"enabled": True, "nodes": [
+        {"id": "n1", "type": "corrector", "params": {"saturation": 1.4, "gain-r": 1.1}},
+        {"id": "n2", "type": "lut3d", "enabled": False, "label": "film", "params": {"lut-file": "/tmp/none.cube", "intensity": 0.5}}]}
+    ok("add_effect", {"clipIds": ["v1"], "effect": {"type": "contrast", "params": {"contrast": 0.6}}}, "a list effect on v1")
+    lst0 = [e["type"] for e in call(c, "get_clip", {"clipId": "v1"})[0]["clip"]["effects"]]
+    sg = ok("set_clip_grade", {"clipId": "v1", "grade": gr, "label": "Grade v1"}, "grade with 2 nodes",
+            lambda d: d.get("undoLabel") == "AI: Grade v1")
+    clip = call(c, "get_clip", {"clipId": "v1"})[0]["clip"]
+    g = clip.get("grade") or {}
+    check([e["type"] for e in clip["effects"]] == lst0 and "grade" not in [e["type"] for e in clip["effects"]],
+          "get_clip: the effect list does not contain the grade entry")
+    check(g.get("enabled") is True and [n["id"] for n in g.get("nodes", [])] == ["n1", "n2"]
+          and g["nodes"][0]["params"]["saturation"] == 1.4 and g["nodes"][1]["enabled"] is False
+          and g["nodes"][1].get("label") == "film" and g["nodes"][0]["type"] == "corrector",
+          f"get_clip: grade {{enabled, nodes}} readable ({g})")
+    lc = call(c, "list_clips", {})[0]
+    row = next(x for x in lc["clips"] if x["clipId"] == "v1")
+    check(row.get("graded") is True and all("graded" not in x for x in lc["clips"] if x["clipId"] != "v1") and all("grade" not in [e["type"] for e in x.get("effects", [])] for x in lc["clips"]),
+          "list_clips: graded flag, grade not in the effect list")
+    tl = call(c, "get_timeline", {})[0]
+    tg = tl.get("grades", {}).get("v1", {})
+    check(tg.get("on") is True and [r[0] for r in tg.get("nodes", [])] == ["n1", "n2"] and tg["nodes"][1][2] is False
+          and all(e[1] != "grade" for e in tl["effects"].get("v1", [])),
+          f"get_timeline: grades.v1 {{on, nodes rows}}, not in effects ({tg})")
+    # the list tools keep it
+    ok("set_clip_effects", {"clipId": "v1", "effects": []}, "empty stack keeps the grade")
+    check((call(c, "get_clip", {"clipId": "v1"})[0]["clip"].get("grade") or {}).get("nodes", [{}])[0].get("id") == "n1",
+          "set_clip_effects leaves the grade untouched")
+    # validation: nothing changes
+    u1 = undo_count(E)
+    for bad, words in (({"nodes": [{"id": "n1", "type": "blur"}]}, ["corrector"]),
+                       ({"nodes": [{"id": "a", "type": "corrector"}, {"id": "a", "type": "corrector"}]}, ["duplicate"]),
+                       ({"nodes": [{"id": "a", "type": "corrector", "params": {"saturation": "x"}}]}, ["number"])):
+        data, is_err = call(c, "set_clip_grade", {"clipId": "v1", "grade": bad})
+        check(is_err and err_code(data) == "invalid_argument" and all(w in err_msg(data).lower() for w in words),
+              f"set_clip_grade rejects {json.dumps(bad)[:60]}: {err_msg(data)[:90]!r}")
+    data, is_err = call(c, "set_clip_grade", {"clipId": "nope", "grade": None})
+    check(is_err and err_code(data) == "not_found", "set_clip_grade: unknown clip -> not_found")
+    check(undo_count(E) == u1, "rejected grades changed nothing (no undo step)")
+    # remove (null), undo brings it back
+    ok("set_clip_grade", {"clipId": "v1", "grade": None}, "grade removed (null)")
+    check(call(c, "get_clip", {"clipId": "v1"})[0]["clip"].get("grade") is None, "get_clip: grade null after removal")
+    data = call(c, "get_timeline", {})[0]
+    check("v1" not in data.get("grades", {}), "get_timeline: no grades entry after removal")
+    call(c, "undo", {})
+    check((call(c, "get_clip", {"clipId": "v1"})[0]["clip"].get("grade") or {}).get("enabled") is True,
+          "undo of the removal restores the grade")
+    ok("set_clip_grade", {"clipId": "v1", "grade": {"nodes": []}}, "empty node list removes the grade")
+    check(call(c, "get_clip", {"clipId": "v1"})[0]["clip"].get("grade") is None, "empty grade = no grade")
     ae = ok("add_effect", {"clipIds": ["v2"], "effect": {"type": "brightness", "params": {"brightness": 0.4}}},
             "brightness on v2")
     fx = [e for e in call(c, "get_clip", {"clipId": "v2"})[0]["clip"]["effects"] if e["type"] == "brightness"]
@@ -705,8 +755,8 @@ def section_empty_env(E):
         info = r.initialize(name="empty-env")
         tools = r.list_tools()
         data, is_err, _ = r.call_tool("get_status")
-        check(info.get("serverInfo") and len(tools) == 33 and not is_err and data["project"]["open"] is True,
-              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 33 tools, get_status")
+        check(info.get("serverInfo") and len(tools) == 34 and not is_err and data["project"]["open"] is True,
+              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 34 tools, get_status")
     finally:
         r.close()
     rp = subprocess.run(["readelf", "-d", mcp_env.APP_BIN], capture_output=True, text=True).stdout

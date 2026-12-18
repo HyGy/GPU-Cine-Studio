@@ -6,6 +6,7 @@
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
 #include "core/CacheManager.h"
+#include "core/ClipEffects.h"
 #include "core/FrameRate.h"
 #include "core/ProjectBinModel.h"
 #include "core/ProjectSettings.h"
@@ -264,6 +265,28 @@ TimelineQueries::Model TimelineQueries::model() const
 
 // ---------------------------------------------------------------- clip JSON
 
+// The clip's grade entry (Colour tab) as {enabled, nodes:[{id, type, enabled,
+// [label], params}]}; null when the clip has none. The grade is NOT part of the
+// effect list the tools show (ids / indexes of the list tools skip it).
+static QJsonValue gradeJson(const QJsonObject &c)
+{
+    const QString raw = str(c, "effects");
+    if (raw.isEmpty()) return QJsonValue(QJsonValue::Null);
+    const QJsonObject g = ClipEffects::gradeOf(parseArray(raw));
+    if (g.isEmpty()) return QJsonValue(QJsonValue::Null);
+    QJsonArray nodes;
+    for (const QJsonValue &nv : g.value(QStringLiteral("nodes")).toArray()) {
+        const QJsonObject n = nv.toObject();
+        QJsonObject o{{QStringLiteral("id"), str(n, "id")}, {QStringLiteral("type"), str(n, "type")},
+                      {QStringLiteral("enabled"), n.contains(QStringLiteral("enabled")) ? n.value(QStringLiteral("enabled")).toBool() : true},
+                      {QStringLiteral("params"), n.value(QStringLiteral("params")).toObject()}};
+        if (!str(n, "label").isEmpty()) o.insert(QStringLiteral("label"), str(n, "label"));
+        nodes.append(o);
+    }
+    return QJsonObject{{QStringLiteral("enabled"), g.contains(QStringLiteral("enabled")) ? g.value(QStringLiteral("enabled")).toBool() : true},
+                       {QStringLiteral("nodes"), nodes}};
+}
+
 
 // fields empty = all list fields; full = get_clip (effects with params + title).
 static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &m,
@@ -321,6 +344,7 @@ static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &
     if (want("effects") || effectParams) {
         QJsonArray out;
         for (const QJsonValue &v : parseArray(str(c, "effects"))) {
+            if (ClipEffects::isGradeEntry(v)) continue;     // shown as `grade` / `graded`
             const QJsonObject e = v.toObject();
             QJsonObject x = (full || effectParams) ? e : QJsonObject();
             x.insert(QStringLiteral("id"), str(e, "id"));
@@ -333,6 +357,8 @@ static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &
         }
         o.insert(QStringLiteral("effects"), out);
     }
+    if (full) o.insert(QStringLiteral("grade"), gradeJson(c));
+    else if (want("grade") && !gradeJson(c).isNull()) o.insert(QStringLiteral("graded"), true);
     if (full) o.insert(QStringLiteral("title"), title ? parseObjectOrNull(str(c, "titleParams")) : QJsonValue(QJsonValue::Null));
     if (want("status")) {
         const bool missing = !title && (m.missingClips.contains(id)
@@ -736,6 +762,7 @@ QJsonArray compactEffects(const QJsonObject &c, double fps, Unit unit, bool full
     const double start = num(c, "startTime"), src = num(c, "sourceOffset");
     QJsonArray out;
     for (const QJsonValue &v : parseArray(raw)) {
+        if (ClipEffects::isGradeEntry(v)) continue;         // see compactGrade()
         const QJsonObject e = v.toObject();
         QJsonObject params;
         const QJsonObject in = e.value(QStringLiteral("params")).toObject();
@@ -765,6 +792,24 @@ QJsonArray compactEffects(const QJsonObject &c, double fps, Unit unit, bool full
         out.append(row);
     }
     return out;
+}
+
+// The clip's grade as {on, nodes: [[id, type, enabled, params], ...]} (same
+// row shape as the effect rows); empty object when the clip has none.
+QJsonObject compactGrade(const QJsonObject &c)
+{
+    const QJsonValue gv = gradeJson(c);
+    if (gv.isNull()) return {};
+    const QJsonObject g = gv.toObject();
+    QJsonArray nodes;
+    for (const QJsonValue &nv : g.value(QStringLiteral("nodes")).toArray()) {
+        const QJsonObject n = nv.toObject();
+        QJsonArray row{str(n, "id"), str(n, "type"), n.value(QStringLiteral("enabled")).toBool()};
+        const QJsonObject p = n.value(QStringLiteral("params")).toObject();
+        if (!p.isEmpty()) row.append(p);
+        nodes.append(row);
+    }
+    return QJsonObject{{QStringLiteral("on"), g.value(QStringLiteral("enabled")).toBool()}, {QStringLiteral("nodes"), nodes}};
 }
 
 // A title clip as {text, ...style keys that differ from the defaults of a
@@ -913,6 +958,8 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
                                   QStringLiteral("dur"), QStringLiteral("fps"), QStringLiteral("width"),
                                   QStringLiteral("height"), QStringLiteral("missing"), QStringLiteral("hasVideo"),
                                   QStringLiteral("hasAudio")});
+    if (wantFx)
+        columns.insert(QStringLiteral("grades"), QStringLiteral("clipId -> {on, nodes: [[id, type, enabled, params]]}: the Colour tab grade, runs AFTER the effects list"));
     columns.insert(QStringLiteral("flags"), QStringLiteral("V video, A audio, T title clip, M media missing"));
     QJsonObject project{
         {QStringLiteral("name"), ps("project/name").toString()},
@@ -962,7 +1009,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
     QHash<QString, QString> pathIds;     // clips without a bin item: path -> synthetic id
     const QHash<QString, QStringList> noUsed;
     QList<QJsonArray> trackRows(nTracks);
-    QJsonObject effects, titles;
+    QJsonObject effects, titles, grades;
     QJsonArray transitions;
 
     int returned = 0;
@@ -1035,6 +1082,11 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
             fx = compactEffects(c, fps, unit, wantKf);
             if (!fx.isEmpty()) cost += jsonSize(id) + 2 + jsonSize(fx);
         }
+        QJsonObject gr;
+        if (wantFx) {
+            gr = compactGrade(c);
+            if (!gr.isEmpty()) cost += jsonSize(id) + 2 + jsonSize(gr);
+        }
         if (wantTitles && title) cost += jsonSize(id) + 2 + jsonSize(titleOut);
         QJsonArray trow;
         if (wantTrans) {
@@ -1059,6 +1111,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
         if (synthetic && !pathIds.contains(path)) pathIds.insert(path, src);
         trackRows[ti].append(row);
         if (!fx.isEmpty()) effects.insert(id, fx);
+        if (!gr.isEmpty()) grades.insert(id, gr);
         if (wantTitles && title) titles.insert(id, titleOut);
         if (!trow.isEmpty()) transitions.append(trow);
         ++returned;
@@ -1089,7 +1142,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
         {QStringLiteral("hasMore"), more},
     };
     if (wantTrans) out.insert(QStringLiteral("transitions"), transitions);
-    if (wantFx) out.insert(QStringLiteral("effects"), effects);
+    if (wantFx) { out.insert(QStringLiteral("effects"), effects); out.insert(QStringLiteral("grades"), grades); }
     if (wantTitles) out.insert(QStringLiteral("titles"), titles);
     if (wantMedia) out.insert(QStringLiteral("media"), mediaRows);
     if (more)

@@ -108,6 +108,7 @@ Item {
                     timelinePanel: root.timelinePanel
                     timelineEngine: root.timelineEngine
                     formatTimecode: root.formatTimecode
+                    gradeOps: ops
                 }
             }
         }

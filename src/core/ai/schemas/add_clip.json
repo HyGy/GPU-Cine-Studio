@@ -113,7 +113,7 @@
       },
       "copyEffectsFromClipId": {
         "type": "string",
-        "description": "Copy the whole effect stack of this existing clip (clipId from list_clips) onto the new clip(s), with FRESH effect ids, in the same undo step (optional; at most one of effects / copyEffectsFromClipId). Video effects go to the video / title clip, audio effects to the linked audio clip when one is created (others are skipped with a warning). If the copied stack has a `transform`, no default clip-fit transform is added."
+        "description": "Copy the whole effect stack (the effect LIST only - not the clip's colour grade, set that with set_clip_grade) of this existing clip (clipId from list_clips) onto the new clip(s), with FRESH effect ids, in the same undo step (optional; at most one of effects / copyEffectsFromClipId). Video effects go to the video / title clip, audio effects to the linked audio clip when one is created (others are skipped with a warning). If the copied stack has a `transform`, no default clip-fit transform is added."
       },
       "video": {
         "type": "boolean",

@@ -7,7 +7,7 @@ Silent, generated media only (ffmpeg lavfi, in this test's own run dir); the
 runner provides the own display and PULSE_SINK=gcs_null. No approval steps:
 import_media has no prompt (it is logged to operation_log.txt instead).
 
-  1  schemas: 33 tools, import_media / add_clip / add_clips / remove_bin_items typed,
+  1  schemas: 34 tools, import_media / add_clip / add_clips / remove_bin_items typed,
      strict, described, expectedRevision, no `duplicates` parameter, mode enum
      ["insert_empty"], undoable:false stated in the import_media description,
      the default scaling documented in add_clip
@@ -205,8 +205,8 @@ def item_by_path(c, path):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(len(tools) == 33 and {"add_clip", "add_clips", "import_media", "remove_bin_items"} <= names,
-          f"33 tools incl. add_clip, add_clips, import_media, remove_bin_items ({len(tools)})")
+    check(len(tools) == 34 and {"add_clip", "add_clips", "import_media", "remove_bin_items"} <= names,
+          f"34 tools incl. add_clip, add_clips, import_media, remove_bin_items ({len(tools)})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})

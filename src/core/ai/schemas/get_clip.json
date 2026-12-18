@@ -1,7 +1,7 @@
 {
   "name": "get_clip",
   "title": "Get clip",
-  "description": "One clip with everything: timing (seconds, frames, timecode), source, link, transitions, the full effect stack with parameters, and title parameters for title clips. Error not_found for an unknown clipId.",
+  "description": "One clip with everything: timing (seconds, frames, timecode), source, link, transitions, the full effect stack with parameters (the effect list only), the colour `grade` (nodes with parameters; null when none), and title parameters for title clips. Error not_found for an unknown clipId.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -207,7 +207,7 @@
                 "enabled"
               ]
             },
-            "description": "Effect stack in order (id, type, name, enabled; params only with fields 'effects.params' or in get_clip)."
+            "description": "Effect list in order (id, type, name, enabled, params). Does NOT include the colour grade - that is `grade`."
           },
           "title": {
             "type": [
@@ -228,6 +228,46 @@
               }
             },
             "description": "Clip health as last known (no disk access)."
+          },
+          "grade": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "corrector | lut3d"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "The clip's Colour-tab grade, applied AFTER the effect list (set_clip_grade writes it); null when the clip has none. Omitted params are neutral."
           }
         },
         "required": [

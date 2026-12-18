@@ -25,6 +25,7 @@
         <file>schemas/remove_effect.json</file>
         <file>schemas/remove_keyframes.json</file>
         <file>schemas/set_clip_effects.json</file>
+        <file>schemas/set_clip_grade.json</file>
         <file>schemas/set_effect_enabled.json</file>
         <file>schemas/set_effect_params.json</file>
         <file>schemas/set_keyframes.json</file>

@@ -13,7 +13,14 @@ Rectangle {
     property var timelinePanel: null
     property var timelineEngine: null
     property var formatTimecode: null
+    property var gradeOps: null              // GradeOps: grade clipboard + paste/remove
     property alias list: strip
+    property alias contextMenu: ctxMenu
+    // Clips the menu acts on (the multi-selection incl. the right-clicked clip).
+    property var menuTargets: []
+    property string menuClipId: ""
+    // Shift+click range anchor (index in the strip)
+    property int anchorIndex: -1
 
     readonly property int thumbW: 160
     readonly property real aspect: (timelineEngine && timelineEngine.canvasWidth > 0 && timelineEngine.canvasHeight > 0)
@@ -21,6 +28,61 @@ Rectangle {
     readonly property int thumbH: Math.round(thumbW * aspect)
     readonly property int cellH: thumbH + 34
     readonly property string selectedId: timelinePanel ? timelinePanel.selectedClipId : ""
+    readonly property var selectedIds: timelinePanel ? timelinePanel.selectedClipIds : []
+
+    // Click selection: plain = this clip alone + playhead to its start;
+    // Ctrl = toggle it in the selection; Shift = range from the last
+    // clicked clip (strip order). Ctrl/Shift do not move the playhead.
+    function clickClip(clipId, index, mods) {
+        if (!clipList || !timelinePanel) return
+        if (mods & Qt.ControlModifier) {
+            timelinePanel.toggleSelection(clipId)
+            anchorIndex = index
+        } else if ((mods & Qt.ShiftModifier) && anchorIndex >= 0) {
+            var lo = Math.min(anchorIndex, index), hi = Math.max(anchorIndex, index), ids = []
+            for (var i = lo; i <= hi; i++) ids.push(clipList.model.get(i).clipId)
+            timelinePanel.selectedClipIds = ids
+            timelinePanel.selectedClipId = clipId
+        } else {
+            clipList.pick(clipId)
+            anchorIndex = index
+        }
+    }
+
+    function openMenu(clipId, index) {
+        if (!timelinePanel) return
+        if (selectedIds.indexOf(clipId) < 0) {
+            timelinePanel.selectOnly(clipId)
+            anchorIndex = index
+        }
+        menuClipId = clipId
+        menuTargets = timelinePanel.selectedClipIds.slice()
+        ctxMenu.popup()
+    }
+
+    Menu {
+        id: ctxMenu
+        objectName: "gradeContextMenu"
+        MenuItem {
+            objectName: "copyGradeItem"
+            text: "Copy grade"
+            enabled: !!root.timelinePanel && root.menuClipId !== "" && root.timelinePanel.clipGrade(root.menuClipId) !== null
+            onTriggered: root.gradeOps.copyGradeOf(root.menuClipId)
+        }
+        MenuItem {
+            objectName: "pasteGradeItem"
+            text: root.menuTargets.length > 1 ? "Paste grade to " + root.menuTargets.length + " clips" : "Paste grade"
+            enabled: !!root.gradeOps && root.gradeOps.hasClipboard && root.menuTargets.length > 0
+            onTriggered: root.gradeOps.pasteGrade(root.menuTargets)
+        }
+        MenuItem {
+            objectName: "removeGradeItem"
+            text: "Remove grade"
+            enabled: !!root.timelinePanel && root.menuTargets.some(function(id) {
+                return root.timelinePanel.effectsRevision >= 0 && root.timelinePanel.clipGrade(id) !== null })
+            onTriggered: root.gradeOps.removeGrades(root.menuTargets)
+        }
+    }
 
     color: "#202326"
     implicitHeight: cellH + 14
@@ -74,6 +136,7 @@ Rectangle {
             required property bool graded
             required property bool missing
             readonly property bool selected: clipId === root.selectedId
+            readonly property bool inSelection: root.selectedIds.indexOf(clipId) >= 0
             readonly property bool isTitle: kind === "title"
             readonly property string mediaPath: {
                 if (isTitle || path === "") return ""
@@ -90,8 +153,8 @@ Rectangle {
                 width: parent.width
                 height: root.thumbH + 2
                 color: "#15171a"
-                border.color: cell.selected ? "#ffb347" : "#3a3d42"
-                border.width: cell.selected ? 3 : 1
+                border.color: cell.selected ? "#ffb347" : (cell.inSelection ? "#c98f3c" : "#3a3d42")
+                border.width: cell.selected ? 3 : (cell.inSelection ? 2 : 1)
                 clip: true
 
                 Image {
@@ -155,8 +218,13 @@ Rectangle {
             }
 
             MouseArea {
+                objectName: "thumbCell_" + cell.clipId
                 anchors.fill: parent
-                onClicked: root.clipList.pick(cell.clipId)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: function(mouse) {
+                    if (mouse.button === Qt.RightButton) root.openMenu(cell.clipId, cell.index)
+                    else root.clickClip(cell.clipId, cell.index, mouse.modifiers)
+                }
             }
         }
     }

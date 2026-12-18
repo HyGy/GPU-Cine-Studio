@@ -1855,23 +1855,47 @@ Rectangle {
     // ("Edit grade"), the list untouched. gradeObj: {id, type: "grade",
     // enabled, nodes: [...]} (type is forced to "grade", a missing id is
     // "grade", missing enabled = true). false = no such clip.
+    function normalizedGrade(gradeObj) {
+        if (!gradeObj) return null
+        var g = JSON.parse(JSON.stringify(gradeObj))
+        g.type = "grade"
+        if (g.id === undefined || g.id === "") g.id = "grade"
+        if (g.enabled === undefined) g.enabled = true
+        if (!g.nodes) g.nodes = []
+        return g
+    }
+
     function setClipGrade(clipId, gradeObj, label) {
         var row = findClipRowById(clipId)
         if (row < 0) return false
-        var g = null
-        if (gradeObj) {
-            g = JSON.parse(JSON.stringify(gradeObj))
-            g.type = "grade"
-            if (g.id === undefined || g.id === "") g.id = "grade"
-            if (g.enabled === undefined) g.enabled = true
-            if (!g.nodes) g.nodes = []
-        }
+        var g = normalizedGrade(gradeObj)
         beginUndoableEdit()
         clipsModel.setProperty(row, "effects", JSON.stringify(withGrade(clipEffects(clipId), g)))
         effectsRevision++
         if (updateTimelineEngine) updateTimelineEngine()
         commitUndoableEdit(label || (g ? "Edit grade" : "Remove grade"))
         return true
+    }
+
+    // The same grade (a deep copy per clip; null = remove) on several clips
+    // as ONE undo step (Colour tab: paste / remove on the selection). Returns
+    // the number of clips written.
+    function setClipsGrade(clipIds, gradeObj, label) {
+        var rows = []
+        for (var i = 0; i < (clipIds || []).length; i++) {
+            var r = findClipRowById(clipIds[i])
+            if (r >= 0) rows.push([clipIds[i], r])
+        }
+        if (!rows.length) return 0
+        beginUndoableEdit()
+        for (var k = 0; k < rows.length; k++) {
+            var g = normalizedGrade(gradeObj)
+            clipsModel.setProperty(rows[k][1], "effects", JSON.stringify(withGrade(clipEffects(rows[k][0]), g)))
+        }
+        effectsRevision++
+        if (updateTimelineEngine) updateTimelineEngine()
+        commitUndoableEdit(label || (gradeObj ? "Paste grade" : "Remove grade"))
+        return rows.length
     }
 
     // Used by EffectKeyframeEditor.qml to map its own time axis (clip

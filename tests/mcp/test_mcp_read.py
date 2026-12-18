@@ -145,7 +145,14 @@ def expected_clip(c, fps, trans, missing, full):
         if t["toClipId"] == c["clipId"]:
             t_in = {"transitionId": a, "fromClipId": a}
     effects = []
+    grade = None
     for x in json.loads(c["effects"]) if c["effects"] else []:
+        if x.get("type") == "grade":
+            grade = {"enabled": x.get("enabled", True),
+                     "nodes": [dict({k: n[k] for k in ("id", "type") if k in n}, enabled=n.get("enabled", True),
+                                    params=n.get("params", {}), **({"label": n["label"]} if n.get("label") else {}))
+                               for n in x.get("nodes", [])]}
+            continue
         y = dict(x) if full else {}
         y.update({"id": x["id"], "type": x["type"], "name": x.get("name") or x["type"],
                   "enabled": x.get("enabled", True)})
@@ -163,6 +170,10 @@ def expected_clip(c, fps, trans, missing, full):
          if (c["isLinked"] and c["linkedClipId"]) else None,
          "transitionOut": t_out, "transitionIn": t_in, "effects": effects,
          "status": {"mediaMissing": (not title) and c["clipId"] in missing}}
+    if full:
+        o["grade"] = grade
+    elif grade is not None:
+        o["graded"] = True
     if full:
         o["title"] = json.loads(c["titleParams"]) if title and c["titleParams"] else None
     return o
@@ -287,7 +298,7 @@ def section_no_project(c):
 def section_schemas(c, tools):
     log("== schemas of every tool")
     names = [t["name"] for t in tools]
-    check(len(names) == 33 and all(n in names for n in READ_TOOLS),
+    check(len(names) == 34 and all(n in names for n in READ_TOOLS),
           f"tools/list has the 10 read + 15 edit tools + set_playhead, keyframes, preview_frame ({len(names)})")
     for t in tools:
         strict = t["name"] in READ_TOOLS
