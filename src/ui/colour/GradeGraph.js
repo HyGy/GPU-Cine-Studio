@@ -62,7 +62,9 @@ function inCount(g, id) {
 
 // Everything the canvas needs: boxes, ports, links, which nodes are on the
 // src -> out path. `drag` {id,dx,dy} moves one node visually.
-function layout(g, drag) {
+// `view` {l, r, cy, margin} (world units, optional): the visible area - Source / Output are then pinned to
+// its left / right edge and vertical centre (moving outward only when the nodes reach past them).
+function layout(g, drag, view) {
     var res = { nodes: {}, links: [], onPath: {}, src: null, out: null, bounds: null, order: [] }
     if (!g) g = { nodes: [] }
     var ls = links(g)
@@ -93,19 +95,31 @@ function layout(g, drag) {
                             ins: ports, out: { x: left + w, y: mixer ? cy : top + 4 + THUMB_H / 2 } }
         res.order.push(n.id)
     })
-    // src / out tabs
-    var minL = 1e9, maxR = -1e9, sy = 0, sn = 0, oy = 0, on = 0
-    for (var id in res.nodes) { minL = Math.min(minL, res.nodes[id].left); maxR = Math.max(maxR, res.nodes[id].left + res.nodes[id].w) }
-    if (minL > maxR) { minL = COL - NODE_W / 2; maxR = COL + NODE_W / 2 }
-    ls.forEach(function(l) {
-        if (l.from === "src" && res.nodes[l.to]) { sy += res.nodes[l.to].ins[l.port || 0] ? res.nodes[l.to].ins[l.port || 0].y : res.nodes[l.to].y; sn++ }
-        if (l.to === "out" && res.nodes[l.from]) { oy += res.nodes[l.from].out.y; on++ }
+    // src / out tabs: fixed fences left and right of the graph. They depend on the graph's structure
+    // (depths) and on where the nodes are STORED (a drag in progress is ignored), never on the dragged
+    // node - so moving a single node moves only that node, not Source/Output with it.
+    var maxDepth = 1, minL0 = 1e9, maxR0 = -1e9
+    g.nodes.forEach(function(n) {
+        maxDepth = Math.max(maxDepth, dp[n.id] || 1)
+        var b = res.nodes[n.id]
+        var dx = drag && drag.id === n.id ? drag.dx : 0
+        minL0 = Math.min(minL0, b.left - dx); maxR0 = Math.max(maxR0, b.left - dx + b.w)
     })
-    var allY = 0, allN = 0
-    for (var k in res.nodes) { allY += res.nodes[k].out.y; allN++ }
-    var fb = allN ? allY / allN : 0
-    res.src = { x: minL - 80 - TAB_W / 2, y: sn ? sy / sn : fb, w: TAB_W, h: TAB_H }
-    res.out = { x: maxR + 80 + TAB_W / 2, y: on ? oy / on : fb, w: TAB_W, h: TAB_H }
+    var left = Math.min(COL - NODE_W / 2, minL0), right = Math.max(maxDepth * COL + NODE_W / 2, maxR0)
+    var ty = -(NODE_H / 2) + 4 + THUMB_H / 2         // the input port height of the first row
+    var sx = left - 80 - TAB_W / 2, ox = right + 80 + TAB_W / 2
+    if (view) {          // pinned to the visible area's left / right edge, vertically centred ...
+        var gap = 50
+        sx = view.l + view.margin + TAB_W / 2
+        ox = view.r - view.margin - TAB_W / 2
+        // ... and only pushed outward when the nodes reach past them
+        if (minL0 < 1e8) { sx = Math.min(sx, minL0 - gap - TAB_W / 2); ox = Math.max(ox, maxR0 + gap + TAB_W / 2) }
+        ty = view.cy
+    }
+    res.src = { x: sx, y: ty, w: TAB_W, h: TAB_H }
+    res.out = { x: ox, y: ty, w: TAB_W, h: TAB_H }
+    var on = 0
+    ls.forEach(function(l) { if (l.to === "out" && res.nodes[l.from]) on++; if (l.to === "out" && l.from === "src") on++ })
     res.src.out = { x: res.src.x + TAB_W / 2, y: res.src.y }
     res.out.ins = [{ x: res.out.x - TAB_W / 2, y: res.out.y, port: 0, used: on > 0 }]
     res.out.id = "out"; res.src.id = "src"

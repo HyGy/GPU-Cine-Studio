@@ -77,7 +77,10 @@ Rectangle {
     property int thumbRev: 0
     property bool thumbsOn: false
 
-    readonly property var lay: GG.layout(grade, dragId === "" ? null : { id: dragId, dx: dragDx, dy: dragDy })
+    // Source / Output are pinned to the view's left / right edge and vertical centre (screen-fixed),
+    // they only move outward when the nodes reach past them: the layout gets the visible world rect
+    readonly property var viewRect: ({ l: (0 - panX) / zoom, r: (view.width - panX) / zoom, cy: (view.height / 2 - panY) / zoom, margin: 14 / zoom })
+    readonly property var lay: GG.layout(grade, dragId === "" ? null : { id: dragId, dx: dragDx, dy: dragDy }, viewRect)
 
     color: palette.window
     border.color: "#1d1d1d"
@@ -114,6 +117,12 @@ Rectangle {
     function syncThumbs() {
         if (!timelineEngine) return
         var want = active && clipId !== ""
+        // Node thumbnails are stills: not produced at all while playing (the last still stays shown);
+        // pressing pause re-enables them, which refreshes once at the playhead.
+        if (want && timelineEngine.playing) {
+            if (timelineEngine.gradeNodeThumbsClip() !== "") timelineEngine.setGradeNodeThumbs("", false, 128)
+            return
+        }
         if (want) {
             timelineEngine.setGradeNodeThumbs(clipId, true, 128)
             thumbsOn = true
@@ -125,9 +134,31 @@ Rectangle {
     onActiveChanged: syncThumbs()
     onTimelineEngineChanged: syncThumbs()
     Component.onDestruction: if (timelineEngine && thumbsOn) timelineEngine.setGradeNodeThumbs("", false, 128)
+    // A new atlas is shown only after things settled (300 ms without another one, no control being
+    // dragged): one still with the final frame, never the intermediate frames of a rebuild / re-seek.
     Connections {
         target: root.timelineEngine
-        function onGradeNodeThumbsChanged(cid, rev) { if (cid === root.clipId) root.thumbRev = rev }
+        function onGradeNodeThumbsChanged(cid, rev) {
+            if (cid !== root.clipId) return
+            root.pendingThumbRev = rev
+            if (root.thumbRev === 0) root.thumbRev = rev          // the very first one: show it at once
+            else thumbSettle.restart()
+        }
+        function onPlayingChanged() { if (root.active && root.clipId !== "") root.syncThumbs() }
+    }
+    property int pendingThumbRev: 0
+    Timer {
+        id: thumbSettle
+        interval: 300
+        onTriggered: {
+            if (root.ops && root.ops.gestureCount > 0) return      // fixed while dragging; restarted at the end
+            if (root.timelineEngine && root.timelineEngine.playing) return
+            if (root.pendingThumbRev > root.thumbRev) root.thumbRev = root.pendingThumbRev
+        }
+    }
+    Connections {
+        target: root.ops
+        function onGestureCountChanged() { if (root.ops.gestureCount <= 0) thumbSettle.restart() }
     }
 
     // ---------------------------------------------------------------- view
@@ -139,14 +170,20 @@ Rectangle {
         panY = py - (py - panY) / zoom * z
         zoom = z
     }
+    // Zoom to window: the NODES are centred in the view with room for the pinned Source / Output tabs
     function fit() {
         if (view.width < 40 || view.height < 40) return
-        var b = lay.bounds
-        if (!b || b.w <= 0) return
-        var z = Math.max(0.25, Math.min(1.4, (view.width - 48) / b.w, (view.height - 48) / b.h))
+        var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9
+        for (var id in lay.nodes) {
+            var b = lay.nodes[id]
+            x0 = Math.min(x0, b.left); x1 = Math.max(x1, b.left + b.w); y0 = Math.min(y0, b.top - 18); y1 = Math.max(y1, b.top + b.h)
+        }
+        if (x0 > x1) { x0 = -52; x1 = 52; y0 = -50; y1 = 50 }
+        var side = 2 * (GG.TAB_W + 60)                       // Source + Output zones in px (not scaled)
+        var z = Math.max(0.25, Math.min(1.4, (view.width - side - 24) / Math.max(1, x1 - x0), (view.height - 48) / Math.max(1, y1 - y0)))
         zoom = z
-        panX = (view.width - b.w * z) / 2 - b.x * z
-        panY = (view.height - b.h * z) / 2 - b.y * z
+        panX = view.width / 2 - (x0 + x1) / 2 * z
+        panY = view.height / 2 - (y0 + y1) / 2 * z
     }
     // test seams: screen (global) points of a node / port
     function nodeScreenCenter(id) { var b = lay.nodes[id]; return b ? toGlobal(b.x, b.y) : null }
@@ -266,6 +303,7 @@ Rectangle {
     property string menuLinkKey: ""
     Menu {
         id: ctxMenu
+        width: 290
         objectName: "nodeContextMenu"
         readonly property var sel: root.selNode
         MenuItem { text: "Reset Node Grade"; enabled: !!ctxMenu.sel && !root.selLocked; onTriggered: root.ops.resetNode(root.selectedNodeId) }
@@ -313,6 +351,7 @@ Rectangle {
     // right-click on a mixer
     Menu {
         id: mixerMenu
+        width: 290
         objectName: "mixerContextMenu"
         readonly property var sel: root.selNode
         AddRelativeMenu {}
@@ -719,20 +758,11 @@ Rectangle {
                         }
                         Row {
                             visible: !nb.mixer
-                            x: parent.width - width - 8; y: 63
+                            x: 30; y: 63
                             spacing: 4
-                            Row {      // primaries: three level bars
-                                visible: nb.tools.wheels
-                                spacing: 1
-                                Repeater { model: [6, 10, 8]; delegate: Rectangle { required property int modelData; width: 2; height: modelData; y: 10 - modelData; color: "#cfd3d8" } }
-                            }
-                            Canvas {   // curves: a small S
-                                visible: nb.tools.curves
-                                width: 12; height: 12
-                                onPaint: { var c = getContext("2d"); c.reset(); c.strokeStyle = "#cfd3d8"; c.lineWidth = 1.5
-                                    c.beginPath(); c.moveTo(1, 11); c.bezierCurveTo(5, 11, 7, 1, 11, 1); c.stroke() }
-                            }
-                            Text { visible: nb.tools.lut; text: "LUT"; color: "#cfd3d8"; font.pixelSize: 9; font.bold: true }
+                            ToolGlyph { visible: nb.tools.wheels; kind: "primaries" }
+                            ToolGlyph { visible: nb.tools.curves; kind: "curves" }
+                            ToolGlyph { visible: nb.tools.lut; kind: "lut" }
                         }
                         // mixer icon
                         Canvas {

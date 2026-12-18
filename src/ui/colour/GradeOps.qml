@@ -11,6 +11,9 @@ QtObject {
 
     property var timelinePanel: null
     property string clipId: ""
+    // Number of colour-control drags in progress (NodeInspector): while > 0 the
+    // node boxes keep their thumbnails (Resolve: the picture stays fixed).
+    property int gestureCount: 0
 
     // Grade clipboard (Copy / Paste grade on the thumbnail strip): the copied
     // grade entry as JSON text, so every paste is its own deep copy. Node ids
