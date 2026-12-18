@@ -324,6 +324,13 @@ QString ShortcutManager::title(const QString &id) const
     return a ? a->title : QString();
 }
 
+void ShortcutManager::setNavigationOnly(bool on)
+{
+    if (m_navigationOnly == on) return;
+    m_navigationOnly = on;
+    emit navigationOnlyChanged();
+}
+
 void ShortcutManager::setEditingScopeActive(bool on)
 {
     if (m_editingScopeActive == on) return;
@@ -452,7 +459,10 @@ bool ShortcutManager::handleKeyPress(QKeyEvent *ke)
     for (const QString &id : m_bySequence.value(seq)) {
         const Action *a = find(id);
         if (!a) continue;
-        if (a->scope == QLatin1String("app") || m_editingScopeActive) ids << id;
+        if (a->scope == QLatin1String("app")
+            || (m_editingScopeActive && (!m_navigationOnly || a->category == QLatin1String("Playback")
+                                         || a->category == QLatin1String("Navigation"))))
+            ids << id;
     }
     if (ids.isEmpty()) return false;
     if (!disarmReason().isEmpty()) return false;   // the key goes to the focused item / popup

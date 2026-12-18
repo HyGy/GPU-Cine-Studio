@@ -1091,6 +1091,14 @@ void BackendManager::cancelPendingProxyInstallationChanged()
     if (m_proxyChainActive) m_proxyChainCovered = true;
 }
 
+QString BackendManager::installedProxyFor(const QString &sourcePath) const
+{
+    QString p = sourcePath;
+    if (p.startsWith(QLatin1String("file://"))) p = QUrl(p).toLocalFile();
+    const QString proxy = m_installedProxySourcePaths.value(p);
+    return (!proxy.isEmpty() && QFile::exists(proxy)) ? proxy : QString();
+}
+
 // Diffs the settings' desired proxies against what is installed: uninstalls
 // what is stale (immediately - no discovery needed, the originals' assets are
 // kept in m_originalAssets) and returns source -> proxy for what still has to

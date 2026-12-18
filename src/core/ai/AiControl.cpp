@@ -675,7 +675,8 @@ QJsonObject AiControl::getStatus() const
     const QString ws = m_root ? m_root->property("currentWorkspace").toString() : QString();
     QJsonObject preview{
         {QStringLiteral("available"), open && eng != nullptr
-                                          && (ws == QLatin1String("Editing") || ws == QLatin1String("Effects"))},
+                                          && (ws == QLatin1String("Editing") || ws == QLatin1String("Effects")
+                                              || ws == QLatin1String("Colour"))},
         {QStringLiteral("minimized"), m_window ? m_window->visibility() == QWindow::Minimized : false},
         {QStringLiteral("probeActive"), m_tools && m_tools->previewProbeActive()},
     };

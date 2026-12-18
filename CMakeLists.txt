@@ -89,6 +89,7 @@ set(SOURCES
     src/core/ProxyGenerator.cpp
     src/core/CodecCheck.cpp
     src/core/ProxyAssets.cpp
+    src/core/ClipThumbnailer.cpp
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
     src/core/ClipEffects.cpp
@@ -143,6 +144,7 @@ set(HEADERS
     src/core/WaveformGenerator.h
     src/core/ProxyGenerator.h
     src/core/ProxyAssets.h
+    src/core/ClipThumbnailer.h
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
     src/core/ClipEffects.h

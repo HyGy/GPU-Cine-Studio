@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
 import "editing"
+import "colour"
 
 Item {
     id: editingWorkspace
@@ -514,7 +515,7 @@ Item {
         }
     }
 
-    // "editing" (default) or "effects" - driven externally by main.qml's
+    // "editing" (default), "effects" or "colour" - driven externally by main.qml's
     // Binding on currentWorkspace. Both layouts below are built at once
     // (visible/enabled toggled, not Loader-swapped) so the three shared
     // panels declared further down - ProjectBinPanel, ProjectMonitor,
@@ -526,6 +527,17 @@ Item {
     // parentChanged handling below for the one thing that reparenting
     // does NOT handle for free.
     property string layoutMode: "editing"
+
+    // Colour layout: no timeline is shown (mini-timeline + thumbnail strip
+    // instead), so the TimelinePanel is parked in this hidden slot. It stays
+    // alive and keeps its models, selection and undo history - the engine
+    // sync and the playhead come from the models/engine, not from the
+    // panel's visibility.
+    Item {
+        id: hiddenTimelineSlot
+        visible: false
+        anchors.fill: parent
+    }
 
     Item {
         anchors.fill: parent
@@ -748,6 +760,19 @@ Item {
         }
     }
 
+    // ----- COLOUR LAYOUT: monitor+scopes / mini-timeline+thumbnails / nodes+inspector -----
+    ColourLayout {
+        id: colourLayout
+        anchors.fill: parent
+        visible: editingWorkspace.layoutMode === "colour"
+        enabled: visible
+        active: visible
+        timelinePanel: timelinePanel
+        timelineEngine: timelineEngine
+        formatTimecode: editingWorkspace.formatTimecode
+    }
+    property alias colourLayout: colourLayout
+
     // ----- SHARED PANELS - declared once, reparented by layoutMode -----
     ProjectBinPanel {
         id: projectBinPanel
@@ -820,7 +845,8 @@ Item {
         formatTimecode: editingWorkspace.formatTimecode
         updateTimelineEngine: editingWorkspace.updateTimelineEngine
         workspace: editingWorkspace
-        parent: editingWorkspace.layoutMode === "effects" ? fxMonitorSlot : edMonitorSlot
+        parent: editingWorkspace.layoutMode === "effects" ? fxMonitorSlot
+              : editingWorkspace.layoutMode === "colour" ? colourLayout.monitorSlot : edMonitorSlot
         anchors.fill: parent
     }
 
@@ -832,7 +858,8 @@ Item {
         selectedClipId: editingWorkspace.selectedClipId
         workspace: editingWorkspace
         onSelectedClipIdChanged: editingWorkspace.selectedClipId = selectedClipId
-        parent: editingWorkspace.layoutMode === "effects" ? fxTimelineSlot : edTimelineSlot
+        parent: editingWorkspace.layoutMode === "effects" ? fxTimelineSlot
+              : editingWorkspace.layoutMode === "colour" ? hiddenTimelineSlot : edTimelineSlot
         anchors.fill: parent
     }
 }

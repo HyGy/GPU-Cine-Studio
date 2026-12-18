@@ -491,6 +491,7 @@ Item {
         // parsing the full JSON just to check that would be wasted work
         // repeated per clip per redraw.
         Rectangle {
+            objectName: "fxBadge"
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 3
@@ -498,9 +499,19 @@ Item {
             height: 14
             radius: 3
             color: "#333"
+            // A clip with ONLY a colour grade (Colour tab) has no list
+            // effects: the badge stays off. The JSON is parsed only when the
+            // text mentions a grade entry.
             visible: {
                 var e = model.effects || ""
-                return e !== "" && e !== "[]"
+                if (e === "" || e === "[]") return false
+                if (e.indexOf("\"grade\"") < 0) return true
+                try {
+                    var arr = JSON.parse(e)
+                    for (var i = 0; i < arr.length; i++)
+                        if (!arr[i] || arr[i].type !== "grade") return true
+                    return false
+                } catch (err) { return true }
             }
             opacity: 0.85
 

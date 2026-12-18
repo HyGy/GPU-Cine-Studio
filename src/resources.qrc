@@ -48,6 +48,10 @@
         <file>ui/editing/TitlePosSlider.qml</file>
         <file>ui/editing/EffectKeyframeEditor.qml</file>
         <file>ui/editing/EffectCurveEditor.qml</file>
+        <file>ui/colour/ColourClipList.qml</file>
+        <file>ui/colour/MiniTimeline.qml</file>
+        <file>ui/colour/ThumbnailStrip.qml</file>
+        <file>ui/colour/ColourLayout.qml</file>
         <file>ui/render/RenderWorkspace.qml</file>
         <file>ui/render/RenderSettings.qml</file>
         <file>ui/render/RenderJobs.qml</file>

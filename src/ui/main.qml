@@ -27,8 +27,12 @@ ApplicationWindow {
     // Effects shares EditingWorkspace's instance (same StackLayout index,
     // same timeline/undo stack/project bin) with a different layout - so
     // anything gated on "am I looking at the live timeline" must include
-    // both tab names, not just "Editing".
+    // all three tab names, not just "Editing". (Colour shows no timeline, only
+    // a mini-timeline + thumbnail strip, but the engine, undo stack and
+    // playback shortcuts are the same - see isColourWorkspace.)
     readonly property bool isTimelineWorkspace: currentWorkspace === "Editing" || currentWorkspace === "Effects"
+                                                || currentWorkspace === "Colour"
+    readonly property bool isColourWorkspace: currentWorkspace === "Colour"
 
     // Projekt állapot változó
     property bool isProjectOpen: false
@@ -624,6 +628,12 @@ ApplicationWindow {
         target: Backend.shortcuts
         property: "editingScopeActive"
         value: root.shortcutEditingScope
+    }
+    // Colour tab: playback/navigation keys only (the timeline is not shown).
+    Binding {
+        target: Backend.shortcuts
+        property: "navigationOnly"
+        value: root.isColourWorkspace
     }
     // Where keyboard focus goes when text editing ends (Enter/Esc/click outside).
     Binding {
@@ -2828,8 +2838,9 @@ ApplicationWindow {
                         // EditingWorkspace.qml's layoutMode property -
                         // rather than a second, duplicate-state copy.
                         case "Effects": return 1
-                        case "Colour": return 3
-                        case "Render": return 4
+                        // Colour: same instance again (layoutMode "colour").
+                        case "Colour": return 1
+                        case "Render": return 3
                         default: return 0
                     }
                 }
@@ -2870,7 +2881,8 @@ ApplicationWindow {
                 Binding {
                     target: editingWorkspaceLoader.item
                     property: "layoutMode"
-                    value: root.currentWorkspace === "Effects" ? "effects" : "editing"
+                    value: root.currentWorkspace === "Effects" ? "effects"
+                         : root.currentWorkspace === "Colour" ? "colour" : "editing"
                     when: editingWorkspaceLoader.item !== null
                 }
 
@@ -2878,16 +2890,6 @@ ApplicationWindow {
                     Text {
                         anchors.centerIn: parent
                         text: "Audio Workspace\n(coming soon)"
-                        color: "#888888"
-                        font.pixelSize: 20
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-
-                Item {
-                    Text {
-                        anchors.centerIn: parent
-                        text: "Colour Workspace\n(coming soon)"
                         color: "#888888"
                         font.pixelSize: 20
                         horizontalAlignment: Text.AlignHCenter

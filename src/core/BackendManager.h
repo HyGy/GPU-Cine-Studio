@@ -148,6 +148,10 @@ public:
     // one when it finishes (proxyInstallPassFinished(false) = it did not);
     // false = nothing will follow.
     Q_INVOKABLE bool refreshProxyInstallations();
+    // The proxy file currently installed for a source (path or file:// URL),
+    // "" when the source plays from the original. For thumbnails, which decode
+    // the cheaper proxy when there is one.
+    Q_INVOKABLE QString installedProxyFor(const QString &sourcePath) const;
     // Stops a scheduled (not yet emitted) coalesced proxyInstallationChanged,
     // without emitting. For a caller about to do a full timeline build that
     // already reflects every install made so far.

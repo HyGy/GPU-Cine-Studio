@@ -18,6 +18,7 @@
 #include "core/VideoEngine.h"
 #include "core/Qml6GLSink.h"
 #include "core/TimelineEngine.h"
+#include "core/ClipThumbnailer.h"
 #include "core/ProjectBinModel.h"
 #include "core/BackendManager.h"
 #include "core/GpuLoadMonitor.h"
@@ -557,6 +558,11 @@ int main(int argc, char *argv[]) {
     // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
     // history per TimelinePanel, edits as QML singleton "Edit".
     qmlRegisterType<UndoStack>("VideoEditor", 1, 0, "UndoHistory");
+    // Colour tab clip thumbnails (src/core/ClipThumbnailer.h): one background
+    // worker, served as image://clipthumb/..., URLs built by ClipThumbs.url().
+    ClipThumbnailer clipThumbs;
+    qmlRegisterSingletonInstance<ClipThumbnailer>("VideoEditor", 1, 0, "ClipThumbs", &clipThumbs);
+
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
     ToolRegistry toolRegistry(&editCommands);
@@ -568,6 +574,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<AiControl>("VideoEditor", 1, 0, "AiControl", &aiControl);
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("clipthumb"), clipThumbs.createProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the
     // engine's own import-path mechanism supports qrc paths directly,
