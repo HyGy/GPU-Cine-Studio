@@ -28,6 +28,7 @@
 #include <QProcess>
 #include <QSet>
 #include <QRegularExpression>
+#include <cstring>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QJsonDocument>
@@ -811,6 +812,54 @@ QString BackendManager::renderNodeGpuName(const QString &devicePath, QString *ve
     return vendor && !vendor->isEmpty() ? *vendor + QStringLiteral(" GPU (") + node + QLatin1Char(')') : node;
 }
 
+QString BackendManager::renderNodeGpuDetails(const QString &devicePath) const
+{
+    const QString node = QFileInfo(devicePath).fileName();
+    const QString dev = QStringLiteral("/sys/class/drm/%1/device/").arg(node);
+    auto readFile = [](const QString &f) {
+        QFile file(f);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+    };
+    const QString vid = readFile(dev + QStringLiteral("vendor")).toLower().remove(QLatin1String("0x"));
+    const QString did = readFile(dev + QStringLiteral("device")).toLower().remove(QLatin1String("0x"));
+    QString slot;
+    for (const QString &l : readFile(dev + QStringLiteral("uevent")).split('\n'))
+        if (l.startsWith(QLatin1String("PCI_SLOT_NAME="))) slot = l.mid(14);
+    QStringList parts;
+    // chip / code name: lspci's text before the bracketed marketing name, vendor dropped
+    // ("Intel Corporation Meteor Lake-P [Intel Arc Graphics]" -> "Meteor Lake-P")
+    if (!slot.isEmpty()) {
+        QProcess p;
+        p.start(QStringLiteral("lspci"), {QStringLiteral("-s"), slot});
+        if (p.waitForFinished(3000) && p.exitCode() == 0) {
+            QString line = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+            const int c = line.indexOf(QLatin1String(": "));
+            if (c >= 0) line = line.mid(c + 2);
+            const int b = line.indexOf(QLatin1Char('['));
+            QString chip = (b > 0 ? line.left(b) : QString()).trimmed();
+            for (const char *v : {"Intel Corporation", "Advanced Micro Devices, Inc.", "NVIDIA Corporation"})
+                if (chip.startsWith(QLatin1String(v))) chip = chip.mid(int(strlen(v))).trimmed();
+            if (!chip.isEmpty()) parts << chip;
+        }
+    }
+    // an Intel GPU on PCI bus 0 is the processor's integrated graphics
+    if (vid == QLatin1String("8086") && slot.startsWith(QLatin1String("0000:00:"))) {
+        QString cpu;
+        QFile f(QStringLiteral("/proc/cpuinfo"));
+        if (f.open(QIODevice::ReadOnly))
+            for (const QString &l : QString::fromUtf8(f.readAll()).split('\n'))
+                if (l.startsWith(QLatin1String("model name"))) { cpu = l.section(QLatin1Char(':'), 1).trimmed(); break; }
+        cpu.remove(QStringLiteral("(R)")).remove(QStringLiteral("(TM)")).remove(QStringLiteral("(tm)"));
+        cpu.remove(QRegularExpression(QStringLiteral("^Intel\\s+")));
+        cpu = cpu.simplified();
+        if (!cpu.isEmpty()) parts << QStringLiteral("integrated in %1").arg(cpu);
+    }
+    const QString drv = QFileInfo(dev + QStringLiteral("driver")).symLinkTarget();
+    if (!drv.isEmpty()) parts << QStringLiteral("driver %1").arg(QFileInfo(drv).fileName());
+    if (!vid.isEmpty() && !did.isEmpty()) parts << QStringLiteral("PCI %1:%2").arg(vid, did);
+    return parts.join(QStringLiteral(", "));
+}
+
 QStringList BackendManager::detectCodecsForElement(const QString &backend, bool isEncoder,
                                                    const QStringList &restrictTo) const {
     // Real probe: every codec the UI offers is only offered if the registry
@@ -911,6 +960,7 @@ void BackendManager::detectGPUDevices()
             va.type = "GPU";
             va.vendor = vendor;
             va.devicePath = d.key;
+            va.details = renderNodeGpuDetails(d.key);
             va.decodeElements = d.factories;
             va.encoders = detectCodecsForElement("vaapi", true);
             va.decoders = detectCodecsForElement("vaapi", false, d.factories);

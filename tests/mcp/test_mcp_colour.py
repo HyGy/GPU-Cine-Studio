@@ -235,7 +235,7 @@ def section_status(c, A):
     check(s["colour"] is None, "back in Editing: colour null again")
 
 
-def make_tagged(d):
+def make_tagged(d, name="tagged.mp4", plain=False):
     """A small mp4 made with the project-local GStreamer: bt2020 colorimetry and
     camera tags (DJI style comment, make, model, encoder)."""
     import glob
@@ -244,11 +244,34 @@ def make_tagged(d):
     lib = glob.glob(g + "/lib/*-linux-gnu") or [g + "/lib"]
     env = dict(os.environ, GST_PLUGIN_SYSTEM_PATH_1_0=lib[0] + "/gstreamer-1.0", GST_PLUGIN_PATH="",
                LD_LIBRARY_PATH=lib[0], GST_REGISTRY=os.path.join(d, "reg.bin"))
-    out = os.path.join(d, "tagged.mp4")
+    out = os.path.join(d, name)
     tags = 'tags="comment=\\"Type=D-Log M, HQ=Normal, RS=On\\",device-manufacturer=DJI,device-model=OsmoTest,encoder=TestEnc"'
     argv = ["videotestsrc", "num-buffers=25", "!", "video/x-raw,format=I420,width=160,height=90,framerate=25/1,colorimetry=bt2020",
-            "!", "taginject", tags, "!", "x264enc", "!", "h264parse", "!", "mp4mux", "!", "filesink", "location=" + out]
+            *([] if plain else ["!", "taginject", tags]), "!", "x264enc", "!", "h264parse", "!", "mp4mux", "!", "filesink", "location=" + out]
     subprocess.run([g + "/bin/gst-launch-1.0", "-q", *argv], env=env, check=True)
+    return out
+
+
+def make_dji_udta(d):
+    """Like DJI's own files: no make/model tags the demuxer knows, only a bare
+    moov/udta "\xa9mdl" atom with the model text (qtdemux ignores it)."""
+    import struct
+    src = make_tagged(d, "plain.mp4", plain=True)
+    data = bytearray(open(src, "rb").read())
+    pos, moov = 0, None
+    while pos + 8 <= len(data):
+        size, typ = struct.unpack(">I4s", data[pos:pos + 8])
+        if typ == b"moov":
+            moov = (pos, size)
+        pos += size
+    assert moov and moov[0] + moov[1] == len(data), "moov must be the last box"
+    txt = b"DJI Osmo Action\0\0\0\0"
+    mdl = struct.pack(">I4s", 8 + len(txt), b"\xa9mdl") + txt
+    udta = struct.pack(">I4s", 8 + len(mdl), b"udta") + mdl
+    data[moov[0]:moov[0] + 4] = struct.pack(">I", moov[1] + len(udta))
+    data += udta
+    out = os.path.join(d, "dji_udta.mp4")
+    open(out, "wb").write(bytes(data))
     return out
 
 
@@ -275,6 +298,10 @@ def section_colour_info(c, A, media):
     md = it["metadata"]
     check(bool(md.get("creationTime")) and bool(md.get("encoder")),
           f"metadata.creationTime / encoder filled ({md.get('creationTime')!r}, {md.get('encoder')!r})")
+    udm = make_dji_udta(os.path.dirname(media))
+    r3, _e = call(c, "import_media", {"paths": [udm], "waitForMetadata_s": 20})
+    t3 = call(c, "get_bin_item", {"itemId": r3["items"][0]["itemId"]})[0]["item"].get("tags") or {} if r3.get("items") else {}
+    check(t3.get("cameraModel") == "DJI Osmo Action", f"camera model from a bare udta \\xa9mdl atom (DJI): {t3.get('cameraModel')!r}")
     dji = os.environ.get("GCS_TEST_REAL_CLIP", "/home/hygy/1/DJI_0667.MP4")   # optional, read-only, local only
     if os.path.exists(dji):
         r2, _e = call(c, "import_media", {"paths": [dji], "waitForMetadata_s": 30})

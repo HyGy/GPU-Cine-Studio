@@ -1,12 +1,15 @@
 #include "MediaColour.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QUrl>
+
+#include <functional>
 
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
@@ -188,6 +191,63 @@ QJsonObject tagsJson(const GstTagList *tags)
     return o;
 }
 
+// MP4/MOV moov/udta text atoms that qtdemux does not turn into tags (DJI
+// writes the camera model as a bare "\xa9mdl" atom: "DJI Osmo Action").
+// Returns atom type -> text for \xa9mak, \xa9mod, \xa9mdl. Read-only, a few small reads.
+QHash<QByteArray, QString> udtaTexts(const QString &path)
+{
+    QHash<QByteArray, QString> out;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    const qint64 fileSize = f.size();
+    // children of the box spanning [begin, end): calls fn(type, payloadPos, payloadSize)
+    auto walk = [&f](qint64 begin, qint64 end, const std::function<bool(const QByteArray &, qint64, qint64)> &fn) {
+        qint64 pos = begin;
+        for (int guard = 0; pos + 8 <= end && guard < 4096; ++guard) {
+            if (!f.seek(pos)) return;
+            const QByteArray h = f.read(16);
+            if (h.size() < 8) return;
+            quint64 size = (quint64(uchar(h[0])) << 24) | (quint64(uchar(h[1])) << 16) | (quint64(uchar(h[2])) << 8) | uchar(h[3]);
+            const QByteArray type = h.mid(4, 4);
+            qint64 hdr = 8;
+            if (size == 1 && h.size() >= 16) {
+                size = 0;
+                for (int i = 8; i < 16; ++i) size = (size << 8) | uchar(h[i]);
+                hdr = 16;
+            } else if (size == 0) {
+                size = quint64(end - pos);
+            }
+            if (size < quint64(hdr) || pos + qint64(size) > end) return;
+            if (!fn(type, pos + hdr, qint64(size) - hdr)) return;
+            pos += qint64(size);
+        }
+    };
+    walk(0, fileSize, [&](const QByteArray &type, qint64 mp, qint64 ms) {
+        if (type != "moov") return true;
+        walk(mp, mp + ms, [&](const QByteArray &t2, qint64 up, qint64 us) {
+            if (t2 != "udta") return true;
+            walk(up, up + us, [&](const QByteArray &t3, qint64 p, qint64 n) {
+                if ((t3 == "\xa9mak" || t3 == "\xa9mod" || t3 == "\xa9mdl") && n > 0 && n < 512 && f.seek(p)) {
+                    QByteArray d = f.read(n);
+                    // QuickTime international text: u16 length + u16 language, then the text
+                    if (d.size() > 4) {
+                        const int len = (uchar(d[0]) << 8) | uchar(d[1]);
+                        if (len > 0 && len + 4 <= d.size()) d = d.mid(4, len);
+                    }
+                    const int z = d.indexOf('\0');
+                    if (z >= 0) d.truncate(z);
+                    const QString txt = QString::fromUtf8(d).trimmed();
+                    if (!txt.isEmpty() && txt.at(0).isPrint()) out.insert(t3, txt);
+                }
+                return true;
+            });
+            return true;            // a file may carry more than one udta
+        });
+        return false;
+    });
+    return out;
+}
+
 struct Entry { qint64 size = -1; qint64 mtime = 0; QJsonObject json; };
 QMutex g_mutex;
 QHash<QString, Entry> g_cache;
@@ -225,7 +285,18 @@ QJsonObject doProbe(const QString &path)
                 if (caps) gst_caps_unref(caps);
                 gst_discoverer_stream_info_list_free(vs);
             }
-            out.insert(QStringLiteral("tags"), tagsJson(merged));
+            QJsonObject tj = tagsJson(merged);
+            // camera make / model the demuxer did not report (DJI's bare \xa9mdl atom)
+            if (tj.value(QStringLiteral("cameraModel")).isNull() || tj.value(QStringLiteral("cameraMake")).isNull()) {
+                const auto ud = udtaTexts(path);
+                const QString model = ud.value("\xa9mod", ud.value("\xa9mdl"));
+                if (tj.value(QStringLiteral("cameraModel")).isNull() && !model.isEmpty())
+                    tj.insert(QStringLiteral("cameraModel"), model);
+                const QString make = ud.value("\xa9mak");      // only what the file says, nothing inferred
+                if (tj.value(QStringLiteral("cameraMake")).isNull() && !make.isEmpty())
+                    tj.insert(QStringLiteral("cameraMake"), make);
+            }
+            out.insert(QStringLiteral("tags"), tj);
             if (merged) gst_tag_list_unref(merged);
         }
         gst_discoverer_info_unref(info);

@@ -392,6 +392,9 @@ def check_scopes(api, t):
           {"skin": ok_skin, "targets": ok_t})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_vectorscope.png"))
+    saved = [api.eval('String(Backend.getSetting("scopes/vectorSkinTone", ""))'), api.eval('Number(Backend.getSetting("scopes/vectorTargets", 0))'),
+             api.eval('Number(Backend.getSetting("scopes/vectorZoom", 0))')]
+    check("scopes: vectorscope options are remembered (settings)", saved == ["true", 100, 2], {"saved": saved})
     api.exec(f"Scopes.vectorZoom = 1; {CL}.scopePanel.viewA.skinTone = false; {CL}.scopePanel.viewA.targets = 75; return true;")
     # cost numbers
     print(json.dumps({"scopeCost": {"avgReadbackMs": api.eval("Scopes.avgReadbackMs"),
@@ -1170,6 +1173,15 @@ def check_new_primaries(api, t, NE):
     p = t.grade("c1")["nodes"][0]["params"]
     check("typed Hue lands in the node (degrees), no rebuild",
           abs(p.get("hue", 0) - 30) < 1e-6 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"params": p})
+    # Temp / Tint / Contrast: typed and scrubbed values reach the engine range, the scrub speed stays -1..1
+    lim = {k: t.js(f"var f=F({ni},'slider_{k}'); return [f.clamp(3), f.clamp(9), f.clamp(-9), f.from, f.to]")
+           for k in ("temperature", "tint", "contrast")}
+    check("Temp / Tint accept -5..5, Contrast 0..8 (engine ranges), scrub span unchanged",
+          lim["temperature"] == [3, 5, -5, -1, 1] and lim["tint"] == [3, 5, -5, -1, 1] and lim["contrast"] == [3, 8, 0, 0, 2],
+          {"limits": lim})
+    t.js(f"var f=F({ni},'slider_temperature'); f.typed(f.clamp(2.5)); return true"); t.idle(); time.sleep(0.4)
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("typed Temp 2.5 lands in the node", abs(p.get("temperature", 0) - 2.5) < 1e-6, {"params": p})
     G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
@@ -1376,6 +1388,8 @@ def main():
     R.load(api, path, n)
     gl = api.eval(f"{E}.glMode")
     print(json.dumps({"glMode": gl}), flush=True)
+    devs = api.eval("JSON.stringify(Backend.gpuDevices.map(function(d){return [d.name, d.details || '']}))")
+    print(json.dumps({"gpuDevices": json.loads(devs)}), flush=True)
     log0 = R.log_pos()
 
     # ---------------------------------------------------------------- layout

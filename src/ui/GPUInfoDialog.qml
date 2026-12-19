@@ -179,6 +179,16 @@ Window {
                                             }
 
                                             Text {
+                                                objectName: "gpuDetails"
+                                                visible: !!modelData.details
+                                                text: modelData.details || ""
+                                                font.pixelSize: 12
+                                                color: colorSubText
+                                                wrapMode: Text.WordWrap
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Text {
                                                 text: "Device ID: " + modelData.id
                                                 font.pixelSize: 10
                                                 color: "#888888"

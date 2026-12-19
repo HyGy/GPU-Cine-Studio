@@ -10,8 +10,10 @@ Item {
     id: root
 
     property string label: ""           // text left of the box (empty: none)
-    property real from: 0               // stored range (scrub limits)
+    property real from: 0               // stored range the scrub speed is based on
     property real to: 1
+    property real min: from             // hard limits (typed and scrubbed values): may be wider
+    property real max: to               // than from..to, e.g. the engine's full range
     property real value: 0
     property real defaultValue: 0
     property int decimals: 2
@@ -33,7 +35,7 @@ Item {
     implicitHeight: 28
     opacity: enabled ? 1.0 : 0.45
 
-    function clamp(v) { return Math.max(root.from, Math.min(root.to, v)) }
+    function clamp(v) { return Math.max(root.min, Math.min(root.max, v)) }
     function shown(v) { return (v * root.scale + root.shift).toFixed(root.decimals) }
 
     Text {

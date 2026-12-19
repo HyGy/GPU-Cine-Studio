@@ -18,6 +18,23 @@ Rectangle {
     color: "#15171a"
     border.color: "#1d1d1d"
 
+    // the "..." menu's vectorscope options are remembered app-wide
+    Component.onCompleted: {
+        viewA.skinTone = String(Backend.getSetting("scopes/vectorSkinTone", false)) === "true"
+        var tg = Number(Backend.getSetting("scopes/vectorTargets", 75))
+        viewA.targets = tg === 100 ? 100 : 75
+        Scopes.vectorZoom = Number(Backend.getSetting("scopes/vectorZoom", 1)) === 2 ? 2 : 1
+    }
+    Connections {
+        target: viewA
+        function onSkinToneChanged() { Backend.setSetting("scopes/vectorSkinTone", viewA.skinTone) }
+        function onTargetsChanged() { Backend.setSetting("scopes/vectorTargets", viewA.targets) }
+    }
+    Connections {
+        target: Scopes
+        function onVectorZoomChanged() { Backend.setSetting("scopes/vectorZoom", Scopes.vectorZoom) }
+    }
+
     Binding { target: Scopes; property: "engine"; value: root.timelineEngine }
     Binding { target: Scopes; property: "active"; value: root.active && root.visible }
 

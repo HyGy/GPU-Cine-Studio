@@ -148,6 +148,8 @@ Rectangle {
         label: modelData.label
         from: modelData.from
         to: modelData.to
+        min: modelData.min !== undefined ? modelData.min : modelData.from   // engine range (set_clip_grade's)
+        max: modelData.max !== undefined ? modelData.max : modelData.to
         defaultValue: modelData.def
         decimals: modelData.dec
         scale: modelData.scale !== undefined ? modelData.scale : 1
@@ -268,9 +270,9 @@ Rectangle {
                     spacing: 6
                     Repeater {
                         model: [
-                            { p: "temperature", label: "Temp", from: -1, to: 1, def: 0, dec: 2, ul: "#e08a2e" },
-                            { p: "tint", label: "Tint", from: -1, to: 1, def: 0, dec: 2, ul: "#c24fb0" },
-                            { p: "contrast", label: "Contrast", from: 0, to: 2, def: 1, dec: 3, ul: "#e4e6e8" },
+                            { p: "temperature", label: "Temp", from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#e08a2e" },
+                            { p: "tint", label: "Tint", from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#c24fb0" },
+                            { p: "contrast", label: "Contrast", from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
                             { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" },
                             { p: "midDetail", label: "Mid/Detail", from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6", off: true }
                         ]

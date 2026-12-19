@@ -33,6 +33,7 @@ struct GPUDevice {
     QStringList decoders;    // ["H.264", "H.265", "VP9", "AV1"]
     QString devicePath;      // VA: "/dev/dri/renderD128"; NVIDIA: CUDA device id
     QStringList decodeElements; // this device's video decoder factories (nvh264dec, varenderD129h264dec ...)
+    QString details;         // "Meteor Lake-P, integrated in Core Ultra 9 185H, driver i915, PCI 8086:7d55"
 
     // Convert to QVariantMap for QML
     QVariantMap toVariantMap() const {
@@ -45,6 +46,7 @@ struct GPUDevice {
         map["decoders"] = decoders;
         map["devicePath"] = devicePath;
         map["decodeElements"] = decodeElements;
+        map["details"] = details;
         return map;
     }
 };
@@ -407,6 +409,8 @@ private:
                                        const QStringList &restrictTo = QStringList()) const;
     QString nvidiaGpuName(int cudaId) const;
     QString renderNodeGpuName(const QString &devicePath, QString *vendor) const;
+    // Chip name (lspci, outside the brackets), integrated-in-CPU note, kernel driver and PCI id of a DRM render node.
+    QString renderNodeGpuDetails(const QString &devicePath) const;
 
     // --- ÚJ: Config helpers ---
     void loadGlobalConfig();
