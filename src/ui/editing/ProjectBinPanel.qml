@@ -261,7 +261,9 @@ Rectangle {
                 // contentItem's right-anchored group land at a stable
                 // position.
                 columnWidthProvider: function(column) { return projectBinTree.width }
-                onWidthChanged: forceLayout()
+                // deferred: a width change can arrive during an ongoing layout
+                // ("TableView::forceLayout(): Cannot do an immediate re-layout")
+                onWidthChanged: Qt.callLater(forceLayout)
 
                 // The two synthetic group folders are always kept open:
                 // they are the tree's structure, not content, and the
@@ -687,7 +689,14 @@ Rectangle {
                         // forces the column to the view's width anyway,
                         // but implicitHeight still matters for row height,
                         // and implicitWidth is cheap insurance.)
-                        implicitWidth: leftGroup.implicitWidth + rightGroup.implicitWidth + 12
+                        // NOT leftGroup.implicitWidth: nameColumn's width is derived
+                        // from contentRoot.width, so that closed a layout cycle
+                        // (row -> delegate implicitWidth -> geometry -> nameColumn
+                        // -> row ...) that could spin the UI thread forever in
+                        // polishItems() while a project loads (startup hang,
+                        // 2026-12-19 gdb backtraces). The column width comes from
+                        // columnWidthProvider anyway; this is only a minimum.
+                        implicitWidth: rightGroup.implicitWidth + 12 + 22 + 40
                         implicitHeight: Math.max(leftGroup.implicitHeight, rightGroup.implicitHeight)
 
                         // Left group: icon/thumbnail/name/duration - grows
