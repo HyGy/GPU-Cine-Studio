@@ -13,6 +13,7 @@ Rectangle {
     property bool active: false
     property alias viewA: viewA
     property alias kindCombo: kindBox
+    property alias moreMenu: moreMenu
 
     color: "#15171a"
     border.color: "#1d1d1d"
@@ -58,6 +59,52 @@ Rectangle {
                 model: viewA.kindNames
                 currentIndex: Math.max(0, viewA.kinds.indexOf(viewA.kind))
                 onActivated: viewA.kind = viewA.kinds[currentIndex]
+            }
+            // Resolve-like "..." settings menu (vectorscope options for now)
+            ToolButton {
+                id: moreBtn
+                objectName: "scopeMoreButton"
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 24
+                enabled: viewA.kind === "vectorscope"
+                text: "\u2022\u2022\u2022"
+                font.pixelSize: 10
+                ToolTip.visible: hovered
+                ToolTip.text: enabled ? "Vectorscope options" : "No options for this scope"
+                onClicked: moreMenu.popup(moreBtn, 0, moreBtn.height)
+                Menu {
+                    id: moreMenu
+                    objectName: "scopeMoreMenu"
+                    MenuItem {
+                        objectName: "scopeSkinTone"
+                        text: "Show Skin Tone Indicator"
+                        checkable: true
+                        checked: viewA.skinTone
+                        onTriggered: viewA.skinTone = checked
+                    }
+                    MenuItem {
+                        objectName: "scopeZoom2x"
+                        text: "2x Zoom"
+                        checkable: true
+                        checked: Scopes.vectorZoom === 2
+                        onTriggered: Scopes.vectorZoom = checked ? 2 : 1
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "scopeTargets75"
+                        text: "Color Bar Targets 75%"
+                        checkable: true
+                        checked: viewA.targets === 75
+                        onTriggered: viewA.targets = 75
+                    }
+                    MenuItem {
+                        objectName: "scopeTargets100"
+                        text: "Color Bar Targets 100%"
+                        checkable: true
+                        checked: viewA.targets === 100
+                        onTriggered: viewA.targets = 100
+                    }
+                }
             }
         }
 

@@ -116,7 +116,7 @@ std::vector<float> tracePlane(const unsigned *cnt0, int cols, int H, float ref, 
 // high density desaturates towards white. `s` is the shaded density 0..1;
 // returns the channel's own value, `spill` is added to the other two.
 inline float toneMain(float s) { return std::pow(s, 0.7f); }
-inline float toneSpill(float s) { const float m = std::pow(s, 0.7f); return 0.32f * m + 0.45f * std::pow(m, 8.f); }
+inline float toneSpill(float s, float top = 0.45f) { const float m = std::pow(s, 0.7f); return 0.32f * m + top * std::pow(m, 8.f); }
 
 // Vectorscope / CIE: density bins with the summed colour of their pixels ->
 // image whose points show the average colour of the pixels landing there.
@@ -180,7 +180,7 @@ private:
 
 } // namespace
 
-ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize view)
+ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize view, int vectorZoom)
 {
     Result res;
     if (src.isNull() || src.format() != QImage::Format_RGBA8888) return res;
@@ -232,6 +232,7 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     }
     // 2: vectorscope + CIE on a sub-sampled grid (statistics: 1..3 px step)
     const int sub = std::max(1, SW / 1000);
+    const double vz = vectorZoom == 2 ? 2.0 : 1.0;
     double N = 0;
     for (int y = sub / 2; y < SH; y += sub) {
         const uchar *row = src.constScanLine(y);
@@ -243,9 +244,13 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
             // Rec.709 Cb/Cr in [-0.5, 0.5] -> bins (full chroma range = image edge)
             const double cb = (b - Y) / 1.8556 / 255.0, cr = (r - Y) / 1.5748 / 255.0;
             // the circle is 1/0.78 of full chroma, like Resolve (75% bars land at ~0.6 of the radius)
-            const int ux = std::clamp(int((0.5 + cb * 0.78) * S), 0, S - 1), uy = std::clamp(int((0.5 - cr * 0.78) * S), 0, S - 1);
-            const size_t vi = size_t(uy) * S + ux;
-            vs[vi]++; vr[vi] += r; vg[vi] += g; vb[vi] += b;
+            // (2x zoom: points beyond the edge are dropped, not piled up on it)
+            const double vk = 0.78 * vz;
+            const int ux = int(std::floor((0.5 + cb * vk) * S)), uy = int(std::floor((0.5 - cr * vk) * S));
+            if (ux >= 0 && ux < S && uy >= 0 && uy < S) {
+                const size_t vi = size_t(uy) * S + ux;
+                vs[vi]++; vr[vi] += r; vg[vi] += g; vb[vi] += b;
+            }
             const double rl = lin[size_t(r)], gl = lin[size_t(g)], bl = lin[size_t(b)];
             const double X = 0.4124 * rl + 0.3576 * gl + 0.1805 * bl;
             const double Yl = 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
@@ -264,9 +269,11 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     // waveform: x = picture column, y = level (255 at the top); R, G and B
     // traces overlaid additively (white where they coincide)
     {
-        const float ref = std::max(16.f, float(SH) * float(SW) / float(BW) / 40.f);
+        // sparse traces dim, only the dense core bright (gamma 1.6, saturating at 1/60 of the
+        // column's pixels per level): less haze, measured against a Resolve frame of the same clip
+        const float ref = std::max(16.f, float(SH) * float(SW) / float(BW) / 60.f);
         std::vector<float> pl[3];
-        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&wfc[size_t(c) * BW * 256], BW, outH, ref, gain, scW, 0.95f, 0.02f);
+        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&wfc[size_t(c) * BW * 256], BW, outH, ref, gain, scW, 1.6f, 0.f);
         QImage img(BW, outH, QImage::Format_RGB32);
         for (int y = 0; y < outH; ++y) {
             auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
@@ -283,17 +290,18 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     }
     // parade: three panels side by side, each tinted in its channel colour
     {
+        // tone measured against a Resolve parade of the same frame (lit share, mean, densest-core spill)
         const float ref = std::max(16.f, float(SH) * float(SW) / float(PBW) / 110.f);
         QImage img(PBW * 3 + 2 * gap, outH, QImage::Format_RGB32);
         img.fill(Qt::black);
         std::vector<float> pl[3];
-        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&pr[size_t(c) * PBW * 256], PBW, outH, ref, gain, scP);
+        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&pr[size_t(c) * PBW * 256], PBW, outH, ref, gain, scP, 1.0f, 0.02f);
         for (int y = 0; y < outH; ++y) {
             auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
             for (int c = 0; c < 3; ++c)
                 for (int x = 0; x < PBW; ++x) {
                     const float s = pl[c][size_t(y) * PBW + x];
-                    const float lo = toneSpill(s);              // towards white at high density
+                    const float lo = toneSpill(s, 0.17f);          // towards white only in the densest core
                     line[c * (PBW + gap) + x] = qRgb(clamp255(int((c == 0 ? toneMain(s) : lo) * 255.f + 0.5f)),
                                              clamp255(int((c == 1 ? toneMain(s) : lo) * 255.f + 0.5f)),
                                              clamp255(int((c == 2 ? toneMain(s) : lo) * 255.f + 0.5f)));
@@ -458,6 +466,15 @@ void ScopeEngine::setBrightness(double b)
     emit brightnessChanged();
 }
 
+void ScopeEngine::setVectorZoom(int z)
+{
+    z = z == 2 ? 2 : 1;
+    if (z == m_vectorZoom) return;
+    m_vectorZoom = z;
+    m_lastPts = -2;                     // the next poll recomputes the same frame
+    emit vectorZoomChanged();
+}
+
 void ScopeEngine::touch()
 {
     if (!m_active) return;
@@ -493,10 +510,11 @@ void ScopeEngine::poll()
     QPointer<ScopeEngine> self(this);
     const double gain = m_brightness;
     const QSize vsz(m_viewW, m_viewH);
-    QThreadPool::globalInstance()->start([shared, frame, rb, self, gain, vsz]() {
+    const int vzoom = m_vectorZoom;
+    QThreadPool::globalInstance()->start([shared, frame, rb, self, gain, vsz, vzoom]() {
         QElapsedTimer ct;
         ct.start();
-        Result r = ScopeEngine::compute(frame, gain, vsz);
+        Result r = ScopeEngine::compute(frame, gain, vsz, vzoom);
         const double cms = ct.nsecsElapsed() / 1e6;
         {
             QMutexLocker l(&shared->mutex);

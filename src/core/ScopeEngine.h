@@ -40,6 +40,8 @@ class ScopeEngine : public QObject
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     // trace brightness multiplier 0.25..4 (1 = default)
     Q_PROPERTY(double brightness READ brightness WRITE setBrightness NOTIFY brightnessChanged)
+    // vectorscope magnification: 1 (the circle is 1/0.78 of full chroma) or 2 (low-saturation detail)
+    Q_PROPERTY(int vectorZoom READ vectorZoom WRITE setVectorZoom NOTIFY vectorZoomChanged)
     // diagnostics / tests
     Q_PROPERTY(bool polling READ polling NOTIFY activeChanged)
     Q_PROPERTY(int updateCount READ updateCount NOTIFY revisionChanged)
@@ -61,6 +63,8 @@ public:
     int revision() const { return m_revision; }
     double brightness() const { return m_brightness; }
     void setBrightness(double b);
+    int vectorZoom() const { return m_vectorZoom; }
+    void setVectorZoom(int z);
     bool polling() const { return m_timer.isActive(); }
     int updateCount() const { return m_updates; }
     int pollCount() const { return m_polls; }
@@ -96,7 +100,7 @@ public:
         std::vector<float> hist;
         int width = 0, height = 0, paradeGap = 0;
     };
-    static Result compute(const QImage &rgba, double gain = 1.0, QSize view = QSize(512, 256));
+    static Result compute(const QImage &rgba, double gain = 1.0, QSize view = QSize(512, 256), int vectorZoom = 1);
 
     struct Shared {
         QMutex mutex;
@@ -108,6 +112,7 @@ signals:
     void engineChanged();
     void revisionChanged();
     void brightnessChanged();
+    void vectorZoomChanged();
 
 private:
     void poll();
@@ -122,6 +127,7 @@ private:
     std::atomic<bool> m_busy{false};
     std::shared_ptr<Shared> m_shared;
     double m_brightness = 1.0;
+    int m_vectorZoom = 1;
     int m_viewW = 512, m_viewH = 256;
     int m_revision = 0;
     int m_updates = 0;

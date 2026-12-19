@@ -11,6 +11,9 @@ Item {
     property string kind: "parade"
     readonly property var kinds: ["parade", "waveform", "vectorscope", "histogram", "cie"]
     readonly property var kindNames: ["Parade", "Waveform", "Vectorscope", "Histogram", "CIE Chromaticity"]
+    // vectorscope options (the scope panel's "..." menu)
+    property bool skinTone: false          // skin tone indicator line
+    property int targets: 75               // colour-bar target boxes at 75% or 100%
 
     Rectangle {
         id: frame
@@ -33,7 +36,7 @@ Item {
             x: square ? m + Math.max(0, (parent.width - m - Math.min(parent.width - m, parent.height - 8)) / 2) : m
             y: square ? 4 : topM
             width: square ? Math.min(parent.width - m - 14, parent.height - 8) : parent.width - m - 14
-            height: square ? width : parent.height - topM - 8 - (root.kind === "parade" ? 12 : 0)
+            height: square ? width : parent.height - topM - 8 - (root.kind === "parade" || root.kind === "waveform" ? 12 : 0)
             // the engine renders the images at the on-screen pixel size
             function reportSize() {
                 if (width > 8 && height > 8) {
@@ -105,7 +108,13 @@ Item {
                 anchors.fill: parent
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
-                Connections { target: root; function onKindChanged() { grat.requestPaint() } }
+                Connections {
+                    target: root
+                    function onKindChanged() { grat.requestPaint() }
+                    function onSkinToneChanged() { grat.requestPaint() }
+                    function onTargetsChanged() { grat.requestPaint() }
+                }
+                Connections { target: Scopes; function onVectorZoomChanged() { grat.requestPaint() } }
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
@@ -150,17 +159,25 @@ Item {
                             ctx.lineTo(cx + Math.cos(an) * (R - len), cy - Math.sin(an) * (R - len))
                         }
                         ctx.stroke()
-                        // 75% colour-bar targets: corner brackets + label
+                        var zk = 2 * R * 0.78 * (Scopes.vectorZoom === 2 ? 2 : 1)   // full chroma -> px
+                        // skin tone indicator: the line at 123 degrees (between R and Y) from the centre
+                        if (root.skinTone) {
+                            var sa = 123 * Math.PI / 180
+                            ctx.strokeStyle = "rgba(230,200,160,0.85)"
+                            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(sa) * R, cy - Math.sin(sa) * R); ctx.stroke()
+                        }
+                        // colour-bar targets (75% or 100%): corner brackets + label
+                        var lv = root.targets === 100 ? 1.0 : 0.75
                         var t = [["R", 1, 0, 0], ["M", 1, 0, 1], ["B", 0, 0, 1], ["C", 0, 1, 1], ["G", 0, 1, 0], ["Y", 1, 1, 0]]
                         ctx.fillStyle = gold
                         ctx.strokeStyle = gold
                         ctx.font = "bold 13px sans-serif"
                         var s = Math.max(10, R * 0.09), q = s * 0.32
                         for (var k = 0; k < t.length; k++) {
-                            var r = 0.75 * t[k][1], g = 0.75 * t[k][2], b = 0.75 * t[k][3]
+                            var r = lv * t[k][1], g = lv * t[k][2], b = lv * t[k][3]
                             var yy = 0.2126 * r + 0.7152 * g + 0.0722 * b
                             var u = (b - yy) / 1.8556, v = (r - yy) / 1.5748
-                            var bx = cx + u * 2 * R * 0.78, by = cy - v * 2 * R * 0.78, x0 = bx - s, y0 = by - s, x1 = bx + s, y1 = by + s
+                            var bx = cx + u * zk, by = cy - v * zk, x0 = bx - s, y0 = by - s, x1 = bx + s, y1 = by + s
                             ctx.beginPath()
                             ctx.moveTo(x0, y0 + q); ctx.lineTo(x0, y0); ctx.lineTo(x0 + q, y0)
                             ctx.moveTo(x1 - q, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + q)
@@ -200,11 +217,11 @@ Item {
                     }
                 }
             }
-            // parade: each panel has its own horizontal tick axis below the plot
+            // waveform / parade: horizontal tick axis below the plot (one per parade panel)
             Canvas {
                 id: paradeAxis
                 objectName: "paradeAxis"
-                visible: root.kind === "parade"
+                visible: root.kind === "parade" || root.kind === "waveform"
                 y: plot.height + 1
                 width: plot.width
                 height: 10
@@ -214,12 +231,21 @@ Item {
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
-                    if (root.kind !== "parade") return
-                    var iw = img.implicitWidth > 0 ? img.implicitWidth : 1, g = Scopes.paradeGap
-                    var pw = (iw - 2 * g) / 3, k = width / iw
+                    if (root.kind !== "parade" && root.kind !== "waveform") return
                     ctx.strokeStyle = "rgba(168,137,47,0.85)"
                     ctx.lineWidth = 1
                     ctx.beginPath()
+                    if (root.kind === "waveform") {
+                        // 32 steps across the picture width, a longer tick every 4
+                        for (var wi = 0; wi <= 32; wi++) {
+                            var wx = Math.round(wi / 32 * (width - 1)) + 0.5
+                            ctx.moveTo(wx, 0); ctx.lineTo(wx, wi % 4 === 0 ? 8 : 4)
+                        }
+                        ctx.stroke()
+                        return
+                    }
+                    var iw = img.implicitWidth > 0 ? img.implicitWidth : 1, g = Scopes.paradeGap
+                    var pw = (iw - 2 * g) / 3, k = width / iw
                     for (var c = 0; c < 3; c++) {
                         var x0 = c * (pw + g) * k
                         for (var i = 0; i <= 16; i++) {

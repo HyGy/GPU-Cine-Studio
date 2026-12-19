@@ -359,6 +359,40 @@ def check_scopes(api, t):
     check("scopes: CIE plot spreads with more saturation and shrinks with less",
           cl[2.0]["d65dist"] > cl[1.0]["d65dist"] * 1.02 and cl[0.2]["d65dist"] < cl[1.0]["d65dist"] * 0.8, {"d65dist": {k: v["d65dist"] for k, v in cl.items()}})
     api.exec(f"{P}.undo(); {P}.undo(); {P}.undo(); return true;"); t.idle()
+    # "..." settings menu: only the vectorscope has options; skin tone line, 2x zoom, 75/100% targets
+    check("scopes: '...' menu disabled for a scope without options (CIE)",
+          t.js(f"return F({CL}.scopePanel,'scopeMoreButton').enabled") is False, {})
+    api.exec(f"{CL}.scopePanel.viewA.kind = 'vectorscope'; return true;"); time.sleep(0.4)
+    seek_wait(api, t, 5000); time.sleep(0.5)
+    v1 = sstat(api, "vectorscope")
+    mb = t.rect("scopeMoreButton", f"{CL}.scopePanel")
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    def menu_click(name):
+        idx = {"scopeSkinTone": 0, "scopeZoom2x": 1, "scopeTargets75": 3, "scopeTargets100": 4}[name]
+        p = t.js(f"var mm={CL}.scopePanel.moreMenu; if(!mm.opened) return null; var m=mm.itemAt({idx}); if(!m||m.objectName!=='{name}') return null;"
+                 " var q=m.mapToGlobal(m.width/2,m.height/2); return [q.x,q.y]")
+        if p: t.click(*p); time.sleep(0.4)
+        return p is not None
+    rev = api.eval("Scopes.revision")
+    opened = menu_click("scopeZoom2x")
+    if opened:
+        R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, "vectorscope update after 2x zoom")
+    time.sleep(0.4)
+    v2 = sstat(api, "vectorscope")
+    spread = lambda st: abs(st["meanX"] - 0.5) + abs(st["meanY"] - 0.5)
+    check("scopes: '...' menu 2x Zoom doubles the vectorscope scale",
+          opened and api.eval("Scopes.vectorZoom") == 2 and spread(v2) > spread(v1) * 1.25,   # points past the edge drop out: not exactly 2x
+          {"opened": opened, "zoom": api.eval("Scopes.vectorZoom"), "spread1": spread(v1), "spread2": spread(v2)})
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    ok_skin = menu_click("scopeSkinTone")
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    ok_t = menu_click("scopeTargets100")
+    check("scopes: '...' menu skin tone indicator and 100% targets",
+          ok_skin and ok_t and api.eval(f"{CL}.scopePanel.viewA.skinTone") is True and api.eval(f"{CL}.scopePanel.viewA.targets") == 100,
+          {"skin": ok_skin, "targets": ok_t})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_vectorscope.png"))
+    api.exec(f"Scopes.vectorZoom = 1; {CL}.scopePanel.viewA.skinTone = false; {CL}.scopePanel.viewA.targets = 75; return true;")
     # cost numbers
     print(json.dumps({"scopeCost": {"avgReadbackMs": api.eval("Scopes.avgReadbackMs"),
                                     "avgComputeMs": api.eval("Scopes.avgComputeMs"),
