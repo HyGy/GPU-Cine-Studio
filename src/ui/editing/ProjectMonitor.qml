@@ -29,6 +29,12 @@ Rectangle {
     // Size of the video item (the monitor's "chrome" is panel size minus this).
     readonly property real videoAreaWidth: timelineGLVideoItem.width
     readonly property real videoAreaHeight: timelineGLVideoItem.height
+    // The picture inside the video area (letterboxed canvas) and a layer above
+    // it, both in the video area's coordinates: the Colour tab draws its
+    // window outlines there.
+    readonly property rect pictureRect: Qt.rect(canvasFrameOutline.picX, canvasFrameOutline.picY,
+                                                canvasFrameOutline.picW, canvasFrameOutline.picH)
+    property alias overlayLayer: overlayLayer
     // Base size of the "Monitor size" combo, in physical pixels. Width: the
     // active proxy's width; with no proxy active, the smallest available
     // proxy resolution's width; with no proxies at all, 960. So the entries
@@ -258,6 +264,13 @@ Rectangle {
             VideoUnavailableOverlay {
                 glItem: timelineGLVideoItem
                 monitored: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink
+            }
+
+            Item {
+                id: overlayLayer
+                objectName: "monitorOverlayLayer"
+                anchors.fill: parent
+                z: 20
             }
 
             // Canvas outline: 1 px just outside the letterboxed picture.

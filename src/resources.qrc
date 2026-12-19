@@ -62,6 +62,11 @@
         <file>ui/colour/ToolGlyph.qml</file>
         <file>ui/colour/ValueField.qml</file>
         <file>ui/colour/PaletteTabs.qml</file>
+        <file>ui/colour/ColourStaticStore.qml</file>
+        <file>ui/colour/QualifierBar.qml</file>
+        <file>ui/colour/QualifierPanel.qml</file>
+        <file>ui/colour/WindowPanel.qml</file>
+        <file>ui/colour/WindowOverlay.qml</file>
         <file>ui/colour/ScopeView.qml</file>
         <file>ui/colour/ScopePanel.qml</file>
         <file>ui/colour/ColourLayout.qml</file>

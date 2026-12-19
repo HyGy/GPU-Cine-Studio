@@ -1,6 +1,6 @@
 import QtQuick
 
-// (kinds: wheels / primaries, curves, lut - more come with the palettes)
+// (kinds: wheels / primaries, curves, lut, qualifier, window + the qualifier / window tool icons)
 // The small tool icons of the Colour tab (one set, used in the node boxes'
 // bottom bar and in the palette headers): "primaries" (level bars),
 // "curves" (an S curve), "lut" (a small cube).
@@ -24,6 +24,67 @@ Canvas {
             c.strokeRect(1, 1, 10, 10); c.beginPath(); c.moveTo(6, 1); c.lineTo(6, 11); c.moveTo(1, 6); c.lineTo(11, 6); c.stroke()
             c.globalAlpha = 1; c.lineWidth = 1.5
             c.beginPath(); c.moveTo(1, 11); c.bezierCurveTo(5, 11, 7, 1, 11, 1); c.stroke()
+        } else if (kind === "qualifier" || kind === "picker" || kind === "pickerMinus" || kind === "pickerPlus") {
+            // eyedropper: a slanted barrel with a bulb at the upper right
+            c.lineWidth = 1.3
+            c.beginPath(); c.moveTo(1.5, 10.5); c.lineTo(7, 5); c.stroke()
+            c.beginPath(); c.moveTo(5.5, 3.5); c.lineTo(8.5, 6.5); c.stroke()
+            c.beginPath(); c.arc(9, 3, 1.8, 0, Math.PI * 2); c.fill()
+            if (kind === "pickerMinus" || kind === "pickerPlus") {
+                c.lineWidth = 1.1
+                c.beginPath(); c.moveTo(6.5, 10); c.lineTo(10.5, 10)
+                if (kind === "pickerPlus") { c.moveTo(8.5, 8); c.lineTo(8.5, 12) }
+                c.stroke()
+            }
+        } else if (kind === "featherMinus" || kind === "featherPlus") {
+            c.lineWidth = 1.1
+            c.beginPath(); c.moveTo(1.5, 9.5); c.quadraticCurveTo(2, 2.5, 9, 1.5); c.quadraticCurveTo(8, 7.5, 1.5, 9.5); c.stroke()
+            c.beginPath(); c.moveTo(1.5, 9.5); c.lineTo(6, 5); c.stroke()
+            c.beginPath(); c.moveTo(6.5, 10.5); c.lineTo(10.5, 10.5)
+            if (kind === "featherPlus") { c.moveTo(8.5, 8.5); c.lineTo(8.5, 12) }
+            c.stroke()
+        } else if (kind === "invert") {                        // two arrows around a circle
+            c.lineWidth = 1.1
+            c.beginPath(); c.arc(6, 6, 4.2, 0.4, Math.PI - 0.4); c.stroke()
+            c.beginPath(); c.arc(6, 6, 4.2, Math.PI + 0.4, 2 * Math.PI - 0.4); c.stroke()
+            c.beginPath(); c.arc(6, 1.8, 1.2, 0, Math.PI * 2); c.fill()
+            c.beginPath(); c.arc(6, 10.2, 1.2, 0, Math.PI * 2); c.stroke()
+        } else if (kind === "window" || kind === "winCircle") {   // ellipse with handle dots
+            c.lineWidth = 1.1
+            c.beginPath(); c.ellipse(1.5, 3, 9, 6); c.stroke()
+            if (kind === "window") {
+                var hp = [[6, 3], [6, 9], [1.5, 6], [10.5, 6]]
+                for (var i = 0; i < 4; i++) { c.beginPath(); c.arc(hp[i][0], hp[i][1], 1.1, 0, Math.PI * 2); c.fill() }
+            }
+        } else if (kind === "winLinear") {
+            c.lineWidth = 1.2; c.strokeRect(2, 2.5, 8, 7)
+        } else if (kind === "winPolygon") {
+            c.lineWidth = 1.2
+            c.beginPath(); c.moveTo(2, 10); c.lineTo(10, 2); c.stroke()
+            c.beginPath(); c.arc(2, 10, 1.1, 0, Math.PI * 2); c.arc(10, 2, 1.1, 0, Math.PI * 2); c.fill()
+        } else if (kind === "winCurve") {                       // pen nib
+            c.lineWidth = 1.1
+            c.beginPath(); c.moveTo(2, 10); c.lineTo(3, 6); c.lineTo(8, 1.5); c.lineTo(10.5, 4); c.lineTo(6, 9); c.closePath(); c.stroke()
+            c.beginPath(); c.moveTo(2, 10); c.lineTo(5, 7); c.stroke()
+        } else if (kind === "winGradient") {
+            var gr = c.createLinearGradient(2, 2, 10, 10); gr.addColorStop(0, "#202020"); gr.addColorStop(1, tint)
+            c.fillStyle = gr; c.fillRect(2, 2, 8, 8); c.strokeRect(2, 2, 8, 8)
+        } else if (kind === "modeHsl") {                       // circle split in three
+            c.lineWidth = 1.1
+            c.beginPath(); c.arc(6, 6, 4.8, 0, Math.PI * 2); c.stroke()
+            c.beginPath(); c.moveTo(6, 6); c.lineTo(6, 1.2); c.moveTo(6, 6); c.lineTo(1.9, 8.4); c.moveTo(6, 6); c.lineTo(10.1, 8.4); c.stroke()
+        } else if (kind === "modeRgb") {                       // three dots
+            var dp = [[6, 3.2], [3.3, 8], [8.7, 8]]
+            for (var j = 0; j < 3; j++) { c.beginPath(); c.arc(dp[j][0], dp[j][1], 2.4, 0, Math.PI * 2); c.fill() }
+        } else if (kind === "modeLum") {                       // half filled circle
+            c.lineWidth = 1.1
+            c.beginPath(); c.arc(6, 6, 4.8, 0, Math.PI * 2); c.stroke()
+            c.beginPath(); c.arc(6, 6, 4.8, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fill()
+        } else if (kind === "mode3d") {                        // a small grid cube
+            c.lineWidth = 0.9
+            c.beginPath(); c.moveTo(6, 1); c.lineTo(11, 3.5); c.lineTo(11, 8.5); c.lineTo(6, 11); c.lineTo(1, 8.5); c.lineTo(1, 3.5); c.closePath()
+            c.moveTo(1, 3.5); c.lineTo(6, 6); c.lineTo(11, 3.5); c.moveTo(6, 6); c.lineTo(6, 11)
+            c.moveTo(3.5, 2.2); c.lineTo(8.5, 4.7); c.moveTo(8.5, 2.2); c.lineTo(3.5, 4.7); c.stroke()
         } else if (kind === "lut") {
             c.lineWidth = 1.2
             c.beginPath(); c.moveTo(6, 1); c.lineTo(11, 3.5); c.lineTo(11, 8.5); c.lineTo(6, 11); c.lineTo(1, 8.5); c.lineTo(1, 3.5); c.closePath()

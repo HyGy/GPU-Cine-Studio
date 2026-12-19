@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "../editing"
+import VideoEditor 1.0
 
 // Inspector of the selected grade node (Colour tab, bottom right).
 // Corrector: Primaries (4 wheels + 5 sliders) / Curves. LUT: file + intensity.
@@ -129,8 +130,13 @@ Rectangle {
     // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
     // or "curves" (the corrector's curve editor): the Colour tab shows one of
     // each side by side, like Resolve's palettes.
+    // The middle panel switches between "curves", "qualifier" and "window" (its palette icon row).
     property string paletteKind: "primaries"
-    readonly property int page: paletteKind === "curves" ? 1 : 0
+    readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : 0
+    readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window"
+    // Qualifier / Window values (UI-first round: ColourStaticStore, not the grade)
+    property var store: null
+    readonly property var qualifierModeNames: ({ hsl: "HSL", rgb: "RGB", lum: "Luminance", "3d": "3D" })
 
     FileDialog {
         id: lutDialog
@@ -176,7 +182,7 @@ Rectangle {
         // only the palettes that exist; one more model line adds the next one
         Rectangle {
             objectName: "paletteIconRow"
-            visible: root.paletteKind === "curves"
+            visible: root.middle
             Layout.fillWidth: true
             Layout.preferredHeight: 30
             color: "#2a2d31"
@@ -185,7 +191,13 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.leftMargin: 6
                 iconSize: 18
-                model: [ { kind: "curves", tip: "Curves - Custom", current: true } ]
+                model: [ { kind: "curves", tip: "Curves", current: root.paletteKind === "curves" },
+                         { kind: "qualifier", tip: "Qualifier", current: root.paletteKind === "qualifier" },
+                         { kind: "window", tip: "Window", current: root.paletteKind === "window" } ]
+                onActivated: function(kind) {
+                    root.paletteKind = kind
+                    Backend.setSetting("colour/middlePalette", kind)
+                }
             }
         }
 
@@ -197,11 +209,14 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 4
-                ToolGlyph { kind: root.paletteKind === "curves" ? "curves" : "wheels"; width: 16; height: 16
+                ToolGlyph { kind: root.middle ? root.paletteKind : "wheels"; width: 16; height: 16
                             visible: !root.nodeData || root.nodeType === "corrector" }
                 Text {
                     Layout.fillWidth: true
+                    objectName: "paletteTitle"
                     text: root.paletteKind === "curves" ? "Curves - Custom"
+                          : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
+                          : root.paletteKind === "window" ? "Window"
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - Color Wheels"
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
@@ -214,6 +229,27 @@ Rectangle {
                     visible: root.paletteKind === "primaries"
                     iconSize: 14
                     model: [ { kind: "wheels", tip: "Primaries - Color Wheels", current: true } ]
+                }
+                // qualifier modes (Resolve: the icons at the right of the Qualifier header)
+                PaletteTabs {
+                    objectName: "qualifierModes"
+                    visible: root.paletteKind === "qualifier" && root.nodeType === "corrector"
+                    iconSize: 14
+                    model: [ { kind: "modeHsl", tip: "HSL", current: qualifier.mode === "hsl" },
+                             { kind: "modeRgb", tip: "RGB", current: qualifier.mode === "rgb" },
+                             { kind: "modeLum", tip: "Luminance", current: qualifier.mode === "lum" },
+                             { kind: "mode3d", tip: "3D (coming later)", current: false, enabled: false } ]
+                    onActivated: function(kind) {
+                        root.store.setQualifier(root.clipId, root.nodeId, "mode", ({ modeHsl: "hsl", modeRgb: "rgb", modeLum: "lum" })[kind])
+                    }
+                }
+                Button {
+                    objectName: "resetQualifierButton"
+                    visible: root.paletteKind === "qualifier" && root.nodeType === "corrector"
+                    text: "Reset"
+                    implicitHeight: 22
+                    font.pixelSize: 11
+                    onClicked: root.store.resetQualifier(root.clipId, root.nodeId)
                 }
                 Button {
                     objectName: "resetNodeButton"
@@ -228,8 +264,9 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: root.paletteKind === "curves" && !!root.nodeData && root.nodeType !== "corrector"
-            text: "Curves apply to corrector nodes."
+            visible: root.middle && !!root.nodeData && root.nodeType !== "corrector"
+            text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply" : "Windows apply")
+                  + " to corrector nodes."
             color: "#888888"
             font.pixelSize: 11
         }
@@ -448,6 +485,28 @@ Rectangle {
                 onResetRequested: root.commitParams({ intensity: 1.0 }, "Reset LUT intensity")
             }
             Item { Layout.fillHeight: true }
+        }
+
+        // ---- Qualifier / Window (UI-first: not wired to the engine yet) ----
+        QualifierPanel {
+            id: qualifier
+            objectName: "qualifierPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 2
+            store: root.store
+            clipId: root.clipId
+            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+        }
+        WindowPanel {
+            id: windowPanel
+            objectName: "windowPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 3
+            store: root.store
+            clipId: root.clipId
+            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
         }
 
         Item { Layout.fillHeight: true; visible: !root.nodeData }

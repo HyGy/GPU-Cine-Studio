@@ -19,7 +19,10 @@ Item {
     property var timelineEngine: null
     property var formatTimecode: null
     property bool active: false
+    property var projectMonitor: null
     property alias monitorSlot: monitorSlot
+    property alias staticStore: staticStore
+    property alias windowOverlay: windowOverlay
     property alias clipList: clipList
     property alias nodeEditor: nodeEditor
     property alias nodeInspector: nodeInspector
@@ -41,6 +44,23 @@ Item {
         target: ClipThumbs
         property: "cacheDir"
         value: Backend.cacheManager.cacheDir ? Backend.cacheManager.cacheDir + "/thumbs" : ""
+    }
+
+    // Qualifier / Window values of the UI-first round (not in the grade yet)
+    ColourStaticStore { id: staticStore }
+
+    // the selected node's windows over the monitor picture, while the Window palette is shown
+    WindowOverlay {
+        id: windowOverlay
+        objectName: "windowOverlay"
+        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
+        anchors.fill: parent
+        visible: root.active && curvesInspector.paletteKind === "window" && curvesInspector.nodeType === "corrector"
+        enabled: visible
+        store: staticStore
+        clipId: root.clipId
+        nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
+        pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
     }
 
     GradeOps {
@@ -154,7 +174,10 @@ Item {
             NodeInspector {
                 id: curvesInspector
                 objectName: "curvesInspector"
-                paletteKind: "curves"
+                // Curves / Qualifier / Window, the last one shown is remembered
+                paletteKind: ["curves", "qualifier", "window"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
+                             ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
+                store: staticStore
                 SplitView.minimumWidth: 260
                 SplitView.preferredWidth: root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)
                 timelinePanel: root.timelinePanel

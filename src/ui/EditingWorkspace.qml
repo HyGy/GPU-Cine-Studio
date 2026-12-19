@@ -770,6 +770,7 @@ Item {
         timelinePanel: timelinePanel
         timelineEngine: timelineEngine
         formatTimecode: editingWorkspace.formatTimecode
+        projectMonitor: projectMonitor
     }
     property alias colourLayout: colourLayout
 

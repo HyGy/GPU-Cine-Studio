@@ -1186,6 +1186,66 @@ def check_new_primaries(api, t, NE):
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
+def check_qualifier_window(api, t, NE):
+    """UI-first round: the Qualifier and Window palettes in the middle panel (static values,
+    not in the grade), the window outline on the monitor and its drag."""
+    G.set_grade(api, "c1", serial1(), "qualifier ui"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    ci = f"{CL}.curvesInspector"
+    g0 = json.dumps(t.grade("c1"))
+    tab = t.rect("paletteTab_qualifier", ci)
+    check("palette row has Curves, Qualifier and Window", tab is not None and t.rect("paletteTab_window", ci) is not None
+          and t.rect("paletteTab_curves", ci) is not None, {})
+    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); time.sleep(0.4)
+    title = t.js(f"return F({ci},'paletteTitle').text")
+    check("Qualifier tab: panel shown, title 'Qualifier - HSL', remembered",
+          api.eval(f"{ci}.paletteKind") == "qualifier" and title == "Qualifier - HSL"
+          and str(api.eval('Backend.getSetting("colour/middlePalette", "")')) == "qualifier", {"title": title})
+    bar = t.rect("qualBar_hue", ci)
+    t.drag(bar[0] + bar[2] * 0.5, bar[1] + bar[3] / 2, bar[0] + bar[2] * 0.56, bar[1] + bar[3] / 2, steps=6)
+    time.sleep(0.3)
+    q = api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))")
+    q = json.loads(q)
+    check("dragging on an empty hue bar starts a range there (switch on, centre ~50, width > 0)",
+          q["hue"]["on"] is True and 45 < q["hue"]["center"] < 55 and q["hue"]["width"] > 5, {"hue": q["hue"]})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_qualifier.png"))
+    mr = t.rect("paletteTab_modeRgb", ci)
+    t.click(mr[0] + mr[2] / 2, mr[1] + mr[3] / 2); time.sleep(0.3)
+    vis = t.js(f"return [F({ci},'qualRow_red').visible, F({ci},'qualRow_hue').visible, F({ci},'paletteTitle').text]")
+    check("RGB mode shows the Red / Green / Blue rows", vis == [True, False, "Qualifier - RGB"], {"vis": vis})
+    check("qualifier values stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    # Window
+    wt = t.rect("paletteTab_window", ci)
+    t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); time.sleep(0.4)
+    add = t.rect("winAdd_circle", ci)
+    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); time.sleep(0.4)
+    w = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))
+    ov = api.eval(f"{CL}.windowOverlay.visible")
+    check("+ Circle adds 'Circle 1', selected, overlay shown on the monitor",
+          len(w) == 1 and w[0]["name"] == "Circle 1" and api.eval(f"{CL}.staticStore.selectedWindow('c1','n1')") == 0 and ov is True,
+          {"windows": w, "overlay": ov})
+    pic = api.eval(f"(function(){{var r={CL}.projectMonitor.pictureRect; var p={CL}.projectMonitor.overlayLayer.mapToGlobal(r.x + r.width/2, r.y + r.height/2); return [p.x, p.y, r.width, r.height]}})()")
+    t.drag(pic[0], pic[1], pic[0] + pic[2] * 0.1, pic[1] - pic[3] * 0.1, steps=8); time.sleep(0.3)
+    w = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))
+    check("dragging the window on the monitor moves it (Pan up, Tilt up)",
+          58 < w[0]["pan"] < 62 and 58 < w[0]["tilt"] < 62, {"pan": w[0]["pan"], "tilt": w[0]["tilt"]})
+    lin = t.rect("winAdd_linear", ci)
+    t.click(lin[0] + lin[2] / 2, lin[1] + lin[3] / 2); time.sleep(0.3)
+    f = t.js(f"return F({ci},'win_size').value")
+    check("+ Linear adds a second window, selected, Transform shows its Size", api.eval(f"{CL}.staticStore.selectedWindow('c1','n1')") == 1 and f == 50, {"size": f})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_window.png"))
+    d = t.rect("winDelete", ci)
+    t.click(d[0] + d[2] / 2, d[1] + d[3] / 2); time.sleep(0.3)
+    check("Delete removes the selected window", len(json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))) == 1, {})
+    check("window values stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    cu = t.rect("paletteTab_curves", ci)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+    check("back to Curves: curve editor shown, overlay hidden",
+          api.eval(f"{ci}.paletteKind") == "curves" and api.eval(f"{CL}.windowOverlay.visible") is False, {})
+
+
 def check_live_curve(api, t, NE):
     """A curve point dragged with the real mouse on a PAUSED monitor: the monitor follows the drag
     before release (the dragged point is part of the live value), and the release stores one undo step."""
@@ -1705,6 +1765,7 @@ def main():
     check_live_monitor(api, t, NE)
     check_live_curve(api, t, NE)
     check_new_primaries(api, t, NE)
+    check_qualifier_window(api, t, NE)
     check_app_menu(api, t)
 
     # screenshot of a graded clip
