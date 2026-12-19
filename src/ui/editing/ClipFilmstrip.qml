@@ -26,21 +26,31 @@ Item {
     property bool showThumbs: true
     // Resolve layout: the thumbnails inset on the clip's blue body (thin black
     // frame around them), the name / length row below them on the same blue.
-    readonly property int barH: 22
-    readonly property int inset: 2
-    readonly property real stripH: Math.max(0, height - barH - inset)
-    readonly property int tileW: Math.max(16, Math.round(stripH / aspect))
-    // Decode width of a tile: the tile's device pixels, rounded up to 64 px steps
-    // (few cache variants), at most 512. Was a fixed 128 px: blurry/pixelated on
-    // the 121 px tracks (tile ~170 px wide) and worse on HiDPI screens.
-    readonly property int decodeW: Math.min(512, Math.ceil(tileW * Screen.devicePixelRatio / 64) * 64)
-    readonly property real viewL: flick ? flick.contentX - clipX - tileW : 0
-    readonly property real viewR: flick ? flick.contentX + flick.width - clipX + tileW : width
+    // At twice the name row or less only the blue body and the name (Resolve).
+    readonly property int barH: 24
+    readonly property int inset: 3
+    readonly property real stripH: Math.max(0, height - barH - 1)
+    readonly property bool showPictures: height > 2 * barH
+    readonly property int tileW: Math.max(16, Math.round((stripH - inset) / aspect))
+    // Decode width of a tile: ONE size, the largest picture (112 px high) in
+    // device pixels rounded up to 64 px; smaller tracks scale it down, so the
+    // track height does not make new thumbnails. (Was a fixed 128 px: blurry.)
+    readonly property int decodeW: Math.min(1024, Math.ceil(112 / aspect * Screen.devicePixelRatio / 64) * 64)
+    // Tiles exist two tiles left of the view and one whole view width right of
+    // it: playback's page-follow jumps one view to the right, and the pictures
+    // there are already loaded (no blank strip filling in from the left).
+    readonly property real viewL: flick ? flick.contentX - clipX - 2 * tileW : 0
+    readonly property real viewR: flick ? flick.contentX + 2 * flick.width - clipX + tileW : width
     // Tile index range around the visible part; integer results, so the
     // dependents only change when a tile boundary is crossed.
     readonly property int firstTile: Math.max(0, Math.floor(viewL / tileW))
     readonly property int lastTile: Math.min(Math.ceil(width / tileW) - 1, Math.floor(viewR / tileW))
-    readonly property int tileCount: showThumbs && mediaPath !== "" && stripH >= 12 ? Math.max(0, lastTile - firstTile + 1) : 0
+    readonly property int tileCount: showThumbs && showPictures && mediaPath !== "" && stripH >= 12 ? Math.max(0, lastTile - firstTile + 1) : 0
+    // Delegates: a ring of a FIXED size (the widest possible tile range, from the
+    // view width only), so scrolling never changes the ring and a delegate keeps
+    // its tile while that tile stays in range.
+    readonly property int ringSize: tileCount <= 0 ? 0
+        : Math.min(Math.ceil(width / tileW), (flick ? Math.ceil((2 * flick.width + 3 * tileW) / tileW) + 2 : tileCount))
     // Source time step of a tile, a power-of-two multiple of 100 ms: tiles of
     // different zoom levels share cache entries.
     readonly property int stepMs: {
@@ -73,15 +83,20 @@ Item {
     Item {
         id: strip
         visible: root.tileCount > 0
-        x: root.inset; y: root.inset; width: Math.max(0, parent.width - 2 * root.inset); height: root.stripH - root.inset
+        x: root.inset; y: root.inset; width: Math.max(0, parent.width - 2 * root.inset); height: Math.max(0, root.stripH - root.inset)
         clip: true
         Repeater {
-            model: root.tileCount
+            model: root.ringSize
             delegate: Image {
                 id: tile
                 required property int index
-                readonly property int tileIdx: root.firstTile + index
-                readonly property string want: root.mediaPath === "" ? ""
+                // Ring layout: delegate i shows the tile with tileIdx = i (mod count), so a
+                // scroll by k tiles re-targets only k delegates - the others keep their
+                // tile, position and loaded picture.
+                readonly property int tileIdx: root.firstTile + (((index - root.firstTile) % root.ringSize) + root.ringSize) % root.ringSize
+                readonly property bool inRange: tileIdx <= root.lastTile
+                visible: inRange
+                readonly property string want: root.mediaPath === "" || !inRange ? ""
                     : ClipThumbs.url(root.mediaPath, root.tileMs(tileIdx), root.decodeW)
                 x: tileIdx * root.tileW
                 y: 0

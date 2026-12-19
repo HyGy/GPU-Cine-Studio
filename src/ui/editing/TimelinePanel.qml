@@ -403,10 +403,26 @@ Rectangle {
     onPixelsPerSecondChanged: scheduleRefilter()
 
     // === LAYOUT PROPERTIES ===
-    // Row pitch of one track (row + 1 px spacing). About DaVinci Resolve's
-    // default track height; clips sit 5 px below the row top.
-    readonly property int trackHeight: 121
+    // Row pitch of one track (row + 1 px spacing); clips sit 5 px below the
+    // row top. Shift + wheel over the tracks changes it (remembered), Resolve
+    // style: at the smallest the clip is twice its name row (blue body + name
+    // only), at the largest the pictures are 112 px high (frame not counted).
+    readonly property int clipBarH: 24
+    readonly property int clipPicInset: 3
+    readonly property int minTrackHeight: 2 * clipBarH + 11
+    readonly property int maxTrackHeight: clipPicInset + 112 + 1 + clipBarH + 11
+    property int trackHeight: {
+        var h = Number(Backend.getSetting("timeline/trackHeight", 121))
+        return Math.max(minTrackHeight, Math.min(maxTrackHeight, isNaN(h) ? 121 : Math.round(h)))
+    }
     readonly property int clipHeight: trackHeight - 11
+    function setTrackHeight(h) {
+        var v = Math.max(minTrackHeight, Math.min(maxTrackHeight, Math.round(h)))
+        if (v === trackHeight) return
+        trackHeight = v
+        trackGeometryRevision++
+        Backend.setSetting("timeline/trackHeight", v)
+    }
 
     // === EDITING PROPERTIES ===
     // App-wide setting (Settings > Editing); read live so a change in the
@@ -4364,6 +4380,14 @@ Rectangle {
                     clip: true
                     spacing: 1
                     interactive: false
+                    // the wheel over the headers scrolls the tracks up / down
+                    WheelHandler {
+                        onWheel: function(event) {
+                            var f = tracksContentFlickable
+                            var delta = event.angleDelta.y || event.angleDelta.x
+                            f.contentY = Math.max(0, Math.min(f.contentY - delta, Math.max(0, f.contentHeight - f.height)))
+                        }
+                    }
                     delegate: TimelineTrackHeader {
                         tracks: tracksModel
                         contentList: tracksContentList
@@ -4414,7 +4438,10 @@ Rectangle {
                     WheelHandler {
                         onWheel: function(event) {
                             var delta = event.angleDelta.y || event.angleDelta.x
-                            if (event.modifiers & Qt.ControlModifier) {
+                            if (event.modifiers & Qt.ShiftModifier) {
+                                // track height, 8 px per wheel notch
+                                timelineContainer.setTrackHeight(timelineContainer.trackHeight + (delta > 0 ? 8 : -8))
+                            } else if (event.modifiers & Qt.ControlModifier) {
                                 if (delta > 0) zoomIn()
                                 else zoomOut()
                             } else {

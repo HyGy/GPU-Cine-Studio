@@ -335,12 +335,9 @@ Item {
         readonly property bool isPrimary: timeline.selectedClipId === model.clipId
         readonly property bool inSelection: !isPrimary && timeline.isClipInSelection && timeline.isClipInSelection(model.clipId)
         readonly property bool isLinkedPartnerSelected: !isPrimary && !inSelection && clipItem.isLinked && timeline.isClipSelected && timeline.isClipSelected(model.clipId)
-        border.color: {
-            if (isPrimary) return "white"
-            if (inSelection) return "#cccccc"
-            if (isLinkedPartnerSelected) return "#7a7aff"
-            return "#000000"
-        }
+        // Resolve's selection red for the clip, the rest of a multi-selection
+        // and the linked partner alike
+        border.color: (isPrimary || inSelection || isLinkedPartnerSelected) ? "#e64b3d" : "#000000"
         border.width: (isPrimary || inSelection || isLinkedPartnerSelected) ? 2 : 1
         radius: 3
         opacity: clipItem.isDragging ? 0.7 : 1.0
@@ -428,7 +425,7 @@ Item {
             id: filmstrip
             objectName: "clipFilmstrip"
             anchors.fill: parent
-            anchors.margins: 1
+            anchors.margins: 0
             visible: clipItem.filmstripMode
             enabled: false
             mediaPath: clipItem.filmstripMode ? clipItem.filmMediaPath : ""
@@ -469,7 +466,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 22
+            height: 24
             linked: clipItem.isLinked
             label: model.itemName || ""
             lengthLabel: clipItem.lengthLabel

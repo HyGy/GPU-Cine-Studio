@@ -212,7 +212,7 @@ Item {
         // tracks did not make it any bigger.
         height: 17
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 22
+        anchors.bottomMargin: timeline.clipBarH
 
         color: "#b055ff"
         opacity: 0.9 // Kicsit erősebb opacity, mivel kisebb a felület

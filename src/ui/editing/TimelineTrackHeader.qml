@@ -15,6 +15,7 @@ Rectangle {
     color: headerColor
     border.color: "#18181b"
     border.width: 1
+    clip: true
 
     readonly property bool isVideoTrack: model.type === "video"
     // Active track (TimelinePanel.activeTrackId): lighter header + accent bar.
@@ -136,10 +137,12 @@ Rectangle {
 
         Rectangle { width: parent.width; height: 1; color: "#18181b" }
 
-        // track name: an editable field (looks like one: dark box, frame; blue frame while editing)
+        // track name: an editable field (looks like one: dark box, frame; blue frame while editing);
+        // a small track keeps only the label row
         Item {
             width: parent.width
             height: 34
+            visible: trackHeader.height >= 32 + 1 + 34
             Rectangle {
                 id: nameBox
                 objectName: "trackNameField_" + model.trackId
@@ -193,7 +196,7 @@ Rectangle {
             text: trackHeader.clipCount + (trackHeader.clipCount === 1 ? " Clip" : " Clips")
             color: "#929292"
             font.pixelSize: 12
-            visible: trackHeader.height > 90
+            visible: trackHeader.height >= 32 + 1 + 34 + 20
         }
     }
 

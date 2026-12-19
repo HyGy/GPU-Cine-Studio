@@ -165,6 +165,17 @@ def main():
     R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles after scroll")
     check("tiles exist only near the viewport", counts()[0] < 120, counts()[0])
 
+    # 4b. playback page-follow: a jump of one view width shows loaded pictures right away
+    js(f"{P}.pixelsPerSecond = 400; var f=FL({P}); f.contentX = 0; return 1")
+    time.sleep(1.5)
+    R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles before the page jump")
+    time.sleep(0.5)
+    bad = json.loads(js(f"var f=FL({P}); f.contentX = f.width; var t=IM({P},[]); var n=0, v=0;"
+                        f" for (var i=0;i<t.length;i++) {{ var p=t[i].mapToItem(f, 0, 0); if (t[i].visible && p.x + t[i].width > 0 && p.x < f.width && t[i].parent.parent.parent.visible) {{ v++; if (t[i].status !== Image.Ready || String(t[i].source) !== t[i].want) n++ }} }}"
+                        f" return JSON.stringify([v, n])"))
+    check("after a page jump the tiles in view already show their pictures", bad[0] > 0 and bad[1] == 0, bad)
+    js(f"var f=FL({P}); f.contentX = 0; return 1")
+
     # 5. screenshot at a readable zoom
     js(f"{P}.pixelsPerSecond = 90; var f=FL({P}); f.contentX = 0; return 1")
     time.sleep(1.5)
@@ -183,6 +194,37 @@ def main():
     check("audio clip: length follows the file name on the left", lay is not None and lay[2] > lay[0] and lay[2] - (lay[0] + lay[1]) < 20, lay)
     cnt = js(f"var a=FA({P},'trackClipCount_V1',[]); return a.length ? a[0].text : ''")
     check("track header shows the number of clips", cnt.endswith("Clips") or cnt.endswith("Clip"), cnt)
+
+    # 5b. track height (Resolve): Shift + wheel over the tracks, name only at the smallest,
+    # 112 px pictures at the largest; the wheel over the headers scrolls the tracks
+    def xdo(*args):
+        subprocess.run(["xdotool", *[str(x) for x in args]], check=False, env=dict(os.environ))
+    h0 = int(js(f"return {P}.trackHeight"))
+    pt = json.loads(js(f"var f=FL({P}); var p=f.mapToGlobal(f.width*0.6, 20); return JSON.stringify([Math.round(p.x), Math.round(p.y)])"))
+    xdo("mousemove", pt[0], pt[1]); time.sleep(0.2)
+    xdo("keydown", "shift"); xdo("click", "5"); xdo("keyup", "shift"); time.sleep(0.4)
+    h1 = int(js(f"return {P}.trackHeight"))
+    check("Shift + wheel down over the tracks makes them lower", h1 < h0, [h0, h1])
+    xdo("keydown", "shift"); xdo("click", "4"); xdo("click", "4"); xdo("keyup", "shift"); time.sleep(0.4)
+    h2 = int(js(f"return {P}.trackHeight"))
+    check("Shift + wheel up makes them taller", h2 > h1, [h1, h2])
+    js(f"{P}.setTrackHeight(0); return 1"); time.sleep(1.0)
+    st = json.loads(js(f"var a=FA({P},'clipFilmstrip',[]); var n=FA({P},'clipNameText',[]); var f=FA({P},'trackNameField_V1',[]);"
+                       f" return JSON.stringify([{P}.trackHeight, {P}.clipHeight, a.length?a[0].tileCount:-1, n.length?n[0].visible:null, f.length?f[0].parent.visible:null])"))
+    check("smallest: clip = 2 x name row, no pictures, the name shown, header keeps only the label row",
+          st[1] == 48 and st[2] == 0 and st[3] is True and st[4] is False, st)
+    js(f"{P}.setTrackHeight(1000); return 1"); time.sleep(1.5)
+    R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles at the largest height")
+    st = json.loads(js(f"var a=FA({P},'clipFilmstrip',[]); var t=IM({P},[]); return JSON.stringify([{P}.clipHeight, a[0].tileCount, t.length ? t[0].height : 0, a[0].decodeW])"))
+    check("largest: pictures 112 px high", st[1] > 0 and st[2] == 112, st)
+    if SHOT:
+        subprocess.run(["import", "-window", "root", SHOT.replace(".png", "_max.png")], check=False, env=dict(os.environ))
+    hp = json.loads(js(f"var f=FL({P}); var p=f.mapToGlobal(-60, f.height/2); return JSON.stringify([Math.round(p.x), Math.round(p.y)])"))
+    xdo("mousemove", hp[0], hp[1]); time.sleep(0.2)
+    xdo("click", "5"); xdo("click", "5"); time.sleep(0.4)
+    cy = float(js(f"return FL({P}).contentY"))
+    check("the wheel over the track headers scrolls the tracks down", cy > 0, cy)
+    js(f"var f=FL({P}); f.contentY = 0; {P}.setTrackHeight({h0}); return 1"); time.sleep(0.8)
 
     # 6. switch off
     api.exec("Backend.timelineThumbnails = false; return true;")
