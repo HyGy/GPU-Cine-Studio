@@ -419,7 +419,7 @@ QJsonObject getStatusToolSpec()
       "workspace": {"type": "string"},
       "selection": {"type": "object", "additionalProperties": true, "description": "The user's timeline selection: clipId (the current clip, '' = none) and clipIds (all selected clips).", "properties": {
         "clipId": {"type": "string"}, "clipIds": {"type": "array", "items": {"type": "string"}}}},
-      "colour": {"type": ["object", "null"], "additionalProperties": true, "description": "Only on the Colour workspace (else null): clipId = the clip being graded (its grade: get_clip / set_clip_grade; the frame on screen is the playhead, see playback and preview_frame), nodeId = the node selected in the node editor ('' = none).", "properties": {
+      "colour": {"type": ["object", "null"], "additionalProperties": true, "description": "Only on the Colour workspace (else null): clipId = the clip being graded (its grade: get_clip / set_clip_grade; the frame on screen is the playhead, see playback and preview_frame), nodeId = the node selected in the node editor ('' = none; this is the selected-node id, not named selectedNodeId).", "properties": {
         "clipId": {"type": "string"}, "nodeId": {"type": "string"}}},
       "busy": {"type": "object", "additionalProperties": true, "properties": {
         "reason": {"type": ["string", "null"]}}},

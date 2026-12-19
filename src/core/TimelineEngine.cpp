@@ -2584,7 +2584,12 @@ void TimelineEngine::stop() {
 }
 
 void TimelineEngine::seek(qint64 positionMs, bool fast) {
-    ++m_seekSerial;
+    // seekSerial counts playhead MOVES (preview_frame: "the user moved it
+    // meanwhile"). A seek to where the playhead already is only re-renders the
+    // held frame (QML refresh helpers do that after a control change), and the
+    // engine's own refresh seeks below go through seekImpl() directly: none of
+    // them is a move.
+    if (positionMs != m_position) ++m_seekSerial;
     seekImpl(positionMs, fast, false);
 }
 
@@ -3329,7 +3334,7 @@ void TimelineEngine::setPreviewScale(int denominator) {
             m_positionTimer->stop();
             emit playingChanged();
         }
-        seek(position);   // wakes the pipeline up, then seeks
+        seekImpl(position, false, false);   // wakes the pipeline up, then seeks
         m_resumePlayAfterRescale = resume;
         return;
     }
@@ -3478,7 +3483,7 @@ bool TimelineEngine::setGradeNodeThumbs(const QString &clipId, bool on, int widt
     const bool found = ClipEffects::setGradeNodeThumbs(m_clipObjects.value(target, nullptr), true, m_nodeThumbWidth);
     // A paused pipeline renders nothing until asked: refresh the frame once
     // so the first atlas arrives now.
-    if (found && !m_playing && m_totalDuration > 0) seek(m_position);
+    if (found && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
     return found;
 }
 
@@ -4003,7 +4008,7 @@ gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
             ++engine->m_seekRecoveryAttempts;
             qDebug() << "asyncTimeoutCallback: seek never completed - recovering to last known-good position"
                       << engine->m_lastGoodSeekMs << "(attempt" << engine->m_seekRecoveryAttempts << ")";
-            engine->seek(engine->m_lastGoodSeekMs);
+            engine->seekImpl(engine->m_lastGoodSeekMs, false, false);
         } else {
             if (engine->videoOutputReady()) {
                 qDebug() << "asyncTimeoutCallback: seek never completed - forcing pipeline resync to PAUSED";
@@ -4710,7 +4715,7 @@ bool TimelineEngine::tryApplyLiveTransitionChanges(const QVariantList &clips)
     qDebug() << "setClips: live transition update -" << cids.size() << "transition(s), no teardown";
     // A paused pipeline shows the new value only after a flushing seek to
     // the same position (same as the live effect params).
-    if (!m_playing && m_totalDuration > 0) seek(m_position);
+    if (!m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
     emit timelineReady();
     return true;
 }
@@ -4788,7 +4793,7 @@ bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)
         // position (what the inspector slider and the keyframe editor
         // already did after their own edits). seek() queues itself behind
         // an in-flight commit/async operation.
-        seek(m_position);
+        seekImpl(m_position, false, false);
     }
     emit timelineReady();
     return true;
@@ -4850,7 +4855,7 @@ void TimelineEngine::flushAfterAudioMuteChange()
         return;
     }
     if (m_commitPending || isBusyAsync()) return;
-    seek(m_position);
+    seekImpl(m_position, false, false);
 }
 
 void TimelineEngine::setTrackAudioMuted(const QString &trackId, bool muted)

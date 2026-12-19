@@ -51,6 +51,7 @@ public:
     static constexpr int kFrameTimeoutMs = 4000;
     static constexpr int kTotalTimeoutMs = 20000;
     static constexpr int kRestoreTimeoutMs = 3000;
+    static constexpr int kCurrentWaitMs = 3000;   // no-time look: wait for the preview to settle / preroll
     static constexpr qint64 kMaxInlineBytes = 8LL * 1024 * 1024;   // encoded images, all frames
 
 private:
@@ -64,6 +65,7 @@ private:
     };
 
     void tick();
+    void tickCurrent();
     void beginFrame();
     bool grabNow(bool current);
     void startRestore();
