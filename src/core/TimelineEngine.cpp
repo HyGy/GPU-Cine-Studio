@@ -3487,6 +3487,12 @@ bool TimelineEngine::setGradeNodeThumbs(const QString &clipId, bool on, int widt
     return found;
 }
 
+void TimelineEngine::pauseGradeNodeThumbs(bool paused) {
+    if (m_nodeThumbClip.isEmpty()) return;
+    const bool found = ClipEffects::setGradeNodeThumbs(m_clipObjects.value(m_nodeThumbClip, nullptr), !paused, m_nodeThumbWidth);
+    if (found && !paused && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
+}
+
 QVariantMap TimelineEngine::gradeNodeThumbsInfo(const QString &clipId) const {
     return NodeThumbs::info(clipId);
 }

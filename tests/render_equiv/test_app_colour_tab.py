@@ -1220,6 +1220,7 @@ def check_live_monitor(api, t, NE):
     bx = sr[0] + sr[2] - 30
     ni = f"{CL}.nodeInspector"
     rc0 = api.eval(f"{ni}.refresher.refreshCount"); th0 = api.eval(f"{NE}.thumbRev"); u0 = t.undo_count()
+    at0 = (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0)
     xd("mousemove", int(bx), int(sy)); time.sleep(0.2)
     xd("mousedown", 1)
     for i in range(1, 9):
@@ -1231,6 +1232,7 @@ def check_live_monitor(api, t, NE):
     time.sleep(1.2)
     g2 = canvas_frame(api, "lm_g2.rgba")
     rc1 = api.eval(f"{ni}.refresher.refreshCount"); th1 = api.eval(f"{NE}.thumbRev"); dragging = api.eval(f"{ni}.gesturing")
+    at1 = (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0)
     u1 = t.undo_count()
     xd("mouseup", 1); time.sleep(0.8); t.idle()
     check("drag still held when sampled, nothing stored yet", dragging is True and u1 == u0, {"gesturing": dragging, "undo": [u0, u1]})
@@ -1238,6 +1240,8 @@ def check_live_monitor(api, t, NE):
           g1 is not None and g2 is not None and G.mean_diff(g1, base) > 1.0 and G.mean_diff(g2, g1) > 0.2 and rc1 > rc0 + 1,
           {"d1": None if g1 is None else G.mean_diff(g1, base), "d2": None if g2 is None else G.mean_diff(g2, g1), "refreshes": [rc0, rc1]})
     check("node thumbnails stay fixed during the drag", th1 == th0, {"rev": [th0, th1]})
+    check("engine renders no node thumbnail atlas during the drag (none read back for live frames)",
+          at1 == at0, {"atlasRev": [at0, at1]})
     R.wait_until(lambda: api.eval(f"{NE}.thumbRev") > th0, 10, "thumbnail update after release")
     final = canvas_frame(api, "lm_final.rgba")
     ref = G.grab(api, fr, "lm_ref.rgba")

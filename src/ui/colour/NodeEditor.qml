@@ -124,6 +124,7 @@ Rectangle {
             return
         }
         if (want) {
+            thumbsPaused = false
             timelineEngine.setGradeNodeThumbs(clipId, true, 128)
             thumbsOn = true
         } else if (thumbsOn || timelineEngine.gradeNodeThumbsClip() !== "") {
@@ -147,6 +148,7 @@ Rectangle {
         function onPlayingChanged() { if (root.active && root.clipId !== "") root.syncThumbs() }
     }
     property int pendingThumbRev: 0
+    property bool thumbsPaused: false
     Timer {
         id: thumbSettle
         interval: 300
@@ -158,7 +160,16 @@ Rectangle {
     }
     Connections {
         target: root.ops
-        function onGestureCountChanged() { if (root.ops.gestureCount <= 0) thumbSettle.restart() }
+        function onGestureCountChanged() {
+            // While a control is dragged the engine would read an atlas back for every live refresh
+            // frame although only the final one is shown: paused (the last still stays), and resumed
+            // at the end, which refreshes the paused frame once and posts the final atlas.
+            if (root.thumbsOn && root.timelineEngine && !root.timelineEngine.playing) {
+                var g = root.ops.gestureCount > 0
+                if (g !== root.thumbsPaused) { root.thumbsPaused = g; root.timelineEngine.pauseGradeNodeThumbs(g) }
+            }
+            if (root.ops.gestureCount <= 0) thumbSettle.restart()
+        }
     }
 
     // ---------------------------------------------------------------- view

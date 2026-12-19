@@ -243,6 +243,9 @@ public:
     // (the flag is remembered either way).
     Q_INVOKABLE bool setGradeNodeThumbs(const QString &clipId, bool on, int width = 128);
     Q_INVOKABLE QString gradeNodeThumbsClip() const { return m_nodeThumbClip; }
+    // Stop / resume producing atlases for the current clip without dropping the
+    // last one (shown meanwhile). Resuming refreshes a paused frame once.
+    Q_INVOKABLE void pauseGradeNodeThumbs(bool paused);
     // Test seam: NodeThumbs::info() of the clip's newest atlas.
     Q_INVOKABLE QVariantMap gradeNodeThumbsInfo(const QString &clipId) const;
 
