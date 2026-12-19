@@ -1120,6 +1120,26 @@ def canvas_frame(api, name):
     return G.read_rgba(p) if j else None
 
 
+def check_new_primaries(api, t, NE):
+    """Color Boost / Shadows / Highlights / Hue / Lum Mix fields are live (engine params exist); Mid/Detail not yet."""
+    G.set_grade(api, "c1", serial1(), "new primaries"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    ni = f"{CL}.nodeInspector"
+    en = {k: t.js(f"var f=F({ni},'slider_{k}'); return f ? f.enabled : null")
+          for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix", "midDetail")}
+    check("new primaries fields enabled, Mid/Detail still disabled",
+          all(en[k] is True for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix")) and en["midDetail"] is False, {"enabled": en})
+    lm = t.js(f"var f=F({ni},'slider_lum-mix'); return f.value")
+    check("Lum Mix shows its default 100", lm is not None and abs(lm - 100) < 1e-6, {"lumMix": lm})
+    s0 = G.stats(api)
+    t.js(f"var f=F({ni},'slider_hue'); f.typed(30); return true"); t.idle(); time.sleep(0.4)
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("typed Hue lands in the node (degrees), no rebuild",
+          abs(p.get("hue", 0) - 30) < 1e-6 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"params": p})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
 def check_live_curve(api, t, NE):
     """A curve point dragged with the real mouse on a PAUSED monitor: the monitor follows the drag
     before release (the dragged point is part of the live value), and the release stores one undo step."""
@@ -1632,6 +1652,7 @@ def main():
     check_node_drag(api, t, NE)
     check_live_monitor(api, t, NE)
     check_live_curve(api, t, NE)
+    check_new_primaries(api, t, NE)
     check_app_menu(api, t)
 
     # screenshot of a graded clip

@@ -290,12 +290,12 @@ Rectangle {
                     spacing: 6
                     Repeater {
                         model: [
-                            { p: "color-boost", label: "Color Boost", from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a", off: true },
-                            { p: "shadows", label: "Shadows", from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56", off: true },
-                            { p: "highlights", label: "Highlights", from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8", off: true },
+                            { p: "color-boost", label: "Color Boost", from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a" },
+                            { p: "shadows", label: "Shadows", from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56" },
+                            { p: "highlights", label: "Highlights", from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8" },
                             { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1, dec: 2, ul: "#c24fb0", scale: 50 },
-                            { p: "hue", label: "Hue", from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50, off: true },
-                            { p: "lum-mix", label: "Lum Mix", from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6", off: true }
+                            { p: "hue", label: "Hue", from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50 },
+                            { p: "lum-mix", label: "Lum Mix", from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6" }
                         ]
                         delegate: PField {}
                     }

@@ -519,6 +519,20 @@ function valid(g) {
 }
 
 // Tools a node uses (non-neutral params): {wheels, curves, lut}
+// "m:0,0;1,1|r:..." in any number format, every channel the identity line
+function identityCurves(str) {
+    var parts = str.split("|")
+    for (var i = 0; i < parts.length; i++) {
+        var pts = parts[i].substring(parts[i].indexOf(":") + 1).split(";")
+        if (pts.length !== 2) return false
+        for (var j = 0; j < 2; j++) {
+            var xy = pts[j].split(",")
+            if (Math.abs(parseFloat(xy[0]) - j) > 1e-6 || Math.abs(parseFloat(xy[1]) - j) > 1e-6) return false
+        }
+    }
+    return true
+}
+
 function tools(n) {
     var t = { wheels: false, curves: false, lut: false }
     if (!n) return t
@@ -529,11 +543,11 @@ function tools(n) {
         if (k === "lut") { if (typeof v === "string" && v !== "") t.lut = true; continue }
         if (k === "lutIntensity") continue
         if (k === "curve-points") {
-            if (typeof v === "string" && v !== "" && v !== "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1") t.curves = true
+            if (typeof v === "string" && v !== "" && !identityCurves(v)) t.curves = true
             continue
         }
         if (typeof v !== "number" || k === "pivot") continue
-        var def = (k.indexOf("gain") === 0 || k === "contrast" || k === "saturation") ? 1 : 0
+        var def = (k.indexOf("gain") === 0 || k === "contrast" || k === "saturation") ? 1 : k === "lum-mix" ? 100 : 0
         if (Math.abs(v - def) > 1e-6) t.wheels = true
     }
     return t
