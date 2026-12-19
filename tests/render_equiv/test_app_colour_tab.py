@@ -1215,7 +1215,16 @@ def check_qualifier_window(api, t, NE):
     t.click(mr[0] + mr[2] / 2, mr[1] + mr[3] / 2); time.sleep(0.3)
     vis = t.js(f"return [F({ci},'qualRow_red').visible, F({ci},'qualRow_hue').visible, F({ci},'paletteTitle').text]")
     check("RGB mode shows the Red / Green / Blue rows", vis == [True, False, "Qualifier - RGB"], {"vis": vis})
-    check("qualifier values stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    time.sleep(0.8)                       # staged edits are written after 450 ms without changes
+    n1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")
+    gq = n1.get("params", {}).get("qualifier", {})
+    check("qualifier values are written into the grade node (mode, hue range; no palette-only fields)",
+          gq.get("mode") == "rgb" and gq.get("hue", {}).get("on") is True and abs(gq["hue"]["center"] - q["hue"]["center"]) < 1e-6
+          and "tool" not in gq and "finessePage" not in gq, {"qualifier": gq})
+    api.eval(f"{CL}.timelinePanel.undo()"); time.sleep(0.4)
+    m = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))"))["mode"]
+    check("undo takes the last qualifier step back (RGB -> HSL)", m == "hsl", {"mode": m})
+    api.eval(f"{CL}.timelinePanel.redo()"); time.sleep(0.4)
     # Window
     wt = t.rect("paletteTab_window", ci)
     t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); time.sleep(0.4)
@@ -1240,7 +1249,11 @@ def check_qualifier_window(api, t, NE):
     d = t.rect("winDelete", ci)
     t.click(d[0] + d[2] / 2, d[1] + d[3] / 2); time.sleep(0.3)
     check("Delete removes the selected window", len(json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))) == 1, {})
-    check("window values stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    time.sleep(0.8)
+    n1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")
+    gw = n1.get("params", {}).get("windows", [])
+    check("window values are written into the grade node (one window left, moved)",
+          len(gw) == 1 and 58 < gw[0]["pan"] < 62, {"windows": gw})
     cu = t.rect("paletteTab_curves", ci)
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
     check("back to Curves: curve editor shown, overlay hidden",
@@ -1421,7 +1434,11 @@ def check_picker_highlight(api, t, NE):
     b = t.rect("highlight_off", f"{CL}.projectMonitor")
     t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.5)
     check("Highlight off hides the matte image", api.eval(f"{CL}.highlightImage.visible") is False and api.eval("Matte.mode") == "", {})
-    check("picker values stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    time.sleep(0.8)
+    sq = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))"))
+    gq = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("params", {}).get("qualifier", {})
+    check("picker result is in the grade (the same ranges as the palette shows)",
+          all(gq.get(r) == sq[r] for r in ("hue", "sat", "lum")), {"grade": {r: gq.get(r) for r in ("hue", "sat", "lum")}})
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     cu = t.rect("paletteTab_curves", ci)
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)

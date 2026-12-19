@@ -46,8 +46,18 @@ Item {
         value: Backend.cacheManager.cacheDir ? Backend.cacheManager.cacheDir + "/thumbs" : ""
     }
 
-    // Qualifier / Window values of the UI-first round (not in the grade yet)
-    ColourStaticStore { id: staticStore }
+    // Qualifier / Window values: in the selected clip's grade (staged edits,
+    // one undo step per run of changes - see ColourStaticStore)
+    ColourStaticStore {
+        id: staticStore
+        timelinePanel: root.timelinePanel
+        timelineEngine: root.timelineEngine
+    }
+    Connections {
+        target: root.timelinePanel
+        function onAboutToUndoRedo() { staticStore.flush() }
+    }
+
 
     // the selected node's windows over the monitor picture, while the Window palette is shown
     WindowOverlay {
@@ -76,8 +86,8 @@ Item {
                            on ? staticStore.windows(root.clipId, root.matteNode) : [])
     }
     onHighlightModeChanged: updateHighlight()
-    onMatteNodeChanged: updateHighlight()
-    onClipIdChanged: updateHighlight()
+    onMatteNodeChanged: { staticStore.flush(); updateHighlight() }
+    onClipIdChanged: { staticStore.flush(); updateHighlight() }
     onActiveChanged: updateHighlight()
     Connections { target: staticStore; function onRevisionChanged() { if (root.highlightMode !== "") root.updateHighlight() } }
 

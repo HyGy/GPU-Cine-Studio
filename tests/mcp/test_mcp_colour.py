@@ -340,6 +340,23 @@ def section_param_validation(c, A):
         check(e and code == "invalid_argument" and all(w in msg for w in words), f"refused {params}: {msg}")
     e, code, msg = one({"gain-master": 16, "temperature": 5, "lum-mix": 0, "hue": -180, "shadows": 100})
     check(not e, f"range ends accepted ({msg})")
+    # qualifier / windows (the matte): field name + range in the message
+    for params, words in (({"qualifier": {"mode": "hsv"}}, ["qualifier.mode", "hsl"]),
+                          ({"qualifier": {"hue": {"on": True, "center": 130}}}, ["qualifier.hue.center", "0..100"]),
+                          ({"qualifier": {"lum": {"on": "yes"}}}, ["qualifier.lum.on", "true or false"]),
+                          ({"qualifier": {"colour": {}}}, ["unknown field qualifier.colour"]),
+                          ({"windows": [{"type": "star"}]}, ["windows[0].type", "circle"]),
+                          ({"windows": [{"type": "circle", "opacity": 120}]}, ["windows[0].opacity", "0..100"]),
+                          ({"windows": [{"type": "polygon", "points": [[0, 0], [1]]}]}, ["windows[0].points"]),
+                          ({"windows": [{"type": "circle", "on": True}] * 17}, ["at most 16 windows"])):
+        e, code, msg = one(params)
+        check(e and code == "invalid_argument" and all(w in msg for w in words), f"refused {params}: {msg}")
+    e, code, msg = one({"gain-master": 1.5,
+                        "qualifier": {"mode": "hsl", "invert": False, "hue": {"on": True, "center": 30, "width": 20, "soft": 5},
+                                      "finesse": {"blackClip": 10, "whiteClip": 90}},
+                        "windows": [{"type": "circle", "on": True, "size": 40, "pan": 30, "tilt": 70, "soft1": 10},
+                                    {"type": "polygon", "on": True, "points": [[-0.5, -0.5], [0.5, -0.5], [0, 0.5]]}]})
+    check(not e, f"a qualifier + windows corrector is accepted ({msg})")
 
 
 def main():

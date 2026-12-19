@@ -2870,7 +2870,12 @@ Rectangle {
         undoHistory.abort()
     }
 
+    // Emitted before undo / redo run: a staged edit (Colour tab Qualifier /
+    // Window values, ColourStaticStore) is written first, so it is undone too.
+    signal aboutToUndoRedo()
+
     function undo() {
+        aboutToUndoRedo()
         if (!canUndo) return
         var label = undoHistory.undoLabel
         var afterState = serializeTimelineState()
@@ -2880,6 +2885,7 @@ Rectangle {
     }
 
     function redo() {
+        aboutToUndoRedo()
         if (!canRedo) return
         var label = undoHistory.redoLabel
         var afterState = serializeTimelineState()
