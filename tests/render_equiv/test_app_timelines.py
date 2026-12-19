@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Multiple timelines in one project (plan_timeline_impl_A.md "A" round).
+
+Run through run_app.sh (own Xephyr display, throwaway config, null audio,
+silent synthetic media):
+
+    RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_timelines.py \\
+        [GCS_GL_TIMELINE=0] tests/render_equiv/run_app.sh timelines
+
+Checks (one JSON line each):
+  1. a 2-timeline project loads, the combo shows 2 entries, the active
+     timeline's clips are on the timeline;
+  2. switching changes the clips and restores the per-timeline playhead;
+  3. duplicating gives fresh clip ids with links / transition references
+     re-pointed and the colour grade preserved;
+  4. save -> load keeps every timeline and the active one;
+  5. delete refuses the last timeline; rename works;
+  6. a legacy (`editing` key) file is refused with a clear message.
+"""
+import json
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.join(HERE, "..", "ui"))
+sys.path.insert(0, HERE)
+from gcs_api import GcsApi  # noqa: E402
+import test_app_render as R  # noqa: E402
+
+WORK, MEDIA = R.WORK, R.MEDIA
+P, E = R.P, R.E
+W, H, FPS = R.W, R.H, R.FPS
+check = R.check
+wait_until = R.wait_until
+
+GRADE = json.dumps([{"id": "grade", "type": "grade", "enabled": True, "nodes": [
+    {"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {"saturation": 0.5}}]}])
+
+
+def tr(tid, typ):
+    return {"trackId": tid, "type": typ, "name": "", "disabled": False, "hidden": False,
+            "muted": False, "volume": 1, "solo": False, "pan": 0, "locked": False}
+
+
+def clip(cid, trk, name, start, dur, off=0.0, link="", group="", effects="", hasA=False, vid=True, **kw):
+    c = {"clipId": cid, "trackId": trk, "itemName": name,
+         "itemPath": "file://" + os.path.join(MEDIA, name),
+         "startTime": start, "durationSeconds": dur, "sourceOffset": off,
+         "hasVideo": vid, "hasAudio": hasA or not vid, "hasTransition": False,
+         "transitionDuration": 0, "transitionType": "", "transitionCutOffset": 0,
+         "transitionOriginalBId": "", "transitionOriginalStartB": 0,
+         "transitionAudioTrimA": 0, "linkGroupId": group, "linkedClipId": link,
+         "isLinked": link != "", "sourceItemId": "item_" + name, "waveformPath": "",
+         "effects": effects, "clipKind": "", "titleParams": ""}
+    c.update(kw)
+    return c
+
+
+def make_project(d):
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        if ".autosave" in f or f.endswith(".bak"):
+            os.remove(os.path.join(d, f))
+
+    # Timeline 1: a transition (c1 -> c2), a linked A/V pair (c3 <-> c4) with
+    # a grade on the video half.
+    tl1_clips = [
+        clip("c1", "V1", "pic.mp4", 0.0, 4.0, hasTransition=True, transitionDuration=1.0,
+             transitionType="dissolve", transitionCutOffset=0.5, transitionOriginalBId="c2",
+             transitionOriginalStartB=3.0),
+        clip("c2", "V1", "bars.mp4", 3.0, 4.0),
+        clip("c3", "V1", "pic_a.mp4", 7.0, 4.0, link="c4", group="g1", effects=GRADE, hasA=True),
+        clip("c4", "A1", "pic_a.mp4", 7.0, 4.0, link="c3", group="g1", hasA=True, vid=False),
+    ]
+    tl2_clips = [
+        clip("s1", "V1", "full.mp4", 0.0, 4.0),
+        clip("s2", "V1", "rot.mp4", 4.0, 4.0),
+    ]
+    src = [{"audioChannels": 0, "duration": "00:00:04.00", "id": "item_" + n,
+            "metadata": {"duration": "00:00:04.00", "hasAudioStream": n == "pic_a.mp4",
+                         "frameRate": "25.00 fps", "resolution": "640x360", "videoCodec": "H.264"},
+            "name": n, "path": "file://" + os.path.join(MEDIA, n), "type": "video"}
+           for n in ("pic.mp4", "bars.mp4", "full.mp4", "rot.mp4", "pic_a.mp4")]
+
+    def state(clips, pps, tracks):
+        return {"clips": clips, "tracks": tracks, "pixelsPerSecond": pps,
+                "totalSeconds": 20, "masterVolume": 1, "rippleAllTracks": False}
+
+    def view(playhead=0.0, pps=60):
+        return {"playhead_s": playhead, "pps": pps, "contentX": 0, "contentY": 0, "trackHeight": 121}
+
+    proj = {
+        "version": "1.0",
+        "projectSettings": {"fileName": "tl.gpucs", "location": d, "name": "tl", "description": "",
+                            "profile": {"width": W, "height": H, "fps": "25.00"},
+                            "videoTracks": 1, "audioTracks": 1,
+                            "thumbnails": {"video": False, "audio": False}, "decoder": "auto",
+                            "proxy": {"enabled": False, "targetResolution": "960x540",
+                                      "activeResolution": "Original (no proxy)", "format": "h264_intra",
+                                      "pauseDuringPlayback": False, "computeDevice": ""},
+                            "clipFitting": {"scaling": "fit", "anchorH": "center", "anchorV": "center"},
+                            "renderQuality": {}, "currentWorkspace": "Editing"},
+        "projectBin": {"sourceFiles": src},
+        "timelines": {
+            "count": 2, "active": "tl1", "nextId": 3,
+            "items": [
+                {"id": "tl1", "name": "Timeline 1",
+                 "settings": {"width": W, "height": H, "fps": "25.00"},
+                 "view": view(playhead=1.5, pps=60),
+                 "state": state(tl1_clips, 60, [tr("V1", "video"), tr("A1", "audio")])},
+                {"id": "tl2", "name": "Short",
+                 "settings": {"width": W, "height": H, "fps": "25.00"},
+                 "view": view(playhead=0.0, pps=80),
+                 "state": state(tl2_clips, 80, [tr("V1", "video"), tr("A1", "audio")])},
+            ]},
+        "audio": {}, "effects": {},
+    }
+    path = os.path.join(d, "tl.gpucs")
+    with open(path, "w") as f:
+        json.dump(proj, f, indent=2)
+    return path, len(tl1_clips), len(tl2_clips)
+
+
+def store_json(api):
+    return json.loads(api.eval("JSON.stringify(root.timelineStoreRef.getTimelinesJSONObject())"))
+
+
+def active_clips(api):
+    tl = store_json(api)
+    active = tl["active"]
+    for it in tl["items"]:
+        if it["id"] == active:
+            return it["state"]["clips"]
+    return []
+
+
+def main():
+    api = GcsApi(timeout=90)
+    path, n1, n2 = make_project(os.path.join(WORK, "proj"))
+    wait_until(lambda: api.eval(f"!!(editingWorkspaceLoader.item && {P})") is True, 60, "workspace")
+    api.exec(f"root.loadProject({json.dumps(path)}); return true;")
+    wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
+                                f" && {P}.clipsModel.count === {n1})") is True, 90, "project load")
+    api.exec('root.currentWorkspace = "Editing"; root.autosaveEnabled = false; return true;')
+
+    # 1. combo + store
+    combo = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.comboModel())"))
+    check("combo shows the two timelines", [c["id"] for c in combo] == ["tl1", "tl2"], combo)
+    check("active timeline is tl1", api.eval("root.timelineStoreRef.activeId") == "tl1", {})
+    check("active timeline's clips are on the timeline",
+          api.eval(f"{P}.clipsModel.count") == n1, {})
+    items = store_json(api)["items"]
+    check("two items, active stays in place", len(items) == 2 and items[0]["id"] == "tl1", {})
+
+    # 2. switch + playhead restore
+    api.exec(f"{E}.seek(1500); return true;")
+    time.sleep(0.5)
+    api.exec('root.timelineStoreRef.switchTo("tl2", null); return true;')
+    wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n2}"), 60, "switch to tl2")
+    check("switched: tl2 clips on the timeline", api.eval("root.timelineStoreRef.activeId") == "tl2", {})
+    api.exec('root.timelineStoreRef.switchTo("tl1", null); return true;')
+    wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n1}"), 60, "switch back to tl1")
+    time.sleep(0.5)
+    pos = api.eval(f"{E}.position")
+    check("playhead restored per timeline", 1400 <= pos <= 1600, {"pos": pos})
+
+    # 3. duplicate tl1 -> fresh ids, remapped links/transition, grade kept
+    api.exec('var r = root.timelineStoreRef.duplicate("tl1", ""); return r.ok;')
+    wait_until(lambda: api.eval("root.timelineStoreRef.activeId === 'tl3'"), 60, "duplicate active")
+    clips = active_clips(api)
+    ids = [c["clipId"] for c in clips]
+    check("duplicate clip ids are fresh", not (set(ids) & {"c1", "c2", "c3", "c4"}), ids)
+    byid = {c["clipId"]: c for c in clips}
+    linked = [c for c in clips if c.get("isLinked")]
+    check("linked pair remapped to fresh ids", len(linked) == 2
+          and linked[0]["linkedClipId"] == linked[1]["clipId"]
+          and linked[1]["linkedClipId"] == linked[0]["clipId"]
+          and linked[0]["linkGroupId"] == linked[1]["linkGroupId"]
+          and linked[0]["linkGroupId"] != "g1", linked)
+    trc = [c for c in clips if c.get("hasTransition")]
+    check("transition reference remapped", len(trc) == 1 and trc[0]["transitionOriginalBId"] in byid
+          and trc[0]["transitionOriginalBId"] != "c2", trc)
+    graded = [c for c in clips if json.loads(c["effects"] or "[]")]
+    check("grade preserved on the duplicate", len(graded) == 1
+          and any(e.get("type") == "grade" for e in json.loads(graded[0]["effects"] or "[]")), {})
+
+    # 4. save -> load -> all timelines + active preserved
+    api.exec("root.saveProject(); return true;")
+    api.exec(f"root.loadProject({json.dumps(path)}); return true;")
+    wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
+                                f" && root.timelineStoreRef.order.length === 3)") is True, 90, "reload 3 timelines")
+    check("active timeline preserved across save/load",
+          api.eval("root.timelineStoreRef.activeId") == "tl3", {})
+    items2 = store_json(api)["items"]
+    check("all three timelines preserved", [it["id"] for it in items2] == ["tl1", "tl2", "tl3"], {})
+
+    # 5. delete refuses the last; rename works
+    api.exec('root.timelineStoreRef.remove("tl2"); root.timelineStoreRef.remove("tl1"); return true;')
+    wait_until(lambda: api.eval("root.timelineStoreRef.order.length === 1"), 60, "down to one timeline")
+    r = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.remove('tl3'))"))
+    check("last timeline cannot be deleted", r.get("ok") is False and "last timeline" in r.get("message", ""), r)
+    rr = json.loads(api.eval('JSON.stringify(root.timelineStoreRef.rename("tl3", "Final"))'))
+    check("rename works", rr.get("ok") is True and rr.get("name") == "Final", rr)
+    check("renamed in the combo", api.eval("root.timelineStoreRef.comboModel()[0].label") == "Final", {})
+
+    # 6. legacy (`editing` key) file -> clear refusal, no crash
+    legacy = {"version": "1.0",
+              "projectSettings": {"fileName": "old.gpucs", "location": os.path.join(WORK, "proj"),
+                                  "name": "old", "profile": {"width": W, "height": H, "fps": "25.00"}},
+              "projectBin": {"sourceFiles": []},
+              "editing": {"clips": [], "tracks": [], "pixelsPerSecond": 60, "totalSeconds": 20},
+              "audio": {}, "effects": {}}
+    legacy_path = os.path.join(WORK, "proj", "old.gpucs")
+    with open(legacy_path, "w") as f:
+        json.dump(legacy, f, indent=2)
+    api.exec(f"root.loadProject({json.dumps(legacy_path)}); return true;")
+    time.sleep(0.5)
+    check("legacy file refused with a clear message",
+          api.eval("projectVersionDialog.visible") is True
+          and "older development build" in api.eval("projectVersionDialog.detailText"), {})
+    api.exec("projectVersionDialog.close(); return true;")
+
+    print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
+    return 1 if R.fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

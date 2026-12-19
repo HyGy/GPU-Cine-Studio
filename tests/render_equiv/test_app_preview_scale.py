@@ -22,7 +22,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, ".."))
 import test_app_overlay as T  # noqa: E402
+import common_project  # noqa: E402
 
 E, P, WORK, MEDIA, W, H = T.E, T.P, T.WORK, T.MEDIA, T.W, T.H
 SCENES = {"clip": 20, "dissolve": 80, "wipe": 180, "transform": 240, "overlay": 300, "title": 350}
@@ -48,6 +50,7 @@ def main():
     T.write_png(png, 400, 240, True)
     path, _ = T.make_project(d, {"a": png, "b": png, "c": png})
     proj = json.load(open(path))
+    st = common_project.active_state(proj)
     tr = lambda nick, b, cut: dict(hasTransition=True, transitionDuration=1.6, transitionType=nick,
                                    transitionCutOffset=0.8, transitionOriginalBId=b, transitionOriginalStartB=cut)
     fx = lambda t, p: [{"id": "fx_" + t, "type": t, "name": t, "enabled": True, "params": p}]
@@ -55,7 +58,7 @@ def main():
                         "outline-color": 4278190080, "foreground-color": 0, "draw-shadow": True,
                         "shaded-background": False, "halignment": "position", "valignment": "position",
                         "xpos": 0.5, "ypos": 0.5})
-    proj["editing"]["clips"] = [
+    st["clips"] = [
         clip("c1", "a.mp4", 0.0, 4.0, **tr("crossfade", "c2", 3.2)),
         clip("c2", "b.mp4", 2.4, 5.6, **tr("clock-cw12", "c3", 7.2)),
         clip("c3", "a.mp4", 6.4, 5.0, 2.0),
@@ -66,8 +69,8 @@ def main():
             "fposx": W * 0.4, "fposy": -H * 0.1, "fwidth": W * 0.5, "fheight": H * 0.5})),
         clip("c6", "", 13.4, 2.0, 0.0, "V2", clipKind="title", titleParams=title, itemPath="", sourceItemId=""),
     ]
-    t0 = proj["editing"]["tracks"][0]
-    proj["editing"]["tracks"].insert(0, dict(t0, trackId="V2"))
+    t0 = st["tracks"][0]
+    st["tracks"].insert(0, dict(t0, trackId="V2"))
     proj["projectSettings"]["videoTracks"] = 2
     s0 = proj["projectBin"]["sourceFiles"][0]
     proj["projectBin"]["sourceFiles"] = [dict(s0, id="item_" + n, name=n, type="video",

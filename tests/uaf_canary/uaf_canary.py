@@ -23,6 +23,9 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import common_project  # noqa: E402
 
 E = "editingWorkspaceLoader.item.timelineEngine"
 PROJ = "uafcanary"
@@ -109,7 +112,7 @@ def mkproj(d):
                     "rippleAllTracks": False},
         "audio": {}, "effects": {}}
     with open(os.path.join(d, PROJ + ".gpucs"), "w") as f:
-        json.dump(proj, f, indent=2)
+        json.dump(common_project.to_timelines(proj), f, indent=2)
 
 
 CLIPAT = ('(function(t,tr){var tp=root.timelinePanelRef;for(var i=0;i<tp.clipsModel.count;i++)'

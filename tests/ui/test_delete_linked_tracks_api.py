@@ -45,6 +45,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import common_project  # noqa: E402
+
 from gcs_api import GcsApi, GcsApiError
 
 NO_ATSPI = os.environ.get("GCS_TEST_NO_ATSPI") == "1"
@@ -444,7 +447,7 @@ def run():
                timeout=10, description="project file to be written")
     with open(project_file) as f:
         saved = json.load(f)
-    saved_tracks = [t.get("trackId") for t in saved.get("editing", {}).get("tracks", [])]
+    saved_tracks = [t.get("trackId") for t in common_project.active_state(saved).get("tracks", [])]
     print(f"  saved tracks: {saved_tracks}")
     assert "V1" not in saved_tracks and "A1" not in saved_tracks, saved_tracks
     assert undo_count(api) > 0
