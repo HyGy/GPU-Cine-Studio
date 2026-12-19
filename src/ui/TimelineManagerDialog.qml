@@ -36,11 +36,12 @@ Window {
         var s = store
         if (!s) return []
         s.revision
-        return s.listItems()
+        return s.peekItems()
     }
 
     function refresh() {
         var s = store
+        if (s) s.captureActive()
         if (s && (selectedId === "" || s.order.indexOf(selectedId) < 0))
             selectedId = s.activeId
         if (renaming && s && s.order.indexOf(selectedId) < 0)

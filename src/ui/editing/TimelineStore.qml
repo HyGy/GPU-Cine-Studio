@@ -384,6 +384,26 @@ QtObject {
         return out
     }
 
+    // Same shape as listItems() but WITHOUT captureActive() - a pure read for
+    // bindings (the manager dialog's list), so the binding does not re-trigger
+    // itself through the capture's panel reads (QML "Binding loop" warning).
+    function peekItems() {
+        revision
+        var out = []
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i]
+            var it = items.get(id)
+            out.push({
+                id: id,
+                name: it.name,
+                active: id === activeId,
+                clipCount: (it.state && it.state.clips) ? it.state.clips.length : 0,
+                settings: it.settings || {}
+            })
+        }
+        return out
+    }
+
     // The combo model: [{id, label}]; duplicate names get " (2)", " (3)", ...
     // The revision read keeps callers' bindings live.
     function comboModel() {
