@@ -297,6 +297,24 @@ def section_colour_info(c, A, media):
         check(False, f"add_clip failed: {r}")
 
 
+def section_param_validation(c, A):
+    log("== e: corrector params outside their range / unknown names are refused with the name and range")
+    def one(params):
+        g = {"enabled": True, "nodes": [{"id": "n1", "type": "corrector", "params": params}]}
+        d, e = call(c, "set_clip_grade", {"clipId": "k1", "grade": g})
+        msg = ((d or {}).get("error") or {}).get("message", "")
+        return e, err(d), msg
+    for params, words in (({"gain-master": 20}, ["gain-master", "0..16", "20"]),
+                          ({"temperature": -6}, ["temperature", "-5..5"]),
+                          ({"lum-mix": 150}, ["lum-mix", "0..100"]),
+                          ({"hue": "warm"}, ["hue", "-180..180"]),
+                          ({"gain-red": 1.1}, ["unknown corrector parameter gain-red", "gain-r"])):
+        e, code, msg = one(params)
+        check(e and code == "invalid_argument" and all(w in msg for w in words), f"refused {params}: {msg}")
+    e, code, msg = one({"gain-master": 16, "temperature": 5, "lum-mix": 0, "hue": -180, "shadows": 100})
+    check(not e, f"range ends accepted ({msg})")
+
+
 def main():
     fx_dir = tempfile.mkdtemp(prefix="colx.", dir=RUN_DIR)
     pa, _pb = preview_fixture.make(fx_dir)
@@ -319,6 +337,7 @@ def main():
         section_no_time(c, A)
         section_status(c, A)
         section_colour_info(c, A, make_tagged(fx_dir))
+        section_param_validation(c, A)
     finally:
         c.close()
         c2.close()

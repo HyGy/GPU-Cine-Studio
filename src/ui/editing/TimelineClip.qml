@@ -152,7 +152,7 @@ Item {
     // unrelated binding happened to re-evaluate it.
     y: (timeline.trackGeometryRevision, timeline.getTrackYPosition(model.trackId) + 5)
     width: calculateVisualWidth()
-    height: 50
+    height: timeline.clipHeight
 
     property bool isDropValid: true
     property bool isDragging: false

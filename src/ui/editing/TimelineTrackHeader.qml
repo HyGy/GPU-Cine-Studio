@@ -11,7 +11,7 @@ Rectangle {
     property var timeline
 
     width: 150
-    height: 60
+    height: timeline ? timeline.trackHeight - 1 : 60
     color: headerColor
     border.color: palette.base
     border.width: 1

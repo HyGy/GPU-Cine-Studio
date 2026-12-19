@@ -73,7 +73,7 @@ Item {
     
     // Szélesség: Aktív állapotban az átfedés hossza, inaktív állapotban a gomb mérete
     width: transitionActive ? (transDuration * timeline.pixelsPerSecond) : 24
-    height: 50 
+    height: timeline.clipHeight
 
     // Láthatóság és Szomszéd keresés
     property bool hasNeighbor: false

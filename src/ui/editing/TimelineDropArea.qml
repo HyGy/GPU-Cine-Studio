@@ -306,7 +306,7 @@ DropArea {
         x: headerWidth + previewX - (flickable ? flickable.contentX : 0)
         y: timeline ? timeline.getTrackYPosition(previewVideoTrackId) + 5 : 0
         width: previewDuration * (timeline ? timeline.pixelsPerSecond : 50)
-        height: 50
+        height: timeline ? timeline.clipHeight : 50
         color: "#4a9eff"
         opacity: 0.7
         radius: 3
@@ -337,7 +337,7 @@ DropArea {
             return timeline ? timeline.getTrackYPosition(previewAudioTrackId) + 5 : 0
         }
         width: previewDuration * (timeline ? timeline.pixelsPerSecond : 50)
-        height: 50
+        height: timeline ? timeline.clipHeight : 50
         color: "#ff9e4a"
         opacity: 0.7
         radius: 3

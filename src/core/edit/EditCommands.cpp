@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QJsonDocument>
+#include <QHash>
 #include <QMetaObject>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -727,22 +728,41 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     return bad(QStringLiteral("node %1: lutIntensity must be a number 0..1.").arg(id));
                 continue;
             }
-            // the Resolve-style adjustment controls (gstgradecommon.h): the
-            // engine silently ignores a value outside its range, so refuse it here
-            if (type == QLatin1String("corrector")) {
-                static const struct { const char *name; double lo, hi; } kRanges[] = {
-                    {"hue", -180.0, 180.0}, {"lum-mix", 0.0, 100.0}, {"color-boost", -100.0, 100.0},
-                    {"shadows", -100.0, 100.0}, {"highlights", -100.0, 100.0}};
-                bool ranged = false;
-                for (const auto &r : kRanges) {
-                    if (it.key() != QLatin1String(r.name)) continue;
-                    ranged = true;
-                    const double v = it.value().toDouble(r.lo - 1.0);
-                    if (!it.value().isDouble() || v < r.lo || v > r.hi)
-                        return bad(QStringLiteral("node %1: %2 must be a number %3..%4.")
-                                       .arg(id, it.key()).arg(r.lo).arg(r.hi));
+            // Corrector numbers (gstgradecommon.h's tables): the engine silently
+            // ignores an unknown name or a value outside its range and keeps the
+            // neutral default, so refuse both here with the name and the range.
+            if (type == QLatin1String("corrector") && it.key() != QLatin1String("curve-points")
+                && it.key() != QLatin1String("lut")) {
+                struct Range { double lo, hi; };
+                static const QHash<QString, Range> kRanges = [] {
+                    QHash<QString, Range> h;
+                    const struct { const char *prefix; double lo, hi; } groups[] = {
+                        {"lift-", -2.0, 2.0}, {"gamma-", -8.0, 8.0}, {"gain-", 0.0, 16.0}, {"offset-", -2.0, 2.0}};
+                    for (const auto &gr : groups)
+                        for (const char *c : {"master", "r", "g", "b"})
+                            h.insert(QLatin1String(gr.prefix) + QLatin1String(c), {gr.lo, gr.hi});
+                    const struct { const char *name; double lo, hi; } singles[] = {
+                        {"contrast", 0.0, 8.0}, {"pivot", 0.0, 1.0}, {"saturation", 0.0, 8.0},
+                        {"temperature", -5.0, 5.0}, {"tint", -5.0, 5.0}, {"hue", -180.0, 180.0},
+                        {"lum-mix", 0.0, 100.0}, {"color-boost", -100.0, 100.0},
+                        {"shadows", -100.0, 100.0}, {"highlights", -100.0, 100.0}};
+                    for (const auto &sg : singles) h.insert(QLatin1String(sg.name), {sg.lo, sg.hi});
+                    return h;
+                }();
+                const auto r = kRanges.constFind(it.key());
+                if (r == kRanges.constEnd()) {
+                    QStringList names = kRanges.keys();
+                    names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity");
+                    names.sort();
+                    return bad(QStringLiteral("node %1: unknown corrector parameter %2 (known: %3).")
+                                   .arg(id, it.key(), names.join(QStringLiteral(", "))));
                 }
-                if (ranged) continue;
+                const double v = it.value().toDouble(r->lo - 1.0);
+                if (!it.value().isDouble() || v < r->lo || v > r->hi)
+                    return bad(QStringLiteral("node %1: %2 must be a number %3..%4 (got %5).")
+                                   .arg(id, it.key()).arg(r->lo).arg(r->hi)
+                                   .arg(it.value().toVariant().toString()));
+                continue;
             }
             const bool stringParam = (type == QLatin1String("corrector")
                                       && (it.key() == QLatin1String("curve-points") || it.key() == QLatin1String("lut")))

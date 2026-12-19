@@ -112,9 +112,9 @@ def main():
                                    " ClipThumbs.failedCount, ClipThumbs.decodeDevice, ClipThumbs.lastDecoders])"))
 
     # 1. tiles appear (V1 x3 + V2 x1 video clips; the audio clip has none)
-    R.wait_until(lambda: counts()[0] > 10 and counts()[1] == counts()[0], 60, "thumbnails ready")
+    R.wait_until(lambda: counts()[0] > 5 and counts()[1] == counts()[0], 60, "thumbnails ready")
     tot, ready = counts()
-    check("filmstrip tiles are created and loaded", ready == tot and tot > 10, f"{ready}/{tot}")
+    check("filmstrip tiles are created and loaded", ready == tot and tot > 5, f"{ready}/{tot}")
     texts = json.loads(js(f"var a=FA({P},'clipLengthText',[]); var r=[]; for(var i=0;i<a.length;i++) if(a[i].visible && a[i].enabled!==undefined && a[i].parent.parent.visible) r.push(a[i].text);"
                           " return JSON.stringify(r.sort())"))
     check("video clip lengths at 25 fps", texts == ["02:00", "03:00", "04:00", "04:00"], texts)

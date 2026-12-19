@@ -403,7 +403,10 @@ Rectangle {
     onPixelsPerSecondChanged: scheduleRefilter()
 
     // === LAYOUT PROPERTIES ===
-    readonly property int trackHeight: 61
+    // Row pitch of one track (row + 1 px spacing). About DaVinci Resolve's
+    // default track height; clips sit 5 px below the row top.
+    readonly property int trackHeight: 121
+    readonly property int clipHeight: trackHeight - 11
 
     // === EDITING PROPERTIES ===
     // App-wide setting (Settings > Editing); read live so a change in the
@@ -4455,7 +4458,7 @@ Rectangle {
                             z: 1
                             delegate: Rectangle {
                                 width: tracksContentList.width
-                                height: 60
+                                height: timelineContainer.trackHeight - 1
                                 color: tracksContentList.currentIndex === index ? palette.button : palette.alternateBase
                                 border.color: palette.base
                                 border.width: 1
