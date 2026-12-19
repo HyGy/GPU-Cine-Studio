@@ -1122,7 +1122,8 @@ def check_live_curve(api, t, NE):
     G.set_grade(api, "c1", serial1({"curve-points": pts}), "live curve"); t.idle(); time.sleep(0.5)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.8)
     pr = t.rect("curvePlot", f"{CL}.curvesInspector")
-    check("curve plot found", pr is not None, {})
+    st = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.value, ce.dragging, JSON.stringify(ce.curves.m), {CL}.curvesInspector.nodeId, {P}.selectedClipId]")
+    check("curve editor shows the stored curve after earlier curve edits (value binding intact)", pr is not None and st and st[0] == pts and "0.5" in st[2], {"editor": st})
     if pr is None:
         return
     base = canvas_frame(api, "lc_base.rgba")

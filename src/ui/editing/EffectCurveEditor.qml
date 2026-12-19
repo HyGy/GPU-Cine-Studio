@@ -231,7 +231,10 @@ Item {
             root.timelinePanel.setClipEffects(root.clipId, effects, true)
         }
         root.timelinePanel.commitUndoableEdit(label)
-        root.value = str
+        // Colour tab: `value` is bound to the node's stored curve (it follows
+        // undo, node and clip switches); assigning it would break that binding
+        // for good and leave a stale curve on screen.
+        if (!root.commitHandler) root.value = str
     }
 
     function addPointAt(x, y) {
