@@ -727,6 +727,23 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     return bad(QStringLiteral("node %1: lutIntensity must be a number 0..1.").arg(id));
                 continue;
             }
+            // the Resolve-style adjustment controls (gstgradecommon.h): the
+            // engine silently ignores a value outside its range, so refuse it here
+            if (type == QLatin1String("corrector")) {
+                static const struct { const char *name; double lo, hi; } kRanges[] = {
+                    {"hue", -180.0, 180.0}, {"lum-mix", 0.0, 100.0}, {"color-boost", -100.0, 100.0},
+                    {"shadows", -100.0, 100.0}, {"highlights", -100.0, 100.0}};
+                bool ranged = false;
+                for (const auto &r : kRanges) {
+                    if (it.key() != QLatin1String(r.name)) continue;
+                    ranged = true;
+                    const double v = it.value().toDouble(r.lo - 1.0);
+                    if (!it.value().isDouble() || v < r.lo || v > r.hi)
+                        return bad(QStringLiteral("node %1: %2 must be a number %3..%4.")
+                                       .arg(id, it.key()).arg(r.lo).arg(r.hi));
+                }
+                if (ranged) continue;
+            }
             const bool stringParam = (type == QLatin1String("corrector")
                                       && (it.key() == QLatin1String("curve-points") || it.key() == QLatin1String("lut")))
                                   || (type == QLatin1String("lut3d") && it.key() == QLatin1String("lut-file"));

@@ -18,22 +18,83 @@
  *   4. gamma           P = 2 ^ -(gamma-master + gamma-c) ; y = max (y, 0) ^ P
  *   5. offset          y += offset-master + offset-c
  *   6. contrast        y = (y - pivot) * contrast + pivot
- *   7. saturation      l = 0.2126 r + 0.7152 g + 0.0722 b   (of step 6's r,g,b)
- *                      y = l + (y - l) * saturation
- *   8. clamp to [0,1], then the curves: "curve-points" in exactly gcccurves'
+ *   7. lum mix         (only when lum-mix > 0 and some channel-specific
+ *                      adjustment exists) m = lum-mix / 100,
+ *                      R_c = steps 2-6 with the MASTER values only (no white
+ *                            balance, no -r/-g/-b part) on the input x_c,
+ *                      y += m * (Lum (R) - Lum (y))       (all three channels)
+ *                      i.e. the per-channel adjustments (white balance, the
+ *                      -r/-g/-b lift/gamma/gain/offset) keep the luma the
+ *                      master-only grade would have.
+ *   8. shadows /       l = clamp (Lum (y), 0, 1),  S = shadows / 100,
+ *      highlights      H = highlights / 100
+ *                      d = l < 0.5 ? S * l * (1 - 2 l)^2
+ *                                  : H * (1 - l) * (2 l - 1)^2
+ *                      y += d                             (all three channels)
+ *   9. hue             rotation by `hue` degrees around the Rec.709 luma axis:
+ *                      Cb = (b - Lum) / 1.8556, Cr = (r - Lum) / 1.5748 are
+ *                      rotated (+ = red towards yellow), Lum kept;
+ *                      y = M (hue) * y, a 3x3 matrix (gcc_grade_hue_matrix())
+ *  10. saturation      l = Lum (y);  y = l + (y - l) * saturation
+ *  11. color boost     B = color-boost / 100,
+ *                      c = clamp (max (r,g,b) - min (r,g,b), 0, 1)
+ *                      f = 1 + B * (B >= 0 ? 1 - c : c)
+ *                      l = Lum (y);  y = l + (y - l) * f
+ *                      (+: raises the saturation of low-saturation pixels,
+ *                       vibrance-like; -: lowers that of saturated ones)
+ *  12. clamp to [0,1], then the curves: "curve-points" in exactly gcccurves'
  *      format and spline (gstcurvecommon.h), composed exactly as gcccurves
  *      composes them (each channel's own curve first, then the master curve
  *      on top - build_table()), looked up in a 256-entry table with linear
  *      interpolation between entries (table position = y * 255).
  *
+ * Lum (c) = 0.2126 r + 0.7152 g + 0.0722 b (Rec.709 luma weights, on the
+ * non-linear values, like the saturation step always did).
+ *
+ * Steps 8, 9 and 11 are skipped entirely at their default (shadows 0,
+ * highlights 0, hue 0, color-boost 0); step 7 at lum-mix 0 and whenever the
+ * node has no per-channel adjustment (white balance, -r/-g/-b). lum-mix
+ * defaults to 100 like Resolve, so a node WITH per-channel adjustments and
+ * no "lum-mix" key looks different from before lum-mix existed (a user
+ * decision, 2026-12-19: the feature had not been used yet); lum-mix 0
+ * reproduces the old output exactly.
+ *
+ * DaVinci Resolve's Primaries "adjustment controls" these follow (Resolve
+ * does not publish its formulas; what is ours is marked):
+ *  - Hue: Resolve 0..100, 50 = none, the full range rotating all hues once
+ *    around the colour wheel -> hue = (resolve - 50) * 3.6 degrees. The
+ *    luma-preserving YCbCr rotation is ours; the direction (+ = red towards
+ *    yellow) is not verified against Resolve.
+ *  - Lum Mix: in Resolve, by default (100) adjusting one RGB channel in the
+ *    Primaries / Curves makes the other two compensate so the luminance
+ *    stays constant; at 0 the channels are independent (Colorist Guide 20,
+ *    lesson 2, "Lum Mix down to 0"). Here the compensation covers the
+ *    corrector's own per-channel controls (white balance, -r/-g/-b lift /
+ *    gamma / gain / offset), not the per-channel curves (approximation).
+ *    Default 100, as in Resolve (0 = independent channels, the behaviour
+ *    before lum-mix existed).
+ *  - Color Boost: Resolve's vibrance-like boost of low-saturation regions
+ *    (negative: lowers the saturation of highly saturated regions). The
+ *    chroma measure (max - min) and the linear weight are ours.
+ *  - Shadows / Highlights: Resolve's tonal-range lift/drop of the darkest /
+ *    brightest areas. The fall-off curves are ours: zero at black/white and
+ *    at mid grey (0.5), peak +-0.074 at luma 1/6 resp. 5/6 at +-100, black
+ *    and white points unchanged, monotonic over the whole -100..100 range.
+ *  - Mid/Detail is NOT implemented: it is a spatial (local-contrast)
+ *    operation that needs a blurred copy of the picture, which a one-pass
+ *    per-pixel node cannot compute (see gstgradegraphcommon.h).
+ *
  * Alpha passes through unchanged. Output = round (y * 255) for 8-bit
  * frames (the GL framebuffer's unorm conversion / the CPU element's own
  * rounding).
  *
- * Steps 1-6 only depend on the channel's own input value; the CPU element
- * evaluates them once per possible 8-bit input (256-entry float table per
- * channel) with gcc_grade_channel() below, the GPU evaluates the same float
- * expressions per pixel. Step 4 is skipped for a channel whose P == 1 (only
+ * Steps 1-6 (and step 7's master-only R_c) only depend on the channel's own
+ * input value; the CPU element evaluates them once per possible 8-bit input
+ * (256-entry float table per channel) with gcc_grade_channel() /
+ * gcc_grade_ref() below, the GPU evaluates the same float expressions per
+ * pixel. Steps 7-11 are written once in C (gcc_grade_mid(),
+ * gcc_grade_boost()) and once in GLSL (GCC_GRADE_GLSL below, shared by both
+ * GL elements), in the same float operations and order. Step 4 is skipped for a channel whose P == 1 (only
  * the max (y, 0) stays) so a neutral gamma never goes through pow().
  *
  * The curve table is stored as 8-bit values (RGBA8 texture on the GPU, so
@@ -66,11 +127,17 @@ typedef struct
   gdouble saturation;
   gdouble temperature;
   gdouble tint;
+  gdouble hue;                  /* degrees */
+  gdouble lum_mix;              /* 0..100 */
+  gdouble color_boost;          /* -100..100 */
+  gdouble shadows;              /* -100..100 */
+  gdouble highlights;           /* -100..100 */
   gchar *curve_points;
 } GccGradeParams;
 
 #define GCC_GRADE_DEFAULT_PIVOT 0.435
 #define GCC_GRADE_DEFAULT_CURVES "m:0,0;1,1"
+#define GCC_GRADE_DEFAULT_LUM_MIX 100.0
 
 /* Property ids, relative to the element's own first id (the elements have
  * no other properties, so they use these directly). */
@@ -87,6 +154,11 @@ enum
   GCC_GRADE_PROP_TEMPERATURE,
   GCC_GRADE_PROP_TINT,
   GCC_GRADE_PROP_CURVE_POINTS,
+  GCC_GRADE_PROP_HUE,
+  GCC_GRADE_PROP_LUM_MIX,
+  GCC_GRADE_PROP_COLOR_BOOST,
+  GCC_GRADE_PROP_SHADOWS,
+  GCC_GRADE_PROP_HIGHLIGHTS,
   GCC_GRADE_N_PROPS
 };
 
@@ -99,6 +171,7 @@ gcc_grade_params_init (GccGradeParams * p)
   p->contrast = 1.0;
   p->pivot = GCC_GRADE_DEFAULT_PIVOT;
   p->saturation = 1.0;
+  p->lum_mix = GCC_GRADE_DEFAULT_LUM_MIX;
   p->curve_points = g_strdup (GCC_GRADE_DEFAULT_CURVES);
 }
 
@@ -164,6 +237,23 @@ gcc_grade_install_properties (GObjectClass * klass)
           "Per-channel tonal curve control points, gcccurves' format: "
           "\"m:in,out;...|r:...|g:...|b:...\"", GCC_GRADE_DEFAULT_CURVES,
           (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
+  g_object_class_install_property (klass, GCC_GRADE_PROP_HUE,
+      g_param_spec_double ("hue", "Hue", "hue rotation in degrees, luma kept",
+          -180.0, 180.0, 0.0, f));
+  g_object_class_install_property (klass, GCC_GRADE_PROP_LUM_MIX,
+      g_param_spec_double ("lum-mix", "Lum Mix",
+          "luma compensation of the per-channel adjustments (0 = none)",
+          0.0, 100.0, GCC_GRADE_DEFAULT_LUM_MIX, f));
+  g_object_class_install_property (klass, GCC_GRADE_PROP_COLOR_BOOST,
+      g_param_spec_double ("color-boost", "Color Boost",
+          "saturation of low-saturation pixels (vibrance)",
+          -100.0, 100.0, 0.0, f));
+  g_object_class_install_property (klass, GCC_GRADE_PROP_SHADOWS,
+      g_param_spec_double ("shadows", "Shadows", "lift / drop the shadows",
+          -100.0, 100.0, 0.0, f));
+  g_object_class_install_property (klass, GCC_GRADE_PROP_HIGHLIGHTS,
+      g_param_spec_double ("highlights", "Highlights",
+          "lift / drop the highlights", -100.0, 100.0, 0.0, f));
 }
 
 G_GNUC_UNUSED static gdouble *
@@ -183,6 +273,11 @@ gcc_grade_double_slot (GccGradeParams * p, guint prop_id)
     case GCC_GRADE_PROP_SATURATION: return &p->saturation;
     case GCC_GRADE_PROP_TEMPERATURE: return &p->temperature;
     case GCC_GRADE_PROP_TINT: return &p->tint;
+    case GCC_GRADE_PROP_HUE: return &p->hue;
+    case GCC_GRADE_PROP_LUM_MIX: return &p->lum_mix;
+    case GCC_GRADE_PROP_COLOR_BOOST: return &p->color_boost;
+    case GCC_GRADE_PROP_SHADOWS: return &p->shadows;
+    case GCC_GRADE_PROP_HIGHLIGHTS: return &p->highlights;
     default: return NULL;
   }
 }
@@ -255,6 +350,11 @@ gcc_grade_set_double_by_name (GccGradeParams * p, const gchar * name, gdouble v)
     { "saturation", GCC_GRADE_PROP_SATURATION, 0.0, 8.0 },
     { "temperature", GCC_GRADE_PROP_TEMPERATURE, -5.0, 5.0 },
     { "tint", GCC_GRADE_PROP_TINT, -5.0, 5.0 },
+    { "hue", GCC_GRADE_PROP_HUE, -180.0, 180.0 },
+    { "lum-mix", GCC_GRADE_PROP_LUM_MIX, 0.0, 100.0 },
+    { "color-boost", GCC_GRADE_PROP_COLOR_BOOST, -100.0, 100.0 },
+    { "shadows", GCC_GRADE_PROP_SHADOWS, -100.0, 100.0 },
+    { "highlights", GCC_GRADE_PROP_HIGHLIGHTS, -100.0, 100.0 },
   };
   static const char *chan[4] = { "master", "r", "g", "b" };
   guint id = 0;
@@ -302,8 +402,36 @@ typedef struct
   gfloat use_pow[3];     /* 1 = apply pow (P != 1), 0 = skip */
   gfloat offset[3];
   gfloat contrast, pivot, saturation;
+  /* step 7: master-only lift/gain/power/offset of the lum-mix reference */
+  gfloat use_lummix, lummix;
+  gfloat mlift, mgain, mpower, muse_pow, moffset;
+  gfloat use_tonal, shadows, highlights;        /* step 8, -1..1 */
+  gfloat use_hue, hue[9];                       /* step 9, row-major */
+  gfloat use_boost, boost;                      /* step 11, -1..1 */
   gboolean neutral;      /* every number at its default (curves separate) */
 } GccGradeConsts;
+
+/* The step 9 matrix: rotation of (Cb, Cr) by `deg` around the Rec.709 luma
+ * axis, as an RGB -> RGB matrix (row-major, double maths, then float). */
+G_GNUC_UNUSED static void
+gcc_grade_hue_matrix (gdouble deg, gfloat m[9])
+{
+  const gdouble kr = 0.2126, kg = 0.7152, kb = 0.0722;
+  const gdouble a = deg * G_PI / 180.0, cs = cos (a), sn = sin (a);
+  for (int j = 0; j < 3; j++) {          /* column j = image of unit vector j */
+    const gdouble in[3] = { j == 0, j == 1, j == 2 };
+    const gdouble y = kr * in[0] + kg * in[1] + kb * in[2];
+    const gdouble cb = (in[2] - y) / (2.0 * (1.0 - kb));
+    const gdouble cr = (in[0] - y) / (2.0 * (1.0 - kr));
+    const gdouble cb2 = cs * cb - sn * cr, cr2 = sn * cb + cs * cr;
+    const gdouble r = y + 2.0 * (1.0 - kr) * cr2;
+    const gdouble b = y + 2.0 * (1.0 - kb) * cb2;
+    const gdouble g = (y - kr * r - kb * b) / kg;
+    m[0 * 3 + j] = (gfloat) r;
+    m[1 * 3 + j] = (gfloat) g;
+    m[2 * 3 + j] = (gfloat) b;
+  }
+}
 
 G_GNUC_UNUSED static void
 gcc_grade_derive (const GccGradeParams * p, GccGradeConsts * k)
@@ -331,6 +459,32 @@ gcc_grade_derive (const GccGradeParams * p, GccGradeConsts * k)
   k->saturation = (gfloat) p->saturation;
   if (p->contrast != 1.0 || p->saturation != 1.0)
     neutral = FALSE;
+
+  /* step 7 only does something where the channels differ from the master */
+  {
+    gboolean per_channel = t != 0.0 || ti != 0.0;
+    for (int c = 1; c < 4; c++)
+      if (p->lift[c] != 0.0 || p->gain[c] != 1.0 || p->gamma[c] != 0.0
+          || p->offset[c] != 0.0)
+        per_channel = TRUE;
+    k->use_lummix = (p->lum_mix > 0.0 && per_channel) ? 1.0f : 0.0f;
+  }
+  k->lummix = (gfloat) (p->lum_mix / 100.0);
+  k->mlift = (gfloat) p->lift[0];
+  k->mgain = (gfloat) p->gain[0];
+  k->mpower = (gfloat) pow (2.0, -p->gamma[0]);
+  k->muse_pow = p->gamma[0] != 0.0 ? 1.0f : 0.0f;
+  k->moffset = (gfloat) p->offset[0];
+  k->shadows = (gfloat) (p->shadows / 100.0);
+  k->highlights = (gfloat) (p->highlights / 100.0);
+  k->use_tonal = (p->shadows != 0.0 || p->highlights != 0.0) ? 1.0f : 0.0f;
+  k->use_hue = p->hue != 0.0 ? 1.0f : 0.0f;
+  gcc_grade_hue_matrix (p->hue, k->hue);
+  k->boost = (gfloat) (p->color_boost / 100.0);
+  k->use_boost = p->color_boost != 0.0 ? 1.0f : 0.0f;
+  if (k->use_lummix > 0.5f || k->use_tonal > 0.5f || k->use_hue > 0.5f
+      || k->use_boost > 0.5f)
+    neutral = FALSE;
   /* pivot alone changes nothing while contrast == 1 */
   k->neutral = neutral;
 }
@@ -351,6 +505,170 @@ gcc_grade_channel (const GccGradeConsts * k, int c, gfloat x)
   y = (y - k->pivot) * k->contrast + k->pivot;
   return y;
 }
+
+/* Step 7's reference R_c: steps 2-6 with the master values only, no white
+ * balance (the same for every channel). GLSL twin: gcc_grade_ref(). */
+G_GNUC_UNUSED static gfloat
+gcc_grade_ref (const GccGradeConsts * k, gfloat x)
+{
+  gfloat y = k->mlift + x * (1.0f - k->mlift);
+  y = y * k->mgain;
+  y = y > 0.0f ? y : 0.0f;
+  if (k->muse_pow > 0.5f)
+    y = powf (y, k->mpower);
+  y = y + k->moffset;
+  y = (y - k->pivot) * k->contrast + k->pivot;
+  return y;
+}
+
+/* Steps 7-9 on y (the result of steps 1-6), in place; ref = R (only read
+ * when step 7 is on). GLSL twin: gcc_grade_mid(). */
+G_GNUC_UNUSED static inline void
+gcc_grade_mid (const GccGradeConsts * k, gfloat y[3], const gfloat ref[3])
+{
+  if (k->use_lummix > 0.5f) {
+    gfloat d = (0.2126f * ref[0] + 0.7152f * ref[1] + 0.0722f * ref[2])
+        - (0.2126f * y[0] + 0.7152f * y[1] + 0.0722f * y[2]);
+    d = d * k->lummix;
+    y[0] = y[0] + d;
+    y[1] = y[1] + d;
+    y[2] = y[2] + d;
+  }
+  if (k->use_tonal > 0.5f) {
+    gfloat l = 0.2126f * y[0] + 0.7152f * y[1] + 0.0722f * y[2];
+    l = l < 0.0f ? 0.0f : (l > 1.0f ? 1.0f : l);
+    gfloat d;
+    if (l < 0.5f) {
+      gfloat s = 1.0f - 2.0f * l;
+      d = k->shadows * l * (s * s);
+    } else {
+      gfloat h = 2.0f * l - 1.0f;
+      d = k->highlights * (1.0f - l) * (h * h);
+    }
+    y[0] = y[0] + d;
+    y[1] = y[1] + d;
+    y[2] = y[2] + d;
+  }
+  if (k->use_hue > 0.5f) {
+    const gfloat *m = k->hue;
+    gfloat r = m[0] * y[0] + m[1] * y[1] + m[2] * y[2];
+    gfloat g = m[3] * y[0] + m[4] * y[1] + m[5] * y[2];
+    gfloat b = m[6] * y[0] + m[7] * y[1] + m[8] * y[2];
+    y[0] = r;
+    y[1] = g;
+    y[2] = b;
+  }
+}
+
+/* Step 11 on y (after saturation), in place. GLSL twin: gcc_grade_boost(). */
+G_GNUC_UNUSED static inline void
+gcc_grade_boost (const GccGradeConsts * k, gfloat y[3])
+{
+  gfloat mx = MAX (MAX (y[0], y[1]), y[2]);
+  gfloat mn = MIN (MIN (y[0], y[1]), y[2]);
+  gfloat c = mx - mn;
+  c = c < 0.0f ? 0.0f : (c > 1.0f ? 1.0f : c);
+  gfloat f = 1.0f + k->boost * (k->boost >= 0.0f ? 1.0f - c : c);
+  gfloat l = 0.2126f * y[0] + 0.7152f * y[1] + 0.0722f * y[2];
+  y[0] = l + (y[0] - l) * f;
+  y[1] = l + (y[1] - l) * f;
+  y[2] = l + (y[2] - l) * f;
+}
+
+/* GLSL of steps 7-9 and 11 for both GL elements (gccgrade, gccgradegraph):
+ * the uniforms they set with gcc_grade_set_uniforms() and the functions
+ * gcc_grade_ref / gcc_grade_mid / gcc_grade_boost, same float operations
+ * and order as the C above. Needs the "contrast" and "pivot" uniforms to be
+ * declared before it (both shaders have them). */
+#define GCC_GRADE_GLSL \
+    "uniform float gp_uselummix;\n" \
+    "uniform float gp_lummix;\n" \
+    "uniform float gp_mlift;\n" \
+    "uniform float gp_mgain;\n" \
+    "uniform float gp_mpower;\n" \
+    "uniform float gp_musepow;\n" \
+    "uniform float gp_moffs;\n" \
+    "uniform float gp_usetonal;\n" \
+    "uniform float gp_shadows;\n" \
+    "uniform float gp_highlights;\n" \
+    "uniform float gp_usehue;\n" \
+    "uniform vec3 gp_hue0;\n" \
+    "uniform vec3 gp_hue1;\n" \
+    "uniform vec3 gp_hue2;\n" \
+    "uniform float gp_useboost;\n" \
+    "uniform float gp_boost;\n" \
+    "float gcc_grade_luma (vec3 c)\n" \
+    "{\n" \
+    "  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;\n" \
+    "}\n" \
+    "float gcc_grade_ref (float x)\n" \
+    "{\n" \
+    "  float y = gp_mlift + x * (1.0 - gp_mlift);\n" \
+    "  y = y * gp_mgain;\n" \
+    "  y = max (y, 0.0);\n" \
+    "  if (gp_musepow > 0.5) y = pow (y, gp_mpower);\n" \
+    "  y = y + gp_moffs;\n" \
+    "  y = (y - pivot) * contrast + pivot;\n" \
+    "  return y;\n" \
+    "}\n" \
+    "vec3 gcc_grade_mid (vec3 y, vec3 src)\n" \
+    "{\n" \
+    "  if (gp_uselummix > 0.5) {\n" \
+    "    vec3 r = vec3 (gcc_grade_ref (src.r), gcc_grade_ref (src.g),\n" \
+    "                   gcc_grade_ref (src.b));\n" \
+    "    float d = gcc_grade_luma (r) - gcc_grade_luma (y);\n" \
+    "    d = d * gp_lummix;\n" \
+    "    y = y + vec3 (d);\n" \
+    "  }\n" \
+    "  if (gp_usetonal > 0.5) {\n" \
+    "    float l = clamp (gcc_grade_luma (y), 0.0, 1.0);\n" \
+    "    float d;\n" \
+    "    if (l < 0.5) {\n" \
+    "      float s = 1.0 - 2.0 * l;\n" \
+    "      d = gp_shadows * l * (s * s);\n" \
+    "    } else {\n" \
+    "      float h = 2.0 * l - 1.0;\n" \
+    "      d = gp_highlights * (1.0 - l) * (h * h);\n" \
+    "    }\n" \
+    "    y = y + vec3 (d);\n" \
+    "  }\n" \
+    "  if (gp_usehue > 0.5)\n" \
+    "    y = vec3 (dot (gp_hue0, y), dot (gp_hue1, y), dot (gp_hue2, y));\n" \
+    "  return y;\n" \
+    "}\n" \
+    "vec3 gcc_grade_boost (vec3 y)\n" \
+    "{\n" \
+    "  float mx = max (max (y.r, y.g), y.b);\n" \
+    "  float mn = min (min (y.r, y.g), y.b);\n" \
+    "  float c = clamp (mx - mn, 0.0, 1.0);\n" \
+    "  float f = 1.0 + gp_boost * (gp_boost >= 0.0 ? 1.0 - c : c);\n" \
+    "  float l = gcc_grade_luma (y);\n" \
+    "  return vec3 (l) + (y - vec3 (l)) * f;\n" \
+    "}\n"
+
+#ifdef __GST_GL_SHADER_H__
+/* The GCC_GRADE_GLSL uniforms of `k` (shader in use). */
+G_GNUC_UNUSED static void
+gcc_grade_set_uniforms (GstGLShader * sh, const GccGradeConsts * k)
+{
+  gst_gl_shader_set_uniform_1f (sh, "gp_uselummix", k->use_lummix);
+  gst_gl_shader_set_uniform_1f (sh, "gp_lummix", k->lummix);
+  gst_gl_shader_set_uniform_1f (sh, "gp_mlift", k->mlift);
+  gst_gl_shader_set_uniform_1f (sh, "gp_mgain", k->mgain);
+  gst_gl_shader_set_uniform_1f (sh, "gp_mpower", k->mpower);
+  gst_gl_shader_set_uniform_1f (sh, "gp_musepow", k->muse_pow);
+  gst_gl_shader_set_uniform_1f (sh, "gp_moffs", k->moffset);
+  gst_gl_shader_set_uniform_1f (sh, "gp_usetonal", k->use_tonal);
+  gst_gl_shader_set_uniform_1f (sh, "gp_shadows", k->shadows);
+  gst_gl_shader_set_uniform_1f (sh, "gp_highlights", k->highlights);
+  gst_gl_shader_set_uniform_1f (sh, "gp_usehue", k->use_hue);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_hue0", 1, k->hue);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_hue1", 1, k->hue + 3);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_hue2", 1, k->hue + 6);
+  gst_gl_shader_set_uniform_1f (sh, "gp_useboost", k->use_boost);
+  gst_gl_shader_set_uniform_1f (sh, "gp_boost", k->boost);
+}
+#endif
 
 /* The 256-entry composed curve table (gcccurves' build_table()) as RGBA8
  * (alpha 255). Returns TRUE when it is the identity (table[i] == i for every

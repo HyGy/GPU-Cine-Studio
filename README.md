@@ -61,7 +61,21 @@ it (the selection also follows the playhead).
   A *corrector* node has Lift / Gamma / Gain / Offset colour wheels with a
   master slider and R/G/B numbers, Contrast, Pivot, Saturation, Temperature,
   Tint and a Curves page; a *LUT* node loads a `.cube` file with an intensity
-  slider. Nodes can be added (`+`, Add menu), reordered by dragging,
+  slider. The corrector's engine also has DaVinci Resolve's other Primaries
+  adjustment controls (parameters `hue`, `lum-mix`, `color-boost`,
+  `shadows`, `highlights`; formulas in `src/core/gl/gstgradecommon.h`):
+  *Hue* rotates all hues around the luma axis (degrees, -180..180; Resolve's
+  0..100 knob is (value - 50) * 3.6), *Lum Mix* (0..100) makes the
+  per-channel adjustments (white balance, the R/G/B wheel parts) keep the
+  luminance the master-only grade would give (default 100 as in Resolve;
+  0 = independent channels), *Color Boost* (-100..100) is a
+  vibrance that raises the saturation of low-saturation colours (negative:
+  lowers that of saturated ones), *Shadows* / *Highlights* (-100..100)
+  lift or darken only the dark / bright tones, black and white points
+  kept. All but Lum Mix are neutral at 0. Resolve's *Mid/Detail* (local contrast) is
+  not available: it needs a blurred copy of the picture. These are
+  approximations of Resolve's look, not its exact (unpublished) formulas.
+  Nodes can be added (`+`, Add menu), reordered by dragging,
   switched on/off, and deleted with Delete; the whole grade has its own
   on/off switch. Double-click a wheel or slider to reset it. Dragging is live
   and one drag is one undo step.

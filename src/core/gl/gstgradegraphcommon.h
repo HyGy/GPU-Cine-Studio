@@ -77,6 +77,17 @@
  *                    if n < 0: c = l + (c - l) * (l / (l - n))
  *                    if x > 1: c = l + (c - l) * ((1 - l) / (x - l))
  *
+ * Not implemented: Resolve's Mid/Detail (local contrast, y += k * (l -
+ * blur (l)) weighted towards the midtones). Every op here is per pixel - one
+ * texture fetch per input, and the CPU twin streams rows - while Mid/Detail
+ * needs a wide (tens of pixels at 1080p, resolution relative so the scaled
+ * preview matches the export) blur of the node's input. It would take new op
+ * kinds in this plan: a downsample + separable blur (2-4 GPU passes into
+ * extra textures, a whole-frame box/gaussian on the CPU with the SAME taps
+ * and the same downsampled grid so GL and CPU stay within 2/255), plus the
+ * node thumbnails and GLES fallbacks for them - a feature of its own, not a
+ * parameter of the one-pass corrector.
+ *
  * Evaluation plan: a list of ops in dependency order. Every op reads up to
  * GG_MAX_IN "slots" and writes a new one (slot 0 = src). A mixer with more
  * inputs is split into several ops (the next op's input 0 is the previous
@@ -394,6 +405,8 @@ typedef struct
   guint8 curve_table[CURVE_TABLE_SIZE * 4];
   gfloat *chan;                 /* CPU only, lazily: steps 1-6 for every
                                  * 16-bit input value, 3 x 65536 floats */
+  gfloat *ref;                  /* CPU only, lazily: lum-mix reference
+                                 * (gcc_grade_ref), 65536 floats */
   gint curve_row;               /* row in the GPU curve texture, -1 = none */
 
   /* lut3d */
@@ -460,6 +473,7 @@ gg_graph_unref (GgGraph * g)
     g_free (g->nodes[i].id);
     g_free (g->nodes[i].from);
     g_free (g->nodes[i].chan);
+    g_free (g->nodes[i].ref);
     gcc_lut3d_unref (g->nodes[i].lut);
   }
   g_free (g->nodes);

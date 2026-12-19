@@ -9,8 +9,10 @@
  *
  * Steps 1-6 depend on one channel's own value only, so they are evaluated
  * once per frame for all 256 possible 8-bit inputs per channel
- * (gcc_grade_channel(), float, the GPU's expression order); saturation,
- * clamp and the curves then run per pixel, the curves with the same 8-bit
+ * (gcc_grade_channel(), float, the GPU's expression order; the same for
+ * lum-mix's master-only reference, gcc_grade_ref()); steps 7-12 (lum mix,
+ * shadows/highlights, hue, saturation, color boost, clamp and the curves)
+ * then run per pixel, the curves with the same 8-bit
  * table and linear interpolation as the GPU texture lookup.
  */
 
@@ -71,7 +73,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
   GccGradeConsts k;
   guint8 table[CURVE_TABLE_SIZE * 4];
   gboolean use_curves;
-  gfloat lut[3][256];
+  gfloat lut[3][256], ref[256];
 
   g_mutex_lock (&self->lock);
   gcc_grade_derive (&self->params, &k);
@@ -86,6 +88,12 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
   for (int c = 0; c < 3; c++)
     for (int i = 0; i < 256; i++)
       lut[c][i] = gcc_grade_channel (&k, c, (gfloat) i / 255.0f);
+  if (k.use_lummix > 0.5f)
+    for (int i = 0; i < 256; i++)
+      ref[i] = gcc_grade_ref (&k, (gfloat) i / 255.0f);
+  const gboolean mid = k.use_lummix > 0.5f || k.use_tonal > 0.5f
+      || k.use_hue > 0.5f;
+  const gboolean boost = k.use_boost > 0.5f;
 
   const gint w = GST_VIDEO_FRAME_WIDTH (frame);
   const gint h = GST_VIDEO_FRAME_HEIGHT (frame);
@@ -97,10 +105,25 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
     guint8 *p = data + (gsize) yy * stride;
     for (gint x = 0; x < w; x++, p += 4) {
       gfloat r = lut[0][p[0]], g = lut[1][p[1]], b = lut[2][p[2]];
+      if (mid) {
+        gfloat y[3] = { r, g, b };
+        const gfloat rf[3] = { ref[p[0]], ref[p[1]], ref[p[2]] };
+        gcc_grade_mid (&k, y, rf);
+        r = y[0];
+        g = y[1];
+        b = y[2];
+      }
       gfloat l = 0.2126f * r + 0.7152f * g + 0.0722f * b;
       r = l + (r - l) * sat;
       g = l + (g - l) * sat;
       b = l + (b - l) * sat;
+      if (boost) {
+        gfloat y[3] = { r, g, b };
+        gcc_grade_boost (&k, y);
+        r = y[0];
+        g = y[1];
+        b = y[2];
+      }
       r = CLAMP (r, 0.0f, 1.0f);
       g = CLAMP (g, 0.0f, 1.0f);
       b = CLAMP (b, 0.0f, 1.0f);

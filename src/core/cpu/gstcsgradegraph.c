@@ -140,6 +140,18 @@ corrector_table (GgNode * n)
   return n->chan;
 }
 
+static const gfloat *
+ref_table (GgNode * n)
+{
+  if (!n->ref) {
+    gfloat *t = g_new (gfloat, 65536);
+    for (int i = 0; i < 65536; i++)
+      t[i] = gcc_grade_ref (&n->k, (gfloat) i / 65535.0f);
+    n->ref = t;
+  }
+  return n->ref;
+}
+
 static inline gint
 u16_index (gfloat v)
 {
@@ -151,14 +163,40 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w)
 {
   const gfloat *t = corrector_table (n);
   const gfloat sat = n->k.saturation;
+  const gboolean mid = n->k.use_lummix > 0.5f || n->k.use_tonal > 0.5f
+      || n->k.use_hue > 0.5f;
+  const gboolean boost = n->k.use_boost > 0.5f;
+  const gfloat *rt = n->k.use_lummix > 0.5f ? ref_table (n) : NULL;
   for (gint x = 0; x < w; x++, in += 4, out += 4) {
-    gfloat r = t[u16_index (in[0])];
-    gfloat g = t[65536 + u16_index (in[1])];
-    gfloat b = t[2 * 65536 + u16_index (in[2])];
+    const gint i0 = u16_index (in[0]), i1 = u16_index (in[1]),
+        i2 = u16_index (in[2]);
+    gfloat r = t[i0];
+    gfloat g = t[65536 + i1];
+    gfloat b = t[2 * 65536 + i2];
+    if (mid) {
+      gfloat y[3] = { r, g, b };
+      gfloat rf[3] = { 0.0f, 0.0f, 0.0f };
+      if (rt) {
+        rf[0] = rt[i0];
+        rf[1] = rt[i1];
+        rf[2] = rt[i2];
+      }
+      gcc_grade_mid (&n->k, y, rf);
+      r = y[0];
+      g = y[1];
+      b = y[2];
+    }
     gfloat l = 0.2126f * r + 0.7152f * g + 0.0722f * b;
     r = l + (r - l) * sat;
     g = l + (g - l) * sat;
     b = l + (b - l) * sat;
+    if (boost) {
+      gfloat y[3] = { r, g, b };
+      gcc_grade_boost (&n->k, y);
+      r = y[0];
+      g = y[1];
+      b = y[2];
+    }
     r = CLAMP (r, 0.0f, 1.0f);
     g = CLAMP (g, 0.0f, 1.0f);
     b = CLAMP (b, 0.0f, 1.0f);
