@@ -231,6 +231,17 @@ public:
     Q_INVOKABLE void setEffectCatalog(const QVariant &categories);
     QJsonArray effectCatalog() const { return m_effectCatalog; }
 
+    // --- multiple timelines (TimelineStore, QML) ---
+    // The store QObject (workspace.timelineStore), nullptr when unavailable.
+    QObject *timelineStore() const;
+    // list_timelines: {ok:true, timelines:[{id,name,active,clipCount,settings}]}.
+    QJsonObject listTimelines() const;
+    // switch/create/rename/delete: {ok:true, ...} or {ok:false, error:{code,message}}.
+    QJsonObject switchTimeline(const QString &timelineId);
+    QJsonObject createTimeline(const QString &name, const QString &duplicateOf);
+    QJsonObject renameTimeline(const QString &timelineId, const QString &name);
+    QJsonObject deleteTimeline(const QString &timelineId);
+
 signals:
     void attachedChanged();
     // After every call that changed the timeline (for the live view / AI log).

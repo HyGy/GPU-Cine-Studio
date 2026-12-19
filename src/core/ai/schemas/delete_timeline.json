@@ -1,0 +1,45 @@
+{
+  "name": "delete_timeline",
+  "title": "Delete timeline",
+  "description": "Deletes a timeline. The last remaining timeline cannot be deleted. Deleting the active timeline first switches to a neighbouring timeline.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "timelineId": {
+        "type": "string",
+        "description": "Timeline id from list_timelines."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; accepted for parity with the other edit tools."
+      }
+    },
+    "required": [
+      "timelineId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string",
+        "description": "The deleted timeline id."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

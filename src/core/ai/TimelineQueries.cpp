@@ -46,6 +46,12 @@ QJsonValue strOrNull(const QString &s)
     return s.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(s);
 }
 
+QString qmlString(const QVariant &v)
+{
+    if (v.userType() == qMetaTypeId<QJSValue>()) return v.value<QJSValue>().toString();
+    return v.toString();
+}
+
 QJsonArray parseArray(const QString &raw)
 {
     if (raw.isEmpty()) return {};
@@ -391,6 +397,7 @@ void TimelineQueries::registerTools(ToolRegistry *registry)
     static const Entry entries[] = {
         {"get_project", &TimelineQueries::getProject},
         {"get_timeline", &TimelineQueries::getTimeline},
+        {"list_timelines", &TimelineQueries::listTimelines},
         {"list_tracks", &TimelineQueries::listTracks},
         {"list_clips", &TimelineQueries::listClips},
         {"get_clip", &TimelineQueries::getClip},
@@ -461,6 +468,14 @@ QJsonObject TimelineQueries::getProject(const QJsonObject &) const
         {QStringLiteral("glTimeline"), eng ? eng->property("glMode").toBool() : false},
         {QStringLiteral("unsaved"), unsaved.toBool()},
     };
+}
+
+QJsonObject TimelineQueries::listTimelines(const QJsonObject &) const
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    if (!m_edit) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    return m_edit->listTimelines();
 }
 
 QJsonObject TimelineQueries::listTracks(const QJsonObject &) const
@@ -910,6 +925,17 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
     if (!g.isEmpty()) return g;
     const double fps = projectFps();
 
+    // The active timeline (the tools act on it); added to every get_timeline
+    // result so callers know which timeline the rows describe.
+    QString timelineId, timelineName;
+    if (m_edit && m_edit->timelineStore()) {
+        QObject *store = m_edit->timelineStore();
+        timelineId = store->property("activeId").toString();
+        QVariant nm;
+        if (QMetaObject::invokeMethod(store, "activeName", Qt::DirectConnection, Q_RETURN_ARG(QVariant, nm)))
+            timelineName = qmlString(nm);
+    }
+
     // ---- arguments
     McpTime::TimeArg fromT, toT;
     QJsonObject e = McpTime::resolveTime(args, QStringLiteral("from"), fps, &fromT);
@@ -1185,6 +1211,8 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
     QJsonObject out{
         {QStringLiteral("ok"), true},
         {QStringLiteral("revision"), double(m.revision)},
+        {QStringLiteral("timelineId"), timelineId},
+        {QStringLiteral("timelineName"), timelineName},
         {QStringLiteral("timeUnit"), unitName(unit)},
         {QStringLiteral("fps"), fps},
         {QStringLiteral("fpsText"), McpTime::fpsText(fps)},

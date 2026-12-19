@@ -613,7 +613,9 @@ QString AiControl::instructions() const
         "A clip's colour grade (Colour tab, a node graph: correctors, LUTs, parallel/layer mixers and links from src to out) "
         "is separate from its effect list: get_clip shows it as `grade`, "
         "get_timeline as `grades`, set_clip_grade writes it; it always runs AFTER the effect list. remove_bin_items drops bin "
-        "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable.");
+        "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable. "
+        "A project can hold MULTIPLE timelines: list_timelines shows them, switch_timeline / create_timeline / rename_timeline / "
+        "delete_timeline manage them, and every other tool acts on the ACTIVE timeline (get_timeline reports it as timelineId / timelineName).");
 }
 
 QString AiControl::serverVersion() const

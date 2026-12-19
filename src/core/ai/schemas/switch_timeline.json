@@ -1,0 +1,49 @@
+{
+  "name": "switch_timeline",
+  "title": "Switch active timeline",
+  "description": "Makes the given timeline active: the timeline view and every editing tool now operate on it. The previous timeline's state and view (playhead, zoom, scroll, track height) are saved; the new one's are restored. The undo history is cleared on switch.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "timelineId": {
+        "type": "string",
+        "description": "Timeline id from list_timelines."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; accepted for parity with the other edit tools."
+      }
+    },
+    "required": [
+      "timelineId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string",
+        "description": "The now-active timeline id."
+      },
+      "name": {
+        "type": "string",
+        "description": "The now-active timeline name."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}
