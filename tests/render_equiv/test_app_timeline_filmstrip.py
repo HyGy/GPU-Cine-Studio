@@ -231,15 +231,31 @@ def main():
         subprocess.run(["xdotool", *[str(x) for x in args]], check=False, env=dict(os.environ))
     RP = f"FA({P}.Window.window.contentItem,'rightPanel',[])[0]"
     w0 = float(js(f"return {RP}.width"))
-    tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
+    tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelBarToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
     xdo2("mousemove", tg[0], tg[1]); time.sleep(0.2); xdo2("click", "1"); time.sleep(0.6)
     w1 = float(js(f"return {RP}.width"))
     tl1 = float(js(f"return {P}.width"))
-    tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
+    tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelBarToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
     xdo2("mousemove", tg[0], tg[1]); time.sleep(0.2); xdo2("click", "1"); time.sleep(0.6)
     w2 = float(js(f"return {RP}.width"))
     check("Audio Mixer / Transition panel collapses to a thin bar and opens to its old width",
           w1 <= 12 and abs(w2 - w0) <= 2 and w0 > 100, [w0, w1, w2, tl1])
+
+    # 5d. Project Bin collapses to the left, Clip Monitor to the right (the Project Monitor widens)
+    ROOT = f"{P}.Window.window.contentItem"
+    def tog(name):
+        g = json.loads(js(f"var m=FA({ROOT},'{name}',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
+        xdo2("mousemove", g[0], g[1]); time.sleep(0.2); xdo2("click", "1"); time.sleep(0.7)
+    def widths():
+        return json.loads(js(f"var b=FA({ROOT},'binCollapse',[])[0].parent; var c=FA({ROOT},'clipMonitorCollapse',[])[0].parent;"
+                             f" var pm=FA({ROOT},'clipMonitorCollapse',[])[0].parent.parent; return JSON.stringify([b.width, c.width, pm.width])"))
+    b0 = widths()
+    tog("binCollapseToggle"); tog("clipMonitorCollapseToggle")
+    b1 = widths()
+    tog("binCollapseToggle"); tog("clipMonitorCollapseToggle")
+    b2 = widths()
+    check("Project Bin and Clip Monitor collapse to thin bars and open to their old widths",
+          b1[0] <= 12 and b1[1] <= 12 and abs(b2[0] - b0[0]) <= 3 and abs(b2[1] - b0[1]) <= 3 and b0[0] > 200 and b0[1] > 150, [b0, b1, b2])
 
     # 6. switch off
     api.exec("Backend.timelineThumbnails = false; return true;")

@@ -556,10 +556,46 @@ Item {
                 SplitView.preferredHeight: 500
                 orientation: Qt.Horizontal
 
+                // Project Bin: collapses to the left (thin bar with a tab, like the
+                // Audio Mixer / Transition panel); state and width app-wide.
                 Item {
                     id: edBinSlot
-                    SplitView.minimumWidth: 250
-                    SplitView.preferredWidth: 320
+                    property bool collapsed: {
+                        var v = Backend.getSetting("editing/binCollapsed", false)
+                        return v === true || String(v) === "true"
+                    }
+                    property int openWidth: {
+                        var v = parseInt(Backend.getSetting("editing/binWidth", 320))
+                        return v >= 250 ? v : 320
+                    }
+                    function setCollapsed(c) {
+                        if (c === collapsed) return
+                        if (c && width >= 250) { openWidth = Math.round(width); Backend.setSetting("editing/binWidth", openWidth) }
+                        collapsed = c
+                        SplitView.preferredWidth = c ? binBar.width : openWidth
+                        Backend.setSetting("editing/binCollapsed", c)
+                    }
+                    SplitView.minimumWidth: collapsed ? binBar.width : 250
+                    SplitView.maximumWidth: collapsed ? binBar.width : 100000
+                    SplitView.preferredWidth: collapsed ? binBar.width : openWidth
+                    Item {
+                        id: edBinContent
+                        anchors.left: parent.left
+                        anchors.right: binBar.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        visible: !edBinSlot.collapsed
+                    }
+                    CollapseBar {
+                        id: binBar
+                        objectName: "binCollapse"
+                        anchors.right: parent.right
+                        height: parent.height
+                        collapsed: edBinSlot.collapsed
+                        collapseToLeft: true
+                        what: "Project Bin"
+                        onToggled: edBinSlot.setCollapsed(!edBinSlot.collapsed)
+                    }
                 }
 
                 Rectangle {
@@ -576,17 +612,52 @@ Item {
                         // window is resized and updated when a drag ends.
                         property real clipFraction: 0.5
                         onResizingChanged: {
-                            if (!resizing && width > 0)
-                                clipFraction = sourceMonitor.width / width
+                            if (!resizing && width > 0 && !clipMonSlot.collapsed)
+                                clipFraction = clipMonSlot.width / width
                         }
 
-                        SourceMonitor {
-                            id: sourceMonitor
-                            timelinePanel: timelinePanel
-                            timelineEngine: timelineEngine
-                            formatTimecode: editingWorkspace.formatTimecode
-                            SplitView.minimumWidth: 200
-                            SplitView.preferredWidth: Math.round(edMonitorSplit.clipFraction * edMonitorSplit.width)
+                        // Clip Monitor: collapses to the right, towards the Project
+                        // Monitor, which then gets the whole width (Resolve's single
+                        // viewer); state app-wide, the width ratio is kept.
+                        Item {
+                            id: clipMonSlot
+                            property bool collapsed: {
+                                var v = Backend.getSetting("editing/clipMonitorCollapsed", false)
+                                return v === true || String(v) === "true"
+                            }
+                            function setCollapsed(c) {
+                                if (c === collapsed) return
+                                collapsed = c
+                                Backend.setSetting("editing/clipMonitorCollapsed", c)
+                                SplitView.preferredWidth = Qt.binding(function() {
+                                    return clipMonSlot.collapsed ? clipBar.width
+                                         : Math.round(edMonitorSplit.clipFraction * edMonitorSplit.width)
+                                })
+                            }
+                            SplitView.minimumWidth: collapsed ? clipBar.width : 200
+                            SplitView.maximumWidth: collapsed ? clipBar.width : 100000
+                            SplitView.preferredWidth: collapsed ? clipBar.width : Math.round(edMonitorSplit.clipFraction * edMonitorSplit.width)
+                            CollapseBar {
+                                id: clipBar
+                                objectName: "clipMonitorCollapse"
+                                anchors.left: parent.left
+                                height: parent.height
+                                collapsed: clipMonSlot.collapsed
+                                collapseToLeft: false
+                                what: "Clip Monitor"
+                                onToggled: clipMonSlot.setCollapsed(!clipMonSlot.collapsed)
+                            }
+                            SourceMonitor {
+                                id: sourceMonitor
+                                anchors.left: clipBar.right
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                visible: !clipMonSlot.collapsed
+                                timelinePanel: timelinePanel
+                                timelineEngine: timelineEngine
+                                formatTimecode: editingWorkspace.formatTimecode
+                            }
                         }
                         Item {
                             id: edMonitorSlot
@@ -638,39 +709,16 @@ Item {
                     border.width: 1
 
                     // the bar on the left edge with the collapse / expand tab
-                    Rectangle {
+                    CollapseBar {
                         id: rightBar
+                        objectName: "rightPanelBar"
                         x: 0; y: 0
                         width: rightPanel.barW
                         height: parent.height
-                        color: "#1a1c1f"
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: rightPanel.barW - 2
-                            height: 40
-                            radius: 2
-                            color: rightTabMouse.containsMouse ? "#6b7380" : "#555b62"
-                            Text {
-                                anchors.centerIn: parent
-                                text: rightPanel.collapsed ? "\u25c0" : "\u25b6"
-                                color: rightTabMouse.containsMouse ? "white" : "#c8ccd0"
-                                font.pixelSize: 6
-                            }
-                            MouseArea {
-                                id: rightTabMouse
-                                objectName: "rightPanelToggle"
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                Accessible.role: Accessible.Button
-                                Accessible.name: rightPanel.collapsed ? "Expand Audio Mixer / Transition" : "Collapse Audio Mixer / Transition"
-                                Accessible.onPressAction: rightPanel.setCollapsed(!rightPanel.collapsed)
-                                onClicked: rightPanel.setCollapsed(!rightPanel.collapsed)
-                            }
-                            ToolTip.visible: rightTabMouse.containsMouse
-                            ToolTip.delay: 600
-                            ToolTip.text: rightPanel.collapsed ? "Show Audio Mixer / Transition" : "Hide Audio Mixer / Transition"
-                        }
+                        collapsed: rightPanel.collapsed
+                        collapseToLeft: false
+                        what: "Audio Mixer / Transition"
+                        onToggled: rightPanel.setCollapsed(!rightPanel.collapsed)
                     }
 
                     // Tabbed area, tab bar at the bottom: Audio Mixer | Transition.
@@ -844,7 +892,7 @@ Item {
         // Always the editing-layout slot - effectsLayout has no bin slot
         // at all (see its own comment), so this stays parked here,
         // invisible, whenever layoutMode is "effects".
-        parent: edBinSlot
+        parent: edBinContent
         anchors.fill: parent
     }
 
@@ -862,10 +910,10 @@ Item {
         var chromeW = slotW - projectMonitor.videoAreaWidth
         var chromeH = slotH - projectMonitor.videoAreaHeight
         var hTop = edTopRow.width - edBinSlot.width - edMonitorSplit.width        // handle thickness
-        var hIn = edMonitorSplit.width - sourceMonitor.width - slotW              // handle thickness
+        var hIn = edMonitorSplit.width - clipMonSlot.width - slotW                // handle thickness
         var hV = editingLayout.height - edTopRow.height - edBottomRow.height
         var binMin = edBinSlot.SplitView.minimumWidth
-        var clipMin = sourceMonitor.SplitView.minimumWidth
+        var clipMin = clipMonSlot.SplitView.minimumWidth
         // Largest slot the window can give.
         var maxSlotW = edTopRow.width - binMin - hTop - clipMin - hIn
         var maxRowH = editingLayout.height - edBottomRow.SplitView.minimumHeight - hV
@@ -892,8 +940,8 @@ Item {
         edMonitorSplit.clipFraction = clipW / splitW
         // A manual handle drag may have replaced the item's preferredWidth
         // binding with a plain value; re-establish it so the ratio rules.
-        sourceMonitor.SplitView.preferredWidth = Qt.binding(function() {
-            return Math.round(edMonitorSplit.clipFraction * edMonitorSplit.width)
+        clipMonSlot.SplitView.preferredWidth = Qt.binding(function() {
+            return clipMonSlot.collapsed ? clipBar.width : Math.round(edMonitorSplit.clipFraction * edMonitorSplit.width)
         })
         edTopRow.SplitView.preferredHeight = rowH
         return { w: pw, h: ph }
