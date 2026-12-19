@@ -225,6 +225,10 @@ QtObject {
 
         captureActive()
         var it = items.get(id)
+        // Read the target's view NOW: after loadProjectJSON (below) a
+        // binding-triggered captureActive can overwrite it with the
+        // not-yet-restored panel state, so keep a reference here.
+        pendingView = it.view
         suppressCapture = true
         activeId = id
         revision++
@@ -237,9 +241,10 @@ QtObject {
         if (workspace && workspace.loadProjectJSON) {
             workspace.loadProjectJSON(JSON.stringify(it.state), dlg || null)
         }
-        suppressCapture = false
 
-        pendingView = it.view
+        // suppressCapture stays true until restorePendingView() has applied
+        // the saved view (playhead/zoom/scroll), so no capture reads the
+        // panel before its view is restored.
         Qt.callLater(restorePendingView)
         return { ok: true, id: id, name: it.name }
     }
@@ -248,6 +253,7 @@ QtObject {
         var v = pendingView
         pendingView = null
         applyView(v)
+        suppressCapture = false
     }
 
     // --- create / duplicate / rename / remove -------------------------------

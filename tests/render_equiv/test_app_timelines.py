@@ -146,7 +146,7 @@ def main():
 
     # 1. combo + store
     combo = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.comboModel())"))
-    check("combo shows the two timelines", [c["id"] for c in combo] == ["tl1", "tl2"], combo)
+    check("combo shows the two timelines", [c["id"] for c in combo] == ["tl1", "tl2"], {"combo": combo})
     check("active timeline is tl1", api.eval("root.timelineStoreRef.activeId") == "tl1", {})
     check("active timeline's clips are on the timeline",
           api.eval(f"{P}.clipsModel.count") == n1, {})
@@ -170,17 +170,17 @@ def main():
     wait_until(lambda: api.eval("root.timelineStoreRef.activeId === 'tl3'"), 60, "duplicate active")
     clips = active_clips(api)
     ids = [c["clipId"] for c in clips]
-    check("duplicate clip ids are fresh", not (set(ids) & {"c1", "c2", "c3", "c4"}), ids)
+    check("duplicate clip ids are fresh", not (set(ids) & {"c1", "c2", "c3", "c4"}), {"ids": ids})
     byid = {c["clipId"]: c for c in clips}
     linked = [c for c in clips if c.get("isLinked")]
     check("linked pair remapped to fresh ids", len(linked) == 2
           and linked[0]["linkedClipId"] == linked[1]["clipId"]
           and linked[1]["linkedClipId"] == linked[0]["clipId"]
           and linked[0]["linkGroupId"] == linked[1]["linkGroupId"]
-          and linked[0]["linkGroupId"] != "g1", linked)
+          and linked[0]["linkGroupId"] != "g1", {"linked": linked})
     trc = [c for c in clips if c.get("hasTransition")]
     check("transition reference remapped", len(trc) == 1 and trc[0]["transitionOriginalBId"] in byid
-          and trc[0]["transitionOriginalBId"] != "c2", trc)
+          and trc[0]["transitionOriginalBId"] != "c2", {"trc": trc})
     graded = [c for c in clips if json.loads(c["effects"] or "[]")]
     check("grade preserved on the duplicate", len(graded) == 1
           and any(e.get("type") == "grade" for e in json.loads(graded[0]["effects"] or "[]")), {})

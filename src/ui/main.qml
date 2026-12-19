@@ -1737,14 +1737,13 @@ ApplicationWindow {
                     var activeClipCount = activeItem.state.clips ? activeItem.state.clips.length : 0
                     loadingDialog.setStep("Loading " + activeClipCount + " clips to timeline...")
                     editingWorkspaceLoader.item.loadProjectJSON(activeJson, loadingDialog)
-                    // The panel now holds the active timeline: captureActive()
-                    // may run again (save/autosave/read bindings).
-                    editingWorkspaceLoader.item.timelineStore.suppressCapture = false
                     // Restore the active timeline's view (playhead, zoom,
                     // scroll, track height) after loadProjectJSON() rebuilt
                     // the model. loadProjectJSON() already applied the state's
                     // pixelsPerSecond; the store re-applies the saved view.
+                    // suppressCapture stays true until the view is restored.
                     editingWorkspaceLoader.item.timelineStore.applyView(activeItem.view)
+                    editingWorkspaceLoader.item.timelineStore.suppressCapture = false
                 } else {
                     editingWorkspaceLoader.item.timelineStore.suppressCapture = false
                     loadingDialog.setStep("No editing data to load")
