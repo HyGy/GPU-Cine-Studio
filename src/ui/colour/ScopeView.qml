@@ -26,21 +26,78 @@ Item {
         Item {
             id: plot
             readonly property bool square: root.kind === "vectorscope" || root.kind === "cie"
-            readonly property real m: 22              // room for the labels on the left
+            readonly property real m: 34              // room for the labels on the left
+            readonly property real topM: root.kind === "histogram" ? 20 : 8   // histogram labels run along the top
+            readonly property color gold: "#a8892f"
+            readonly property color goldDim: Qt.rgba(0.66, 0.54, 0.18, 0.5)
             x: square ? m + Math.max(0, (parent.width - m - Math.min(parent.width - m, parent.height - 8)) / 2) : m
-            y: 4
-            width: square ? Math.min(parent.width - m - 4, parent.height - 8) : parent.width - m - 4
-            height: square ? width : parent.height - 8
+            y: square ? 4 : topM
+            width: square ? Math.min(parent.width - m - 14, parent.height - 8) : parent.width - m - 14
+            height: square ? width : parent.height - topM - 8 - (root.kind === "parade" ? 12 : 0)
+            // the engine renders the images at the on-screen pixel size
+            function reportSize() {
+                if (width > 8 && height > 8) {
+                    var d = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                    Scopes.setViewSize(Math.round(width * d), Math.round(height * d))
+                }
+            }
+            onWidthChanged: reportSize()
+            onHeightChanged: reportSize()
+            Component.onCompleted: reportSize()
 
             Image {
                 id: img
                 objectName: "scopeImage"
                 anchors.fill: parent
+                visible: root.kind !== "histogram"
                 fillMode: Image.Stretch
                 cache: false
                 smooth: true
                 mipmap: true
                 source: "image://scope/" + root.kind + "/" + Scopes.revision
+            }
+            // histogram: three stacked lanes R, G, B, each a 1 px line over a translucent fill (vector)
+            Canvas {
+                id: histCanvas
+                objectName: "scopeHistogram"
+                anchors.fill: parent
+                visible: root.kind === "histogram"
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                Connections {
+                    target: Scopes
+                    function onRevisionChanged() { if (root.kind === "histogram") histCanvas.requestPaint() }
+                }
+                Connections { target: root; function onKindChanged() { histCanvas.requestPaint() } }
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    if (root.kind !== "histogram") return
+                    var d = Scopes.histogramData()
+                    if (!d || d.length < 768) return
+                    var w = width, h = height, lh = h / 3
+                    var cols = [[224, 64, 64], [32, 192, 32], [40, 130, 230]]
+                    for (var c = 0; c < 3; c++) {
+                        var base = (c + 1) * lh - 1.5, amp = lh * 0.92
+                        ctx.beginPath()
+                        ctx.moveTo(0, base)
+                        for (var i = 0; i < 256; i++) ctx.lineTo(i / 255 * (w - 1), base - d[c * 256 + i] * amp)
+                        ctx.lineTo(w - 1, base)
+                        ctx.closePath()
+                        ctx.fillStyle = "rgba(" + cols[c][0] + "," + cols[c][1] + "," + cols[c][2] + ",0.28)"
+                        ctx.fill()
+                        ctx.beginPath()
+                        for (var j = 0; j < 256; j++) {
+                            var x = j / 255 * (w - 1), y = base - d[c * 256 + j] * amp
+                            if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+                        }
+                        ctx.lineWidth = 1
+                        ctx.strokeStyle = "rgb(" + cols[c][0] + "," + cols[c][1] + "," + cols[c][2] + ")"
+                        ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(0, base + 0.5); ctx.lineTo(w, base + 0.5)
+                        ctx.lineWidth = 1; ctx.strokeStyle = "rgba(168,137,47,0.35)"; ctx.stroke()
+                    }
+                }
             }
             Canvas {
                 id: grat
@@ -53,17 +110,18 @@ Item {
                     var ctx = getContext("2d")
                     ctx.reset()
                     var w = width, h = height
+                    var gold = "rgba(168,137,47,0.85)", goldDim = "rgba(168,137,47,0.45)"
                     ctx.lineWidth = 1
-                    ctx.font = "10px sans-serif"
+                    ctx.font = "11px sans-serif"
                     if (root.kind === "cie") {
                         // CIE 1931 xy, both axes 0..0.9
                         var sc = w / 0.9
                         var px = function(x) { return x * sc }
                         var py = function(y) { return h - y * sc }
-                        ctx.strokeStyle = "rgba(255,255,255,0.14)"
+                        ctx.strokeStyle = goldDim
                         for (var gq = 1; gq <= 8; gq++) {
-                            ctx.beginPath(); ctx.moveTo(px(gq / 10), 0); ctx.lineTo(px(gq / 10), h)
-                            ctx.moveTo(0, py(gq / 10)); ctx.lineTo(w, py(gq / 10)); ctx.stroke()
+                            ctx.beginPath(); ctx.moveTo(Math.round(px(gq / 10)) + 0.5, 0); ctx.lineTo(Math.round(px(gq / 10)) + 0.5, h)
+                            ctx.moveTo(0, Math.round(py(gq / 10)) + 0.5); ctx.lineTo(w, Math.round(py(gq / 10)) + 0.5); ctx.stroke()
                         }
                         var loc = [[.1741,.0050],[.1733,.0048],[.1714,.0051],[.1644,.0109],[.1440,.0297],[.0913,.1327],[.0454,.2950],
                                    [.0082,.5384],[.0139,.7502],[.0743,.8338],[.1547,.8059],[.2296,.7543],[.3016,.6923],[.3731,.6245],
@@ -77,78 +135,124 @@ Item {
                         ctx.beginPath(); ctx.moveTo(px(.64), py(.33)); ctx.lineTo(px(.30), py(.60)); ctx.lineTo(px(.15), py(.06)); ctx.closePath(); ctx.stroke()
                         ctx.fillStyle = "rgba(255,255,255,0.95)"
                         ctx.beginPath(); ctx.arc(px(.3127), py(.3290), 3, 0, Math.PI * 2); ctx.fill()
-                        ctx.font = "10px sans-serif"
                         ctx.fillText("D65", px(.3127) + 5, py(.3290) - 4)
                     } else if (root.kind === "vectorscope") {
-                        var cx = w / 2, cy = h / 2
-                        ctx.strokeStyle = "rgba(255,255,255,0.28)"
-                        ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke()
-                        var radii = [0.5, 0.375, 0.25, 0.125]
-                        for (var i = 0; i < radii.length; i++) {
-                            ctx.beginPath(); ctx.arc(cx, cy, radii[i] * w, 0, Math.PI * 2); ctx.stroke()
+                        var cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 1
+                        ctx.strokeStyle = gold
+                        ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(cx - R, cy + 0.5); ctx.lineTo(cx + R, cy + 0.5)
+                        ctx.moveTo(cx + 0.5, cy - R); ctx.lineTo(cx + 0.5, cy + R); ctx.stroke()
+                        // ticks inside the circle every 5 degrees, longer every 10
+                        ctx.beginPath()
+                        for (var deg = 0; deg < 360; deg += 5) {
+                            var an = deg * Math.PI / 180, len = (deg % 10 === 0 ? 0.06 : 0.035) * R
+                            ctx.moveTo(cx + Math.cos(an) * R, cy - Math.sin(an) * R)
+                            ctx.lineTo(cx + Math.cos(an) * (R - len), cy - Math.sin(an) * (R - len))
                         }
-                        // skin-tone line: 123 degrees from +Cb, +Cr up
-                        ctx.strokeStyle = "rgba(255,190,120,0.9)"
-                        var a = 123 * Math.PI / 180
-                        ctx.beginPath(); ctx.moveTo(cx, cy)
-                        ctx.lineTo(cx + Math.cos(a) * 0.5 * w, cy - Math.sin(a) * 0.5 * h); ctx.stroke()
-                        // 75% colour-bar targets
-                        var t = [["R", 1, 0, 0], ["Mg", 1, 0, 1], ["B", 0, 0, 1], ["Cy", 0, 1, 1], ["G", 0, 1, 0], ["Yl", 1, 1, 0]]
-                        ctx.fillStyle = "rgba(255,255,255,0.8)"
-                        ctx.strokeStyle = "rgba(255,255,255,0.8)"
+                        ctx.stroke()
+                        // 75% colour-bar targets: corner brackets + label
+                        var t = [["R", 1, 0, 0], ["M", 1, 0, 1], ["B", 0, 0, 1], ["C", 0, 1, 1], ["G", 0, 1, 0], ["Y", 1, 1, 0]]
+                        ctx.fillStyle = gold
+                        ctx.strokeStyle = gold
+                        ctx.font = "bold 13px sans-serif"
+                        var s = Math.max(10, R * 0.09), q = s * 0.32
                         for (var k = 0; k < t.length; k++) {
                             var r = 0.75 * t[k][1], g = 0.75 * t[k][2], b = 0.75 * t[k][3]
                             var yy = 0.2126 * r + 0.7152 * g + 0.0722 * b
                             var u = (b - yy) / 1.8556, v = (r - yy) / 1.5748
-                            var px = cx + u * w, py = cy - v * h, s = Math.max(6, w * 0.035)
-                            ctx.strokeRect(px - s / 2, py - s / 2, s, s)
-                            ctx.fillText(t[k][0], px + s / 2 + 2, py - s / 2)
+                            var bx = cx + u * 2 * R * 0.78, by = cy - v * 2 * R * 0.78, x0 = bx - s, y0 = by - s, x1 = bx + s, y1 = by + s
+                            ctx.beginPath()
+                            ctx.moveTo(x0, y0 + q); ctx.lineTo(x0, y0); ctx.lineTo(x0 + q, y0)
+                            ctx.moveTo(x1 - q, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + q)
+                            ctx.moveTo(x0, y1 - q); ctx.lineTo(x0, y1); ctx.lineTo(x0 + q, y1)
+                            ctx.moveTo(x1 - q, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - q)
+                            ctx.stroke()
+                            ctx.fillText(t[k][0], x1 + 5, y1 + 11)
                         }
                     } else if (root.kind === "histogram") {
-                        ctx.strokeStyle = "rgba(255,255,255,0.22)"
-                        for (var q = 0; q <= 4; q++) {
-                            var x = Math.round(q * (w - 1) / 4) + 0.5
-                            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke()
+                        // 10-bit scale: vertical lines every 128 codes, minor ticks every 32 at the top
+                        for (var q2 = 0; q2 <= 8; q2++) {
+                            var xv = Math.round((q2 === 8 ? 1023 : q2 * 128) / 1023 * (w - 1)) + 0.5
+                            ctx.strokeStyle = goldDim
+                            ctx.beginPath(); ctx.moveTo(xv, 0); ctx.lineTo(xv, h); ctx.stroke()
                         }
+                        ctx.strokeStyle = gold
+                        ctx.beginPath()
+                        for (var m = 0; m <= 32; m++) {
+                            var xm = Math.round(Math.min(1023, m * 32) / 1023 * (w - 1)) + 0.5
+                            ctx.moveTo(xm, 0); ctx.lineTo(xm, m % 4 === 0 ? 8 : 4)
+                        }
+                        ctx.stroke()
                     } else {
-                        ctx.strokeStyle = "rgba(255,255,255,0.25)"
-                        for (var n = 0; n <= 4; n++) {
-                            var yv = Math.round((1 - n / 4) * (h - 1)) + 0.5
+                        // waveform / parade: 10-bit scale, lines every 128 codes, minor ticks every 32
+                        ctx.strokeStyle = goldDim
+                        for (var n = 0; n <= 8; n++) {
+                            var yv = Math.round((1 - (n === 8 ? 1023 : n * 128) / 1023) * (h - 1)) + 0.5
                             ctx.beginPath(); ctx.moveTo(0, yv); ctx.lineTo(w, yv); ctx.stroke()
                         }
-                        if (root.kind === "parade") {
-                            ctx.strokeStyle = "rgba(255,255,255,0.4)"
-                            for (var c = 1; c < 3; c++) {
-                                var xv = Math.round(c * w / 3) + 0.5
-                                ctx.beginPath(); ctx.moveTo(xv, 0); ctx.lineTo(xv, h); ctx.stroke()
-                            }
+                        ctx.strokeStyle = gold
+                        ctx.beginPath()
+                        for (var mt = 0; mt <= 32; mt++) {
+                            var ym = Math.round((1 - Math.min(1023, mt * 32) / 1023) * (h - 1)) + 0.5
+                            ctx.moveTo(0, ym); ctx.lineTo(mt % 4 === 0 ? 7 : 4, ym)
                         }
+                        ctx.stroke()
                     }
                 }
             }
-            // level / bin labels in the left margin (waveform, parade, histogram)
+            // parade: each panel has its own horizontal tick axis below the plot
+            Canvas {
+                id: paradeAxis
+                objectName: "paradeAxis"
+                visible: root.kind === "parade"
+                y: plot.height + 1
+                width: plot.width
+                height: 10
+                onWidthChanged: requestPaint()
+                Connections { target: Scopes; function onRevisionChanged() { paradeAxis.requestPaint() } }
+                Connections { target: root; function onKindChanged() { paradeAxis.requestPaint() } }
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    if (root.kind !== "parade") return
+                    var iw = img.implicitWidth > 0 ? img.implicitWidth : 1, g = Scopes.paradeGap
+                    var pw = (iw - 2 * g) / 3, k = width / iw
+                    ctx.strokeStyle = "rgba(168,137,47,0.85)"
+                    ctx.lineWidth = 1
+                    ctx.beginPath()
+                    for (var c = 0; c < 3; c++) {
+                        var x0 = c * (pw + g) * k
+                        for (var i = 0; i <= 16; i++) {
+                            var x = Math.round(x0 + i / 16 * pw * k) + 0.5
+                            ctx.moveTo(x, 0); ctx.lineTo(x, i % 4 === 0 ? 8 : 4)
+                        }
+                    }
+                    ctx.stroke()
+                }
+            }
+            // 10-bit level labels: left margin (waveform, parade), top (histogram)
             Repeater {
-                model: root.kind === "vectorscope" || root.kind === "histogram" || root.kind === "cie" ? 0 : 5
+                model: root.kind === "waveform" || root.kind === "parade" ? 9 : 0
                 delegate: Text {
                     required property int index
                     x: -plot.m
-                    y: Math.round((1 - index / 4) * (plot.height - 1)) - height / 2
-                    width: plot.m - 3
+                    y: Math.round((1 - (index === 8 ? 1023 : index * 128) / 1023) * (plot.height - 1)) - height / 2
+                    width: plot.m - 8
                     horizontalAlignment: Text.AlignRight
-                    text: String(index * 25)
-                    color: "#8a8f96"
-                    font.pixelSize: 10
+                    text: String(index === 8 ? 1023 : index * 128)
+                    color: plot.gold
+                    font.pixelSize: 13
                 }
             }
             Repeater {
-                model: root.kind === "histogram" ? 5 : 0
+                model: root.kind === "histogram" ? 9 : 0
                 delegate: Text {
                     required property int index
-                    x: Math.round(index * (plot.width - 1) / 4) - width / 2
-                    y: plot.height - height - 1
-                    text: String(index * 25)
-                    color: "#8a8f96"
-                    font.pixelSize: 10
+                    x: Math.round((index === 8 ? 1 : index * 128 / 1023) * (plot.width - 1)) - width / 2
+                    y: -height - 4
+                    text: String(index === 8 ? 1023 : index * 128)
+                    color: plot.gold
+                    font.pixelSize: 13
                 }
             }
         }
