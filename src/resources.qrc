@@ -10,6 +10,7 @@
         <file>ui/styles/GCSStyle/MenuSeparator.qml</file>
 		<file>ui/About.qml</file>
 		<file>ui/GPUInfoDialog.qml</file>
+		<file>ui/TimelineManagerDialog.qml</file>
         <file>ui/LoggingWorkspace.qml</file>
         <file>ui/EditingWorkspace.qml</file>
         <file>ui/ProjectSettingsDialog.qml</file>
@@ -33,6 +34,7 @@
         <file>ui/editing/SourceMonitor.qml</file>
         <file>ui/editing/ProjectMonitor.qml</file>
         <file>ui/editing/TimelinePanel.qml</file>
+        <file>ui/editing/TimelineStore.qml</file>
         <file>ui/editing/TimelineClip.qml</file>
         <file>ui/editing/TimelineTransition.qml</file>
         <file>ui/editing/TimelineTrackHeader.qml</file>

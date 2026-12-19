@@ -613,6 +613,29 @@ ApplicationWindow {
     readonly property var timelineEngineRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineEngine : null
 
+    // The multi-timeline store (TimelineStore.qml).
+    readonly property var timelineStoreRef:
+        editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineStore : null
+
+    function switchTimeline(id) {
+        var s = timelineStoreRef
+        if (s) s.switchTo(id, loadingDialog)
+    }
+    function newTimeline() {
+        var s = timelineStoreRef
+        if (s) s.create("", "")
+    }
+    function duplicateActiveTimeline() {
+        var s = timelineStoreRef
+        if (s && s.activeId !== "") s.duplicate(s.activeId, "")
+    }
+    function renameActiveTimeline() {
+        if (timelineManagerDialog) timelineManagerDialog.requestRename(timelineStoreRef ? timelineStoreRef.activeId : "")
+    }
+    function deleteActiveTimeline() {
+        if (timelineManagerDialog) timelineManagerDialog.requestDelete(timelineStoreRef ? timelineStoreRef.activeId : "")
+    }
+
     // ---- Keyboard shortcuts (plan_shortcuts.md) -------------------------
     // Every application shortcut comes from ONE registry, Backend.shortcuts
     // (src/core/ShortcutManager.cpp): its key table is user-editable in
@@ -815,13 +838,17 @@ ApplicationWindow {
                 delete o.projectSettings.lastSaved
                 delete o.projectSettings.currentWorkspace
             }
-            if (o.editing) {
-                // Derived from the clips (content end + scroll headroom), not a
-                // user edit: it changes transiently while a freshly created
+            if (o.timelines && o.timelines.items) {
+                // Derived from the clips (content end + scroll headroom), not
+                // a user edit: it changes transiently while a freshly created
                 // project's timeline initializes, which otherwise produced a
                 // false autosave (plan_autosave.md test 9). The clips
-                // themselves are still compared, so real edits are never missed.
-                delete o.editing.totalSeconds
+                // themselves are still compared, so real edits are never
+                // missed. (Now per-timeline, inside each item's `state`.)
+                for (var ti = 0; ti < o.timelines.items.length; ti++) {
+                    var it = o.timelines.items[ti]
+                    if (it && it.state) delete it.state.totalSeconds
+                }
             }
             return JSON.stringify(o)
         } catch (e) { return "" }
@@ -1065,7 +1092,7 @@ ApplicationWindow {
                 currentWorkspace: currentWorkspace
             },
             projectBin: {},
-            editing: {},
+            timelines: {},
             audio: {},
             effects: {}
         }
@@ -1081,8 +1108,7 @@ ApplicationWindow {
 
         if (editingWorkspaceLoader.item) {
             try {
-                var editingJSON = editingWorkspaceLoader.item.getProjectJSON()
-                projectData.editing = JSON.parse(editingJSON)
+                projectData.timelines = editingWorkspaceLoader.item.timelineStore.getTimelinesJSONObject()
             } catch(e) {
                 console.error("Failed to get EditingWorkspace data:", e)
             }
@@ -1151,6 +1177,9 @@ ApplicationWindow {
 
             if (editingWorkspaceLoader.item) {
                 editingWorkspaceLoader.item.resetTimeline()
+                // A new project starts with ONE empty timeline ("Timeline 1").
+                editingWorkspaceLoader.item.timelineStore.initSingle(null, null)
+                editingWorkspaceLoader.item.timelineStore.suppressCapture = false
             }
 
             root.isProjectOpen = true
@@ -1200,6 +1229,11 @@ ApplicationWindow {
 
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
+    TimelineManagerDialog {
+        id: timelineManagerDialog
+        store: root.timelineStoreRef
+        loadingDialog: loadingDialog
+    }
     LoadingDialog {
         transientParent: root
         id: loadingDialog
@@ -1466,11 +1500,16 @@ ApplicationWindow {
         loadingDialog.setWorkspace("Project Bin")
         Backend.projectBinModel.loadFromJson(convert.projectBinJson)
         root.awaitingMissingAtLoad = false
-        root.startMediaCheck(JSON.parse(convert.editingJson).clips || [])
+        var kdenliveState = JSON.parse(convert.editingJson)
+        root.startMediaCheck(kdenliveState.clips || [])
         loadingDialog.setWorkspace("Editing Workspace")
+        // The importer produces ONE timeline state: it becomes "Timeline 1"
+        // of the new project (the store is seeded with a single entry).
+        editingWorkspaceLoader.item.timelineStore.initSingle(kdenliveState, null)
         // loadProjectJSON() closes loadingDialog itself once the engine
         // signals timelineReady - same as the normal Open Project path.
         editingWorkspaceLoader.item.loadProjectJSON(convert.editingJson, loadingDialog)
+        editingWorkspaceLoader.item.timelineStore.suppressCapture = false
 
         Backend.writeKdenliveImportReport(newDir, convert.report)
         Backend.setSetting("project/kdenliveImportReport", newDir + "/.import/kdenlive-import-report.json")
@@ -1491,7 +1530,7 @@ ApplicationWindow {
         // Is the recovery copy valid JSON with the expected shape?
         var text = Backend.loadProjectFromFile(autosavePath)
         var valid = false
-        try { var o = JSON.parse(text); valid = !!(o && o.projectSettings && o.editing) } catch (e) {}
+        try { var o = JSON.parse(text); valid = !!(o && o.projectSettings && (o.editing || o.timelines)) } catch (e) {}
         if (!valid) {
             console.warn("Autosave file is not valid JSON, ignoring:", autosavePath)
             loadProjectFrom(filePath, filePath)
@@ -1523,6 +1562,19 @@ ApplicationWindow {
                 Backend.logOperation("project_open_refused", {path: filePath, contentPath: contentPath,
                                                              version: String(mig.fromVersion || ""), error: mig.error})
                 projectVersionDialog.detailText = mig.error
+                projectVersionDialog.open()
+                return
+            }
+            // Format 1.0 replaced the single `editing` object with a
+            // `timelines` object (multiple timelines). There is NO converter
+            // in this build: a file saved by an older development build (an
+            // `editing` key, no `timelines`) is refused with a clear message
+            // and left untouched - re-import it from the original source.
+            if (!projectData.timelines) {
+                console.warn("Project open refused: older development build (no timelines key)")
+                Backend.logOperation("project_open_refused", {path: filePath, contentPath: contentPath,
+                                                             error: "older_development_build"})
+                projectVersionDialog.detailText = "This project was saved by an older development build; re-import it."
                 projectVersionDialog.open()
                 return
             }
@@ -1644,7 +1696,17 @@ ApplicationWindow {
                 loadingDialog.setStep("No source files to load")
             }
             root.awaitingMissingAtLoad = false
-            root.startMediaCheck((projectData.editing && projectData.editing.clips) ? projectData.editing.clips : [])
+            // Media check must see EVERY timeline's clips, not just the
+            // active one - a clip that only exists on an inactive timeline is
+            // still part of this project and still needs its media present.
+            var allClips = []
+            if (projectData.timelines && projectData.timelines.items) {
+                for (var tli = 0; tli < projectData.timelines.items.length; tli++) {
+                    var tlState = projectData.timelines.items[tli].state
+                    if (tlState && tlState.clips) allClips = allClips.concat(tlState.clips)
+                }
+            }
+            root.startMediaCheck(allClips)
 
             // Install this project's proxies now - it needs BOTH this
             // project's own proxy settings (restored above; the pass
@@ -1664,11 +1726,30 @@ ApplicationWindow {
             Backend.refreshProxyInstallations()
 
             loadingDialog.setWorkspace("Editing Workspace")
-            if (projectData.editing && editingWorkspaceLoader.item) {
-                var editingJson = JSON.stringify(projectData.editing)
-                var clipCount = projectData.editing.clips ? projectData.editing.clips.length : 0
-                loadingDialog.setStep("Loading " + clipCount + " clips to timeline...")
-                editingWorkspaceLoader.item.loadProjectJSON(editingJson, loadingDialog)
+            if (editingWorkspaceLoader.item) {
+                // Fill the timeline store from the project's `timelines`
+                // object, then load the ACTIVE timeline's `state` through the
+                // existing single-timeline loadProjectJSON() path (unchanged).
+                editingWorkspaceLoader.item.timelineStore.initFromProject(projectData.timelines)
+                var activeItem = editingWorkspaceLoader.item.timelineStore.activeItem()
+                if (activeItem && activeItem.state) {
+                    var activeJson = JSON.stringify(activeItem.state)
+                    var activeClipCount = activeItem.state.clips ? activeItem.state.clips.length : 0
+                    loadingDialog.setStep("Loading " + activeClipCount + " clips to timeline...")
+                    editingWorkspaceLoader.item.loadProjectJSON(activeJson, loadingDialog)
+                    // The panel now holds the active timeline: captureActive()
+                    // may run again (save/autosave/read bindings).
+                    editingWorkspaceLoader.item.timelineStore.suppressCapture = false
+                    // Restore the active timeline's view (playhead, zoom,
+                    // scroll, track height) after loadProjectJSON() rebuilt
+                    // the model. loadProjectJSON() already applied the state's
+                    // pixelsPerSecond; the store re-applies the saved view.
+                    editingWorkspaceLoader.item.timelineStore.applyView(activeItem.view)
+                } else {
+                    editingWorkspaceLoader.item.timelineStore.suppressCapture = false
+                    loadingDialog.setStep("No editing data to load")
+                    loadingDialog.finish()
+                }
             } else {
                 loadingDialog.setStep("No editing data to load")
                 loadingDialog.finish()
@@ -1939,6 +2020,57 @@ ApplicationWindow {
             implicitHeight: 40
             color: palette.window
 
+            // Timeline selector (multiple timelines per project) + Manage
+            // Timelines button, to the LEFT of the decoder combo.
+            ComboBox {
+                id: timelineCombo
+                objectName: "timelineCombo"
+                anchors.right: decoderComboBox.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                width: 180
+                visible: isProjectOpen
+                enabled: isProjectOpen
+
+                textRole: "label"
+                model: {
+                    var s = root.timelineStoreRef
+                    if (!s) return []
+                    s.revision
+                    return s.comboModel()
+                }
+                currentIndex: {
+                    var s = root.timelineStoreRef
+                    if (!s) return -1
+                    s.revision
+                    return s.comboIndexFor(s.activeId)
+                }
+
+                onActivated: function(index) {
+                    var s = root.timelineStoreRef
+                    if (s && index >= 0 && index < s.order.length)
+                        root.switchTimeline(s.order[index])
+                }
+
+                ToolTip.visible: hovered
+                ToolTip.text: "Active timeline"
+            }
+
+            ToolButton {
+                id: manageTimelinesButton
+                objectName: "manageTimelinesButton"
+                anchors.right: timelineCombo.left
+                anchors.rightMargin: 2
+                anchors.verticalCenter: parent.verticalCenter
+                visible: isProjectOpen
+                enabled: isProjectOpen
+                text: "☰"
+                font.pixelSize: 14
+                ToolTip.visible: hovered
+                ToolTip.text: "Manage Timelines"
+                onClicked: timelineManagerDialog.show()
+            }
+
             // Decoder selection ComboBox
             ComboBox {
                 id: decoderComboBox
@@ -1980,7 +2112,7 @@ ApplicationWindow {
             // terminal.
             Text {
                 id: gpuLoadLabel
-                anchors.right: decoderComboBox.left
+                anchors.right: manageTimelinesButton.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: isProjectOpen && text.length > 0
@@ -2183,6 +2315,49 @@ ApplicationWindow {
 
         }
         
+        Menu {
+            id: timelineMenu
+            objectName: "timelineMenu"
+            title: "&Timeline"
+
+            MenuItem {
+                text: "Manage Timelines..."
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: timelineManagerDialog.show()
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                text: "New Timeline"
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: root.newTimeline()
+            }
+
+            MenuItem {
+                text: "Duplicate Timeline"
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: root.duplicateActiveTimeline()
+            }
+
+            MenuItem {
+                text: "Rename Timeline..."
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: root.renameActiveTimeline()
+            }
+
+            MenuItem {
+                text: "Delete Timeline"
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: root.deleteActiveTimeline()
+            }
+        }
+
         Menu {
             title: "&Help"
 
