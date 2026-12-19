@@ -643,7 +643,7 @@ Item {
                                 anchors.left: parent.left
                                 height: parent.height
                                 collapsed: clipMonSlot.collapsed
-                                collapseToLeft: false
+                                collapseToLeft: true      // the bar is on its left edge: ◀ hides, ▶ shows
                                 what: "Clip Monitor"
                                 onToggled: clipMonSlot.setCollapsed(!clipMonSlot.collapsed)
                             }
