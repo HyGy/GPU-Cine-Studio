@@ -179,6 +179,122 @@ def graphs(cube):
     return g
 
 
+def win(t, **kw):
+    w = {"type": t, "on": True, "invert": False, "size": 50, "aspect": 50, "pan": 50, "tilt": 50,
+         "rotate": 0, "opacity": 100, "soft1": 5}
+    w.update(kw)
+    return w
+
+
+SQUARE = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
+STAR = [[0, -0.5], [0.15, -0.1], [0.5, -0.05], [0.2, 0.15], [0.3, 0.5], [0, 0.28], [-0.3, 0.5],
+        [-0.2, 0.15], [-0.5, -0.05], [-0.15, -0.1]]
+
+
+def qual(mode="hsl", invert=False, black=0, white=100, **rows):
+    q = {"mode": mode, "invert": invert, "finesse": {"blackClip": black, "whiteClip": white}}
+    for k, v in rows.items():
+        q[k] = dict(v, on=True)
+    return q
+
+
+def matte_graphs():
+    """(name, graph): corrector mattes (qualifier x windows), GPU vs CPU."""
+    G = dict(C1, **{"gain-master": 1.6, "saturation": 0.3})
+    m = []
+    def one(name, **p):
+        m.append((name, {"nodes": [corr("n1", dict(G, **p))]}))
+    one("qualifier hue+sat+lum soft", qualifier=qual(hue={"center": 30, "width": 20, "soft": 8},
+        sat={"low": 20, "high": 90, "lsoft": 10, "hsoft": 5}, lum={"low": 15, "high": 85, "lsoft": 6, "hsoft": 6}))
+    one("qualifier hue wraps 0/100", qualifier=qual(hue={"center": 96, "width": 18, "soft": 5}))
+    one("qualifier hard edges, inverted", qualifier=qual(invert=True, lum={"low": 40, "high": 60}))
+    one("qualifier rgb", qualifier=qual("rgb", red={"low": 30, "high": 100, "lsoft": 10, "hsoft": 0},
+        blue={"low": 0, "high": 50, "lsoft": 0, "hsoft": 15}))
+    one("qualifier lum mode + clip", qualifier=qual("lum", black=20, white=70, lum={"low": 30, "high": 70, "lsoft": 20, "hsoft": 20}))
+    one("window linear soft rotated", windows=[win("linear", size=40, aspect=70, pan=40, tilt=60, rotate=25, soft1=8)])
+    one("window circle inverted, opacity", windows=[win("circle", size=60, aspect=35, invert=True, opacity=70, soft1=12)])
+    one("window gradient", windows=[win("gradient", rotate=-30, soft1=20, pan=55, tilt=45)])
+    one("window polygon star", windows=[win("polygon", size=70, rotate=10, soft1=6, points=STAR)])
+    one("window curve", windows=[win("curve", size=60, aspect=60, soft1=10, points=STAR)])
+    one("windows union of three", windows=[win("circle", pan=25, size=30, soft1=6), win("linear", pan=75, size=30, soft1=4),
+        win("polygon", tilt=80, size=40, points=SQUARE, soft1=3)])
+    one("qualifier x window", qualifier=qual(sat={"low": 25, "high": 100, "lsoft": 15, "hsoft": 0}),
+        windows=[win("circle", size=70, soft1=15)])
+    one("window off -> no matte", windows=[dict(win("circle", size=20), on=False)])
+    sub = {"nodes": [corr("n1", C2), corr("n2", dict(G, windows=[win("circle", size=45, soft1=10)])),
+                     corr("n3", dict(C5, qualifier=qual(lum={"low": 50, "high": 100, "lsoft": 20, "hsoft": 0})))]}
+    m.append(("serial: matte nodes between plain ones", sub))
+    par = branches(2, "layer", {"mode": "normal", "opacity": 1.0})
+    par["nodes"][1]["params"] = dict(par["nodes"][1]["params"], windows=[win("polygon", points=SQUARE, rotate=30, soft1=5)])
+    m.append(("layer over a windowed branch", par))
+    return m
+
+
+def run_matte(backend):
+    """Soft edges: max <= 2 of 255. A hard edge (no softness) is a step: a
+    pixel sitting exactly on it flips with a last-bit difference of the GPU's
+    float maths, so those graphs (name contains "hard") take p99.9 <= 1. A
+    GLES driver may evaluate mod / division at lower precision: there every
+    graph takes p99.9 <= 1."""
+    gles = "gles" in backend
+    rc = 0
+    for hard in (False, True):
+        args = ["--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0", "--ref",
+                "--input", "pattern:640x360:alpha", "--input", "pattern:333x517",
+                "--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"]
+        args += ["--bar-p999", "1"] if (hard or gles) else ["--bar-max", "2"]
+        for name, g in matte_graphs():
+            if ("hard" in name) != hard:
+                continue
+            print(f"# {name}: {point(g)[:160]}", flush=True)
+            args += ["--point", point(g)]
+        rc |= run(backend, args)
+    return rc
+
+
+def run_matte_where(backend):
+    """The matte selects the documented part: a window at pan 25 / tilt 75 is
+    in the upper left (WindowOverlay geometry, v = 0 at the top), a luma
+    qualifier changes only dark pixels; on the GPU (B) and the CPU (A)."""
+    import numpy as np
+    G = {"gain-master": 1.8, "lift-master": 0.1}
+    pts = [point({"nodes": []}),
+           point({"nodes": [corr("n1", dict(G, windows=[win("circle", pan=25, tilt=75, size=20, soft1=0)]))]}),
+           point({"nodes": [corr("n1", dict(G, windows=[win("circle", pan=25, tilt=75, size=20, soft1=0,
+                                                                invert=True)]))]}),
+           point({"nodes": [corr("n1", dict(G, qualifier=qual("lum", lum={"low": 0, "high": 30})))]})]
+    W, H = 640, 360
+    with tempfile.TemporaryDirectory(prefix="gg-where-") as d:
+        if dump_run(backend, pts, f"pattern:{W}x{H}", d):
+            return 2
+
+        def img(path, i):
+            a = np.fromfile(os.path.join(d, f"{path}_{i}.rgba"), dtype=np.uint8)
+            return a.reshape(H, W, 4)[:, :, :3].astype(np.float64) / 255.0
+        bad = 0
+        yy, xx = np.mgrid[0:H, 0:W]
+        r = H * 0.25 * 20 / 50
+        inside = (xx + 0.5 - 0.25 * W) ** 2 + (yy + 0.5 - 0.25 * H) ** 2 < (r - 2) ** 2
+        outside = (xx + 0.5 - 0.25 * W) ** 2 + (yy + 0.5 - 0.25 * H) ** 2 > (r + 2) ** 2
+        for path in ("A", "B"):
+            inp = img(path, 0)
+            d1 = np.abs(img(path, 1) - inp).mean(axis=2)
+            d2 = np.abs(img(path, 2) - inp).mean(axis=2)
+            d3 = np.abs(img(path, 3) - inp).mean(axis=2)
+            luma = 100 * (inp @ np.array([0.2126, 0.7152, 0.0722]))
+            dark, light = luma < 28, luma > 32
+            res = [("window: inside changed", d1[inside].mean() > 0.05),
+                   ("window: outside unchanged", d1[outside].max() == 0),
+                   ("window inverted: inside unchanged", d2[inside].max() == 0),
+                   ("window inverted: outside changed", d2[outside].mean() > 0.05),
+                   ("qualifier: dark pixels changed", d3[dark].mean() > 0.05),
+                   ("qualifier: light pixels unchanged", d3[light].max() == 0)]
+            for name, ok in res:
+                print(f"matte-where [{'GPU' if path == 'B' else 'CPU'}] {name} | {'PASS' if ok else 'FAIL'}", flush=True)
+                bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
 def point(graph):
     s = json.dumps(graph, separators=(",", ":"))
     assert "=" not in s
@@ -480,6 +596,9 @@ def main():
         rc = 0
         if what in ("graphs", "all"):
             rc |= run_graphs(backend, cube)
+        if what in ("matte", "all"):
+            rc |= run_matte(backend)
+            rc |= run_matte_where(backend)
         if what in ("compat", "all"):
             rc |= run_compat(backend, cube)
         if what in ("defaults", "all"):

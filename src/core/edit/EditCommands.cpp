@@ -658,6 +658,135 @@ QJsonObject withItem(QJsonObject err, int index)
 
 namespace {
 
+// A corrector's "qualifier" / "windows" (Colour tab Qualifier / Window
+// palettes; the engine's meaning: gstgradegraphcommon.h, GgMatte). Every
+// number on the palettes' 0..100 scale unless noted. "" when fine, else the
+// message (with the node id, the field and its range).
+QString checkMatteParam(const QString &id, const QString &key, const QJsonValue &v)
+{
+    auto num = [&](const QJsonObject &o, const QString &where, const QString &k, double lo, double hi) -> QString {
+        if (!o.contains(k)) return {};
+        const QJsonValue x = o.value(k);
+        if (!x.isDouble() || x.toDouble() < lo || x.toDouble() > hi)
+            return QStringLiteral("node %1: %2.%3 must be a number %4..%5 (got %6).")
+                .arg(id, where, k).arg(lo).arg(hi).arg(x.toVariant().toString());
+        return {};
+    };
+    auto boolean = [&](const QJsonObject &o, const QString &where, const QString &k) -> QString {
+        if (o.contains(k) && !o.value(k).isBool())
+            return QStringLiteral("node %1: %2.%3 must be true or false.").arg(id, where, k);
+        return {};
+    };
+    auto known = [&](const QJsonObject &o, const QString &where, const QStringList &keys) -> QString {
+        for (auto it = o.begin(); it != o.end(); ++it)
+            if (!keys.contains(it.key()))
+                return QStringLiteral("node %1: unknown field %2.%3 (known: %4).")
+                    .arg(id, where, it.key(), keys.join(QStringLiteral(", ")));
+        return {};
+    };
+    QString e;
+    if (key == QLatin1String("qualifier")) {
+        if (!v.isObject()) return QStringLiteral("node %1: qualifier must be an object.").arg(id);
+        const QJsonObject q = v.toObject();
+        static const QStringList kTop{QStringLiteral("mode"), QStringLiteral("invert"), QStringLiteral("hue"),
+                                      QStringLiteral("sat"), QStringLiteral("lum"), QStringLiteral("red"),
+                                      QStringLiteral("green"), QStringLiteral("blue"), QStringLiteral("finesse")};
+        if (!(e = known(q, QStringLiteral("qualifier"), kTop)).isEmpty()) return e;
+        static const QStringList kModes{QStringLiteral("hsl"), QStringLiteral("rgb"), QStringLiteral("lum"), QStringLiteral("3d")};
+        if (q.contains(QStringLiteral("mode")) && !kModes.contains(q.value(QStringLiteral("mode")).toString()))
+            return QStringLiteral("node %1: qualifier.mode must be one of %2.").arg(id, kModes.join(QStringLiteral(", ")));
+        if (!(e = boolean(q, QStringLiteral("qualifier"), QStringLiteral("invert"))).isEmpty()) return e;
+        for (const char *row : {"hue", "sat", "lum", "red", "green", "blue"}) {
+            const QString r = QLatin1String(row);
+            if (!q.contains(r)) continue;
+            if (!q.value(r).isObject()) return QStringLiteral("node %1: qualifier.%2 must be an object.").arg(id, r);
+            const QJsonObject o = q.value(r).toObject();
+            const QString where = QStringLiteral("qualifier.") + r;
+            const QStringList keys = r == QLatin1String("hue")
+                ? QStringList{QStringLiteral("on"), QStringLiteral("center"), QStringLiteral("width"), QStringLiteral("soft"), QStringLiteral("sym")}
+                : QStringList{QStringLiteral("on"), QStringLiteral("low"), QStringLiteral("high"), QStringLiteral("lsoft"), QStringLiteral("hsoft")};
+            if (!(e = known(o, where, keys)).isEmpty()) return e;
+            if (!(e = boolean(o, where, QStringLiteral("on"))).isEmpty()) return e;
+            for (int i = 1; i < keys.size(); ++i)
+                if (!(e = num(o, where, keys[i], keys[i] == QLatin1String("sym") ? -100 : 0, 100)).isEmpty()) return e;
+        }
+        if (q.contains(QStringLiteral("finesse"))) {
+            if (!q.value(QStringLiteral("finesse")).isObject())
+                return QStringLiteral("node %1: qualifier.finesse must be an object.").arg(id);
+            const QJsonObject f = q.value(QStringLiteral("finesse")).toObject();
+            const QString where = QStringLiteral("qualifier.finesse");
+            static const QStringList kFin{QStringLiteral("preFilter"), QStringLiteral("cleanBlack"), QStringLiteral("cleanWhite"),
+                                          QStringLiteral("blackClip"), QStringLiteral("whiteClip"), QStringLiteral("blurRadius"),
+                                          QStringLiteral("inOutRatio"), QStringLiteral("denoise"), QStringLiteral("morph"),
+                                          QStringLiteral("radius"), QStringLiteral("iterations"), QStringLiteral("shadow"),
+                                          QStringLiteral("midtone"), QStringLiteral("highlight"), QStringLiteral("postFilter")};
+            if (!(e = known(f, where, kFin)).isEmpty()) return e;
+            for (const QString &k : kFin) {
+                if (k == QLatin1String("morph")) {
+                    static const QStringList kMorph{QStringLiteral("shrink"), QStringLiteral("grow"), QStringLiteral("open"), QStringLiteral("close")};
+                    if (f.contains(k) && !kMorph.contains(f.value(k).toString()))
+                        return QStringLiteral("node %1: %2.morph must be one of %3.").arg(id, where, kMorph.join(QStringLiteral(", ")));
+                    continue;
+                }
+                const double lo = k == QLatin1String("inOutRatio") ? -100 : k == QLatin1String("iterations") ? 1 : 0;
+                const double hi = k == QLatin1String("iterations") ? 10 : 100;
+                if (!(e = num(f, where, k, lo, hi)).isEmpty()) return e;
+            }
+        }
+        return {};
+    }
+    // windows
+    if (!v.isArray()) return QStringLiteral("node %1: windows must be an array.").arg(id);
+    const QJsonArray ws = v.toArray();
+    constexpr int kMaxWindows = 16;                 // GG_MAX_WINDOWS
+    constexpr int kMaxPoints = 256;                 // GG_MAX_WINDOW_POINTS (a curve: / 10)
+    int on = 0;
+    for (int i = 0; i < ws.size(); ++i) {
+        if (!ws[i].isObject()) return QStringLiteral("node %1: windows[%2] must be an object.").arg(id).arg(i);
+        const QJsonObject w = ws[i].toObject();
+        const QString where = QStringLiteral("windows[%1]").arg(i);
+        static const QStringList kWin{QStringLiteral("type"), QStringLiteral("name"), QStringLiteral("on"), QStringLiteral("invert"),
+                                      QStringLiteral("size"), QStringLiteral("aspect"), QStringLiteral("pan"), QStringLiteral("tilt"),
+                                      QStringLiteral("rotate"), QStringLiteral("opacity"), QStringLiteral("soft1"), QStringLiteral("soft2"),
+                                      QStringLiteral("soft3"), QStringLiteral("soft4"), QStringLiteral("inside"), QStringLiteral("outside"),
+                                      QStringLiteral("points")};
+        if (!(e = known(w, where, kWin)).isEmpty()) return e;
+        static const QStringList kTypes{QStringLiteral("linear"), QStringLiteral("circle"), QStringLiteral("polygon"),
+                                        QStringLiteral("curve"), QStringLiteral("gradient")};
+        const QString type = w.value(QStringLiteral("type")).toString();
+        if (!kTypes.contains(type))
+            return QStringLiteral("node %1: %2.type must be one of %3.").arg(id, where, kTypes.join(QStringLiteral(", ")));
+        if (w.contains(QStringLiteral("name")) && !w.value(QStringLiteral("name")).isString())
+            return QStringLiteral("node %1: %2.name must be a string.").arg(id, where);
+        if (!(e = boolean(w, where, QStringLiteral("on"))).isEmpty()) return e;
+        if (!(e = boolean(w, where, QStringLiteral("invert"))).isEmpty()) return e;
+        const struct { const char *k; double lo, hi; } ranges[] = {
+            {"size", 0, 400}, {"aspect", 0, 100}, {"pan", -200, 300}, {"tilt", -200, 300}, {"rotate", -360, 360},
+            {"opacity", 0, 100}, {"soft1", 0, 100}, {"soft2", 0, 100}, {"soft3", 0, 100}, {"soft4", 0, 100},
+            {"inside", 0, 100}, {"outside", 0, 100}};
+        for (const auto &r : ranges)
+            if (!(e = num(w, where, QLatin1String(r.k), r.lo, r.hi)).isEmpty()) return e;
+        if (w.contains(QStringLiteral("points"))) {
+            const QJsonValue pv = w.value(QStringLiteral("points"));
+            if (!pv.isArray()) return QStringLiteral("node %1: %2.points must be an array of [x, y].").arg(id, where);
+            const QJsonArray pts = pv.toArray();
+            const int max = type == QLatin1String("curve") ? kMaxPoints / 10 : kMaxPoints;
+            if (pts.size() > max)
+                return QStringLiteral("node %1: %2 has %3 points, a %4 window takes at most %5.")
+                    .arg(id, where).arg(pts.size()).arg(type).arg(max);
+            for (const QJsonValue &p : pts) {
+                const QJsonArray a = p.toArray();
+                if (!p.isArray() || a.size() != 2 || !a[0].isDouble() || !a[1].isDouble()
+                    || std::fabs(a[0].toDouble()) > 10 || std::fabs(a[1].toDouble()) > 10)
+                    return QStringLiteral("node %1: %2.points must be [x, y] pairs of numbers -10..10 (relative to the window box).").arg(id, where);
+            }
+        }
+        if (w.value(QStringLiteral("on")).toBool(false) && ++on > kMaxWindows)
+            return QStringLiteral("node %1: at most %2 windows may be on.").arg(id).arg(kMaxWindows);
+    }
+    return {};
+}
+
 // A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer
 // (a corrector may carry params.lut / lutIntensity; nodes may carry locked / color)
 // with unique non-empty ids (not "src"/"out"), params of the right types, and
@@ -722,6 +851,12 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 }
                 continue;
             }
+            if (type == QLatin1String("corrector")
+                && (it.key() == QLatin1String("qualifier") || it.key() == QLatin1String("windows"))) {
+                const QString m = checkMatteParam(id, it.key(), it.value());
+                if (!m.isEmpty()) return bad(m);
+                continue;
+            }
             if (type == QLatin1String("corrector") && it.key() == QLatin1String("lutIntensity")) {
                 const double o = it.value().toDouble(-1);
                 if (!it.value().isDouble() || o < 0.0 || o > 1.0)
@@ -752,7 +887,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 const auto r = kRanges.constFind(it.key());
                 if (r == kRanges.constEnd()) {
                     QStringList names = kRanges.keys();
-                    names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity");
+                    names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity")
+                          << QStringLiteral("qualifier") << QStringLiteral("windows");
                     names.sort();
                     return bad(QStringLiteral("node %1: unknown corrector parameter %2 (known: %3).")
                                    .arg(id, it.key(), names.join(QStringLiteral(", "))));

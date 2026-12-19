@@ -158,9 +158,13 @@ u16_index (gfloat v)
   return (gint) (v * 65535.0f + 0.5f);
 }
 
+/* v: the row's centre as a fraction of the height (0 = top), ar = W / H -
+ * the matte's coordinates, as v_texcoord on the GPU */
 static void
-op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w)
+op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
+    gfloat ar)
 {
+  const gboolean matte = gg_matte_active (&n->matte);
   const gfloat *t = corrector_table (n);
   const gfloat sat = n->k.saturation;
   const gboolean mid = n->k.use_lummix > 0.5f || n->k.use_tonal > 0.5f
@@ -204,6 +208,13 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w)
       r = curve_lookup (n->curve_table, 0, r);
       g = curve_lookup (n->curve_table, 1, g);
       b = curve_lookup (n->curve_table, 2, b);
+    }
+    if (matte) {
+      const gfloat k = gg_matte_at (&n->matte, in,
+          ((gfloat) x + 0.5f) / (gfloat) w, v, ar);
+      r = in[0] + (r - in[0]) * k;
+      g = in[1] + (g - in[1]) * k;
+      b = in[2] + (b - in[2]) * k;
     }
     out[0] = r;
     out[1] = g;
@@ -412,7 +423,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
         load_row (slot[op->in[k]], y, w, rin[k]);
       switch (op->kind) {
         case GG_OP_CORRECTOR:
-          op_corrector (n, rin[0], rout, w);
+          op_corrector (n, rin[0], rout, w, ((gfloat) y + 0.5f) / (gfloat) h,
+              (gfloat) w / (gfloat) h);
           break;
         case GG_OP_LUT3D:
           if (n->lut)

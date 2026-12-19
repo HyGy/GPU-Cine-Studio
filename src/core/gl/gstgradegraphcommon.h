@@ -391,6 +391,374 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
   "hardlight", "difference", "lighten", "darken", "color", "luminosity"
 };
 
+/* ------------------------------------------------------------------------
+ * Corrector matte (Colour tab Qualifier + Windows, Resolve-like): a
+ * corrector node with a matte changes only the selected part of its input,
+ *   out = in + (corrected - in) * k,   k = qualifier x windows (absent = 1).
+ * Both are computed from the node's INPUT pixel and its position, in the
+ * same float operations in C (gg_matte_at) and GLSL (gstglgradegraph.c).
+ *
+ * Params (corrector "params", all optional, the UI's 0..100 scales):
+ *   "qualifier": {"mode":"hsl"|"rgb"|"lum", "invert":bool,
+ *                 "hue":{"on","center","width","soft"},
+ *                 "sat"/"lum"/"red"/"green"/"blue":{"on","low","high","lsoft","hsoft"},
+ *                 "finesse":{"blackClip","whiteClip"}}
+ *     hue scale: bar % -> degrees = (bar * 3.6 + 280) mod 360.
+ *   "windows": [{"type":"linear"|"circle"|"polygon"|"curve"|"gradient",
+ *                "on","invert","size","aspect","pan","tilt","rotate",
+ *                "opacity","soft1","points":[[x,y],...]}, ...]
+ *     the WindowOverlay geometry: centre (pan% of W, (1 - tilt%) of H),
+ *     half size H * 0.25 * size/50 times / divided by 2^((aspect-50)/25),
+ *     soft1 % of H/2; polygon / curve points relative to the window box.
+ * Distances are in picture-height units, so a scaled preview and the full
+ * size export select the same part of the picture.
+ * Limits (raise freely - the GPU keeps windows in a float texture, one row
+ * per window, so only these constants grow): GG_MAX_WINDOWS per node,
+ * GG_MAX_WINDOW_POINTS per window after a curve is flattened (10 points
+ * per curve segment). More is ignored with a warning.
+ * ------------------------------------------------------------------------ */
+
+#define GG_MAX_WINDOWS 16
+#define GG_MAX_WINDOW_POINTS 256
+#define GG_WIN_HEAD 3                   /* texels before a window's points */
+#define GG_WIN_TEXW (GG_WIN_HEAD + GG_MAX_WINDOW_POINTS / 2)
+#define GG_CURVE_STEPS 10
+
+typedef struct
+{
+  gboolean on;
+  gfloat r[4];                  /* hue: centre, width, soft; range: lo, hi,
+                                 * lo soft, hi soft (0..100 scale) */
+} GgQRow;
+
+typedef struct
+{
+  /* texel 0: type (0 linear, 1 circle, 2 polygon/curve, 4 gradient),
+   * invert, opacity 0..1, soft; texel 1: centre x (fraction of W), centre y
+   * (fraction of H), half w, half h; texel 2: cos, sin, n points, 0;
+   * then the points, two per texel, in height units in the window frame */
+  gfloat t[GG_WIN_TEXW * 4];
+} GgWin;
+
+typedef struct
+{
+  gint qual;                    /* 0 none, 1 hsl (also "lum"), 2 rgb */
+  gboolean invert;
+  GgQRow row[3];                /* hsl: hue, sat, lum; rgb: red, green, blue */
+  gfloat clip_lo, clip_k;       /* finesse black clip, 1 / (white - black) */
+  gint n_win;
+  GgWin *win;
+  gint win_row;                 /* GPU: first row in the window texture */
+} GgMatte;
+
+G_GNUC_UNUSED static gboolean
+gg_matte_active (const GgMatte * m)
+{
+  return m->qual > 0 || m->n_win > 0;
+}
+
+static gdouble
+gg_num (const GjVal * o, const gchar * key, gdouble def)
+{
+  const GjVal *v = gj_get (o, key);
+  return v && v->k == GJ_NUM ? v->num : def;
+}
+
+static gboolean
+gg_bool (const GjVal * o, const gchar * key)
+{
+  const GjVal *v = gj_get (o, key);
+  return v && v->k == GJ_TRUE;
+}
+
+static void
+gg_qrow (GgQRow * r, const GjVal * o, gboolean hue)
+{
+  r->on = o && o->k == GJ_OBJ && gg_bool (o, "on");
+  if (hue) {
+    r->r[0] = (gfloat) gg_num (o, "center", 0);
+    r->r[1] = (gfloat) gg_num (o, "width", 0);
+    r->r[2] = (gfloat) gg_num (o, "soft", 0);
+    r->r[3] = 0.0f;
+  } else {
+    r->r[0] = (gfloat) gg_num (o, "low", 0);
+    r->r[1] = (gfloat) gg_num (o, "high", 100);
+    r->r[2] = (gfloat) gg_num (o, "lsoft", 0);
+    r->r[3] = (gfloat) gg_num (o, "hsoft", 0);
+  }
+}
+
+/* Parses a corrector's qualifier / windows; warnings go to `warn`. */
+static void
+gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
+    GPtrArray * warn)
+{
+  const GjVal *q = gj_get (params, "qualifier");
+  const GjVal *ws = gj_get (params, "windows");
+
+  memset (m, 0, sizeof (*m));
+  if (q && q->k == GJ_OBJ) {
+    const GjVal *mode = gj_get (q, "mode");
+    const gchar *ms = mode && mode->k == GJ_STR ? mode->str : "hsl";
+    const GjVal *f = gj_get (q, "finesse");
+    gdouble lo, hi;
+    if (strcmp (ms, "rgb") == 0) {
+      m->qual = 2;
+      gg_qrow (&m->row[0], gj_get (q, "red"), FALSE);
+      gg_qrow (&m->row[1], gj_get (q, "green"), FALSE);
+      gg_qrow (&m->row[2], gj_get (q, "blue"), FALSE);
+    } else if (strcmp (ms, "lum") == 0) {
+      m->qual = 1;
+      gg_qrow (&m->row[2], gj_get (q, "lum"), FALSE);
+    } else if (strcmp (ms, "hsl") == 0) {
+      m->qual = 1;
+      gg_qrow (&m->row[0], gj_get (q, "hue"), TRUE);
+      gg_qrow (&m->row[1], gj_get (q, "sat"), FALSE);
+      gg_qrow (&m->row[2], gj_get (q, "lum"), FALSE);
+    } else {
+      g_ptr_array_add (warn, g_strdup_printf ("node %s: qualifier mode '%s' "
+              "is not supported yet, ignored", node_id, ms));
+    }
+    if (!m->row[0].on && !m->row[1].on && !m->row[2].on)
+      m->qual = 0;
+    m->invert = gg_bool (q, "invert");
+    lo = gg_num (f, "blackClip", 0) / 100.0;
+    hi = MAX (lo + 1e-3, gg_num (f, "whiteClip", 100) / 100.0);
+    m->clip_lo = (gfloat) lo;
+    m->clip_k = (gfloat) (1.0 / (hi - lo));
+  }
+  if (ws && ws->k == GJ_ARR) {
+    m->win = g_new0 (GgWin, MAX (ws->n, 1));
+    for (guint i = 0; i < ws->n; i++) {
+      const GjVal *w = ws->items[i];
+      const GjVal *tv = gj_get (w, "type"), *pv = gj_get (w, "points");
+      const gchar *ts = tv && tv->k == GJ_STR ? tv->str : "linear";
+      GgWin *o;
+      gint type, np = 0;
+      gdouble a, hs, hw, hh, rot;
+      if (!w || w->k != GJ_OBJ || !gg_bool (w, "on"))
+        continue;
+      if (m->n_win >= GG_MAX_WINDOWS) {
+        g_ptr_array_add (warn, g_strdup_printf ("node %s: more than %d "
+                "windows, the rest is ignored", node_id, GG_MAX_WINDOWS));
+        break;
+      }
+      type = strcmp (ts, "circle") == 0 ? 1 : strcmp (ts, "polygon") == 0 ? 2
+          : strcmp (ts, "curve") == 0 ? 3 : strcmp (ts, "gradient") == 0 ? 4
+          : 0;
+      o = &m->win[m->n_win];
+      a = pow (2.0, (gg_num (w, "aspect", 50) - 50.0) / 25.0);
+      hs = 0.25 * gg_num (w, "size", 50) / 50.0;
+      hw = hs * a;
+      hh = hs / a;
+      rot = gg_num (w, "rotate", 0) * G_PI / 180.0;
+      if (type == 2 || type == 3) {
+        gdouble raw[GG_MAX_WINDOW_POINTS][2];
+        gint nr = 0;
+        for (guint j = 0; pv && pv->k == GJ_ARR && j < pv->n; j++) {
+          const GjVal *p = pv->items[j];
+          if (p->k != GJ_ARR || p->n < 2 || p->items[0]->k != GJ_NUM
+              || p->items[1]->k != GJ_NUM)
+            continue;
+          if (nr >= GG_MAX_WINDOW_POINTS) {
+            nr = GG_MAX_WINDOW_POINTS + 1;
+            break;
+          }
+          raw[nr][0] = p->items[0]->num;
+          raw[nr][1] = p->items[1]->num;
+          nr++;
+        }
+        if (nr > GG_MAX_WINDOW_POINTS || (type == 3
+                && nr * GG_CURVE_STEPS > GG_MAX_WINDOW_POINTS)) {
+          g_ptr_array_add (warn, g_strdup_printf ("node %s: window %u has "
+                  "too many points (at most %d, a curve %d), ignored",
+                  node_id, i, GG_MAX_WINDOW_POINTS,
+                  GG_MAX_WINDOW_POINTS / GG_CURVE_STEPS));
+          continue;
+        }
+        if (type == 3 && nr >= 3) {
+          /* the overlay's closed Catmull-Rom curve as a polyline */
+          for (gint j = 0; j < nr; j++) {
+            const gdouble *p0 = raw[(j - 1 + nr) % nr], *p1 = raw[j],
+                *p2 = raw[(j + 1) % nr], *p3 = raw[(j + 2) % nr];
+            gdouble c1x = p1[0] + (p2[0] - p0[0]) / 6.0;
+            gdouble c1y = p1[1] + (p2[1] - p0[1]) / 6.0;
+            gdouble c2x = p2[0] - (p3[0] - p1[0]) / 6.0;
+            gdouble c2y = p2[1] - (p3[1] - p1[1]) / 6.0;
+            for (gint s = 0; s < GG_CURVE_STEPS; s++) {
+              gdouble t = s / (gdouble) GG_CURVE_STEPS, u = 1.0 - t;
+              gdouble x = u * u * u * p1[0] + 3 * u * u * t * c1x
+                  + 3 * u * t * t * c2x + t * t * t * p2[0];
+              gdouble y = u * u * u * p1[1] + 3 * u * u * t * c1y
+                  + 3 * u * t * t * c2y + t * t * t * p2[1];
+              o->t[GG_WIN_HEAD * 4 + np * 2] = (gfloat) (x * 2.0 * hw);
+              o->t[GG_WIN_HEAD * 4 + np * 2 + 1] = (gfloat) (y * 2.0 * hh);
+              np++;
+            }
+          }
+        } else {
+          for (gint j = 0; j < nr; j++) {
+            o->t[GG_WIN_HEAD * 4 + np * 2] = (gfloat) (raw[j][0] * 2.0 * hw);
+            o->t[GG_WIN_HEAD * 4 + np * 2 + 1] =
+                (gfloat) (raw[j][1] * 2.0 * hh);
+            np++;
+          }
+        }
+        type = 2;
+      }
+      o->t[0] = (gfloat) type;
+      o->t[1] = gg_bool (w, "invert") ? 1.0f : 0.0f;
+      o->t[2] = (gfloat) CLAMP (gg_num (w, "opacity", 100) / 100.0, 0.0, 1.0);
+      o->t[3] = (gfloat) (MAX (0.0, gg_num (w, "soft1", 0)) / 100.0 * 0.5);
+      o->t[4] = (gfloat) (gg_num (w, "pan", 50) / 100.0);
+      o->t[5] = (gfloat) (1.0 - gg_num (w, "tilt", 50) / 100.0);
+      o->t[6] = (gfloat) hw;
+      o->t[7] = (gfloat) hh;
+      o->t[8] = (gfloat) cos (rot);
+      o->t[9] = (gfloat) sin (rot);
+      o->t[10] = (gfloat) np;
+      m->n_win++;
+    }
+  }
+}
+
+static gfloat
+gg_mrange (const gfloat * r, gfloat v)
+{
+  if (v >= r[0] && v <= r[1])
+    return 1.0f;
+  if (v < r[0])
+    return r[2] > 0.0f ? MAX (0.0f, 1.0f - (r[0] - v) / r[2]) : 0.0f;
+  return r[3] > 0.0f ? MAX (0.0f, 1.0f - (v - r[1]) / r[3]) : 0.0f;
+}
+
+static gfloat
+gg_mhue (const gfloat * r, gfloat h)
+{
+  gfloat d, hw;
+  if (r[1] >= 100.0f)
+    return 1.0f;
+  d = fabsf (h - r[0]);
+  d = MIN (d, 100.0f - d);
+  hw = r[1] * 0.5f;
+  if (d <= hw)
+    return 1.0f;
+  return r[2] > 0.0f ? MAX (0.0f, 1.0f - (d - hw) / r[2]) : 0.0f;
+}
+
+/* GLSL mod() */
+static inline gfloat
+gg_mod (gfloat x, gfloat y)
+{
+  return x - y * floorf (x / y);
+}
+
+static gfloat
+gg_mqual (const GgMatte * m, const gfloat * c)
+{
+  gfloat w = 1.0f;
+  if (m->qual == 1) {
+    gfloat mx = MAX (MAX (c[0], c[1]), c[2]), mn = MIN (MIN (c[0], c[1]), c[2]);
+    gfloat ch = mx - mn, hd = 0.0f, h, L, s, l;
+    if (ch > 1e-9f) {
+      if (mx == c[0])
+        hd = 60.0f * gg_mod ((c[1] - c[2]) / ch + 6.0f, 6.0f);
+      else if (mx == c[1])
+        hd = 60.0f * ((c[2] - c[0]) / ch + 2.0f);
+      else
+        hd = 60.0f * ((c[0] - c[1]) / ch + 4.0f);
+    }
+    h = gg_mod (hd - 280.0f + 720.0f, 360.0f) / 3.6f;
+    L = (mx + mn) * 0.5f;
+    s = ch < 1e-9f ? 0.0f : 100.0f * MIN (1.0f,
+        ch / (1.0f - fabsf (2.0f * L - 1.0f) + 1e-9f));
+    l = 100.0f * CLAMP (0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2],
+        0.0f, 1.0f);
+    if (m->row[0].on)
+      w *= gg_mhue (m->row[0].r, h);
+    if (m->row[1].on)
+      w *= gg_mrange (m->row[1].r, s);
+    if (m->row[2].on)
+      w *= gg_mrange (m->row[2].r, l);
+  } else if (m->qual == 2) {
+    for (int i = 0; i < 3; i++)
+      if (m->row[i].on)
+        w *= gg_mrange (m->row[i].r, c[i] * 100.0f);
+  }
+  return w;
+}
+
+static gfloat
+gg_mseg (gfloat px, gfloat py, gfloat x1, gfloat y1, gfloat x2, gfloat y2)
+{
+  gfloat dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy;
+  gfloat t = L > 0.0f ? CLAMP (((px - x1) * dx + (py - y1) * dy) / L, 0.0f,
+      1.0f) : 0.0f;
+  gfloat ex = px - (x1 + t * dx), ey = py - (y1 + t * dy);
+  return sqrtf (ex * ex + ey * ey);
+}
+
+/* (u, v): pixel centre as a fraction of the picture, v = 0 at the top;
+ * ar = width / height */
+static gfloat
+gg_mwin (const GgWin * o, gfloat u, gfloat v, gfloat ar)
+{
+  const gfloat *t = o->t;
+  gfloat dx = (u - t[4]) * ar, dy = v - t[5];
+  gfloat lx = dx * t[8] - dy * t[9], ly = dx * t[9] + dy * t[8];
+  gfloat soft = t[3], w, d;
+  if (t[0] > 3.5f) {
+    w = soft > 1e-6f ? CLAMP (0.5f - ly / (2.0f * soft), 0.0f, 1.0f)
+        : (ly <= 0.0f ? 1.0f : 0.0f);
+  } else {
+    if (t[0] < 0.5f) {
+      gfloat ax = MAX (fabsf (lx) - t[6], 0.0f), ay = MAX (fabsf (ly) - t[7],
+          0.0f);
+      d = sqrtf (ax * ax + ay * ay);
+    } else if (t[0] < 1.5f) {
+      gfloat qx = lx / MAX (t[6], 1e-6f), qy = ly / MAX (t[7], 1e-6f);
+      d = MAX (0.0f, (sqrtf (qx * qx + qy * qy) - 1.0f) * sqrtf (t[6] * t[7]));
+    } else {
+      gint n = (gint) (t[10] + 0.5f);
+      gboolean inside = FALSE;
+      gfloat md = 1e30f;
+      const gfloat *P = t + GG_WIN_HEAD * 4;
+      if (n < 3)
+        return 0.0f;
+      for (gint i = 0, j = n - 1; i < n; j = i++) {
+        gfloat xi = P[i * 2], yi = P[i * 2 + 1], xj = P[j * 2], yj = P[j * 2 + 1];
+        if ((yi > ly) != (yj > ly)
+            && lx < (xj - xi) * (ly - yi) / (yj - yi) + xi)
+          inside = !inside;
+        md = MIN (md, gg_mseg (lx, ly, xi, yi, xj, yj));
+      }
+      d = inside ? 0.0f : md;
+    }
+    w = d <= 0.0f ? 1.0f : (soft > 1e-6f ? MAX (0.0f, 1.0f - d / soft) : 0.0f);
+  }
+  if (t[1] > 0.5f)
+    w = 1.0f - w;
+  return w * t[2];
+}
+
+G_GNUC_UNUSED static gfloat
+gg_matte_at (const GgMatte * m, const gfloat * c, gfloat u, gfloat v,
+    gfloat ar)
+{
+  gfloat k = 1.0f;
+  if (m->qual > 0) {
+    gfloat q = CLAMP ((gg_mqual (m, c) - m->clip_lo) * m->clip_k, 0.0f, 1.0f);
+    k = m->invert ? 1.0f - q : q;
+  }
+  if (m->n_win > 0) {
+    gfloat o = 1.0f;
+    for (gint i = 0; i < m->n_win; i++)
+      o *= 1.0f - gg_mwin (&m->win[i], u, v, ar);
+    k *= 1.0f - o;
+  }
+  return k;
+}
+
 typedef struct
 {
   gchar *id;
@@ -416,6 +784,9 @@ typedef struct
   /* layer */
   GgBlend mode;
   gfloat opacity;
+
+  /* corrector: qualifier / windows (see GgMatte) */
+  GgMatte matte;
 } GgNode;
 
 typedef enum
@@ -452,6 +823,7 @@ typedef struct
   gint *last_use;               /* per slot: last op reading it, n_ops =
                                  * the final result, -1 = never read */
   gint n_curve_rows;
+  gint n_win_rows;              /* windows of all corrector mattes (GPU rows) */
   gint *node_slot;              /* per node: the slot holding its output when
                                  * it is on the evaluated path, else -1 */
 } GgGraph;
@@ -475,6 +847,7 @@ gg_graph_unref (GgGraph * g)
     g_free (g->nodes[i].chan);
     g_free (g->nodes[i].ref);
     gcc_lut3d_unref (g->nodes[i].lut);
+    g_free (g->nodes[i].matte.win);
   }
   g_free (g->nodes);
   g_free (g->ops);
@@ -532,6 +905,9 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
         }
       }
       gcc_grade_derive (&p, &n->k);
+      gg_matte_parse (&n->matte, params, n->id, g->warnings);
+      n->matte.win_row = g->n_win_rows;
+      g->n_win_rows += n->matte.n_win;
       n->use_curves =
           !gcc_grade_build_curve_table (p.curve_points, n->curve_table);
       gcc_grade_params_clear (&p);
