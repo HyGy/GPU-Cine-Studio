@@ -402,7 +402,10 @@ def section_clips(c, A, st, fps):
     bad = []
     for x in st["clips"]:
         data, is_err = call(c, "get_clip", {"clipId": x["clipId"]})
-        dd = same(data.get("clip"), expected_clip(x, fps, trans, miss, True)) if not is_err else "error"
+        clip = dict(data.get("clip") or {})
+        clip.pop("sourceColour", None)   # get_clip-only extras (media colour info), checked in test_mcp_colour.py
+        clip.pop("sourceTags", None)
+        dd = same(clip, expected_clip(x, fps, trans, miss, True)) if not is_err else "error"
         if dd:
             bad.append((x["clipId"], dd))
     check(not bad, f"get_clip == model for all {len(st['clips'])} clips ({bad[:2]})")
