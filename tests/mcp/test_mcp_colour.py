@@ -302,8 +302,8 @@ def section_colour_info(c, A, media):
     r3, _e = call(c, "import_media", {"paths": [udm], "waitForMetadata_s": 20})
     t3 = call(c, "get_bin_item", {"itemId": r3["items"][0]["itemId"]})[0]["item"].get("tags") or {} if r3.get("items") else {}
     check(t3.get("cameraModel") == "DJI Osmo Action", f"camera model from a bare udta \\xa9mdl atom (DJI): {t3.get('cameraModel')!r}")
-    dji = os.environ.get("GCS_TEST_REAL_CLIP", "/home/hygy/1/DJI_0667.MP4")   # optional, read-only, local only
-    if os.path.exists(dji):
+    dji = os.environ.get("GCS_TEST_REAL_CLIP", "")   # optional real camera clip, read-only, local only
+    if dji and os.path.exists(dji):
         r2, _e = call(c, "import_media", {"paths": [dji], "waitForMetadata_s": 30})
         if r2.get("items"):
             b2 = call(c, "get_bin_item", {"itemId": r2["items"][0]["itemId"]})[0]["item"]

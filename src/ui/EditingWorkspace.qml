@@ -610,15 +610,74 @@ Item {
                 }
 
                 Rectangle {
-                    SplitView.minimumWidth: 150
-                    SplitView.preferredWidth: 270
+                    id: rightPanel
+                    objectName: "rightPanel"
+                    // Collapsible to the right like the Clip Information box: a thin bar
+                    // with a tab stays; collapsed state and width are app-wide (QSettings).
+                    readonly property int barW: 10
+                    property bool collapsed: {
+                        var v = Backend.getSetting("editing/rightPanelCollapsed", false)
+                        return v === true || String(v) === "true"
+                    }
+                    property int openWidth: {
+                        var v = parseInt(Backend.getSetting("editing/rightPanelWidth", 270))
+                        return v >= 150 ? v : 270
+                    }
+                    function setCollapsed(c) {
+                        if (c === collapsed) return
+                        if (c && width >= 150) { openWidth = Math.round(width); Backend.setSetting("editing/rightPanelWidth", openWidth) }
+                        collapsed = c
+                        SplitView.preferredWidth = c ? barW : openWidth
+                        Backend.setSetting("editing/rightPanelCollapsed", c)
+                    }
+                    SplitView.minimumWidth: collapsed ? barW : 150
+                    SplitView.maximumWidth: collapsed ? barW : 100000
+                    SplitView.preferredWidth: collapsed ? barW : openWidth
                     color: palette.window
                     border.color: "#1d1d1d"
                     border.width: 1
+
+                    // the bar on the left edge with the collapse / expand tab
+                    Rectangle {
+                        id: rightBar
+                        x: 0; y: 0
+                        width: rightPanel.barW
+                        height: parent.height
+                        color: "#1a1c1f"
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: rightPanel.barW - 2
+                            height: 40
+                            radius: 2
+                            color: rightTabMouse.containsMouse ? "#6b7380" : "#555b62"
+                            Text {
+                                anchors.centerIn: parent
+                                text: rightPanel.collapsed ? "\u25c0" : "\u25b6"
+                                color: rightTabMouse.containsMouse ? "white" : "#c8ccd0"
+                                font.pixelSize: 6
+                            }
+                            MouseArea {
+                                id: rightTabMouse
+                                objectName: "rightPanelToggle"
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                Accessible.role: Accessible.Button
+                                Accessible.name: rightPanel.collapsed ? "Expand Audio Mixer / Transition" : "Collapse Audio Mixer / Transition"
+                                Accessible.onPressAction: rightPanel.setCollapsed(!rightPanel.collapsed)
+                                onClicked: rightPanel.setCollapsed(!rightPanel.collapsed)
+                            }
+                            ToolTip.visible: rightTabMouse.containsMouse
+                            ToolTip.delay: 600
+                            ToolTip.text: rightPanel.collapsed ? "Show Audio Mixer / Transition" : "Hide Audio Mixer / Transition"
+                        }
+                    }
+
                     // Tabbed area, tab bar at the bottom: Audio Mixer | Transition.
                     // Last tab is app-wide (QSettings), like monitor/clipInfoCollapsed.
                     ColumnLayout {
-                        anchors.fill: parent; anchors.margins: 5; spacing: 0
+                        visible: !rightPanel.collapsed
+                        anchors.fill: parent; anchors.margins: 5; anchors.leftMargin: rightPanel.barW + 2; spacing: 0
                         StackLayout {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             currentIndex: rightTabs.currentIndex
