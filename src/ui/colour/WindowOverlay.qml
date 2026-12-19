@@ -28,6 +28,29 @@ Item {
         var dx = x - g.cx, dy = y - g.cy, c = Math.cos(-g.rot), s = Math.sin(-g.rot)
         return { x: dx * c - dy * s, y: dx * s + dy * c }
     }
+    // a polygon / curve point (window-local, relative to the size) -> item coordinates
+    function pointItem(g, p) {
+        var x = p[0] * 2 * g.hw, y = p[1] * 2 * g.hh, c = Math.cos(g.rot), s = Math.sin(g.rot)
+        return { x: g.cx + x * c - y * s, y: g.cy + x * s + y * c }
+    }
+    function pointAt(g, w, x, y) {
+        if (!w.points) return -1
+        for (var k = 0; k < w.points.length; k++) { var q = pointItem(g, w.points[k]); if (Math.hypot(x - q.x, y - q.y) < 8) return k }
+        return -1
+    }
+    // the outline segment (between point k and k+1) nearest to (x, y), within 8 px, or -1
+    function segmentAt(g, w, x, y) {
+        if (!w.points) return -1
+        var best = -1, bd = 8
+        for (var k = 0; k < w.points.length; k++) {
+            var a = pointItem(g, w.points[k]), b = pointItem(g, w.points[(k + 1) % w.points.length])
+            var dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
+            var t = L > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)) : 0
+            var d = Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy))
+            if (d < bd) { bd = d; best = k }
+        }
+        return best
+    }
     function handles(g) {                       // size handle (right), rotate handle (top), item coords
         var c = Math.cos(g.rot), s = Math.sin(g.rot)
         var rx = g.hw, ty = -g.hh - 18
@@ -99,7 +122,7 @@ Item {
                     }
                     if (w.type === "polygon" || w.type === "curve") {
                         c.fillStyle = selected ? "#ffffff" : "rgba(255,255,255,0.5)"
-                        for (var m = 0; m < w.points.length; m++) { c.beginPath(); c.arc(w.points[m][0] * 2 * g.hw, w.points[m][1] * 2 * g.hh, 2.5, 0, 2 * Math.PI); c.fill() }
+                        for (var m = 0; m < w.points.length; m++) { c.beginPath(); c.arc(w.points[m][0] * 2 * g.hw, w.points[m][1] * 2 * g.hh, selected ? 4 : 2.5, 0, 2 * Math.PI); c.fill() }
                     }
                 }
                 c.restore()
@@ -124,12 +147,40 @@ Item {
         property var g0: null
         property real x0: 0
         property real y0: 0
+        property int pointIdx: -1
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        readonly property bool editable: {
+            var w = root.sel >= 0 && root.sel < root.wins.length ? root.wins[root.sel] : null
+            return !!w && (w.type === "polygon" || w.type === "curve")
+        }
+        // Polygon / Curve: drag a point to move it, double-click the outline to add a
+        // point there, right-click a point to remove it (at least 3 stay).
+        onDoubleClicked: function(m) {
+            var w = root.sel >= 0 && root.sel < root.wins.length ? root.wins[root.sel] : null
+            if (!w || !editable) return
+            var g = root.geo(w), k = root.segmentAt(g, w, m.x, m.y)
+            if (k < 0) return
+            var l = root.toLocal(g, m.x, m.y)
+            var pts = JSON.parse(JSON.stringify(w.points))
+            pts.splice(k + 1, 0, [Math.round(l.x / (2 * g.hw) * 1000) / 1000, Math.round(l.y / (2 * g.hh) * 1000) / 1000])
+            root.store.setWindow(root.clipId, root.nodeId, root.sel, "points", pts)
+        }
         onPressed: function(m) {
             mode = ""
             var w = root.sel >= 0 && root.sel < root.wins.length ? root.wins[root.sel] : null
             if (!w) { m.accepted = false; return }
             var g = root.geo(w), h = root.handles(g)
-            if (Math.hypot(m.x - h.size.x, m.y - h.size.y) < 9) mode = "size"
+            var pk = editable ? root.pointAt(g, w, m.x, m.y) : -1
+            if (m.button === Qt.RightButton) {
+                if (pk >= 0 && w.points.length > 3) {
+                    var pts = JSON.parse(JSON.stringify(w.points))
+                    pts.splice(pk, 1)
+                    root.store.setWindow(root.clipId, root.nodeId, root.sel, "points", pts)
+                } else m.accepted = false
+                return
+            }
+            if (pk >= 0) { mode = "point"; pointIdx = pk }
+            else if (Math.hypot(m.x - h.size.x, m.y - h.size.y) < 9) mode = "size"
             else if (Math.hypot(m.x - h.rot.x, m.y - h.rot.y) < 9) mode = "rotate"
             else {
                 var l = root.toLocal(g, m.x, m.y)
@@ -143,7 +194,12 @@ Item {
         onPositionChanged: function(m) {
             if (!pressed || mode === "") return
             var st = root.store, ci = root.clipId, ni = root.nodeId, i = root.sel
-            if (mode === "move") {
+            if (mode === "point") {
+                var lp = root.toLocal(g0, m.x, m.y)
+                var pts = JSON.parse(JSON.stringify(st.windows(ci, ni)[i].points))
+                pts[pointIdx] = [Math.round(lp.x / (2 * g0.hw) * 1000) / 1000, Math.round(lp.y / (2 * g0.hh) * 1000) / 1000]
+                st.setWindow(ci, ni, i, "points", pts)
+            } else if (mode === "move") {
                 st.setWindow(ci, ni, i, "pan", Math.round((w0.pan + (m.x - x0) / root.pic.width * 100) * 100) / 100)
                 st.setWindow(ci, ni, i, "tilt", Math.round((w0.tilt - (m.y - y0) / root.pic.height * 100) * 100) / 100)
             } else if (mode === "size") {

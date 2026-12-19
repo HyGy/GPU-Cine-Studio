@@ -1,3 +1,4 @@
+#include <QThread>
 #include "ClipThumbnailer.h"
 #include "GstElementDiscovery.h"
 
@@ -299,6 +300,14 @@ QImage ClipThumbnailer::produce(const Job &job, bool *fromDisk, QString *error)
         device = m_deviceId;
     }
     QImage img = decode(job.path, job.ms, job.width, error, hw);
+    if (img.isNull() && !hw.isEmpty() && *error != QLatin1String("file missing")) {
+        // NVDEC / VA-API can refuse to open once when the device is busy (seen
+        // with the preview pipeline starting at the same moment): one more try
+        // on the device before falling back to software.
+        QThread::msleep(60);
+        error->clear();
+        img = decode(job.path, job.ms, job.width, error, hw);
+    }
     if (img.isNull() && !hw.isEmpty()) {
         // The device could not decode this file (codec/profile unsupported or
         // the pipeline failed): software, and say so once per device.

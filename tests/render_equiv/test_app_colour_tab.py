@@ -1247,6 +1247,46 @@ def check_qualifier_window(api, t, NE):
           api.eval(f"{ci}.paletteKind") == "curves" and api.eval(f"{CL}.windowOverlay.visible") is False, {})
 
 
+def check_window_points(api, t, NE):
+    """Polygon window points on the monitor: drag a point, double-click the outline to add
+    one, right-click a point to remove it (3 stay at least)."""
+    G.set_grade(api, "c1", serial1(), "window points"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.4)
+    ci = f"{CL}.curvesInspector"
+    st = f"{CL}.staticStore"
+    wt = t.rect("paletteTab_window", ci)
+    t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); time.sleep(0.3)
+    api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
+    add = t.rect("winAdd_polygon", ci)
+    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); time.sleep(0.4)
+    ov = f"{CL}.windowOverlay"
+    def pts():
+        return json.loads(api.eval(f"JSON.stringify({st}.windows('c1','n1')[0].points)"))
+    def scr(k):
+        return api.eval(f"(function(){{var o={ov}; var w={st}.windows('c1','n1')[0]; var q=o.pointItem(o.geo(w), w.points[{k}]); var p=o.mapToGlobal(q.x,q.y); return [p.x,p.y]}})()")
+    p0 = pts()
+    a = scr(1)
+    t.drag(a[0], a[1], a[0] + 30, a[1] - 20, steps=8); time.sleep(0.3)
+    p1 = pts()
+    moved = [i for i in range(len(p0)) if p0[i] != p1[i]]
+    check("dragging a polygon point moves only that point", moved == [1] and p1[1][0] > p0[1][0] and p1[1][1] < p0[1][1], {"before": p0, "after": p1})
+    b, c = scr(2), scr(3)
+    mx, my = (b[0] + c[0]) / 2, (b[1] + c[1]) / 2
+    xd("mousemove", int(mx), int(my)); time.sleep(0.2)
+    xd("click", "--repeat", "2", "--delay", "90", "1"); time.sleep(0.4)
+    p2 = pts()
+    check("double-click on the outline adds a point there", len(p2) == len(p1) + 1, {"points": p2})
+    d = scr(0)
+    xd("mousemove", int(d[0]), int(d[1])); time.sleep(0.2)
+    xd("click", "3"); time.sleep(0.4)
+    p3 = pts()
+    check("right-click on a point removes it", len(p3) == len(p2) - 1 and p3[0] != p2[0], {"points": p3})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_polygon.png"))
+    cu = t.rect("paletteTab_curves", ci)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+
+
 def check_key_ui(api, t, NE):
     """UI-first round: blue key ports on corrector nodes, a Key Mixer from the canvas menu, key links
     dragged with the mouse (cycle refused), the Key palette fields; nothing reaches the grade."""
@@ -1907,6 +1947,7 @@ def main():
     check_live_curve(api, t, NE)
     check_new_primaries(api, t, NE)
     check_qualifier_window(api, t, NE)
+    check_window_points(api, t, NE)
     check_key_ui(api, t, NE)
     check_picker_highlight(api, t, NE)
     check_app_menu(api, t)

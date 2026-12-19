@@ -1182,10 +1182,6 @@ Item {
                         TabButton {
                             text: "Project Bin"
                         }
-                        
-                        TabButton {
-                            text: "Properties"
-                        }
                     }
                     
                     // Tab content
@@ -1803,17 +1799,7 @@ Item {
                                 }
                             }
                         }
-                        
-                        // Properties tab content
-                        Rectangle {
-                            color: palette.base
-                            
-                            Text {
-                                anchors.centerIn: parent
-                                text: "Properties"
-                                color: "#888888"
-                            }
-                        }
+
                     }
                 }
             }
