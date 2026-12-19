@@ -13,6 +13,7 @@ Set RE_SCREENSHOT=/path/x.png to save a screenshot of the Colour tab.
 import json
 import os
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -1304,6 +1305,88 @@ def check_key_ui(api, t, NE):
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
 
 
+def check_picker_highlight(api, t, NE):
+    """The qualifier picker on the monitor picture (a click on the yellow bar switches on a hue range
+    around yellow) and the Highlight view (image://matte over the picture, B/W matte white on the
+    yellow bar only). Values in ColourStaticStore, the grade stays unchanged."""
+    G.set_grade(api, "c1", serial1(), "picker"); t.idle(); time.sleep(0.5)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    st = f"{CL}.staticStore"
+    api.eval(f"{st}.resetQualifier('c1','n1')"); api.eval(f"{st}.setQualifier('c1','n1','mode','hsl')")
+    # the window left on n1 by check_qualifier_window would limit the matte to its shape
+    api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
+    api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
+    ci = f"{CL}.curvesInspector"
+    tab = t.rect("paletteTab_qualifier", ci)
+    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); time.sleep(0.4)
+    g0 = json.dumps(t.grade("c1"))
+    po = f"{CL}.pickOverlay"
+    vis = api.eval(f"{po}.visible")
+    p = api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*0.42, o.height*0.92); var b=o.mapToGlobal(o.width*0.43, o.height*0.95); return [a.x,a.y,b.x,b.y]}})()")
+    t.drag(p[0], p[1], p[2], p[3], steps=4); time.sleep(0.4)
+    q = json.loads(api.eval(f"JSON.stringify({st}.qualifier('c1','n1'))"))
+    # yellow = 60 deg -> hue bar (60 - 280 + 360) / 3.6 = 38.9
+    check("picker stroke on the yellow bar: hue range on around yellow, sat / lum ranges on",
+          vis is True and q["hue"]["on"] and abs(q["hue"]["center"] - 38.9) < 3 and q["hue"]["width"] < 15
+          and q["sat"]["on"] and q["lum"]["on"], {"vis": vis, "hue": q["hue"], "sat": q["sat"], "lum": q["lum"]})
+    qs = f"{st}.qualifier('c1','n1')"
+    ws = f"{st}.windows('c1','n1')"
+    my = api.eval(f"Matte.matteAt(0.42, 0.92, {qs}, {ws})")
+    mb = api.eval(f"Matte.matteAt(0.58, 0.92, {qs}, {ws})")
+    mr = api.eval(f"Matte.matteAt(0.08, 0.92, {qs}, {ws})")
+    check("matte: yellow selected, blue and red not", my > 0.9 and mb < 0.05 and mr < 0.05, {"yellow": my, "blue": mb, "red": mr})
+    # picker - on the green bar does nothing (not selected); picker + on green widens the hue range
+    api.eval(f"{st}.setQualifier('c1','n1','tool','pickerPlus')")
+    p = api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*0.25, o.height*0.92); return [a.x,a.y]}})()")
+    t.click(p[0], p[1]); time.sleep(0.4)
+    q2 = json.loads(api.eval(f"JSON.stringify({st}.qualifier('c1','n1'))"))
+    mg = api.eval(f"Matte.matteAt(0.25, 0.92, {qs}, {ws})")
+    check("picker + on the green bar adds green to the range", q2["hue"]["width"] > q["hue"]["width"] + 10 and mg > 0.9 and
+          api.eval(f"Matte.matteAt(0.42, 0.92, {qs}, {ws})") > 0.9, {"hue": q2["hue"], "green": mg})
+    api.eval(f"{st}.setQualifier('c1','n1','tool','pickerMinus')")
+    t.click(p[0], p[1]); time.sleep(0.4)
+    mg2 = api.eval(f"Matte.matteAt(0.25, 0.92, {qs}, {ws})")
+    check("picker - on the green bar takes green out again, yellow stays", mg2 < 0.05 and
+          api.eval(f"Matte.matteAt(0.42, 0.92, {qs}, {ws})") > 0.9, {"hue": json.loads(api.eval(f"JSON.stringify({qs}.hue)")), "green": mg2})
+    # Highlight
+    r0 = api.eval("Matte.revision")
+    b = t.rect("highlight_bw", f"{CL}.projectMonitor")
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2)
+    for _ in range(50):
+        if api.eval("Matte.revision") > r0 + 1:
+            break
+        time.sleep(0.1)
+    time.sleep(0.8)
+    hv = api.eval(f"{CL}.highlightImage.visible")
+    path = os.path.join(tempfile.gettempdir(), "gcs_matte_bw.png")
+    ok = api.eval(f"{CL}.highlightImage.grabToImage(function(r){{ r.saveToFile('{path}') }})")
+    time.sleep(0.8)
+    stats = None
+    try:
+        from PIL import Image
+        im = Image.open(path).convert("L")
+        w, h = im.size
+        row = [im.getpixel((int(w * f), int(h * 0.92))) for f in (0.08, 0.25, 0.42, 0.58, 0.75, 0.92)]
+        stats = row
+    except Exception as e:
+        stats = str(e)
+    check("Matte B/W highlight over the picture: white on the yellow bar only",
+          hv is True and api.eval("Matte.mode") == "bw" and isinstance(stats, list) and stats[2] > 200
+          and all(v < 40 for i, v in enumerate(stats) if i != 2), {"visible": hv, "row": stats})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_highlight.png"))
+    b = t.rect("highlight_colour", f"{CL}.projectMonitor")
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.8)
+    check("Highlight (colour) mode", api.eval("Matte.mode") == "colour", {})
+    b = t.rect("highlight_off", f"{CL}.projectMonitor")
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.5)
+    check("Highlight off hides the matte image", api.eval(f"{CL}.highlightImage.visible") is False and api.eval("Matte.mode") == "", {})
+    check("picker values stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
+    cu = t.rect("paletteTab_curves", ci)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+
+
 def check_live_curve(api, t, NE):
     """A curve point dragged with the real mouse on a PAUSED monitor: the monitor follows the drag
     before release (the dragged point is part of the live value), and the release stores one undo step."""
@@ -1825,6 +1908,7 @@ def main():
     check_new_primaries(api, t, NE)
     check_qualifier_window(api, t, NE)
     check_key_ui(api, t, NE)
+    check_picker_highlight(api, t, NE)
     check_app_menu(api, t)
 
     # screenshot of a graded clip

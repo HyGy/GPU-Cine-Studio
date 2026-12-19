@@ -173,6 +173,16 @@ def main():
     if SHOT:
         env = dict(os.environ)
         subprocess.run(["import", "-window", "root", SHOT], check=False, env=env)
+        js(f"var f=FL({P}); f.contentY = Math.max(0, f.contentHeight - f.height); return 1")
+        time.sleep(1.0)
+        subprocess.run(["import", "-window", "root", SHOT.replace(".png", "_audio.png")], check=False, env=env)
+        js(f"var f=FL({P}); f.contentY = 0; return 1")
+    # Resolve-style labels: the length right after the name (not at the right edge), clip counts in the headers
+    lay = json.loads(js(f"var a=FA({P},'audioClipInfoText',[]); var b=FA({P},'audioClipNameText',[]); if(!a.length||!b.length) return 'null';"
+                        f" var p=a[0].mapToItem(null,0,0), q=b[0].mapToItem(null,0,0); return JSON.stringify([q.x, b[0].width, p.x])"))
+    check("audio clip: length follows the file name on the left", lay is not None and lay[2] > lay[0] and lay[2] - (lay[0] + lay[1]) < 20, lay)
+    cnt = js(f"var a=FA({P},'trackClipCount_V1',[]); return a.length ? a[0].text : ''")
+    check("track header shows the number of clips", cnt.endswith("Clips") or cnt.endswith("Clip"), cnt)
 
     # 6. switch off
     api.exec("Backend.timelineThumbnails = false; return true;")

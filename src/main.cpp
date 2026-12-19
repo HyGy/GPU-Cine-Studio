@@ -20,6 +20,7 @@
 #include "core/TimelineEngine.h"
 #include "core/ClipThumbnailer.h"
 #include "core/ScopeEngine.h"
+#include "core/ColourMatte.h"
 #include "core/ProjectBinModel.h"
 #include "core/BackendManager.h"
 #include "core/GpuLoadMonitor.h"
@@ -578,6 +579,9 @@ int main(int argc, char *argv[]) {
     // Colour tab scopes (src/core/ScopeEngine.h), image://scope/<kind>/<rev>.
     ScopeEngine scopeEngine;
     qmlRegisterSingletonInstance<ScopeEngine>("VideoEditor", 1, 0, "Scopes", &scopeEngine);
+    // Colour tab qualifier picker + Highlight view (src/core/ColourMatte.h), image://matte/<rev>.
+    ColourMatte colourMatte;
+    qmlRegisterSingletonInstance<ColourMatte>("VideoEditor", 1, 0, "Matte", &colourMatte);
 
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
@@ -592,6 +596,7 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("clipthumb"), clipThumbs.createProvider());
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
+    engine.addImageProvider(QStringLiteral("matte"), colourMatte.createProvider());
     engine.addImageProvider(QStringLiteral("nodethumb"), NodeThumbs::createProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the

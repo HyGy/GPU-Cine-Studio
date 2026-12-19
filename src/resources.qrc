@@ -53,6 +53,7 @@
         <file>ui/colour/MiniTimeline.qml</file>
         <file>ui/colour/ThumbnailStrip.qml</file>
         <file>ui/editing/ClipFilmstrip.qml</file>
+        <file>ui/editing/ClipLabelBar.qml</file>
         <file>ui/colour/NodeEditor.qml</file>
         <file>ui/colour/NodeInspector.qml</file>
         <file>ui/colour/ColourWheel.qml</file>

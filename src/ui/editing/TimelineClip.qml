@@ -331,7 +331,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: clipItem.isMediaMissing ? "#5a5a5a"
-             : (timeline.getTrackType(model.trackId) === "video" ? "#4a9eff" : "#ff9e4a")
+             : (timeline.getTrackType(model.trackId) === "video" ? "#43769f" : "#448f64")   // Resolve's clip blue / green
         readonly property bool isPrimary: timeline.selectedClipId === model.clipId
         readonly property bool inSelection: !isPrimary && timeline.isClipInSelection && timeline.isClipInSelection(model.clipId)
         readonly property bool isLinkedPartnerSelected: !isPrimary && !inSelection && clipItem.isLinked && timeline.isClipSelected && timeline.isClipSelected(model.clipId)
@@ -339,11 +339,11 @@ Item {
             if (isPrimary) return "white"
             if (inSelection) return "#cccccc"
             if (isLinkedPartnerSelected) return "#7a7aff"
-            return "#222"
+            return "#000000"
         }
         border.width: (isPrimary || inSelection || isLinkedPartnerSelected) ? 2 : 1
         radius: 3
-        opacity: clipItem.isDragging ? 0.7 : 0.9
+        opacity: clipItem.isDragging ? 0.7 : 1.0
 
         // Drop target for an effect preset dragged from
         // EffectBrowserPanel.qml - DropArea takes no mouse events at
@@ -412,11 +412,12 @@ Item {
 
         // Waveform display
         WaveformView {
-            anchors.fill: parent
-            anchors.margins: 2
+            x: 2; y: 3
+            width: parent.width - 4
+            height: Math.max(0, parent.height - audioBar.height - 6)
             visible: (timeline.getTrackType(model.trackId) === "audio") && waveformData.length > 0
             waveformData: clipItem.waveformData
-            waveformColor: "#ffcc80"
+            waveformColor: "#e6f4ec"
             // waveformData is already THIS clip's own slice (loadWaveformSlice()),
             // not the full source file anymore - no further offset needed.
             sourceOffset: 0
@@ -448,34 +449,32 @@ Item {
             anchors.centerIn: parent
             text: (clipItem.isMediaMissing ? "⚠ " : "") + (model.itemName || "?")
             color: clipItem.isMediaMissing ? "#ffcc66" : "white"
-            font.pixelSize: 10
             elide: Text.ElideRight
             width: parent.width - 20
-            visible: !clipItem.filmstripMode && (timeline.getTrackType(model.trackId) !== "audio" || waveformData.length === 0)
+            font.pixelSize: 12
+            visible: !clipItem.filmstripMode && timeline.getTrackType(model.trackId) !== "audio"
         }
 
-        // Audio clip: name + length (+ the link icon at the top right).
+        // Audio clip (Resolve style): a darker line under the waveform, below it
+        // the link glyph, the file name and right after it the length.
         Rectangle {
-            visible: !clipItem.isVideoTrack && !clipItem.isMediaMissing && parent.width > 50
+            visible: audioBar.visible
+            x: 1; width: parent.width - 2; height: 1
+            y: audioBar.y - 1
+            color: "#30644a"
+        }
+        ClipLabelBar {
+            id: audioBar
+            visible: !clipItem.isVideoTrack && !clipItem.isMediaMissing && parent.width > 30
             anchors.left: parent.left
+            anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.margins: 2
-            width: Math.min(parent.width - 4, audioInfo.implicitWidth + 8)
-            height: 13
-            radius: 2
-            color: "#99000000"
-            Text {
-                id: audioInfo
-                objectName: "audioClipInfoText"
-                anchors.verticalCenter: parent.verticalCenter
-                x: 4
-                width: parent.width - 8
-                elide: Text.ElideRight
-                font.pixelSize: 9
-                color: "#ffe0b8"
-                text: (waveformData.length > 0 ? (model.itemName || "") + "  " : "")
-                      + clipItem.lengthLabel
-            }
+            height: 22
+            linked: clipItem.isLinked
+            label: model.itemName || ""
+            lengthLabel: clipItem.lengthLabel
+            nameObjectName: "audioClipNameText"
+            lengthObjectName: "audioClipInfoText"
         }
 
         // Missing-media badge - same corner-circle convention as the
@@ -513,7 +512,7 @@ Item {
             height: 14
             radius: 7
             color: "#333"
-            visible: clipItem.isLinked && !clipItem.filmstripMode
+            visible: clipItem.isLinked && !clipItem.filmstripMode && clipItem.isVideoTrack
             opacity: 0.8
 
             Item {

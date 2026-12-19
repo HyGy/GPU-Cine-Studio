@@ -63,6 +63,97 @@ Item {
         pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
     }
 
+    // ---- Qualifier picker on the monitor + Highlight view (src/core/ColourMatte.h) ----
+    property alias pickOverlay: pickOverlay
+    property alias highlightImage: highlightImage
+    property string highlightMode: ""            // "" | "colour" | "bw"
+    readonly property string matteNode: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
+    Binding { target: Matte; property: "engine"; value: root.timelineEngine }
+    function updateHighlight() {
+        var on = root.active && root.highlightMode !== "" && root.matteNode !== ""
+        Matte.setHighlight(on ? root.highlightMode : "",
+                           on ? staticStore.qualifier(root.clipId, root.matteNode) : ({}),
+                           on ? staticStore.windows(root.clipId, root.matteNode) : [])
+    }
+    onHighlightModeChanged: updateHighlight()
+    onMatteNodeChanged: updateHighlight()
+    onClipIdChanged: updateHighlight()
+    onActiveChanged: updateHighlight()
+    Connections { target: staticStore; function onRevisionChanged() { if (root.highlightMode !== "") root.updateHighlight() } }
+
+    Image {
+        id: highlightImage
+        objectName: "highlightImage"
+        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
+        readonly property rect pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
+        x: pic.x; y: pic.y; width: pic.width; height: pic.height
+        visible: Matte.mode !== "" && root.active
+        cache: false
+        smooth: true
+        source: visible ? "image://matte/" + Matte.revision : ""
+    }
+
+    // the qualifier picker tools on the picture, while the Qualifier palette is shown
+    MouseArea {
+        id: pickOverlay
+        objectName: "pickOverlay"
+        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
+        readonly property rect pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
+        x: pic.x; y: pic.y; width: pic.width; height: pic.height
+        visible: root.active && curvesInspector.paletteKind === "qualifier" && root.matteNode !== ""
+        enabled: visible
+        cursorShape: Qt.CrossCursor
+        property var stroke: []
+        property int picks: 0
+        function norm(m) { return [Math.max(0, Math.min(1, m.x / width)), Math.max(0, Math.min(1, m.y / height))] }
+        onPressed: function(m) { stroke = [norm(m)]; strokeCanvas.requestPaint() }
+        onPositionChanged: function(m) { if (pressed) { var s = stroke; s.push(norm(m)); stroke = s; strokeCanvas.requestPaint() } }
+        onReleased: {
+            var q = staticStore.qualifier(root.clipId, root.matteNode)
+            var r = Matte.pick(q, stroke, q.tool || "picker")
+            staticStore.applyQualifier(root.clipId, root.matteNode, r)
+            stroke = []; strokeCanvas.requestPaint()
+            picks++
+        }
+        Canvas {                                   // the stroke while dragging
+            id: strokeCanvas
+            anchors.fill: parent
+            onPaint: {
+                var c = getContext("2d"); c.reset()
+                var s = pickOverlay.stroke
+                if (s.length < 2) return
+                c.strokeStyle = "rgba(255,255,255,0.85)"; c.lineWidth = 1.5
+                c.beginPath(); c.moveTo(s[0][0] * width, s[0][1] * height)
+                for (var i = 1; i < s.length; i++) c.lineTo(s[i][0] * width, s[i][1] * height)
+                c.stroke()
+            }
+        }
+    }
+
+    // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
+    Row {
+        objectName: "highlightButtons"
+        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
+        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 6
+        z: 30
+        spacing: 2
+        visible: root.active
+        Repeater {
+            model: [["", "Off"], ["colour", "Highlight"], ["bw", "Matte B/W"]]
+            delegate: Rectangle {
+                required property var modelData
+                objectName: "highlight_" + (modelData[0] === "" ? "off" : modelData[0])
+                readonly property bool on: root.highlightMode === modelData[0]
+                width: hlText.implicitWidth + 14; height: 20; radius: 3
+                color: on ? "#3a6ea5" : "#2a2c30"
+                border.color: "#4c5056"
+                opacity: 0.92
+                Text { id: hlText; anchors.centerIn: parent; text: modelData[1]; color: "#e8eaed"; font.pixelSize: 11 }
+                MouseArea { anchors.fill: parent; onClicked: root.highlightMode = modelData[0] }
+            }
+        }
+    }
+
     GradeOps {
         id: ops
         timelinePanel: root.timelinePanel

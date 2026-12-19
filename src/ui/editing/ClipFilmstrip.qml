@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import VideoEditor 1.0
 
 // Video clip body on the timeline (Resolve style): filmstrip of thumbnails on
@@ -23,9 +24,16 @@ Item {
     property bool linked: false
     property string label: ""
     property bool showThumbs: true
-    readonly property int barH: 14
-    readonly property real stripH: Math.max(0, height - barH)
+    // Resolve layout: the thumbnails inset on the clip's blue body (thin black
+    // frame around them), the name / length row below them on the same blue.
+    readonly property int barH: 22
+    readonly property int inset: 2
+    readonly property real stripH: Math.max(0, height - barH - inset)
     readonly property int tileW: Math.max(16, Math.round(stripH / aspect))
+    // Decode width of a tile: the tile's device pixels, rounded up to 64 px steps
+    // (few cache variants), at most 512. Was a fixed 128 px: blurry/pixelated on
+    // the 121 px tracks (tile ~170 px wide) and worse on HiDPI screens.
+    readonly property int decodeW: Math.min(512, Math.ceil(tileW * Screen.devicePixelRatio / 64) * 64)
     readonly property real viewL: flick ? flick.contentX - clipX - tileW : 0
     readonly property real viewR: flick ? flick.contentX + flick.width - clipX + tileW : width
     // Tile index range around the visible part; integer results, so the
@@ -65,7 +73,8 @@ Item {
     Item {
         id: strip
         visible: root.tileCount > 0
-        x: 0; y: 0; width: parent.width; height: root.stripH
+        x: root.inset; y: root.inset; width: Math.max(0, parent.width - 2 * root.inset); height: root.stripH - root.inset
+        clip: true
         Repeater {
             model: root.tileCount
             delegate: Image {
@@ -73,15 +82,15 @@ Item {
                 required property int index
                 readonly property int tileIdx: root.firstTile + index
                 readonly property string want: root.mediaPath === "" ? ""
-                    : ClipThumbs.url(root.mediaPath, root.tileMs(tileIdx), 128)
+                    : ClipThumbs.url(root.mediaPath, root.tileMs(tileIdx), root.decodeW)
                 x: tileIdx * root.tileW
                 y: 0
                 width: root.tileW
-                height: root.stripH
+                height: strip.height
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: true
-                smooth: false
+                smooth: true
                 // Holds the previous picture until the layout settled.
                 onWantChanged: if (root.settled) source = want
                 Component.onCompleted: if (root.settled) source = want
@@ -98,50 +107,22 @@ Item {
         }
     }
 
-    Rectangle {
+    Rectangle {          // thin black frame around the pictures
+        visible: strip.visible
+        x: strip.x - 1; y: strip.y - 1; width: strip.width + 2; height: strip.height + 2
+        color: "transparent"
+        border.color: "#000000"
+        border.width: 1
+    }
+
+    ClipLabelBar {
         id: bar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: root.barH
-        color: "#c82a6fbf"
-
-        // chain glyph (two rings; the font has no chain emoji)
-        Item {
-            id: glyph
-            visible: root.linked
-            x: 3; anchors.verticalCenter: parent.verticalCenter
-            width: 12; height: 10
-            Item {
-                anchors.centerIn: parent
-                width: 10; height: 7
-                rotation: -40
-                Rectangle { x: 0; y: 1; width: 6; height: 5; radius: 2.5; color: "transparent"; border.color: "white"; border.width: 1 }
-                Rectangle { x: 4; y: 1; width: 6; height: 5; radius: 2.5; color: "transparent"; border.color: "white"; border.width: 1 }
-            }
-        }
-        Text {
-            id: lenText
-            objectName: "clipLengthText"
-            anchors.right: parent.right
-            anchors.rightMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.lengthLabel
-            color: "#e8f1ff"
-            font.pixelSize: 9
-            visible: root.width > 60
-        }
-        Text {
-            objectName: "clipNameText"
-            anchors.left: glyph.visible ? glyph.right : parent.left
-            anchors.leftMargin: glyph.visible ? 1 : 4
-            anchors.right: lenText.visible ? lenText.left : parent.right
-            anchors.rightMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.label
-            color: "white"
-            font.pixelSize: 10
-            elide: Text.ElideRight
-        }
+        linked: root.linked
+        label: root.label
+        lengthLabel: root.lengthLabel
     }
 }

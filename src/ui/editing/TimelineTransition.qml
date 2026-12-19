@@ -207,9 +207,12 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
 
-        // JAVÍTÁS: Magasság csak 1/3, és alulra igazítva (eredeti design szerint)
-        height: parent.height / 3
+        // Fixed height (the old 1/3 of the former 50 px clip), sitting on the
+        // bottom edge of the pictures, above the clip's name row - the taller
+        // tracks did not make it any bigger.
+        height: 17
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: 22
 
         color: "#b055ff"
         opacity: 0.9 // Kicsit erősebb opacity, mivel kisebb a felület

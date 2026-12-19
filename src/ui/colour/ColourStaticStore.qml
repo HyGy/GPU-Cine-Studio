@@ -54,6 +54,12 @@ QtObject {
         o[parts[parts.length - 1]] = value
         bump()
     }
+    // the picker's result (ColourMatte.pick): the ranges it returns replace the node's
+    function applyQualifier(clipId, nodeId, q) {
+        var e = entry(clipId, nodeId)
+        ;["hue", "sat", "lum", "red", "green", "blue"].forEach(function(k) { if (q[k]) e.qualifier[k] = JSON.parse(JSON.stringify(q[k])) })
+        bump()
+    }
     function resetQualifierRow(clipId, nodeId, row) {
         entry(clipId, nodeId).qualifier[row] = JSON.parse(JSON.stringify(qualifierDefaults[row]))
         bump()

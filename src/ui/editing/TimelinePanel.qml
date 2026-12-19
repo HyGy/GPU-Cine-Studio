@@ -451,6 +451,13 @@ Rectangle {
     onClipSelectionTouched: clearTransitionSelection()
     // Bumped on any clipsModel change; Transition tab bindings depend on it.
     property int transitionRevision: 0
+    // clips on a track, for the track header's "N Clips" line
+    function trackClipCount(trackId) {
+        transitionRevision
+        var n = 0
+        for (var i = 0; i < clipsModel.count; i++) if (clipsModel.get(i).trackId === trackId) n++
+        return n
+    }
     Connections {
         target: clipsModel
         function onDataChanged() { timelineContainer.transitionRevision++ }
@@ -4459,8 +4466,8 @@ Rectangle {
                             delegate: Rectangle {
                                 width: tracksContentList.width
                                 height: timelineContainer.trackHeight - 1
-                                color: tracksContentList.currentIndex === index ? palette.button : palette.alternateBase
-                                border.color: palette.base
+                                color: tracksContentList.currentIndex === index ? "#2d2d33" : "#28282e"   // Resolve's empty track
+                                border.color: "#1e1e22"
                                 border.width: 1
                             }
                         }
