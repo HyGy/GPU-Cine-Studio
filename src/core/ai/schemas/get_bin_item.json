@@ -1,7 +1,7 @@
 {
   "name": "get_bin_item",
   "title": "Get bin item",
-  "description": "One project bin item with all cached metadata, proxy state, and the timeline clips that use it. Error not_found for an unknown itemId.",
+  "description": "One project bin item with all cached metadata, proxy state, the timeline clips that use it, and the source colour info (item.colour: colorimetry, primaries, transfer, matrix, range, bit depth, chroma format; item.tags: camera make/model, creation time, encoder, raw comment) read through GStreamer discovery. Error not_found for an unknown itemId.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -144,7 +144,7 @@
                 "type": "string"
               }
             },
-            "description": "Raw cached metadata strings."
+            "description": "Raw cached metadata strings. encoder / creationTime are filled from the container tags when the cached values are empty."
           },
           "proxy": {
             "type": "object",
@@ -189,6 +189,168 @@
               "type": "string"
             },
             "description": "Direct children (folders)."
+          },
+          "colour": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "colorimetry": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Raw GStreamer colorimetry of the first video stream (e.g. bt709, bt2020, 2:4:5:3); null if the caps carry none (then the codec/camera default applies - nothing is guessed)."
+              },
+              "primaries": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Colour primaries name (bt709, bt2020, smpte170m, ...)."
+              },
+              "transfer": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Transfer function name (bt709, srgb, smpte2084 = PQ, arib-std-b67 = HLG, gamma22, ...). Log curves (D-Log, S-Log) are NOT identifiable from caps - see tags.comment / camera tags."
+              },
+              "matrix": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "YCbCr matrix (bt709, bt601, bt2020, rgb)."
+              },
+              "range": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "limited (16-235) or full (0-255); null = unknown."
+              },
+              "primariesIso": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "H.273 / ffprobe colour_primaries code point."
+              },
+              "transferIso": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "H.273 transfer_characteristics code point."
+              },
+              "matrixIso": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "H.273 matrix_coefficients code point."
+              },
+              "bitDepthLuma": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Luma bit depth (8, 10, ...)."
+              },
+              "bitDepthChroma": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Chroma bit depth."
+              },
+              "chromaFormat": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Chroma subsampling, e.g. 4:2:0, 4:2:2."
+              },
+              "pixelFormat": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Raw pixel format when the stream caps carry one (e.g. NV12); coded streams usually give chromaFormat + bit depth instead."
+              },
+              "profile": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Codec profile (high, main-10, ...)."
+              }
+            },
+            "description": "Colour facts of the first video stream read through GStreamer discovery (caps); null for files without video / unreadable files."
+          },
+          "tags": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "cameraMake": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Device manufacturer tag."
+              },
+              "cameraModel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Device model tag."
+              },
+              "creationTime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISO 8601 creation date-time tag (UTC when the file says so)."
+              },
+              "encoder": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Encoder tag."
+              },
+              "application": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Application name tag."
+              },
+              "comment": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Raw comment tag. DJI cameras write e.g. \"Type=Normal, HQ=Normal, RS=On, Mode=P\" - Type tells the picture profile (Normal / D-Cinelike / D-Log M)."
+              },
+              "commentFields": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": true,
+                "properties": {},
+                "description": "The comment parsed as Key=Value pairs when it has that form (e.g. {Type: Normal, HQ: Normal, ...}), else null."
+              }
+            },
+            "description": "Container + video stream tags read through GStreamer discovery; every member null when the file has no such tag."
           }
         },
         "required": [

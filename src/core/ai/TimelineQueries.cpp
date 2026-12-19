@@ -1,5 +1,6 @@
 #include "TimelineQueries.h"
 #include "BinItemJson.h"
+#include "MediaColour.h"
 #include "TimeArgs.h"
 #include "TimeFmt.h"
 #include "TimelineCompact.h"
@@ -597,11 +598,23 @@ QJsonObject TimelineQueries::getClip(const QJsonObject &args) const
     const Model m = model();
     const QString id = args.value(QStringLiteral("clipId")).toString();
     if (!m.clipRow.contains(id)) return notFound(QStringLiteral("No clip %1").arg(id));
+    QJsonObject clip = clipJson(m.clips[m.clipRow.value(id)].toObject(), m, {}, true, true);
+    // The source media's colour facts + camera tags (null for titles / missing files).
+    const QString mpath = localPath(str(m.clips[m.clipRow.value(id)].toObject(), "itemPath"));
+    if (clip.value(QStringLiteral("kind")).toString() == QLatin1String("media") && !mpath.isEmpty()
+        && !clip.value(QStringLiteral("status")).toObject().value(QStringLiteral("mediaMissing")).toBool()) {
+        const QJsonObject mc = MediaColour::probe(mpath);
+        clip.insert(QStringLiteral("sourceColour"), mc.value(QStringLiteral("colour")));
+        clip.insert(QStringLiteral("sourceTags"), mc.value(QStringLiteral("tags")));
+    } else {
+        clip.insert(QStringLiteral("sourceColour"), QJsonValue(QJsonValue::Null));
+        clip.insert(QStringLiteral("sourceTags"), QJsonValue(QJsonValue::Null));
+    }
     return QJsonObject{
         {QStringLiteral("ok"), true},
         {QStringLiteral("revision"), double(m.revision)},
         {QStringLiteral("fps"), m.fps},
-        {QStringLiteral("clip"), clipJson(m.clips[m.clipRow.value(id)].toObject(), m, {}, true, true)},
+        {QStringLiteral("clip"), clip},
     };
 }
 
@@ -740,6 +753,27 @@ QJsonObject TimelineQueries::getBinItem(const QJsonObject &args) const
             {QStringLiteral("encoder"), role(ProjectBinModel::EncoderRole)},
             {QStringLiteral("creationTime"), role(ProjectBinModel::CreationTimeRole)},
         });
+        // Colour facts + camera tags, read through GStreamer discovery (cached per file).
+        const QString fpath = McpBin::localPath(role(ProjectBinModel::PathRole));
+        if (o.value(QStringLiteral("kind")).toString() == QLatin1String("file") && !fpath.isEmpty()
+            && !bin->data(ix, ProjectBinModel::MissingRole).toBool()) {
+            const QJsonObject mc = MediaColour::probe(fpath);
+            o.insert(QStringLiteral("colour"), mc.value(QStringLiteral("colour")));
+            const QJsonObject tags = mc.value(QStringLiteral("tags")).toObject();
+            o.insert(QStringLiteral("tags"), tags);
+            // metadata.creationTime / encoder come from the video stream's tags only; the
+            // container's datetime / encoder tag fills them when those are empty.
+            QJsonObject md = o.value(QStringLiteral("metadata")).toObject();
+            for (const char *k : {"creationTime", "encoder"}) {
+                const QString key = QString::fromLatin1(k);
+                if (md.value(key).toString().isEmpty() && tags.value(key).isString())
+                    md.insert(key, tags.value(key));
+            }
+            o.insert(QStringLiteral("metadata"), md);
+        } else {
+            o.insert(QStringLiteral("colour"), QJsonValue(QJsonValue::Null));
+            o.insert(QStringLiteral("tags"), QJsonValue(QJsonValue::Null));
+        }
         const QString proxyPath = role(ProjectBinModel::ProxyPathRole);
         CacheManager *cm = b->cacheManager();
         o.insert(QStringLiteral("proxy"), QJsonObject{

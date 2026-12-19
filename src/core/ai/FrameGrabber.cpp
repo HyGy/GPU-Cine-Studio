@@ -35,7 +35,7 @@ struct FrameGrabber::Job {
     QPointer<TimelineEngine> eng;
     double fps = 30;
 
-    enum Phase { BeginFrame, WaitSettle, WaitFrame, Restoring, WaitEncode, Over } phase = BeginFrame;
+    enum Phase { BeginFrame, WaitSettle, WaitFrame, Restoring, WaitEncode, WaitCurrent, Over } phase = BeginFrame;
     int idx = 0;
     QList<Shot> shots;
     std::shared_ptr<EncodeState> enc = std::make_shared<EncodeState>();
@@ -164,12 +164,23 @@ void FrameGrabber::grab(const Request &req, Done done)
     j.rev0 = m_edit->revision();
     j.total.start();
 
-    if (current) {
+    if (current && j.playing) {
+        // playback shows frames continuously: read the one on screen now
         if (!grabNow(true)) return;   // answered
         // encode runs on the pool; finish() when done
         j.phase = Job::WaitEncode;
         m_poll.stop();
         onEncoded(j.id);
+        return;
+    }
+    if (current) {
+        // Paused, no time: the frame on screen. Right after an edit (or a project
+        // load) the preview may still be committing / not prerolled: wait for it,
+        // bounded, instead of reporting an error.
+        j.phase = Job::WaitCurrent;
+        j.frameClock.start();
+        m_poll.start();
+        tickCurrent();
         return;
     }
     eng->setTransientSeek(true);
@@ -192,6 +203,31 @@ void FrameGrabber::beginFrame()
     tick();
 }
 
+// No-time look, paused: wait (bounded) until the preview settled and has a
+// frame, then read it.
+void FrameGrabber::tickCurrent()
+{
+    Job &j = *m_job;
+    TimelineEngine *eng = j.eng;
+    if (!eng) { m_poll.stop(); deliver(error(QStringLiteral("no_project"), QStringLiteral("The timeline went away."))); return; }
+    if (eng->previewSettled() && eng->lastCanvasPtsNs() >= 0) {
+        m_poll.stop();
+        j.phase = Job::WaitEncode;
+        if (!grabNow(true)) return;   // answered
+        onEncoded(j.id);
+        return;
+    }
+    if (j.frameClock.elapsed() > kCurrentWaitMs) {
+        m_poll.stop();
+        deliver(error(QStringLiteral("busy"),
+                      QStringLiteral("The preview is still being prepared (an edit or load is being applied); "
+                                     "retry shortly."),
+                      QJsonObject{{QStringLiteral("reason"), eng->previewSettled() ? QStringLiteral("not_prerolled")
+                                                                                   : QStringLiteral("preview_updating")},
+                                  {QStringLiteral("retryAfterMs"), 500}}));
+    }
+}
+
 // Called every 20 ms (and once at the start of a phase).
 void FrameGrabber::tick()
 {
@@ -199,6 +235,7 @@ void FrameGrabber::tick()
     Job &j = *m_job;
     TimelineEngine *eng = j.eng;
     if (j.phase == Job::Restoring) { tickRestore(); return; }
+    if (j.phase == Job::WaitCurrent) { tickCurrent(); return; }
     if (j.phase == Job::WaitEncode || j.phase == Job::Over) return;
     if (!eng) { failAndRestore(QStringLiteral("no_project"), QStringLiteral("The timeline went away.")); return; }
     if (j.total.elapsed() > kTotalTimeoutMs || j.frameClock.elapsed() > kFrameTimeoutMs) {
