@@ -640,17 +640,17 @@ Item {
                             CollapseBar {
                                 id: clipBar
                                 objectName: "clipMonitorCollapse"
-                                anchors.left: parent.left
+                                anchors.right: parent.right
                                 height: parent.height
                                 collapsed: clipMonSlot.collapsed
-                                collapseToLeft: true      // the bar is on its left edge: ◀ hides, ▶ shows
+                                collapseToLeft: true      // bar on its right edge (like the bin): ◀ hides, ▶ shows
                                 what: "Clip Monitor"
                                 onToggled: clipMonSlot.setCollapsed(!clipMonSlot.collapsed)
                             }
                             SourceMonitor {
                                 id: sourceMonitor
-                                anchors.left: clipBar.right
-                                anchors.right: parent.right
+                                anchors.left: parent.left
+                                anchors.right: clipBar.left
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
                                 visible: !clipMonSlot.collapsed
