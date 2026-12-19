@@ -85,6 +85,13 @@ Canvas {
             c.beginPath(); c.moveTo(6, 1); c.lineTo(11, 3.5); c.lineTo(11, 8.5); c.lineTo(6, 11); c.lineTo(1, 8.5); c.lineTo(1, 3.5); c.closePath()
             c.moveTo(1, 3.5); c.lineTo(6, 6); c.lineTo(11, 3.5); c.moveTo(6, 6); c.lineTo(6, 11)
             c.moveTo(3.5, 2.2); c.lineTo(8.5, 4.7); c.moveTo(8.5, 2.2); c.lineTo(3.5, 4.7); c.stroke()
+        } else if (kind === "key") {                           // a matte: half checker square + a dot
+            c.lineWidth = 1.1
+            c.strokeRect(1.5, 1.5, 9, 9)
+            c.globalAlpha = 0.55
+            for (var ky = 0; ky < 3; ky++) for (var kx = 0; kx < 2; kx++) if ((kx + ky) % 2 === 0) c.fillRect(1.5 + kx * 2.25, 1.5 + ky * 3, 2.25, 3)
+            c.globalAlpha = 1
+            c.beginPath(); c.arc(7, 6, 2.6, 0, Math.PI * 2); c.fill()
         } else if (kind === "lut") {
             c.lineWidth = 1.2
             c.beginPath(); c.moveTo(6, 1); c.lineTo(11, 3.5); c.lineTo(11, 8.5); c.lineTo(6, 11); c.lineTo(1, 8.5); c.lineTo(1, 3.5); c.closePath()

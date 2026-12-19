@@ -132,8 +132,8 @@ Rectangle {
     // each side by side, like Resolve's palettes.
     // The middle panel switches between "curves", "qualifier" and "window" (its palette icon row).
     property string paletteKind: "primaries"
-    readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : 0
-    readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window"
+    readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : 0
+    readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window" || paletteKind === "key"
     // Qualifier / Window values (UI-first round: ColourStaticStore, not the grade)
     property var store: null
     readonly property var qualifierModeNames: ({ hsl: "HSL", rgb: "RGB", lum: "Luminance", "3d": "3D" })
@@ -193,7 +193,8 @@ Rectangle {
                 iconSize: 18
                 model: [ { kind: "curves", tip: "Curves", current: root.paletteKind === "curves" },
                          { kind: "qualifier", tip: "Qualifier", current: root.paletteKind === "qualifier" },
-                         { kind: "window", tip: "Window", current: root.paletteKind === "window" } ]
+                         { kind: "window", tip: "Window", current: root.paletteKind === "window" },
+                         { kind: "key", tip: "Key", current: root.paletteKind === "key" } ]
                 onActivated: function(kind) {
                     root.paletteKind = kind
                     Backend.setSetting("colour/middlePalette", kind)
@@ -217,6 +218,7 @@ Rectangle {
                     text: root.paletteKind === "curves" ? "Curves - Custom"
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
+                          : root.paletteKind === "key" ? "Key"
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - Color Wheels"
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
@@ -265,7 +267,8 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: root.middle && !!root.nodeData && root.nodeType !== "corrector"
-            text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply" : "Windows apply")
+            text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply"
+                   : root.paletteKind === "key" ? "Key settings apply" : "Windows apply")
                   + " to corrector nodes."
             color: "#888888"
             font.pixelSize: 11
@@ -504,6 +507,17 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.nodeType === "corrector" && root.page === 3
+            store: root.store
+            clipId: root.clipId
+            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+        }
+
+        KeyPanel {
+            id: keyPanel
+            objectName: "keyPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 4
             store: root.store
             clipId: root.clipId
             nodeId: root.nodeType === "corrector" ? root.nodeId : ""

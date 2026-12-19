@@ -973,7 +973,7 @@ def check_resolve_ui(api, t, NE):
     check("canvas menu items (Add Node, Zoom In/Out/to Window, Reset All, Cleanup)",
           [x for x in items if x != "-"] == ["Add Node", "Zoom In", "Zoom Out", "Zoom to Window", "Reset All Grades and Nodes", "Cleanup Node Graph"], {"items": items})
     sub = t.js(f"var m={NE}.canvasMenu; var s=m.itemAt(0).subMenu; if(!s) return null; var o=[]; for(var i=0;i<s.count;i++) o.push(s.itemAt(i).text); return o")
-    check("Add Node offers Corrector / Parallel Mixer / Layer Mixer only", sub == ["Corrector", "Parallel Mixer", "Layer Mixer"], {"sub": sub})
+    check("Add Node offers Corrector / Parallel Mixer / Layer Mixer / Key Mixer", sub == ["Corrector", "Parallel Mixer", "Layer Mixer", "Key Mixer"], {"sub": sub})
     menu_click(api, t, f"{NE}.canvasMenu", "Add Node", sub="Corrector")
     g = t.grade("c1")
     nn = next((n for n in g["nodes"] if n["id"] != "n1"), None)
@@ -1244,6 +1244,64 @@ def check_qualifier_window(api, t, NE):
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
     check("back to Curves: curve editor shown, overlay hidden",
           api.eval(f"{ci}.paletteKind") == "curves" and api.eval(f"{CL}.windowOverlay.visible") is False, {})
+
+
+def check_key_ui(api, t, NE):
+    """UI-first round: blue key ports on corrector nodes, a Key Mixer from the canvas menu, key links
+    dragged with the mouse (cycle refused), the Key palette fields; nothing reaches the grade."""
+    G.set_grade(api, "c1", serial_grade(), "key ui"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle(); time.sleep(0.5)
+    g0 = json.dumps(t.grade("c1"))
+    st = f"{CL}.staticStore"
+    vis = t.js(f"return [F({NE},'nodeKeyIn_n1').visible, F({NE},'nodeKeyOut_n1').visible]")
+    check("corrector nodes show a blue key input and key output", vis == [True, True], {"vis": vis})
+    a = t.pt(f"{NE}.keyPortScreen('n1', true)")
+    b = t.pt(f"{NE}.keyPortScreen('n2', false, 0)")
+    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle(); time.sleep(0.3)
+    kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
+    check("dragging key out of node 1 onto key in of node 2 makes a key link",
+          [(l["from"], l["to"], l["port"]) for l in kg["links"]] == [("n1", "n2", 0)], {"kg": kg})
+    a = t.pt(f"{NE}.keyPortScreen('n2', true)")
+    b = t.pt(f"{NE}.keyPortScreen('n1', false, 0)")
+    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle(); time.sleep(0.3)
+    kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
+    check("a key link that would close a loop is refused", len(kg["links"]) == 1, {"kg": kg})
+    km = api.eval(f"{st}.addKeyMixer('c1', 100, 130)")
+    t.idle(); time.sleep(0.3)
+    api.eval(f"{NE}.fit()"); time.sleep(0.3)
+    m = t.pt(f"{NE}.keyMixerScreen('{km}')")
+    vis = t.js(f"return F({NE},'keyMixer_{km}') ? F({NE},'keyMixer_{km}').visible : null")
+    check("a Key Mixer node is drawn with two key inputs", m is not None and vis is True
+          and len(json.loads(api.eval(f"JSON.stringify({NE}.klay.ports['{km}'].kin.map(function(p){{return p.port}}))"))) == 2, {"vis": vis})
+    t.drag(m[0], m[1], m[0] + 40, m[1] + 20, steps=8); t.idle(); time.sleep(0.3)
+    kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
+    mx = [x for x in kg["mixers"] if x["id"] == km][0]
+    check("dragging the Key Mixer moves it", mx["x"] > 110 and mx["y"] > 135, {"mixer": mx})
+    a = t.pt(f"{NE}.keyPortScreen('n1', true)")
+    b = t.pt(f"{NE}.keyPortScreen('{km}', false, 1)")
+    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle(); time.sleep(0.3)
+    kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
+    nin = api.eval(f"{NE}.klay.mixers['{km}'].nin")
+    check("key link into the mixer's second input; a spare third input appears",
+          ("n1", km, 1) in [(l["from"], l["to"], l["port"]) for l in kg["links"]] and nin == 3, {"kg": kg, "nin": nin})
+    # Key palette
+    ci = f"{CL}.curvesInspector"
+    kt = t.rect("paletteTab_key", ci)
+    t.click(kt[0] + kt[2] / 2, kt[1] + kt[3] / 2); time.sleep(0.4)
+    title = t.js(f"return F({ci},'paletteTitle').text")
+    f = t.rect("key_inGain", ci)
+    check("Key tab shows the Key palette (Key Input / Key Output / Qualifier)", title == "Key" and f is not None, {"title": title})
+    api.eval(f"{st}.setKey('c1', 'n2', 'outGain', 0.5)"); time.sleep(0.2)
+    v = t.js(f"return F({ci},'key_outGain').value")
+    check("Key palette fields show the node's values", abs(v - 0.5) < 1e-6, {"v": v})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_key.png"))
+    check("key values and key links stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    api.eval(f"{NE}.selectKeyMixer('{km}')"); api.eval(f"{NE}.deleteSelected()"); time.sleep(0.2)
+    kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
+    check("deleting the Key Mixer removes it and its key links", kg["mixers"] == [] and len(kg["links"]) == 1, {"kg": kg})
+    cu = t.rect("paletteTab_curves", ci)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
 
 
 def check_live_curve(api, t, NE):
@@ -1766,6 +1824,7 @@ def main():
     check_live_curve(api, t, NE)
     check_new_primaries(api, t, NE)
     check_qualifier_window(api, t, NE)
+    check_key_ui(api, t, NE)
     check_app_menu(api, t)
 
     # screenshot of a graded clip

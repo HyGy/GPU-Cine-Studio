@@ -110,6 +110,72 @@ QtObject {
         e.windows[i][prop] = value
         bump()
     }
+    // ---- key graph (per clip): Key Mixer nodes + blue key links ----
+    property var keyGraphs: new Map()
+    function keyGraph(clipId) {
+        revision
+        var g = keyGraphs.get(clipId)
+        if (!g) { g = { mixers: [], links: [], next: 1 }; keyGraphs.set(clipId, g) }
+        return g
+    }
+    function addKeyMixer(clipId, x, y) {
+        var g = keyGraph(clipId)
+        var id = "km" + g.next++
+        g.mixers.push({ id: id, x: x, y: y, inputs: 2 })
+        bump()
+        return id
+    }
+    function moveKeyMixer(clipId, id, x, y) {
+        var g = keyGraph(clipId)
+        g.mixers.forEach(function(m) { if (m.id === id) { m.x = x; m.y = y } })
+        bump()
+    }
+    function keyMixerInputs(clipId, id, delta) {
+        var g = keyGraph(clipId)
+        g.mixers.forEach(function(m) {
+            if (m.id !== id) return
+            var used = 0
+            g.links.forEach(function(l) { if (l.to === id) used = Math.max(used, (l.port || 0) + 1) })
+            m.inputs = Math.max(2, used, (m.inputs || 2) + delta)
+        })
+        bump()
+    }
+    function removeKeyMixer(clipId, id) {
+        var g = keyGraph(clipId)
+        g.mixers = g.mixers.filter(function(m) { return m.id !== id })
+        g.links = g.links.filter(function(l) { return l.from !== id && l.to !== id })
+        bump()
+    }
+    // one link per key input: a new one into the same input replaces the old
+    function addKeyLink(clipId, from, to, port) {
+        var g = keyGraph(clipId)
+        g.links = g.links.filter(function(l) { return !(l.to === to && (l.port || 0) === (port || 0)) })
+        g.links.push({ from: from, to: to, port: port || 0 })
+        bump()
+    }
+    function removeKeyLink(clipId, key) {
+        var g = keyGraph(clipId)
+        g.links = g.links.filter(function(l) { return (l.from + "~" + l.to + "#" + (l.port || 0)) !== key })
+        bump()
+    }
+    // Key palette values of a corrector node (Resolve: Key Input / Key Output / Qualifier)
+    readonly property var keyDefaults: ({ inGain: 1, inOffset: 0, inBlurR: 0, inBlurHV: 0, inInvert: false, inMask: false,
+                                          outGain: 1, outOffset: 0, qualGain: 1, qualOffset: 0, qualInvert: false, qualMask: false })
+    function keyParams(clipId, nodeId) {
+        revision
+        var e = entry(clipId, nodeId)
+        if (!e.key) e.key = JSON.parse(JSON.stringify(keyDefaults))
+        return e.key
+    }
+    function setKey(clipId, nodeId, prop, value) { keyParams(clipId, nodeId)[prop] = value; bump() }
+    function hasKeyInput(clipId, nodeId) {
+        revision
+        var g = keyGraphs.get(clipId)
+        if (!g) return false
+        for (var i = 0; i < g.links.length; i++) if (g.links[i].to === nodeId) return true
+        return false
+    }
+
     function windowsActive(clipId, nodeId) {
         revision
         var e = nodes.get(key(clipId, nodeId))

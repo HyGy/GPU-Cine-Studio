@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "GradeGraph.js" as GG
+import "KeyGraph.js" as KG
 
 // The grade's node graph (Colour tab, bottom left): a free canvas like
 // Resolve's. Source / Output tabs at the two edges, corrector and LUT nodes
@@ -81,6 +82,19 @@ Rectangle {
     // they only move outward when the nodes reach past them: the layout gets the visible world rect
     readonly property var viewRect: ({ l: (0 - panX) / zoom, r: (view.width - panX) / zoom, cy: (view.height / 2 - panY) / zoom, margin: 14 / zoom })
     readonly property var lay: GG.layout(grade, dragId === "" ? null : { id: dragId, dx: dragDx, dy: dragDy }, viewRect)
+    // ---- key side (UI-first round: ColourStaticStore, not the grade) ----
+    property var store: null
+    readonly property var keyGraph: store && clipId !== "" ? (store.revision, store.keyGraph(clipId)) : ({ mixers: [], links: [] })
+    property string kdragId: ""
+    property real kdragDx: 0
+    property real kdragDy: 0
+    readonly property var klay: KG.layout(lay, keyGraph, kdragId === "" ? null : { id: kdragId, dx: kdragDx, dy: kdragDy })
+    property string selectedKeyMixer: ""
+    property string selectedKeyLink: ""
+    property string keyLinkFrom: ""          // a key link being dragged from this key output
+    property var keyLinkTarget: null
+    property bool keyLinkRefused: false
+    property string menuKeyMixer: ""
 
     color: palette.window
     border.color: "#1d1d1d"
@@ -189,6 +203,10 @@ Rectangle {
             var b = lay.nodes[id]
             x0 = Math.min(x0, b.left); x1 = Math.max(x1, b.left + b.w); y0 = Math.min(y0, b.top - 18); y1 = Math.max(y1, b.top + b.h)
         }
+        for (var k in klay.mixers) {
+            var m = klay.mixers[k]
+            x0 = Math.min(x0, m.left); x1 = Math.max(x1, m.left + m.w); y0 = Math.min(y0, m.top - 18); y1 = Math.max(y1, m.top + m.h)
+        }
         if (x0 > x1) { x0 = -52; x1 = 52; y0 = -50; y1 = 50 }
         var side = 2 * (GG.TAB_W + 60)                       // Source + Output zones in px (not scaled)
         var z = Math.max(0.25, Math.min(1.4, (view.width - side - 24) / Math.max(1, x1 - x0), (view.height - 48) / Math.max(1, y1 - y0)))
@@ -203,6 +221,12 @@ Rectangle {
               : (lay.nodes[id] ? (out ? lay.nodes[id].out : lay.nodes[id].ins[port || 0]) : null)
         return p ? toGlobal(p.x, p.y) : null
     }
+    function keyPortScreen(id, out, port) {
+        var p = klay.ports[id]
+        var q = p ? (out ? p.kout : p.kin[port || 0]) : null
+        return q ? toGlobal(q.x, q.y) : null
+    }
+    function keyMixerScreen(id) { var m = klay.mixers[id]; return m ? toGlobal(m.x, m.y) : null }
     function linkMidScreen(key) {
         for (var i = 0; i < lay.links.length; i++) {
             var l = lay.links[i]
@@ -212,7 +236,7 @@ Rectangle {
     }
 
     // ---------------------------------------------------------------- edits
-    function select(id) { selectedNodeId = id; selectedLinkKey = "" }
+    function select(id) { selectedNodeId = id; selectedLinkKey = ""; selectedKeyMixer = ""; selectedKeyLink = "" }
     function addSerial(type) {
         if (clipId === "") return
         var id = ops.addNode(type, selectedNodeId)
@@ -227,6 +251,8 @@ Rectangle {
     function toggleSelected() { if (selectedNodeId !== "") ops.toggleNode(selectedNodeId) }
     function flash(msg) { statusText = msg; statusTimer.restart() }
     function deleteSelected() {
+        if (selectedKeyLink !== "") { store.removeKeyLink(clipId, selectedKeyLink); selectedKeyLink = ""; return }
+        if (selectedKeyMixer !== "") { store.removeKeyMixer(clipId, selectedKeyMixer); selectedKeyMixer = ""; return }
         if (selectedLinkKey !== "") { ops.removeLink(selectedLinkKey); selectedLinkKey = ""; return }
         if (selectedNodeId === "") return
         if (selLocked) { flash("The node is locked"); return }
@@ -394,6 +420,11 @@ Rectangle {
             MenuItem { text: "Corrector"; onTriggered: root.addFreeAt("corrector") }
             MenuItem { text: "Parallel Mixer"; onTriggered: root.addFreeAt("parallel") }
             MenuItem { text: "Layer Mixer"; onTriggered: root.addFreeAt("layer") }
+            MenuItem {
+                objectName: "addKeyMixerItem"
+                text: "Key Mixer"
+                onTriggered: if (root.store && root.clipId !== "") root.selectKeyMixer(root.store.addKeyMixer(root.clipId, root.menuWorld.x, root.menuWorld.y))
+            }
         }
         MenuSeparator {}
         MenuItem { text: "Zoom In"; onTriggered: root.zoomBy(1.25) }
@@ -402,6 +433,22 @@ Rectangle {
         MenuSeparator {}
         MenuItem { text: "Reset All Grades and Nodes"; enabled: !!root.grade; onTriggered: resetDialog.open() }
         MenuItem { text: "Cleanup Node Graph"; enabled: !!root.grade; onTriggered: root.ops.cleanupGraph() }
+    }
+
+    function selectKeyMixer(id) { selectedKeyMixer = id; selectedKeyLink = ""; selectedLinkKey = "" }
+    // right-click menu of a Key Mixer (UI-first round)
+    Menu {
+        id: keyMixerMenu
+        objectName: "keyMixerMenu"
+        MenuItem { text: "Add One Input"; onTriggered: root.store.keyMixerInputs(root.clipId, root.menuKeyMixer, 1) }
+        MenuItem { text: "Remove One Input"; onTriggered: root.store.keyMixerInputs(root.clipId, root.menuKeyMixer, -1) }
+        MenuSeparator {}
+        MenuItem { text: "Delete Node"; onTriggered: { root.store.removeKeyMixer(root.clipId, root.menuKeyMixer); root.selectedKeyMixer = "" } }
+    }
+    Menu {
+        id: keyLinkMenu
+        objectName: "keyLinkMenu"
+        MenuItem { text: "Delete Link"; onTriggered: { root.store.removeKeyLink(root.clipId, root.selectedKeyLink); root.selectedKeyLink = "" } }
     }
 
     function addFreeAt(type) {
@@ -616,6 +663,27 @@ Rectangle {
                         ctx.lineTo(l.x2 * z + ox, l.y2 * z + oy)
                         ctx.stroke()
                     }
+                    // key links (blue) + the one being dragged
+                    var kls = root.klay.links
+                    for (var ki = 0; ki < kls.length; ki++) {
+                        var kl = kls[ki], ksel = kl.key === root.selectedKeyLink
+                        ctx.strokeStyle = ksel ? "#ffb04a" : "#3a8ee6"
+                        ctx.lineWidth = ksel ? 3.5 : 2
+                        ctx.beginPath(); ctx.moveTo(kl.x1 * z + ox, kl.y1 * z + oy); ctx.lineTo(kl.x2 * z + ox, kl.y2 * z + oy); ctx.stroke()
+                    }
+                    if (root.keyLinkFrom !== "" && root.klay.ports[root.keyLinkFrom]) {
+                        var ka = root.klay.ports[root.keyLinkFrom].kout
+                        var kex = root.linkEnd.x, key_ = root.linkEnd.y
+                        var kt = root.keyLinkTarget
+                        var kp = kt && root.klay.ports[kt.id] ? root.klay.ports[kt.id].kin[kt.port] : null
+                        if (kp) { kex = kp.x; key_ = kp.y }
+                        ctx.strokeStyle = root.keyLinkRefused ? "#e5484d" : "#6fb3ff"
+                        ctx.lineWidth = 2.5
+                        ctx.setLineDash(root.keyLinkRefused ? [5, 4] : [])
+                        ctx.beginPath(); ctx.moveTo(ka.x * z + ox, ka.y * z + oy); ctx.lineTo(kex * z + ox, key_ * z + oy); ctx.stroke()
+                        ctx.setLineDash([])
+                        if (kp) { ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(kp.x * z + ox, kp.y * z + oy, 9 * z + 2, 0, Math.PI * 2); ctx.stroke() }
+                    }
                     if (root.linkFrom !== "") {
                         var a = root.linkFrom === "src" ? root.lay.src.out : (root.lay.nodes[root.linkFrom] ? root.lay.nodes[root.linkFrom].out : null)
                         if (a) {
@@ -654,6 +722,10 @@ Rectangle {
                 function onHiddenLinkKeyChanged() { links.requestPaint() }
                 function onLinkRefusedChanged() { links.requestPaint() }
                 function onLinkTargetChanged() { links.requestPaint() }
+                function onKlayChanged() { links.requestPaint() }
+                function onSelectedKeyLinkChanged() { links.requestPaint() }
+                function onKeyLinkTargetChanged() { links.requestPaint() }
+                function onKeyLinkFromChanged() { links.requestPaint() }
             }
 
             // everything in world coordinates
@@ -774,6 +846,25 @@ Rectangle {
                             ToolGlyph { visible: nb.tools.wheels; kind: "primaries" }
                             ToolGlyph { visible: nb.tools.curves; kind: "curves" }
                             ToolGlyph { visible: nb.tools.lut; kind: "lut" }
+                            ToolGlyph { objectName: "nodeQualIcon_" + nb.nid; kind: "qualifier"
+                                        visible: !!root.store && (root.store.revision, root.store.qualifierActive(root.clipId, nb.nid)) }
+                            ToolGlyph { objectName: "nodeWinIcon_" + nb.nid; kind: "window"
+                                        visible: !!root.store && (root.store.revision, root.store.windowsActive(root.clipId, nb.nid)) }
+                        }
+                        // key ports (blue): key input triangle, key output square, at the bottom edge
+                        Text {
+                            objectName: "nodeKeyIn_" + nb.nid
+                            visible: !nb.mixer && !!nb.nd && nb.nd.type === "corrector"
+                            x: -9; y: nb.height - 13 - height / 2
+                            text: "\u25b6"; font.pixelSize: 11
+                            color: "#3a8ee6"
+                        }
+                        Rectangle {
+                            objectName: "nodeKeyOut_" + nb.nid
+                            visible: !nb.mixer && !!nb.nd && nb.nd.type === "corrector"
+                            x: parent.width - 3; y: nb.height - 13 - 4
+                            width: 8; height: 8
+                            color: "#3a8ee6"
                         }
                         // mixer icon
                         Canvas {
@@ -815,10 +906,48 @@ Rectangle {
                 }
             }
 
+            // Key Mixer nodes (UI-first round), in world coordinates like the grade nodes
+            Item {
+                x: root.panX
+                y: root.panY
+                scale: root.zoom
+                transformOrigin: Item.TopLeft
+                Repeater {
+                    model: root.klay.mixerIds
+                    delegate: Item {
+                        id: kmb
+                        required property string modelData
+                        readonly property var b: root.klay.mixers[modelData]
+                        objectName: "keyMixer_" + modelData
+                        visible: !!b
+                        x: b ? b.left : 0; y: b ? b.top : 0
+                        width: b ? b.w : 0; height: b ? b.h : 0
+                        Text { x: -20; y: -16; width: parent.width + 40; horizontalAlignment: Text.AlignHCenter
+                               text: "Key Mixer"; color: "#c4c8cd"; font.pixelSize: 11 }
+                        Rectangle {
+                            anchors.fill: parent; radius: 6; color: "#25282c"
+                            border.width: kmb.modelData === root.selectedKeyMixer ? 2 : 1
+                            border.color: kmb.modelData === root.selectedKeyMixer ? "#e8743b" : "#454a50"
+                        }
+                        ToolGlyph { anchors.centerIn: parent; width: 20; height: 20; kind: "key" }
+                        Repeater {
+                            model: kmb.b ? root.klay.ports[kmb.modelData].kin : []
+                            delegate: Text {
+                                required property var modelData
+                                x: -9; y: modelData.y - kmb.b.top - height / 2
+                                text: "\u25b6"; font.pixelSize: 11
+                                color: modelData.used ? "#3a8ee6" : "#2a4f78"
+                            }
+                        }
+                        Rectangle { x: parent.width - 3; y: parent.height / 2 - 4; width: 8; height: 8; color: "#3a8ee6" }
+                    }
+                }
+            }
+
             // one-line status over the canvas (refused links)
             Rectangle {
                 objectName: "nodeStatus"
-                visible: root.linkRefused || statusTimer.running
+                visible: root.linkRefused || root.keyLinkRefused || statusTimer.running
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: 6
@@ -891,6 +1020,22 @@ Rectangle {
                     moved = false
                     pressHit = null
                     if (m.button !== Qt.LeftButton || root.handMode) { mode = "pan"; return }
+                    var kh = KG.hit(root.klay, pressWorld.x, pressWorld.y, portR)
+                    if (kh.kind === "kout") {
+                        mode = "klink"; root.keyLinkFrom = kh.id; root.linkEnd = pressWorld; root.keyLinkTarget = null; return
+                    } else if (kh.kind === "kin") {
+                        var src = ""
+                        root.klay.links.forEach(function(l) { if (l.to === kh.id && l.port === kh.port) { src = l.from; root.store.removeKeyLink(root.clipId, l.key) } })
+                        if (src !== "") { mode = "klink"; root.keyLinkFrom = src; root.linkEnd = pressWorld; root.keyLinkTarget = null; return }
+                    } else if (kh.kind === "kmixer") {
+                        mode = "kmove"; root.selectKeyMixer(kh.id); pressHit = kh
+                        startX = root.klay.mixers[kh.id].x; startY = root.klay.mixers[kh.id].y
+                        return
+                    } else if (kh.kind === "klink") {
+                        mode = "click"; root.selectedKeyLink = kh.key; root.selectedKeyMixer = ""; root.selectedLinkKey = ""
+                        return
+                    }
+                    root.selectedKeyLink = ""; root.selectedKeyMixer = ""
                     var h = GG.hit(root.lay, pressWorld.x, pressWorld.y, portR, root.selectedNodeId)
                     pressHit = h
                     if (h.kind === "out") {
@@ -921,6 +1066,15 @@ Rectangle {
                         if (moved) { root.panX += m.x - lastScreen.x; root.panY += m.y - lastScreen.y }
                     } else if (mode === "move") {
                         if (moved) { root.dragId = pressHit.id; root.dragDx = dxs / root.zoom; root.dragDy = dys / root.zoom }
+                    } else if (mode === "kmove") {
+                        if (moved) { root.kdragId = pressHit.id; root.kdragDx = dxs / root.zoom; root.kdragDy = dys / root.zoom }
+                    } else if (mode === "klink") {
+                        var kwp = root.toWorld(m.x, m.y)
+                        root.linkEnd = kwp
+                        var kt = KG.inputAt(root.klay, kwp.x, kwp.y, portR)
+                        root.keyLinkRefused = !!kt && KG.wouldCycle(root.keyGraph, root.keyLinkFrom, kt.id)
+                        if (root.keyLinkRefused) root.statusText = kt.id === root.keyLinkFrom ? "A node cannot key itself" : "A key link may not create a cycle"
+                        root.keyLinkTarget = kt
                     } else if (mode === "link" || (mode === "relink" && moved)) {
                         updateTarget(root.toWorld(m.x, m.y))
                     }
@@ -928,7 +1082,18 @@ Rectangle {
                 }
                 onReleased: function(m) {
                     var wp = root.toWorld(m.x, m.y)
-                    if (mode === "move") {
+                    if (mode === "kmove") {
+                        if (moved && root.kdragId !== "") {
+                            var kid = root.kdragId, kx = startX + root.kdragDx, ky = startY + root.kdragDy
+                            root.kdragId = ""; root.kdragDx = 0; root.kdragDy = 0
+                            root.store.moveKeyMixer(root.clipId, kid, kx, ky)
+                        }
+                    } else if (mode === "klink") {
+                        var kt2 = root.keyLinkTarget, kf = root.keyLinkFrom, kr = root.keyLinkRefused
+                        root.keyLinkFrom = ""; root.keyLinkTarget = null; root.keyLinkRefused = false
+                        if (kr) { root.refusedCount++; statusTimer.restart() }
+                        else if (kt2) root.store.addKeyLink(root.clipId, kf, kt2.id, kt2.port)
+                    } else if (mode === "move") {
                         if (moved && root.dragId !== "") {
                             var id = root.dragId
                             var nx = startX + root.dragDx, ny = startY + root.dragDy
@@ -953,10 +1118,17 @@ Rectangle {
                         else if (t2) root.ops.relink(key, t2.id, t2.port)
                         else root.ops.relink(key, "", 0)       // dropped on nothing: detached
                     } else if (mode === "pan" && button === Qt.RightButton && !moved) {
+                        var kh2 = KG.hit(root.klay, wp.x, wp.y, portR)
                         var h = GG.hit(root.lay, wp.x, wp.y, portR, root.selectedNodeId)
                         root.menuLinkKey = ""
                         root.menuWorld = wp
-                        if (h.kind === "node") {
+                        if (kh2.kind === "kmixer") {
+                            root.selectKeyMixer(kh2.id); root.menuKeyMixer = kh2.id
+                            keyMixerMenu.popup()
+                        } else if (kh2.kind === "klink") {
+                            root.selectedKeyLink = kh2.key
+                            keyLinkMenu.popup()
+                        } else if (h.kind === "node") {
                             root.select(h.id)
                             var nn = root.nodeMap[h.id]
                             if (nn && (nn.type === "parallel" || nn.type === "layer")) mixerMenu.popup(); else ctxMenu.popup()
@@ -970,6 +1142,7 @@ Rectangle {
                     mode = ""
                 }
                 onCanceled: {
+                    root.kdragId = ""; root.kdragDx = 0; root.kdragDy = 0; root.keyLinkFrom = ""; root.keyLinkTarget = null; root.keyLinkRefused = false
                     root.dragId = ""; root.dragDx = 0; root.dragDy = 0
                     root.linkFrom = ""; root.linkTarget = null; root.linkRefused = false; root.hiddenLinkKey = ""
                     mode = ""

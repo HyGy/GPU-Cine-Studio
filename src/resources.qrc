@@ -67,6 +67,8 @@
         <file>ui/colour/QualifierPanel.qml</file>
         <file>ui/colour/WindowPanel.qml</file>
         <file>ui/colour/WindowOverlay.qml</file>
+        <file>ui/colour/KeyPanel.qml</file>
+        <file>ui/colour/KeyGraph.js</file>
         <file>ui/colour/ScopeView.qml</file>
         <file>ui/colour/ScopePanel.qml</file>
         <file>ui/colour/ColourLayout.qml</file>

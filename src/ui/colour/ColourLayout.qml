@@ -111,6 +111,7 @@ Item {
                 ops: ops
                 clipId: root.clipId
                 clipName: root.clipName
+                store: staticStore
             }
         }
 
@@ -174,8 +175,8 @@ Item {
             NodeInspector {
                 id: curvesInspector
                 objectName: "curvesInspector"
-                // Curves / Qualifier / Window, the last one shown is remembered
-                paletteKind: ["curves", "qualifier", "window"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
+                // Curves / Qualifier / Window / Key, the last one shown is remembered
+                paletteKind: ["curves", "qualifier", "window", "key"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
                 SplitView.minimumWidth: 260
