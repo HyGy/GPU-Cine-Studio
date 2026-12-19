@@ -102,6 +102,7 @@ private:
     bool m_playing;
     qint64 m_position;
     qint64 m_duration;
+    int m_durationRetries = 0;
     QString m_currentFile;
     bool m_showMetadata;
     QTimer *m_positionTimer;

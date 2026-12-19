@@ -257,6 +257,21 @@ def main():
     check("Project Bin and Clip Monitor collapse to thin bars and open to their old widths",
           b1[0] <= 12 and b1[1] <= 12 and abs(b2[0] - b0[0]) <= 3 and abs(b2[1] - b0[1]) <= 3 and b0[0] > 200 and b0[1] > 150, [b0, b1, b2])
 
+    # 5e. Clip Monitor shows the playback position / length of the loaded clip
+    cm = f"FA({ROOT},'clipMonitorTimecode',[])[0]"
+    t0 = js(f"return {cm}.text")
+    js(f"var e={cm}; while(e && e.videoEngine===undefined) e=e.parent; e=e.videoEngine; e.loadVideo('file://{os.path.join(MEDIA, 'pic.mp4')}'); return ''")
+    ENG = f"var e={cm}; while(e && e.videoEngine===undefined) e=e.parent; e=e.videoEngine;"
+    for _ in range(40):
+        if float(js(f"{ENG} return e.duration")) > 0: break
+        time.sleep(0.25)
+    js(f"{ENG} e.pause(); e.seek(2000); return ''")
+    time.sleep(1.5)
+    t1 = js(f"return {cm}.text")
+    d1 = js(f"return FA({ROOT},'clipMonitorDuration',[])[0].text")
+    check("Clip Monitor shows the position and length of the loaded clip",
+          t0 != t1 and "02" in t1 and "04" in d1, [t0, t1, d1])
+
     # 6. switch off
     api.exec("Backend.timelineThumbnails = false; return true;")
     time.sleep(1)

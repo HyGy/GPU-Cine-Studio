@@ -190,6 +190,7 @@ void VideoEngine::loadVideo(const QString &filePath, bool autoPlay) {
     // file whose duration query fails) must not keep showing the previous
     // clip's time label / Clip Information duration.
     m_duration = 0;
+    m_durationRetries = 0;
     m_position = 0;
     emit durationChanged();
     emit positionChanged();
@@ -382,10 +383,18 @@ void VideoEngine::updateDuration() {
     }
 
     gint64 dur = 0;
-    if (gst_element_query_duration(m_pipeline, GST_FORMAT_TIME, &dur)) {
+    if (gst_element_query_duration(m_pipeline, GST_FORMAT_TIME, &dur) && dur > 0) {
         m_duration = dur / GST_MSECOND;
         emit durationChanged();
+        return;
     }
+    // Not prerolled yet (slow first decode): ask again, for up to ~10 s,
+    // as long as the same file is loaded.
+    const QString file = m_currentFile;
+    if (++m_durationRetries <= 40)
+        QTimer::singleShot(250, this, [this, file]() {
+            if (m_currentFile == file && m_duration == 0) updateDuration();
+        });
 }
 
 void VideoEngine::updateMetadata() {

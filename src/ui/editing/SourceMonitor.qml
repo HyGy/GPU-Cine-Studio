@@ -499,6 +499,33 @@ Rectangle {
                     enabled: clipVideoEngine.currentFile
                     onClicked: clipVideoEngine.stop()
                 }
+
+                Rectangle {
+                    width: 1; height: 30; color: "#555555"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                // Position in the loaded clip (source time) / its length,
+                // like the Project Monitor's timecode.
+                Text {
+                    objectName: "clipMonitorTimecode"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: clipVideoEngine.currentFile ? sourceMonitor.tc(clipVideoEngine.position / 1000.0)
+                                                      : sourceMonitor.tc(0)
+                    color: clipVideoEngine.currentFile ? "#4a9eff" : "#666666"
+                    font.pixelSize: 14
+                    font.family: "Monospace"
+                    font.bold: true
+                }
+                Text {
+                    objectName: "clipMonitorDuration"
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: clipVideoEngine.currentFile && clipVideoEngine.duration > 0
+                    text: "/ " + sourceMonitor.tc(clipVideoEngine.duration / 1000.0)
+                    color: "#888888"
+                    font.pixelSize: 12
+                    font.family: "Monospace"
+                }
             }
         }
 
