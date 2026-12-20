@@ -205,6 +205,14 @@ QtObject {
 
     // --- switch --------------------------------------------------------------
 
+    // Edits staged but not yet written (the Colour tab writes a palette drag
+    // 450 ms after it stops) must land on THIS timeline's clip before it is
+    // captured / unloaded: the same hook undo / redo uses.
+    function flushPending() {
+        var p = timelinePanel()
+        if (p && p.aboutToUndoRedo) p.aboutToUndoRedo()
+    }
+
     function busy() {
         var p = timelinePanel()
         if (!p) return false
@@ -223,6 +231,7 @@ QtObject {
         var e = timelineEngine()
         if (e && e.playing) e.pause()
 
+        flushPending()
         captureActive()
         var it = items.get(id)
         // Read the target's view NOW: after loadProjectJSON (below) a
@@ -263,6 +272,7 @@ QtObject {
             return duplicate(duplicateOf, name)
         if (busy())
             return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
+        flushPending()
         captureActive()
         var alloc = allocTimeline()
         var nm = (name !== undefined && name !== null && String(name).trim() !== "") ? String(name).trim() : ("Timeline " + alloc.n)
@@ -275,7 +285,7 @@ QtObject {
     function duplicate(id, name) {
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
-        if (id === activeId) captureActive()
+        if (id === activeId) { flushPending(); captureActive() }
         var src = items.get(id)
         var newState = remapClipIds(src.state)
 

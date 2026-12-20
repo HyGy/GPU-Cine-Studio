@@ -135,6 +135,67 @@ def active_clips(api):
     return []
 
 
+def check_saved_json(path):
+    """The saved file's `timelines` object: header consistent with the items, ids unique, every clip
+    reference resolves inside its OWN timeline, no clip id shared between timelines, no stray
+    single-timeline `editing` key."""
+    with open(path) as f:
+        d = json.load(f)
+    tl = d.get("timelines") or {}
+    items = tl.get("items") or []
+    ids = [it.get("id") for it in items]
+    problems = []
+    if "editing" in d:
+        problems.append("old `editing` key still written")
+    if d.get("version") != "1.0":
+        problems.append("version %r" % d.get("version"))
+    if tl.get("count") != len(items):
+        problems.append("count %r != %d items" % (tl.get("count"), len(items)))
+    if len(set(ids)) != len(ids):
+        problems.append("duplicate timeline ids %r" % ids)
+    if tl.get("active") not in ids:
+        problems.append("active %r not an item" % tl.get("active"))
+    nums = [int(i[2:]) for i in ids if isinstance(i, str) and i.startswith("tl") and i[2:].isdigit()]
+    if nums and not tl.get("nextId", 0) > max(nums):
+        problems.append("nextId %r <= used id" % tl.get("nextId"))
+    seen_clip = {}
+    for it in items:
+        tid = it.get("id")
+        for k in ("id", "name", "settings", "view", "state"):
+            if k not in it:
+                problems.append("%s: missing %s" % (tid, k))
+        for k in ("width", "height", "fps"):
+            if k not in (it.get("settings") or {}):
+                problems.append("%s: settings without %s" % (tid, k))
+        for k in ("playhead_s", "pps", "contentX", "contentY", "trackHeight"):
+            if not isinstance((it.get("view") or {}).get(k), (int, float)):
+                problems.append("%s: view.%s not a number" % (tid, k))
+        st = it.get("state") or {}
+        clips = st.get("clips") or []
+        own = {c.get("clipId") for c in clips}
+        tracks = {t.get("trackId") for t in st.get("tracks") or []}
+        if len(own) != len(clips):
+            problems.append("%s: duplicate clip ids" % tid)
+        groups = {}
+        for c in clips:
+            cid = c.get("clipId")
+            if cid in seen_clip:
+                problems.append("clip id %s on both %s and %s" % (cid, seen_clip[cid], tid))
+            seen_clip[cid] = tid
+            if c.get("trackId") not in tracks:
+                problems.append("%s: clip %s on unknown track %s" % (tid, cid, c.get("trackId")))
+            for ref in ("linkedClipId", "transitionOriginalBId"):
+                if c.get(ref) and c[ref] not in own:
+                    problems.append("%s: %s.%s -> %s not on this timeline" % (tid, cid, ref, c[ref]))
+            if c.get("linkGroupId"):
+                groups.setdefault(c["linkGroupId"], []).append(cid)
+        for g, members in groups.items():
+            if len(members) < 2:
+                problems.append("%s: link group %s has one member" % (tid, g))
+    check("saved JSON: timelines header, ids and clip references consistent", not problems,
+          {"problems": problems[:12]})
+
+
 def main():
     api = GcsApi(timeout=90)
     path, n1, n2 = make_project(os.path.join(WORK, "proj"))
@@ -156,8 +217,19 @@ def main():
     # 2. switch + playhead restore
     api.exec(f"{E}.seek(1500); return true;")
     time.sleep(0.5)
-    api.exec('root.timelineStoreRef.switchTo("tl2", null); return true;')
+    # top bar, left -> right: decoder combo, timeline combo, Manage Timelines button
+    order = api.eval("(function(){ var t = timelineCombo, m = manageTimelinesButton, d = decoderComboBox; "
+                     "return [d.mapToItem(null,0,0).x, t.mapToItem(null,0,0).x, m.mapToItem(null,0,0).x] })()")
+    check("top bar: decoder combo, then the timeline combo, then the Manage button",
+          order[0] < order[1] < order[2], {"x": order})
+    # a switch from the combo opens no "loading" popup
+    seen = []
+    api.exec('root.switchTimeline("tl2"); return true;')
+    for _ in range(20):
+        seen.append(api.eval("loadingDialog.visible"))
+        time.sleep(0.05)
     wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n2}"), 60, "switch to tl2")
+    check("switching opens no loading popup", not any(seen), {"seen": seen})
     check("switched: tl2 clips on the timeline", api.eval("root.timelineStoreRef.activeId") == "tl2", {})
     api.exec('root.timelineStoreRef.switchTo("tl1", null); return true;')
     wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n1}"), 60, "switch back to tl1")
@@ -187,6 +259,8 @@ def main():
 
     # 4. save -> load -> all timelines + active preserved
     api.exec("root.saveProject(); return true;")
+    time.sleep(0.5)
+    check_saved_json(path)
     api.exec(f"root.loadProject({json.dumps(path)}); return true;")
     wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
                                 f" && root.timelineStoreRef.order.length === 3)") is True, 90, "reload 3 timelines")
@@ -203,23 +277,6 @@ def main():
     rr = json.loads(api.eval('JSON.stringify(root.timelineStoreRef.rename("tl3", "Final"))'))
     check("rename works", rr.get("ok") is True and rr.get("name") == "Final", rr)
     check("renamed in the combo", api.eval("root.timelineStoreRef.comboModel()[0].label") == "Final", {})
-
-    # 6. legacy (`editing` key) file -> clear refusal, no crash
-    legacy = {"version": "1.0",
-              "projectSettings": {"fileName": "old.gpucs", "location": os.path.join(WORK, "proj"),
-                                  "name": "old", "profile": {"width": W, "height": H, "fps": "25.00"}},
-              "projectBin": {"sourceFiles": []},
-              "editing": {"clips": [], "tracks": [], "pixelsPerSecond": 60, "totalSeconds": 20},
-              "audio": {}, "effects": {}}
-    legacy_path = os.path.join(WORK, "proj", "old.gpucs")
-    with open(legacy_path, "w") as f:
-        json.dump(legacy, f, indent=2)
-    api.exec(f"root.loadProject({json.dumps(legacy_path)}); return true;")
-    time.sleep(0.5)
-    check("legacy file refused with a clear message",
-          api.eval("projectVersionDialog.visible") is True
-          and "older development build" in api.eval("projectVersionDialog.detailText"), {})
-    api.exec("projectVersionDialog.close(); return true;")
 
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0

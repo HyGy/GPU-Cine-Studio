@@ -86,7 +86,7 @@ Window {
 
     function doNew() { if (store) { var r = store.create("", ""); if (r.ok) selectedId = r.id } refresh(); renaming = false }
     function doDuplicate() { if (store && selectedId !== "") { var r = store.duplicate(selectedId, ""); if (r.ok) selectedId = r.id } refresh(); renaming = false }
-    function doSwitch(id) { if (store) { store.switchTo(id, loadingDialog); selectedId = id } refresh(); renaming = false }
+    function doSwitch(id) { if (store) { store.switchTo(id, null); selectedId = id } refresh(); renaming = false }
     function doDelete() {
         if (!store || pendingDeleteId === "") return
         store.remove(pendingDeleteId)

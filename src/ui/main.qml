@@ -619,21 +619,7 @@ ApplicationWindow {
 
     function switchTimeline(id) {
         var s = timelineStoreRef
-        if (s) s.switchTo(id, loadingDialog)
-    }
-    function newTimeline() {
-        var s = timelineStoreRef
-        if (s) s.create("", "")
-    }
-    function duplicateActiveTimeline() {
-        var s = timelineStoreRef
-        if (s && s.activeId !== "") s.duplicate(s.activeId, "")
-    }
-    function renameActiveTimeline() {
-        if (timelineManagerDialog) timelineManagerDialog.requestRename(timelineStoreRef ? timelineStoreRef.activeId : "")
-    }
-    function deleteActiveTimeline() {
-        if (timelineManagerDialog) timelineManagerDialog.requestDelete(timelineStoreRef ? timelineStoreRef.activeId : "")
+        if (s) s.switchTo(id, null)   // no "loading" popup on a switch
     }
 
     // ---- Keyboard shortcuts (plan_shortcuts.md) -------------------------
@@ -1530,7 +1516,7 @@ ApplicationWindow {
         // Is the recovery copy valid JSON with the expected shape?
         var text = Backend.loadProjectFromFile(autosavePath)
         var valid = false
-        try { var o = JSON.parse(text); valid = !!(o && o.projectSettings && (o.editing || o.timelines)) } catch (e) {}
+        try { var o = JSON.parse(text); valid = !!(o && o.projectSettings && o.timelines) } catch (e) {}
         if (!valid) {
             console.warn("Autosave file is not valid JSON, ignoring:", autosavePath)
             loadProjectFrom(filePath, filePath)
@@ -1562,19 +1548,6 @@ ApplicationWindow {
                 Backend.logOperation("project_open_refused", {path: filePath, contentPath: contentPath,
                                                              version: String(mig.fromVersion || ""), error: mig.error})
                 projectVersionDialog.detailText = mig.error
-                projectVersionDialog.open()
-                return
-            }
-            // Format 1.0 replaced the single `editing` object with a
-            // `timelines` object (multiple timelines). There is NO converter
-            // in this build: a file saved by an older development build (an
-            // `editing` key, no `timelines`) is refused with a clear message
-            // and left untouched - re-import it from the original source.
-            if (!projectData.timelines) {
-                console.warn("Project open refused: older development build (no timelines key)")
-                Backend.logOperation("project_open_refused", {path: filePath, contentPath: contentPath,
-                                                             error: "older_development_build"})
-                projectVersionDialog.detailText = "This project was saved by an older development build; re-import it."
                 projectVersionDialog.open()
                 return
             }
@@ -2019,13 +1992,13 @@ ApplicationWindow {
             implicitHeight: 40
             color: palette.window
 
-            // Timeline selector (multiple timelines per project) + Manage
-            // Timelines button, to the LEFT of the decoder combo.
+            // Timeline selector (multiple timelines per project), RIGHT of the
+            // decoder combo, with the Manage Timelines button on its right.
             ComboBox {
                 id: timelineCombo
                 objectName: "timelineCombo"
-                anchors.right: decoderComboBox.left
-                anchors.rightMargin: 8
+                anchors.right: manageTimelinesButton.left
+                anchors.rightMargin: 2
                 anchors.verticalCenter: parent.verticalCenter
                 width: 180
                 visible: isProjectOpen
@@ -2058,8 +2031,8 @@ ApplicationWindow {
             ToolButton {
                 id: manageTimelinesButton
                 objectName: "manageTimelinesButton"
-                anchors.right: timelineCombo.left
-                anchors.rightMargin: 2
+                anchors.right: workspaceButtonsRow.left
+                anchors.rightMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
                 visible: isProjectOpen
                 enabled: isProjectOpen
@@ -2073,8 +2046,8 @@ ApplicationWindow {
             // Decoder selection ComboBox
             ComboBox {
                 id: decoderComboBox
-                anchors.right: workspaceButtonsRow.left
-                anchors.rightMargin: 15
+                anchors.right: timelineCombo.left
+                anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 width: 180
                 enabled: isProjectOpen
@@ -2111,7 +2084,7 @@ ApplicationWindow {
             // terminal.
             Text {
                 id: gpuLoadLabel
-                anchors.right: manageTimelinesButton.left
+                anchors.right: decoderComboBox.left
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: isProjectOpen && text.length > 0
@@ -2325,36 +2298,7 @@ ApplicationWindow {
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: timelineManagerDialog.show()
             }
-
-            MenuSeparator {}
-
-            MenuItem {
-                text: "New Timeline"
-                enabled: isProjectOpen
-                opacity: enabled ? 1.0 : 0.5
-                onTriggered: root.newTimeline()
-            }
-
-            MenuItem {
-                text: "Duplicate Timeline"
-                enabled: isProjectOpen
-                opacity: enabled ? 1.0 : 0.5
-                onTriggered: root.duplicateActiveTimeline()
-            }
-
-            MenuItem {
-                text: "Rename Timeline..."
-                enabled: isProjectOpen
-                opacity: enabled ? 1.0 : 0.5
-                onTriggered: root.renameActiveTimeline()
-            }
-
-            MenuItem {
-                text: "Delete Timeline"
-                enabled: isProjectOpen
-                opacity: enabled ? 1.0 : 0.5
-                onTriggered: root.deleteActiveTimeline()
-            }
+        }
         }
 
         Menu {
