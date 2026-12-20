@@ -107,6 +107,14 @@
         "type": "integer",
         "description": "Timeline revision (per window); changes with every edit and undo/redo."
       },
+      "timelineId": {
+        "type": "string",
+        "description": "The active timeline's id (the rows describe this timeline)."
+      },
+      "timelineName": {
+        "type": "string",
+        "description": "The active timeline's name."
+      },
       "timeUnit": {
         "type": "string",
         "enum": [

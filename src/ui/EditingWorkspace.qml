@@ -22,6 +22,8 @@ Item {
     property alias projectMonitor: projectMonitor
     // The Effect Stack (tests drive its toggle/move/remove directly).
     property alias effectInspectorPanel: effectInspectorPanel
+    // Multi-timeline store (TimelineStore.qml): the project's timelines.
+    property alias timelineStore: timelineStore
 
     // Flag to hide drag proxy when over timeline drop area
     property bool timelineDropActive: false
@@ -969,5 +971,10 @@ Item {
         parent: editingWorkspace.layoutMode === "effects" ? fxTimelineSlot
               : editingWorkspace.layoutMode === "colour" ? hiddenTimelineSlot : edTimelineSlot
         anchors.fill: parent
+    }
+
+    TimelineStore {
+        id: timelineStore
+        workspace: editingWorkspace
     }
 }

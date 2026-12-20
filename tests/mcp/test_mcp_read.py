@@ -40,7 +40,7 @@ import schema_check  # noqa: E402
 FAILS = []
 PASSES = [0]
 READ_TOOLS = ["get_status", "get_project", "get_timeline", "list_tracks", "list_clips", "get_clip", "list_transitions",
-              "list_bin_items", "get_bin_item", "list_effect_types"]
+              "list_bin_items", "get_bin_item", "list_effect_types", "list_timelines"]
 P = "root.timelinePanelRef"
 
 
@@ -298,8 +298,8 @@ def section_no_project(c):
 def section_schemas(c, tools):
     log("== schemas of every tool")
     names = [t["name"] for t in tools]
-    check(len(names) == 34 and all(n in names for n in READ_TOOLS),
-          f"tools/list has the 10 read + 15 edit tools + set_playhead, keyframes, preview_frame ({len(names)})")
+    check(len(names) == 39 and all(n in names for n in READ_TOOLS),
+          f"tools/list has the 11 read + edit tools + set_playhead, keyframes, preview_frame ({len(names)})")
     for t in tools:
         strict = t["name"] in READ_TOOLS
         probs = schema_check.check_tool(t, strict=strict)

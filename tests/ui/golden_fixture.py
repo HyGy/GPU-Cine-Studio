@@ -22,6 +22,12 @@ import os
 import subprocess
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.insert(0, os.path.dirname(HERE))
+
+import common_project  # noqa: E402
+
 PROJECT_NAME = "golden"
 FPS = 25
 
@@ -112,7 +118,7 @@ def make(d):
         "audio": {}, "effects": {}}
     path = os.path.join(d, PROJECT_NAME + ".gpucs")
     with open(path, "w") as f:
-        json.dump(proj, f, indent=2)
+        json.dump(common_project.to_timelines(proj), f, indent=2)
     return path
 
 

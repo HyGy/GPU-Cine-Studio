@@ -43,9 +43,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))  # after stdlib: tests/ui has an inspect.py
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, ".."))
 from gcs_api import GcsApi  # noqa: E402
 import compare  # noqa: E402
 import test_app_render as R  # noqa: E402  (grab/render helpers, same env)
+import common_project  # noqa: E402
 
 WORK = os.environ["RE_APP_WORK"]
 MEDIA = os.environ["RE_MEDIA"]
@@ -168,7 +170,7 @@ def make_project(d):
             "audio": {}, "effects": {}}
     path = os.path.join(d, "grade.gpucs")
     with open(path, "w") as f:
-        json.dump(proj, f, indent=2)
+        json.dump(common_project.to_timelines(proj), f, indent=2)
     return path, len(clips), g
 
 
@@ -685,7 +687,7 @@ def check_save_load(api, g, path, n):
     ok = api.exec("return root.saveProject();")
     with open(path) as f:
         proj = json.load(f)
-    saved = {c["clipId"]: json.loads(c["effects"] or "[]") for c in proj["editing"]["clips"]}
+    saved = {c["clipId"]: json.loads(c["effects"] or "[]") for c in common_project.active_state(proj)["clips"]}
     sg = {cid: next((e for e in saved[cid] if e.get("type") == "grade"), None) for cid in saved}
     check("saved file holds the grades", ok is True and sg["c1"] == g["c1"] and sg["c2"] == g["c2"]
           and sg["c3"] == g["c3"] and sg["c4"] is None, {"saved": sg})

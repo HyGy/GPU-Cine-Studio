@@ -27,8 +27,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UI_DIR = os.path.join(os.path.dirname(HERE), "ui")
 if UI_DIR not in sys.path:
     sys.path.append(UI_DIR)
+TESTS_DIR = os.path.dirname(HERE)
+if TESTS_DIR not in sys.path:
+    sys.path.append(TESTS_DIR)
 
 import golden_fixture  # noqa: E402
+import common_project  # noqa: E402
 
 TITLE_PARAMS = json.dumps({"text": "Hello", "font-desc": "Sans Bold 36", "color": 4294967295.0,
                            "outline-color": 4278190080.0, "foreground-color": 0.0, "draw-shadow": True,
@@ -63,7 +67,7 @@ def _track(tid, typ):
 
 
 def _project(d, name, fps, bin_files, clips, tracks):
-    return {
+    proj = {
         "version": "1.0",
         "projectSettings": {
             "fileName": name + ".gpucs", "location": d, "name": name, "description": "mcp read fixture",
@@ -80,6 +84,7 @@ def _project(d, name, fps, bin_files, clips, tracks):
         "editing": {"clips": clips, "tracks": tracks, "pixelsPerSecond": 60, "totalSeconds": 20,
                     "masterVolume": 1, "rippleAllTracks": False},
         "audio": {}, "effects": {}}
+    return common_project.to_timelines(proj)
 
 
 def make(d):

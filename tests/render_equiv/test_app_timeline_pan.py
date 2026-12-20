@@ -16,7 +16,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, ".."))
 import test_app_overlay as T  # noqa: E402
+import common_project  # noqa: E402
 
 P, E = T.P, T.E
 FIND = ("function fl(it){ if(it.panning!==undefined && it.contentX!==undefined) return it;"
@@ -33,10 +35,10 @@ def main():
     T.write_png(png, 40, 24, True)
     path, n = T.make_project(os.path.join(T.WORK, "proj"), {"a": png, "b": png, "c": png})
     proj = json.load(open(path))
-    tracks = proj["editing"]["tracks"]
+    tracks = common_project.active_state(proj)["tracks"]
     tracks += [dict(tracks[-1], trackId=f"A{i}") for i in (2, 3, 4)]   # more than fit: vertical scrolling
     proj["projectSettings"]["audioTracks"] = 4
-    json.dump(proj, open(path, "w"))
+    json.dump(common_project.to_timelines(proj), open(path, "w"))
     api = T.GcsApi(timeout=60)
     T.load(api, path, n)
     js = lambda body: api.exec(FIND + body)

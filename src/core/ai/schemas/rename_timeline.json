@@ -1,0 +1,52 @@
+{
+  "name": "rename_timeline",
+  "title": "Rename timeline",
+  "description": "Renames a timeline. The name must not be empty or only whitespace; names do not have to be unique.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "timelineId": {
+        "type": "string",
+        "description": "Timeline id from list_timelines."
+      },
+      "name": {
+        "type": "string",
+        "description": "New name."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; accepted for parity with the other edit tools."
+      }
+    },
+    "required": [
+      "timelineId",
+      "name"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -205,8 +205,8 @@ def item_by_path(c, path):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(len(tools) == 34 and {"add_clip", "add_clips", "import_media", "remove_bin_items"} <= names,
-          f"34 tools incl. add_clip, add_clips, import_media, remove_bin_items ({len(tools)})")
+    check(len(tools) == 39 and {"add_clip", "add_clips", "import_media", "remove_bin_items"} <= names,
+          f"39 tools incl. add_clip, add_clips, import_media, remove_bin_items ({len(tools)})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})

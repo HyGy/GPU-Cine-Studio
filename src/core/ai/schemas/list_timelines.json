@@ -1,0 +1,76 @@
+{
+  "name": "list_timelines",
+  "title": "List timelines",
+  "description": "Every timeline in the project, in display order: id, name, whether it is the active timeline, its clip count and its settings (resolution/fps). The active timeline is the one the other tools (list_clips, get_timeline, edits, ...) act on.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "timelines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "clipCount": {
+              "type": "integer"
+            },
+            "settings": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "width": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "height": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "fps": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "active",
+            "clipCount"
+          ]
+        }
+      }
+    },
+    "required": [
+      "timelines"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

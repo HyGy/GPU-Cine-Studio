@@ -429,6 +429,24 @@ void ToolRegistry::registerEditTools()
         if (prop.isEmpty()) return invalid(S("One of volume, pan, muted, solo, hidden is required."));
         return m_edit->setTrackProperty(a.value(S("trackId")).toString(), prop, a.value(prop), editContext(c));
     });
+
+    // ---- multiple timelines (TimelineStore) ----
+    reg("switch_timeline", [this, noEdit](const QJsonObject &a, const CallContext &) {
+        if (!m_edit) return noEdit();
+        return m_edit->switchTimeline(a.value(S("timelineId")).toString());
+    });
+    reg("create_timeline", [this, noEdit](const QJsonObject &a, const CallContext &) {
+        if (!m_edit) return noEdit();
+        return m_edit->createTimeline(a.value(S("name")).toString(), a.value(S("duplicateOf")).toString());
+    });
+    reg("rename_timeline", [this, noEdit](const QJsonObject &a, const CallContext &) {
+        if (!m_edit) return noEdit();
+        return m_edit->renameTimeline(a.value(S("timelineId")).toString(), a.value(S("name")).toString());
+    });
+    reg("delete_timeline", [this, noEdit](const QJsonObject &a, const CallContext &) {
+        if (!m_edit) return noEdit();
+        return m_edit->deleteTimeline(a.value(S("timelineId")).toString());
+    });
     reg("undo", [this, noEdit](const QJsonObject &a, const CallContext &c) {
         if (!m_edit) return noEdit();
         return m_edit->undo(a.value(S("expectLabel")).toString(), editContext(c));

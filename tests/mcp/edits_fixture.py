@@ -22,8 +22,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
 
 import read_fixture  # noqa: E402
+import common_project  # noqa: E402
 from read_fixture import _clip, _project, _src, _track  # noqa: E402
 
 
@@ -58,7 +60,7 @@ def make(d):
     tracks = [_track("V1", "video"), _track("A1", "audio"), _track("A2", "audio")]
     p24 = os.path.join(d, "edits24.gpucs")
     prj = _project(d, "edits24", "24.00", bin_files, clips, tracks)
-    prj["editing"]["totalSeconds"] = 130
+    common_project.active_state(prj)["totalSeconds"] = 130
     with open(p24, "w") as f:
         json.dump(prj, f, indent=2)
 

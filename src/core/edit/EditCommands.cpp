@@ -159,6 +159,97 @@ bool EditCommands::invoke(const char *fn, QVariant *ret, const QVariantList &arg
     return ok;
 }
 
+QObject *EditCommands::timelineStore() const
+{
+    if (!m_workspace) return nullptr;
+    return m_workspace->property("timelineStore").value<QObject *>();
+}
+
+namespace {
+
+// The TimelineStore's *Json() functions return a JSON string with the MCP
+// result shape {ok:true, ...} or {ok:false, code, message}. Parse it and
+// convert the failure shape to the standard {ok:false, error:{code,message}}.
+QJsonObject storeResult(const QVariant &raw)
+{
+    QString s;
+    if (raw.userType() == qMetaTypeId<QJSValue>()) s = raw.value<QJSValue>().toString();
+    else s = raw.toString();
+    if (s.isEmpty())
+        return EditCommands::error(QStringLiteral("engine_error"), QStringLiteral("Timeline store not available."));
+    const QJsonObject o = QJsonDocument::fromJson(s.toUtf8()).object();
+    if (!o.value(QStringLiteral("ok")).toBool()) {
+        return EditCommands::error(o.value(QStringLiteral("code")).toString(QStringLiteral("invalid_argument")),
+                                   o.value(QStringLiteral("message")).toString(QStringLiteral("Timeline operation failed.")));
+    }
+    QJsonObject out = o;
+    out.remove(QStringLiteral("code"));
+    out.remove(QStringLiteral("message"));
+    return out;
+}
+
+QJsonObject storeResult(const QObject *store, const char *fn, const QVariantList &args)
+{
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    QVariant r;
+    switch (args.size()) {
+    case 0:
+        if (QMetaObject::invokeMethod(const_cast<QObject *>(store), fn, Qt::DirectConnection, Q_RETURN_ARG(QVariant, r)))
+            return storeResult(r);
+        break;
+    case 1:
+        if (QMetaObject::invokeMethod(const_cast<QObject *>(store), fn, Qt::DirectConnection, Q_RETURN_ARG(QVariant, r),
+                                      Q_ARG(QVariant, args[0])))
+            return storeResult(r);
+        break;
+    case 2:
+        if (QMetaObject::invokeMethod(const_cast<QObject *>(store), fn, Qt::DirectConnection, Q_RETURN_ARG(QVariant, r),
+                                      Q_ARG(QVariant, args[0]), Q_ARG(QVariant, args[1])))
+            return storeResult(r);
+        break;
+    default:
+        break;
+    }
+    return EditCommands::error(QStringLiteral("engine_error"), QStringLiteral("Timeline store call failed."));
+}
+
+} // namespace
+
+QJsonObject EditCommands::listTimelines() const
+{
+    QObject *store = timelineStore();
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    return storeResult(store, "listTimelinesJson", {});
+}
+
+QJsonObject EditCommands::switchTimeline(const QString &timelineId)
+{
+    QObject *store = timelineStore();
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    return storeResult(store, "switchTimelineJson", {timelineId});
+}
+
+QJsonObject EditCommands::createTimeline(const QString &name, const QString &duplicateOf)
+{
+    QObject *store = timelineStore();
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    return storeResult(store, "createTimelineJson", {name, duplicateOf});
+}
+
+QJsonObject EditCommands::renameTimeline(const QString &timelineId, const QString &name)
+{
+    QObject *store = timelineStore();
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    return storeResult(store, "renameTimelineJson", {timelineId, name});
+}
+
+QJsonObject EditCommands::deleteTimeline(const QString &timelineId)
+{
+    QObject *store = timelineStore();
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    return storeResult(store, "deleteTimelineJson", {timelineId});
+}
+
 EditCommands::Snapshot EditCommands::snapshot() const
 {
     Snapshot s;

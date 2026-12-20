@@ -41,6 +41,7 @@ public:
 
     QJsonObject getProject(const QJsonObject &args) const;
     QJsonObject getTimeline(const QJsonObject &args) const;
+    QJsonObject listTimelines(const QJsonObject &args) const;
     QJsonObject listTracks(const QJsonObject &args) const;
     QJsonObject listClips(const QJsonObject &args) const;
     QJsonObject getClip(const QJsonObject &args) const;

@@ -19,8 +19,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, ".."))
 from gcs_api import GcsApi  # noqa: E402
 import test_app_render as R  # noqa: E402
+import common_project  # noqa: E402
 
 WORK, MEDIA = R.WORK, R.MEDIA
 P, W, H = R.P, R.W, R.H
@@ -86,7 +88,7 @@ def make_project(d):
             "audio": {}, "effects": {}}
     path = os.path.join(d, "fs.gpucs")
     with open(path, "w") as f:
-        json.dump(proj, f, indent=2)
+        json.dump(common_project.to_timelines(proj), f, indent=2)
     return path, len(clips)
 
 

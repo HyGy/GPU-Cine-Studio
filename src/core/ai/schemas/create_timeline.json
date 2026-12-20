@@ -1,0 +1,50 @@
+{
+  "name": "create_timeline",
+  "title": "Create timeline",
+  "description": "Creates a new empty timeline and makes it active. With `duplicateOf`, instead duplicates that timeline (deep copy with fresh clip ids; the clip links, transitions and colour grades are preserved and re-pointed to the new clips). The new timeline's settings are the project profile.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Timeline name (default \"Timeline N\"). Empty/whitespace-only names are not allowed."
+      },
+      "duplicateOf": {
+        "type": "string",
+        "description": "Timeline id to duplicate instead of creating an empty one."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; accepted for parity with the other edit tools."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string",
+        "description": "The new (now-active) timeline id."
+      },
+      "name": {
+        "type": "string",
+        "description": "The new timeline name."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}
