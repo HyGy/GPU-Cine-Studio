@@ -2299,7 +2299,6 @@ ApplicationWindow {
                 onTriggered: timelineManagerDialog.show()
             }
         }
-        }
 
         Menu {
             title: "&Help"
