@@ -1591,7 +1591,18 @@ ApplicationWindow {
         recoveryDialog.open()
     }
 
+    // A project opened while the Editing workspace is still being created
+    // (its Loader is asynchronous - a few seconds after start on a real GPU)
+    // waits for it: without the workspace the timelines would be skipped
+    // silently (empty timeline, empty timeline combo, bin loaded).
+    property var pendingProjectOpen: null
     function loadProjectFrom(filePath, contentPath) {
+        if (editingWorkspaceLoader.status === Loader.Loading || (!editingWorkspaceLoader.item
+                && editingWorkspaceLoader.status !== Loader.Error)) {
+            console.log("Project open waits for the Editing workspace to finish loading")
+            pendingProjectOpen = { filePath: filePath, contentPath: contentPath }
+            return
+        }
         // Version check BEFORE any state change: a refused file must leave
         // the currently open project untouched.
         var jsonContent = Backend.loadProjectFromFile(contentPath)
@@ -3072,6 +3083,11 @@ ApplicationWindow {
                     onLoaded: {
                         if (root.isTimelineWorkspace) {
                             item.forceActiveFocus()
+                        }
+                        if (root.pendingProjectOpen) {
+                            var po = root.pendingProjectOpen
+                            root.pendingProjectOpen = null
+                            Qt.callLater(function() { root.loadProjectFrom(po.filePath, po.contentPath) })
                         }
                     }
                 }

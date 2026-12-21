@@ -423,7 +423,9 @@ QtObject {
         var seen = new Map()
         for (var i = 0; i < order.length; i++) {
             var id = order[i]
-            var nm = items.get(id).name || id
+            var it = items.get(id)
+            if (!it) continue          // mid re-init (items replaced before order)
+            var nm = it.name || id
             var c = seen.get(nm) || 0
             seen.set(nm, c + 1)
             out.push({ id: id, label: c === 0 ? nm : (nm + " (" + (c + 1) + ")") })

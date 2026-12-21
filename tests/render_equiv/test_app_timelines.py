@@ -225,6 +225,25 @@ def check_settings_timelines_tab(api):
     left = api.eval(f"{D}.tlModelCount()")
     check("New / Duplicate add rows; deleting stops at the last timeline", n == 4 and left == 1,
           {"after_new_dup": n, "after_deletes": left})
+    # the divider: dragged far up / far down nothing overlaps (top pane keeps its minimum and
+    # clips; the bottom pane scrolls and ends above the OK button)
+    lay = {}
+    split_h = api.eval(f"{D}.tlLayoutInfo()")["split"]
+    # "down" = as far as a drag can go: the bottom pane at its minimum (120) + the handle (7)
+    for name, h in (("up", 50), ("down", split_h - 127)):
+        api.exec(f"{D}.setTopPane({h}); return true;")
+        time.sleep(0.4)
+        lay[name] = api.eval(f"{D}.tlLayoutInfo()")
+        if shot:
+            api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_split_{name}.png') }})")
+            time.sleep(0.6)
+    up, down = lay["up"], lay["down"]
+    check("divider up: the timelines pane keeps its minimum height (nothing slides over the notes)",
+          up["top"] >= up["topMin"] - 1, lay)
+    check("divider down: the bottom pane scrolls and stays above the OK button",
+          down["bottomContent"] > down["bottom"] and down["bottomBottom"] <= down["okTop"]
+          and up["top"] >= up["topContent"] - 1, lay)
+    api.exec(f"{D}.setTopPane(300); return true;")
     if shot:
         api.exec(f"{D}.setTab(0); return true;")
         time.sleep(0.5)

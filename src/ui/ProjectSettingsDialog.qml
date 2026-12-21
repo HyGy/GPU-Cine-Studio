@@ -75,6 +75,15 @@ Window {
     function tlModelCount() { return tlModel.count }
     function tabBarIndex() { return tabBar.currentIndex }
     function setTab(i) { tabBar.currentIndex = i }
+    function setTopPane(h) { tlTop.SplitView.preferredHeight = h }
+    // {top, topMin, topContent, bottom, bottomContent, bottomBottom, okTop} - layout checks
+    function tlLayoutInfo() {
+        var ok = okButton
+        return { split: tlSplit.height, top: tlTop.height, topMin: tlTop.SplitView.minimumHeight, topContent: tlTop.implicitHeight,
+                 bottom: tlBottom.height, bottomContent: tlBottom.contentHeight,
+                 bottomBottom: tlBottom.mapToItem(null, 0, tlBottom.height).y,
+                 okTop: ok ? ok.mapToItem(null, 0, 0).y : -1 }
+    }
     function tlSelect(i) {
         if (i < 0 || i >= tlModel.count) return
         tlSelected = i
@@ -927,8 +936,11 @@ Window {
 
                     // ---- top: the timelines + notes of the selected one
                     ColumnLayout {
+                        id: tlTop
+                        objectName: "tlTop"
                         SplitView.preferredHeight: 300
-                        SplitView.minimumHeight: 220
+                        SplitView.minimumHeight: 262    // list (>=110) + notes (>=60) + labels: never overlapped
+                        clip: true
                         spacing: 6
 
                         Label { text: "Timelines"; color: colorText; font.bold: true }
@@ -1068,10 +1080,17 @@ Window {
                         }
                     }
 
-                    // ---- bottom: profile, clip fitting and tracks of the selected timeline
-                    ColumnLayout {
+                    // ---- bottom: profile, clip fitting and tracks of the selected timeline;
+                    // scrolls when the divider makes it smaller than its content
+                    ScrollView {
+                        id: tlBottom
+                        objectName: "tlBottom"
                         SplitView.fillHeight: true
-                        SplitView.minimumHeight: 260
+                        SplitView.minimumHeight: 120
+                        clip: true
+                        contentWidth: availableWidth
+                      ColumnLayout {
+                        width: tlBottom.availableWidth
                         spacing: 8
 
                         // B) PROFILE SELECTION (Középső nagy blokk)
@@ -1094,7 +1113,8 @@ Window {
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                Layout.minimumHeight: 120
+                                Layout.minimumHeight: 270
+                                Layout.preferredHeight: 270
                                 color: "transparent"
                                 border.color: colorBorder
                             
@@ -1331,6 +1351,7 @@ Window {
                             }
                             Item { Layout.fillWidth: true }
                         }
+                      }
                     }
                 }
             }
@@ -1605,6 +1626,7 @@ Window {
             }
 
             Button {
+                id: okButton
                 text: "✓ OK"
                 highlighted: true
                 Accessible.name: "Confirm project settings"
