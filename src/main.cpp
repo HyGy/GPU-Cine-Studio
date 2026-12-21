@@ -598,6 +598,7 @@ int main(int argc, char *argv[]) {
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
     engine.addImageProvider(QStringLiteral("matte"), colourMatte.createProvider());
     engine.addImageProvider(QStringLiteral("nodethumb"), NodeThumbs::createProvider());
+    engine.addImageProvider(QStringLiteral("heldframe"), TimelineEngine::createHeldFrameProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
     // resolvable by name via QQuickStyle::setStyle() above - the
     // engine's own import-path mechanism supports qrc paths directly,
