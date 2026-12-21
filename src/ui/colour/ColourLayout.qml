@@ -60,6 +60,34 @@ Item {
 
 
     // the selected node's windows over the monitor picture, while the Window palette is shown
+    // Where the selected clip's own picture lands on the monitor (its Position and Zoom / fit on the
+    // canvas, TimelineEngine::clipPlacement): the node's input picture - what the qualifier / windows
+    // select from and the Highlight shows - is the clip's whole frame, so the overlays follow it.
+    property var placement: ({ ok: false })
+    function refreshPlacement() {
+        var p = root.timelineEngine && root.clipId !== "" ? root.timelineEngine.clipPlacement(root.clipId) : null
+        if (!p || !p.ok) p = { ok: false }
+        if (JSON.stringify(p) !== JSON.stringify(placement)) placement = p
+    }
+    Timer { interval: 200; repeat: true; running: root.active && root.clipId !== ""; triggeredOnStart: true
+            onTriggered: root.refreshPlacement() }
+    readonly property rect monitorPic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
+    readonly property rect placedRect: {
+        var pic = monitorPic, p = placement
+        if (!p.ok || !(p.canvasWidth > 0) || !(p.canvasHeight > 0)) return pic
+        var sx = pic.width / p.canvasWidth, sy = pic.height / p.canvasHeight
+        return Qt.rect(pic.x + p.x * sx, pic.y + p.y * sy, p.width * sx, p.height * sy)
+    }
+    // the overlays drawn on the picture never spill outside the canvas
+    Item {
+        id: pictureClip
+        objectName: "colourPictureClip"
+        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
+        x: root.monitorPic.x; y: root.monitorPic.y; width: root.monitorPic.width; height: root.monitorPic.height
+        clip: true
+        z: 1
+    }
+
     WindowOverlay {
         id: windowOverlay
         objectName: "windowOverlay"
@@ -70,7 +98,7 @@ Item {
         store: staticStore
         clipId: root.clipId
         nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
-        pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
+        pic: root.placedRect
     }
 
     // ---- Qualifier picker on the monitor + Highlight view (src/core/ColourMatte.h) ----
@@ -100,9 +128,14 @@ Item {
     Image {
         id: highlightImage
         objectName: "highlightImage"
-        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
-        readonly property rect pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
-        x: pic.x; y: pic.y; width: pic.width; height: pic.height
+        parent: pictureClip
+        // the probe picture is the clip's own frame: placed like the clip; the monitor-frame fallback
+        // (no probe yet) covers the whole picture
+        readonly property bool probe: (Matte.revision, Matte.usingProbe())
+        readonly property rect pic: probe ? root.placedRect : root.monitorPic
+        // whole pixels, one pixel over each edge: no seam of the picture under it at fractional edges
+        x: Math.floor(pic.x - root.monitorPic.x) - 1; y: Math.floor(pic.y - root.monitorPic.y) - 1
+        width: Math.ceil(pic.x + pic.width) - Math.floor(pic.x) + 2; height: Math.ceil(pic.y + pic.height) - Math.floor(pic.y) + 2
         visible: Matte.mode !== "" && root.active
         cache: false
         smooth: true
@@ -113,9 +146,10 @@ Item {
     MouseArea {
         id: pickOverlay
         objectName: "pickOverlay"
-        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
-        readonly property rect pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
-        x: pic.x; y: pic.y; width: pic.width; height: pic.height
+        parent: pictureClip
+        // picks in the clip's own frame (the node input the picker samples)
+        readonly property rect pic: root.placedRect
+        x: pic.x - root.monitorPic.x; y: pic.y - root.monitorPic.y; width: pic.width; height: pic.height
         // a picker tool chosen (clicking the lit tool again or Esc turns picking off)
         readonly property string tool: root.matteNode !== "" ? (staticStore.revision, staticStore.qualifier(root.clipId, root.matteNode).tool || "") : ""
         visible: root.active && curvesInspector.paletteKind === "qualifier" && root.matteNode !== "" && tool !== ""

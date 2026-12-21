@@ -1420,6 +1420,29 @@ def check_window_only_matte(api, t, NE, st):
     check("window only (circle, no qualifier): matte white inside, black outside - computed and on the monitor",
           mc > 0.95 and mo < 0.05 and min(cpx) > 200 and max(opx) < 40,
           {"windows": ws, "matteAt": [mc, mo], "screen": [cpx, opx], "img": r})
+    # the clip moved / shrunk by Position and Zoom (Effects tab): the Highlight follows the clip on
+    # the monitor, the Effects-tab placement stays, the matte is laid on top of it
+    fx0 = api.eval(f"JSON.stringify({P}.clipEffects('c1'))")
+    cw, chh = api.eval(f"{E}.canvasWidth"), api.eval(f"{E}.canvasHeight")
+    tf = [{"id": "fx_pz", "type": "transform", "name": "Position and Zoom", "enabled": True,
+           "params": {"fposx": cw * 0.25, "fposy": chh * 0.25, "fwidth": cw * 0.5, "fheight": chh * 0.5}}]
+    api.exec(f"{P}.setClipEffects('c1', JSON.parse({json.dumps(fx0)}).concat({json.dumps(tf)}), true); return true;")
+    t.idle(); time.sleep(2.0)
+    pr = api.eval(f"(function(){{var r={CL}.placedRect, m={CL}.monitorPic, o={CL}.highlightImage, p=o.mapToItem(null,0,0), q={CL}.projectMonitor.overlayLayer.mapToItem(null,r.x,r.y);"
+                  f"return [q.x,q.y,r.width,r.height,p.x,p.y,o.width,o.height,m.width,m.height]}})()")
+    shot2 = os.path.join(WORK, "window_matte_placed.png")
+    api.screenshot(shot2); time.sleep(0.3)
+    im2 = Image.open(shot2).convert("RGB")
+    ctr = im2.getpixel((int(pr[0] + pr[2] / 2), int(pr[1] + pr[3] / 2)))
+    cor = im2.getpixel((int(pr[0] + pr[2] * 0.04), int(pr[1] + pr[3] * 0.06)))
+    check("Position and Zoom on the clip: the Highlight / matte sits on the clip's placed picture (half size, centred)",
+          abs(pr[2] - pr[8] / 2) < 3 and abs(pr[3] - pr[9] / 2) < 3 and abs(pr[4] - pr[0]) < 3 and abs(pr[5] - pr[1]) < 3
+          and abs(pr[6] - pr[2]) < 4 and min(ctr) > 200 and max(cor) < 40, {"rects": pr, "centre": ctr, "corner": cor})
+    po = f"{CL}.pickOverlay"
+    pg = api.eval(f"(function(){{var o={po}; var p=o.mapToItem(null,0,0); return [p.x,p.y,o.width,o.height]}})()")
+    check("the picker area is the clip's placed picture too", abs(pg[0] - pr[0]) < 2 and abs(pg[2] - pr[2]) < 2, {"picker": pg, "placed": pr})
+    api.exec(f"{P}.setClipEffects('c1', JSON.parse({json.dumps(fx0)}), true); return true;")
+    t.idle(); time.sleep(1.5)
     b = t.rect("highlight_off", f"{CL}.projectMonitor")
     t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.4)
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
@@ -1553,6 +1576,10 @@ def check_picker_highlight(api, t, NE):
           off1 == ("", False) and on1 == ("picker", True) and off2 == ("", False), {"click": off1, "again": on1, "esc": off2})
     fx = t.js(f"var a=F({ci},'finesse_blackClip'), b=F({ci},'qual_hue_center'); var pa=a.mapToItem(null,0,0), pb=b.mapToItem(null,0,0); return [pa.x,pa.y,pb.x,pb.y]")
     check("Matte Finesse sits beside the ranges (right of them), not under", fx[0] > fx[2] + 100, {"pos": fx})
+    qf = t.js(f"var f=F({ci},'qualifierFlick'); var a=F({ci},'qualTool_featherPlus'), b=F({ci},'finesse_blackClip');"
+              f"var pa=a.mapToItem(f.contentItem,0,0), pb=b.mapToItem(f.contentItem,0,0); return [f.width,f.contentWidth,pa.x+a.width,pb.x]")
+    check("narrow palette: scrolls sideways, the tools never run into Matte Finesse",
+          qf[3] > qf[2] + 20 and (qf[0] >= 640 or qf[1] >= 640), {"flick": qf})
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     cu = t.rect("paletteTab_curves", ci)
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)

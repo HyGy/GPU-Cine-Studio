@@ -257,6 +257,12 @@ public:
     bool copyGradeProbe(QImage *rgba, QString *nodeId, int *rev) const;
     // Test seam: {clip, node, width, height, rev} of the newest probe picture.
     Q_INVOKABLE QVariantMap gradeProbeInfo() const;
+    // Where the clip's picture lands on the canvas right now, as the live
+    // frame positioner has it (Position and Zoom, keyframes at the last
+    // shown frame): {ok, x, y, width, height} in canvas pixels, plus the
+    // canvas size {canvasWidth, canvasHeight}. Colour tab: the Highlight /
+    // picker / window overlays follow the clip's placement on the monitor.
+    Q_INVOKABLE QVariantMap clipPlacement(const QString &clipId) const;
 
     // Same contract as setClipEffectParam() above, for a TITLE clip's
     // GES child properties (text / font-desc / colours / xpos / ypos /

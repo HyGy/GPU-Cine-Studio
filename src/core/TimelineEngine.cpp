@@ -4863,6 +4863,23 @@ bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)
     return true;
 }
 
+QVariantMap TimelineEngine::clipPlacement(const QString &clipId) const
+{
+    QVariantMap out{{"ok", false}};
+    GESClip *clip = m_clipObjects.value(clipId, nullptr);
+    if (!clip) return out;
+    // The positioner's float properties are the authoritative placement
+    // (the int posx/posy/width/height follow them).
+    gfloat fx = 0, fy = 0, fw = 0, fh = 0;
+    ges_timeline_element_get_child_properties(GES_TIMELINE_ELEMENT(clip), "fposx", &fx, "fposy", &fy,
+                                              "fwidth", &fw, "fheight", &fh, NULL);
+    out["ok"] = fw > 0 && fh > 0;
+    out["x"] = double(fx); out["y"] = double(fy);
+    out["width"] = double(fw); out["height"] = double(fh);
+    out["canvasWidth"] = canvasWidth(); out["canvasHeight"] = canvasHeight();
+    return out;
+}
+
 QVariantMap TimelineEngine::clipEffectParamDebug(const QString &clipId, const QString &effectId,
                                                  const QString &param, const QVariantList &timelineSec) const
 {

@@ -115,8 +115,23 @@ Item {
         }
     }
 
-    GridLayout {
+    // Matte Finesse stays beside the ranges: below this width the palette scrolls sideways
+    // instead of squeezing the ranges (Resolve keeps the layout too)
+    readonly property int minContentWidth: 640
+    Flickable {
+        id: qualFlick
+        objectName: "qualifierFlick"
         anchors.fill: parent
+        contentWidth: Math.max(width, root.minContentWidth)
+        contentHeight: height
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentWidth > width
+        clip: true
+        ScrollBar.horizontal: ScrollBar { policy: qualFlick.contentWidth > qualFlick.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+    GridLayout {
+        width: qualFlick.contentWidth
+        height: qualFlick.height
         columns: root.narrow ? 1 : 3
         rowSpacing: 0
         columnSpacing: 0
@@ -262,5 +277,6 @@ Item {
                 }
             }
         }
+    }
     }
 }
