@@ -405,12 +405,15 @@ Rectangle {
             }
         }
 
-        // Video display area
+        // Video display area: #1a1a1a around the picture, the picture's own
+        // area black (as in the Project Monitor / Resolve's viewer) - the GL
+        // item draws only the letterboxed picture.
         Rectangle {
             id: videoArea
+            objectName: "clipMonitorSurround"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "black"
+            color: clipVideoEngine.glVideoSink ? "#1a1a1a" : "black"
 
             // qml6glsink spike: GstGLQt6VideoItem renders directly into
             // the QML scene graph - no native child window, no

@@ -154,6 +154,10 @@ def main():
           near(inside, (0, 0, 0)) and near(outside, SURROUND), {"inside": inside, "outside": outside})
     set_frame(api, False)
 
+    # the Clip Monitor: the same surround colour around its picture (GL output)
+    cm = api.eval(f"(function(){{{FIND} var o=F({WS},'clipMonitorSurround'); return o ? String(o.color) : ''}})()")
+    check("clip monitor: #1a1a1a around the picture too", cm == "#1a1a1a", {"color": cm})
+
 
 if __name__ == "__main__":
     try:

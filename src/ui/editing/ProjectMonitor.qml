@@ -609,6 +609,11 @@ Rectangle {
 
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: "Preview render scale"
+                    ToolTip.visible: hovered && !popup.visible
+                    ToolTip.delay: 500
+                    ToolTip.text: "Preview render resolution: Half / Quarter decode and render the preview at\n"
+                                  + "1/2 or 1/4 of the timeline resolution, for smooth playback on slower\n"
+                                  + "machines or heavy footage. Only the preview - the render is always full size."
 
                     onActivated: function(index) {
                         if (!projectMonitor.timelineEngine) return
