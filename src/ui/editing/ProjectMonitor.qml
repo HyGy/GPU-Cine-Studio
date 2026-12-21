@@ -139,18 +139,34 @@ Rectangle {
     // cancels anything queued (proxy_build_plan.md J.3.5). Shows the
     // window-wide blocking overlay (main.qml beginProxySwitch) first; the
     // setting write + install/uninstall run after it has been painted.
-    function switchActiveProxy(resolution) {
-        if (resolution === Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")) {
-            console.log("ProxySwitch: '" + resolution + "' is already active - nothing to do")
+    function switchActiveProxy(variant) {
+        // variant: "<WxH>@<format>", "" = the original media
+        if (variant === Backend.proxyActiveVariant()) {
+            console.log("ProxySwitch: '" + variant + "' is already active - nothing to do")
             return
         }
         var win = Window.window
-        var label = resolution === "Original (no proxy)"
-            ? "Switching to original media\u2026" : "Switching proxy to " + resolution + "\u2026"
+        var label = variant === ""
+            ? "Switching to original media\u2026" : "Switching proxy to " + variantLabel(variant) + "\u2026"
+        // The setting is written at once (a save before the overlay's apply step must see
+        // it); the apply step writes it again and installs.
+        Backend.setProxyActiveVariant(variant)
         win.beginProxySwitch(label, function() {
-            Backend.setSetting("project/proxyActiveResolution", resolution)
+            Backend.setProxyActiveVariant(variant)
             return Backend.refreshProxyInstallations()
         })
+    }
+
+    // "960x540 \u00b7 H.264 all-intra" for "960x540@h264_intra"
+    readonly property var proxyFormatLabels: ({
+        "h264_intra": "H.264 all-intra", "h264_longgop": "H.264 long-GOP", "h265_intra": "H.265 all-intra",
+        "mjpeg": "MJPEG", "raw_i420": "Raw I420", "dnxhr_lb": "DNxHR LB"
+    })
+    function variantLabel(variant) {
+        if (variant === "") return "Original (no proxy)"
+        var at = variant.indexOf("@")
+        var fmt = variant.substring(at + 1)
+        return variant.substring(0, at) + " \u00b7 " + (proxyFormatLabels[fmt] || fmt)
     }
 
     ColumnLayout {
@@ -593,18 +609,26 @@ Rectangle {
                 // ProjectSettingsDialog.qml's own copy of this combo) on
                 // every event that could change which variants exist or
                 // are installed.
+                // Model: the original + every set of the project's list that has at least one
+                // ready file; the active one stays listed while its files are still queued.
+                property var variantKeys: [""]
                 function refreshModel() {
-                    var resolutions = ["Original (no proxy)"].concat(
-                        Backend.cacheManager ? Backend.cacheManager.getAvailableProxyResolutions() : [])
-                    activeProxyCombo.model = resolutions
-                    var current = Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")
-                    var idx = resolutions.indexOf(current)
+                    var keys = [""]
+                    var list = Backend.proxyVariants()
+                    var ready = Backend.cacheManager ? Backend.cacheManager.getAvailableProxyVariants() : []
+                    var active = Backend.proxyActiveVariant()
+                    for (var i = 0; i < list.length; i++)
+                        if (ready.indexOf(list[i].key) >= 0 || list[i].key === active) keys.push(list[i].key)
+                    variantKeys = keys
+                    activeProxyCombo.model = keys.map(function(k) { return projectMonitor.variantLabel(k) })
+                    var idx = keys.indexOf(active)
                     activeProxyCombo.currentIndex = idx >= 0 ? idx : 0
                 }
 
                 Connections {
                     target: Backend.cacheManager
                     function onProxyReady() { activeProxyRow.refreshModel() }
+                    function onProxyVariantDeleted() { activeProxyRow.refreshModel() }
                 }
                 Connections {
                     target: Backend
@@ -629,7 +653,7 @@ Rectangle {
                 ComboBox {
                     id: activeProxyCombo
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 160
+                    width: 200
                     model: ["Original (no proxy)"]
                     // Blocked while a switch is already rebuilding the
                     // timeline - re-triggering mid-rebuild would just
@@ -641,7 +665,7 @@ Rectangle {
                     Accessible.name: "Active proxy resolution"
 
                     onActivated: function(index) {
-                        projectMonitor.switchActiveProxy(activeProxyCombo.currentText)
+                        projectMonitor.switchActiveProxy(activeProxyRow.variantKeys[index])
                         if (projectMonitor.workspace) {
                             projectMonitor.workspace.forceActiveFocus()
                         }

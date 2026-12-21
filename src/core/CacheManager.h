@@ -7,6 +7,10 @@
 #include <QDateTime>
 #include <QQueue>
 #include <QMap>
+#include <QHash>
+#include <QSet>
+#include <QTimer>
+#include <functional>
 
 // One generated artifact's state (a waveform, or one resolution's proxy).
 // status values for a waveform: pending, generating, ready, failed,
@@ -207,6 +211,33 @@ public:
     // truncated file (forceQuit()'s _exit(0) bypasses C++ destructors
     // entirely, so there is no other reliable place to do this).
     Q_INVOKABLE void cancelAllProxyGeneration();
+
+    // ---- Proxy variants (a "set" = resolution x format; its own cache folder) ----
+    // The project bin's video item ids (BackendManager wires ProjectBinModel in):
+    // only these ever get a proxy. Without a provider every registered item counts.
+    void setVideoItemProvider(std::function<QStringList()> provider) { m_videoItemProvider = std::move(provider); }
+    // {total, ready, generating, progress, queued, failed, missing, offline, bytes, device}.
+    // total = video items with an available source; a "ready" artifact whose file
+    // is gone from disk counts as missing; device = backend token ("nvidia"/
+    // "vaapi"/"cpu") of the set's running job, "" when none runs.
+    Q_INVOKABLE QVariantMap proxyVariantStats(const QString &resolution, const QString &format) const;
+    // Queues every video item of the bin whose proxy of this set is not ready, not
+    // generating and not queued (failed ones included -> retried). Returns how many.
+    Q_INVOKABLE int generateMissingProxies(const QString &resolution, const QString &format, const QString &device = QString());
+    // Cancels the set's queued and running jobs, deletes its files and registry
+    // entries and its folder. A running encode is stopped first; the deletion is
+    // completed when the generator reports that it has stopped (so the call can
+    // return before the files are gone - see proxyVariantDeleted()).
+    Q_INVOKABLE bool deleteProxyVariant(const QString &resolution, const QString &format);
+    // Cache sub folder of a set, relative to the cache dir ("proxies/1280x720-h264_intra").
+    Q_INVOKABLE QString proxyVariantDir(const QString &resolution, const QString &format) const;
+    // "<WxH>@<format>" -> its two parts (both empty for "").
+    static void splitVariant(const QString &variant, QString *resolution, QString *format)
+    {
+        const int at = variant.indexOf('@');
+        if (resolution) *resolution = at < 0 ? QString() : variant.left(at);
+        if (format) *format = at < 0 ? QString() : variant.mid(at + 1);
+    }
     int generatingProxyCount() const { return m_currentlyGeneratingProxy.size(); }
 
     // Proxy allapot frissites (ProxyGenerator hivja). `variantKey` is the
@@ -256,6 +287,10 @@ signals:
     void pendingCountChanged();
     void generatingCountChanged();
     void generatingProxyCountChanged();
+    // Something a per-set status list shows changed (coalesced, ~250 ms).
+    void proxyStatsChanged();
+    // A deleteProxyVariant() finished (files and registry entries are gone).
+    void proxyVariantDeleted(const QString &resolution, const QString &format);
     void proxyQueuePausedChanged();
     void proxyPlaybackHoldChanged();
     void requestProxySuspend(bool suspend);
@@ -364,6 +399,17 @@ private:
     bool m_proxyHeld = false;   // last applied hold state
     void applyProxyPlaybackHold();
     QStringList m_currentlyGeneratingProxy;
+
+    std::function<QStringList()> m_videoItemProvider;
+    QStringList videoItemIds() const;
+    QHash<QString, QString> m_runningBackend;   // "itemId|variantKey" -> backend token
+    QSet<QString> m_deletingVariants;           // variant keys whose deletion waits for a running encode
+    QTimer *m_statsTimer = nullptr;
+    void scheduleStatsChanged();
+    void finishPendingVariantDeletes();
+    void finishDeleteVariant(const QString &variantKey);
+    static bool validVariantParts(const QString &resolution, const QString &format);
+    bool proxyFileReady(const CacheArtifact &a) const;
 };
 
 #endif // CACHEMANAGER_H

@@ -7,7 +7,7 @@
   reopen                asks again (the queue is not saved)
   Resume / untick       the queue starts; pausing again lets the running one finish
   Disable Proxy Editing proxy editing off, saved, no prompt on the next open
-  Proxy tab             the active resolution stays offered while its proxies are queued
+  Generate Now / Later  queue every set's missing proxies; the active proxy is NOT changed
 
 Run through tests/ui/run_ui_test.sh (via the render_equiv wrapper).
 """
@@ -50,7 +50,8 @@ def make_project(d):
                             "thumbnails": {"video": False, "audio": False}, "decoder": "auto",
                             "proxy": {"enabled": True, "targetResolution": "320x180",
                                       "activeResolution": "Original (no proxy)", "format": "h264_intra",
-                                      "pauseDuringPlayback": False, "computeDevice": ""},
+                                      "variants": [{"resolution": "320x180", "format": "h264_intra"}],
+                                      "activeVariant": "", "pauseDuringPlayback": False, "computeDevice": ""},
                             "clipFitting": {"scaling": "fit", "anchorH": "center", "anchorV": "center"},
                             "renderQuality": {}, "currentWorkspace": "Editing"},
         "projectBin": {"sourceFiles": src},
@@ -112,10 +113,13 @@ def main():
     check("Later: proxy editing stays on, the missing proxies are queued, generation paused, nothing runs",
           s["enabled"] and s["paused"] and s["pending"] == len(NAMES) and s["generating"] == 0, s)
     f = saved_proxy(path)
-    check("Later: the saved file keeps proxy editing on, generation paused and the target as active",
-          f["enabled"] is True and f.get("generationPaused") is True and f["activeResolution"] == "320x180", f)
+    check("Later: the saved file keeps proxy editing on and generation paused; the active proxy is not changed",
+          f["enabled"] is True and f.get("generationPaused") is True
+          and f["activeResolution"] == "Original (no proxy)" and f.get("activeVariant") == "", f)
+    check("Later: the saved file lists the set",
+          f.get("variants") == [{"resolution": "320x180", "format": "h264_intra"}], f)
 
-    # 3. Proxy tab: the active resolution is offered (not reset to Original) and the pause is ticked
+    # 3. Proxy tab: the pause is ticked
     api.exec("newProjectWindow.isNewProject = false; newProjectWindow.show(); return true;")
     time.sleep(0.8)
     tab = api.eval("(function(){ var r = {}; (function g(x){ if(!x) return; "
@@ -168,5 +172,7 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
         print(f"RESULT: FAIL {e}")
         sys.exit(1)

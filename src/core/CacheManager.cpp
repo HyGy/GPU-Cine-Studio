@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QRegularExpression>
 #include <QCryptographicHash>
+#include <QSet>
 
 CacheManager::CacheManager(QObject *parent)
     : QObject(parent)
@@ -246,6 +247,8 @@ void CacheManager::unregisterItem(const QString &itemId)
     saveRegistry();
     emit pendingCountChanged();
     emit generatingCountChanged();
+    scheduleStatsChanged();
+    finishPendingVariantDeletes();
 
     // A generation slot may have just been freed - let a queued proxy for
     // some other item take it.
@@ -257,6 +260,11 @@ void CacheManager::cancelAllProxyGeneration()
     // Used by main.qml's shutdown sequence (Backend.forceQuit() is a raw
     // _exit(0) that bypasses every C++ destructor) so closing the app
     // doesn't leave a truncated, half-written proxy file on disk.
+    // Queued entries are reset to "none" and dequeued one by one (the same
+    // path cancelPendingProxyGeneration() takes): clearing only the queue left
+    // them "pending" for good, so a later requestProxyGeneration() for the
+    // same item and set was refused as already in flight.
+    cancelPendingProxyGeneration(QStringLiteral("Cancelled"));
     m_pendingProxyQueue.clear();
 
     for (const QString &running : m_currentlyGeneratingProxy) {
@@ -897,7 +905,12 @@ QStringList CacheManager::getAvailableProxyResolutions() const
     // before the extension, and always digits-x-digits.
     static const QRegularExpression resRegex(QStringLiteral("-(\\d+x\\d+)\\.[^.]+$"));
 
-    const QStringList files = proxiesDir.entryList(QDir::Files);
+    // Flat files (older projects) and one level of per-set folders
+    // ("proxies/<WxH>-<format>/").
+    QStringList files = proxiesDir.entryList(QDir::Files);
+    const QStringList setDirs = proxiesDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &sub : setDirs)
+        files += QDir(proxiesDir.filePath(sub)).entryList(QDir::Files);
     for (const QString &fileName : files) {
         QRegularExpressionMatch m = resRegex.match(fileName);
         if (m.hasMatch()) {
@@ -950,6 +963,10 @@ bool CacheManager::requestProxyGeneration(const QString &itemId, const QString &
     }
 
     const QString variantKey = proxyVariantKey(resolution, format);
+    if (m_deletingVariants.contains(variantKey)) {
+        qDebug() << "CacheManager: proxy set" << variantKey << "is being deleted - not queuing" << itemId;
+        return false;
+    }
     CacheArtifact &artifact = info.proxies[variantKey]; // creates the entry if new
     if (artifact.status == "pending" || artifact.status == "generating") {
         qDebug() << "CacheManager: proxy already in flight for" << itemId << variantKey;
@@ -969,6 +986,7 @@ bool CacheManager::requestProxyGeneration(const QString &itemId, const QString &
     saveRegistry();
     emit itemStatusChanged(itemId, "proxy", "pending", 0);
     emit proxyJobQueued(itemId, resolution, format, device, QFileInfo(info.sourcePath).fileName());
+    scheduleStatsChanged();
 
     processNextPendingProxy();
     return true;
@@ -1000,6 +1018,7 @@ void CacheManager::cancelProxyGeneration(const QString &itemId, const QString &r
             saveRegistry();
             emit itemStatusChanged(itemId, "proxy", "none", 0);
             emit proxyJobDequeued(itemId, resolution, format, "Cancelled");
+            scheduleStatsChanged();
         }
         return;
     }
@@ -1033,6 +1052,7 @@ void CacheManager::cancelProxyGeneration(const QString &itemId, const QString &r
             saveRegistry();
             emit itemStatusChanged(itemId, "proxy", "none", 0);
             emit proxyJobDequeued(itemId, resolution, fmt, "Cancelled");
+            scheduleStatsChanged();
         }
     }
 }
@@ -1067,7 +1087,7 @@ int CacheManager::cancelPendingProxyGeneration(const QString &reason, const QStr
     }
     m_pendingProxyQueue = remaining;
 
-    if (dropped > 0) saveRegistry();
+    if (dropped > 0) { saveRegistry(); scheduleStatsChanged(); }
     return dropped;
 }
 
@@ -1082,6 +1102,7 @@ void CacheManager::setProxyGenerating(const QString &itemId, const QString &vari
     artifact.progress = progress;
 
     emit itemStatusChanged(itemId, "proxy", "generating", progress);
+    scheduleStatsChanged();
 
     if (progress % 25 == 0) saveRegistry();
 }
@@ -1096,13 +1117,17 @@ void CacheManager::setProxyReady(const QString &itemId, const QString &variantKe
     // Store relative to m_cacheDir, matching the waveform convention
     // (CacheItemInfo.waveform.path), so a later Save-As's directory
     // rebase doesn't have to touch this field at all.
-    QFileInfo fi(path);
-    artifact.path = "proxies/" + fi.fileName();
+    // Relative to the cache dir, including the set's own sub folder
+    // ("proxies/<WxH>-<format>/<file>"); older flat files keep their stored path.
+    const QString rel = QDir(m_cacheDir).relativeFilePath(path);
+    artifact.path = (rel.startsWith("proxies/") && !rel.contains("..")) ? rel
+                                                                          : "proxies/" + QFileInfo(path).fileName();
     artifact.status = "ready";
     artifact.generatedAt = QDateTime::currentDateTime();
     artifact.progress = 100;
 
     m_currentlyGeneratingProxy.removeAll(itemId + "|" + variantKey);
+    m_runningBackend.remove(itemId + "|" + variantKey);
     emit generatingProxyCountChanged();
 
     saveRegistry();
@@ -1110,6 +1135,8 @@ void CacheManager::setProxyReady(const QString &itemId, const QString &variantKe
     QString resolution, format;
     parseProxyVariantKey(variantKey, &resolution, &format);
     emit proxyReady(itemId, resolution, format, m_cacheDir + "/" + artifact.path);
+    scheduleStatsChanged();
+    finishPendingVariantDeletes();
 
     processNextPendingProxy();
 }
@@ -1118,7 +1145,9 @@ void CacheManager::setProxyBackendResolved(const QString &itemId, const QString 
 {
     QString resolution, format;
     parseProxyVariantKey(variantKey, &resolution, &format);
+    m_runningBackend.insert(itemId + "|" + variantKey, backend);
     emit proxyJobBackendResolved(itemId, resolution, format, backend);
+    scheduleStatsChanged();
 }
 
 void CacheManager::setProxyFps(const QString &itemId, const QString &variantKey, double avgFps)
@@ -1139,6 +1168,7 @@ void CacheManager::setProxyFailed(const QString &itemId, const QString &variantK
     artifact.progress = 0;
 
     m_currentlyGeneratingProxy.removeAll(itemId + "|" + variantKey);
+    m_runningBackend.remove(itemId + "|" + variantKey);
     emit generatingProxyCountChanged();
 
     saveRegistry();
@@ -1146,6 +1176,8 @@ void CacheManager::setProxyFailed(const QString &itemId, const QString &variantK
     QString resolution, format;
     parseProxyVariantKey(variantKey, &resolution, &format);
     emit proxyFailed(itemId, resolution, format, error);
+    scheduleStatsChanged();
+    finishPendingVariantDeletes();
 
     processNextPendingProxy();
 }
@@ -1242,9 +1274,13 @@ void CacheManager::processNextPendingProxy()
     emit generatingProxyCountChanged();
 
     emit itemStatusChanged(itemId, "proxy", "generating", 0);
+    scheduleStatsChanged();
     emit proxyJobStarted(itemId, resolution, format, device, QFileInfo(info.sourcePath).fileName());
 
-    const QString outputPath = m_cacheDir + "/proxies/" + proxyFileName(info, resolution, format);
+    // Each set has its own folder (never one flat directory of every proxy).
+    QDir().mkpath(m_cacheDir + "/" + proxyVariantDir(resolution, format));
+    const QString outputPath = m_cacheDir + "/" + proxyVariantDir(resolution, format) + "/"
+                               + proxyFileName(info, resolution, format);
     qDebug() << "CacheManager: requesting proxy generation for" << itemId << resolution << format
              << "device:" << (device.isEmpty() ? QStringLiteral("auto") : device);
     qDebug() << "  Source:" << info.sourcePath;
@@ -1300,4 +1336,166 @@ void CacheManager::processNextPending()
     qDebug() << "  Source:" << info.sourcePath;
     qDebug() << "  Output:" << outputPath;
     emit requestWaveformGeneration(info.sourcePath, outputPath, itemId);
+}
+
+
+// ===== Proxy variants (sets) ================================================
+
+bool CacheManager::validVariantParts(const QString &resolution, const QString &format)
+{
+    // They end up in a folder name: only what the app itself produces.
+    static const QRegularExpression resRe(QStringLiteral("^\\d{1,5}x\\d{1,5}$"));
+    static const QRegularExpression fmtRe(QStringLiteral("^[a-z0-9_]{1,32}$"));
+    return resRe.match(resolution).hasMatch() && fmtRe.match(format).hasMatch();
+}
+
+QString CacheManager::proxyVariantDir(const QString &resolution, const QString &format) const
+{
+    return QStringLiteral("proxies/") + resolution + "-" + format;
+}
+
+QStringList CacheManager::videoItemIds() const
+{
+    if (m_videoItemProvider) return m_videoItemProvider();
+    return m_items.keys();
+}
+
+bool CacheManager::proxyFileReady(const CacheArtifact &a) const
+{
+    return a.status == "ready" && !a.path.isEmpty() && QFile::exists(m_cacheDir + "/" + a.path);
+}
+
+void CacheManager::scheduleStatsChanged()
+{
+    if (!m_statsTimer) {
+        m_statsTimer = new QTimer(this);
+        m_statsTimer->setSingleShot(true);
+        m_statsTimer->setInterval(250);
+        connect(m_statsTimer, &QTimer::timeout, this, &CacheManager::proxyStatsChanged);
+    }
+    if (!m_statsTimer->isActive()) m_statsTimer->start();
+}
+
+QVariantMap CacheManager::proxyVariantStats(const QString &resolution, const QString &format) const
+{
+    const QString key = proxyVariantKey(resolution, format);
+    int total = 0, ready = 0, generating = 0, progress = 0, queued = 0, failed = 0, offline = 0;
+    qint64 bytes = 0;
+    QString device;
+    for (const QString &itemId : videoItemIds()) {
+        auto it = m_items.constFind(itemId);
+        if (it == m_items.constEnd()) continue;
+        if (!QFile::exists(it->sourcePath)) { ++offline; continue; }
+        ++total;
+        auto pit = it->proxies.constFind(key);
+        if (pit == it->proxies.constEnd()) continue;
+        const CacheArtifact &a = pit.value();
+        if (a.status == "ready") {
+            const QString full = m_cacheDir + "/" + a.path;
+            QFileInfo fi(full);
+            if (!a.path.isEmpty() && fi.exists()) { ++ready; bytes += fi.size(); }
+        } else if (a.status == "generating") {
+            ++generating;
+            progress = a.progress;
+            device = m_runningBackend.value(itemId + "|" + key);
+        } else if (a.status == "pending") {
+            ++queued;
+        } else if (a.status == "failed") {
+            ++failed;
+        }
+    }
+    QVariantMap m;
+    m["total"] = total;
+    m["ready"] = ready;
+    m["generating"] = generating;
+    m["progress"] = progress;
+    m["queued"] = queued;
+    m["failed"] = failed;
+    m["missing"] = qMax(0, total - ready - generating - queued);
+    m["offline"] = offline;
+    m["bytes"] = bytes;
+    m["device"] = device;
+    return m;
+}
+
+int CacheManager::generateMissingProxies(const QString &resolution, const QString &format, const QString &device)
+{
+    if (!validVariantParts(resolution, format)) return 0;
+    const QString key = proxyVariantKey(resolution, format);
+    int queued = 0;
+    for (const QString &itemId : videoItemIds()) {
+        auto it = m_items.constFind(itemId);
+        if (it == m_items.constEnd()) continue;
+        auto pit = it->proxies.constFind(key);
+        if (pit != it->proxies.constEnd()) {
+            const CacheArtifact &a = pit.value();
+            if (a.status == "pending" || a.status == "generating") continue;
+            if (proxyFileReady(a)) continue;
+        }
+        if (requestProxyGeneration(itemId, resolution, format, device)) ++queued;
+    }
+    scheduleStatsChanged();
+    return queued;
+}
+
+bool CacheManager::deleteProxyVariant(const QString &resolution, const QString &format)
+{
+    if (!validVariantParts(resolution, format)) return false;
+    const QString key = proxyVariantKey(resolution, format);
+
+    // Queued jobs of the set go first (they never started: nothing to wait for).
+    cancelPendingProxyGeneration(QStringLiteral("variant-deleted"), resolution, format);
+
+    // A running encode must have stopped writing before its file is removed:
+    // ask it to stop; its failure report (or completion) finishes the deletion.
+    bool waitForRunning = false;
+    const QString suffix = "|" + key;
+    const QStringList running = m_currentlyGeneratingProxy;
+    for (const QString &r : running) {
+        if (!r.endsWith(suffix)) continue;
+        waitForRunning = true;
+        emit requestProxyCancel(r.left(r.size() - suffix.size()), key);
+    }
+    if (waitForRunning) {
+        m_deletingVariants.insert(key);   // requestProxyGeneration() refuses this set meanwhile
+        scheduleStatsChanged();
+        return true;
+    }
+    finishDeleteVariant(key);
+    return true;
+}
+
+void CacheManager::finishPendingVariantDeletes()
+{
+    if (m_deletingVariants.isEmpty()) return;
+    const QSet<QString> waiting = m_deletingVariants;
+    for (const QString &key : waiting) {
+        bool stillRunning = false;
+        for (const QString &r : std::as_const(m_currentlyGeneratingProxy))
+            if (r.endsWith("|" + key)) { stillRunning = true; break; }
+        if (!stillRunning) finishDeleteVariant(key);
+    }
+}
+
+void CacheManager::finishDeleteVariant(const QString &variantKey)
+{
+    QString resolution, format;
+    parseProxyVariantKey(variantKey, &resolution, &format);
+    m_deletingVariants.remove(variantKey);
+
+    for (auto it = m_items.begin(); it != m_items.end(); ++it) {
+        auto pit = it->proxies.find(variantKey);
+        if (pit == it->proxies.end()) continue;
+        if (!pit->path.isEmpty()) QFile::remove(m_cacheDir + "/" + pit->path);
+        it->proxies.erase(pit);
+        emit itemStatusChanged(it.key(), "proxy", "none", 0);
+    }
+    // The set's own folder holds nothing else (partial output of a stopped encode
+    // included); a legacy flat file lives outside it and was removed above.
+    if (validVariantParts(resolution, format))
+        QDir(m_cacheDir + "/" + proxyVariantDir(resolution, format)).removeRecursively();
+
+    saveRegistry();
+    scheduleStatsChanged();
+    emit proxyVariantDeleted(resolution, format);
 }

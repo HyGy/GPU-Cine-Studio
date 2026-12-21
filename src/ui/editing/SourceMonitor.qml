@@ -231,9 +231,11 @@ Rectangle {
     // BackendManager::computeProxyStep() uses to decide what to install).
     function proxyText(itemId) {
         var en = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
-        var res = String(Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)"))
-        var fmt = String(Backend.getSetting("project/proxyFormat", "h264_intra"))
-        if (!en || res === "" || res === "Original (no proxy)") return "Original"
+        var active = String(Backend.proxyActiveVariant())
+        var at = active.indexOf("@")
+        var res = at < 0 ? "" : active.substring(0, at)
+        var fmt = at < 0 ? "" : active.substring(at + 1)
+        if (!en || res === "") return "Original"
         var cm = Backend.cacheManager
         var st = cm ? cm.getProxyStatus(itemId, res, fmt) : "none"
         if (st === "ready") return res + " (in use)"

@@ -494,10 +494,14 @@ Rectangle {
                             visible: treeDelegate.itemType === "video"
                             enabled: treeDelegate.proxyStatus !== "pending" && treeDelegate.proxyStatus !== "generating"
                             onTriggered: {
-                                var res = Backend.getSetting("project/proxyTargetResolution", "960x540")
-                                var fmt = Backend.getSetting("project/proxyFormat", "h264_intra")
+                                // every set of the project that this file still lacks
                                 var dev = Backend.getSetting("project/proxyComputeDevice", "")
-                                Backend.cacheManager.requestProxyGeneration(treeDelegate.itemId, res, fmt, dev)
+                                var sets = Backend.proxyVariants()
+                                for (var i = 0; i < sets.length; i++) {
+                                    var st = Backend.cacheManager.getProxyStatus(treeDelegate.itemId, sets[i].resolution, sets[i].format)
+                                    if (st !== "ready")
+                                        Backend.cacheManager.requestProxyGeneration(treeDelegate.itemId, sets[i].resolution, sets[i].format, dev)
+                                }
                             }
                         }
                         MenuItem {
@@ -505,9 +509,9 @@ Rectangle {
                             visible: treeDelegate.itemType === "video"
                                      && (treeDelegate.proxyStatus === "pending" || treeDelegate.proxyStatus === "generating")
                             onTriggered: {
-                                var res = Backend.getSetting("project/proxyTargetResolution", "960x540")
-                                var fmt = Backend.getSetting("project/proxyFormat", "h264_intra")
-                                Backend.cacheManager.cancelProxyGeneration(treeDelegate.itemId, res, fmt)
+                                var sets = Backend.proxyVariants()
+                                for (var i = 0; i < sets.length; i++)
+                                    Backend.cacheManager.cancelProxyGeneration(treeDelegate.itemId, sets[i].resolution, sets[i].format)
                             }
                         }
                     }

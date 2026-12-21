@@ -511,24 +511,13 @@ ApplicationWindow {
     function proxyEnabledSetting() {
         return String(Backend.getSetting("project/proxyEnabled", false)) === "true"
     }
+    // Over ALL sets of the project's variant list: {missingIds (distinct items missing in
+    // at least one set), fileCount (item x set pairs missing), sets: [{resolution, format,
+    // count}] (only sets with something missing), offlineCount}.
     function missingTimelineProxyItemIds() {
-        if (!root.proxyEnabledSetting()) return {missingIds: [], offlineCount: 0, resolution: ""}
+        if (!root.proxyEnabledSetting()) return {missingIds: [], fileCount: 0, sets: [], offlineCount: 0}
 
-        // Prefer the resolution this project is actually PREVIEWING
-        // (proxyActiveResolution) over the separate "what a future bulk-
-        // generate defaults to" setting (proxyTargetResolution) - they
-        // can legitimately differ (e.g. proxies were bulk-generated at
-        // one resolution via the Proxy tab, then set active, without
-        // ever changing the target default) and checking the wrong one
-        // produces a confusing "N files missing" prompt for a resolution
-        // the project doesn't even use, while the resolution actually in
-        // use is fully generated. Falls back to target only when nothing
-        // is active yet (nothing generated/chosen at all).
-        var activeRes = Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")
-        var res = (activeRes && activeRes !== "Original (no proxy)")
-            ? activeRes : Backend.getSetting("project/proxyTargetResolution", "960x540")
-        var fmt = Backend.getSetting("project/proxyFormat", "h264_intra")
-
+        var variants = Backend.proxyVariants()
         var clips = getTimelineClipsForRender()
         // Only bin items of type "video" ever get a proxy (images, titles,
         // audio never do), but an image clip also reports hasVideo=true.
@@ -536,7 +525,7 @@ ApplicationWindow {
         var vids = Backend.projectBinModel.videoItemIds()
         for (var v = 0; v < vids.length; v++) videoIds[vids[v]] = true
         var seen = {}
-        var missingIds = []
+        var itemIds = []
         var offlineCount = 0
         for (var i = 0; i < clips.length; i++) {
             var clip = clips[i]
@@ -552,26 +541,58 @@ ApplicationWindow {
                 console.warn("missingTimelineProxyItemIds: item offline/unregistered:", itemId, clip.itemPath)
                 continue
             }
-
-            var status = Backend.cacheManager.getProxyStatus(itemId, res, fmt)
-            if (status === "ready" || status === "generating" || status === "pending") continue
-            missingIds.push(itemId)
+            itemIds.push(itemId)
         }
-        return {missingIds: missingIds, offlineCount: offlineCount, resolution: res}
+
+        var missingIds = [], missingSeen = {}, sets = [], fileCount = 0
+        for (var k = 0; k < variants.length; k++) {
+            var count = 0
+            for (var j = 0; j < itemIds.length; j++) {
+                var status = Backend.cacheManager.getProxyStatus(itemIds[j], variants[k].resolution, variants[k].format)
+                if (status === "ready" || status === "generating" || status === "pending") continue
+                count++
+                if (!missingSeen[itemIds[j]]) { missingSeen[itemIds[j]] = true; missingIds.push(itemIds[j]) }
+            }
+            if (count > 0) { sets.push({resolution: variants[k].resolution, format: variants[k].format, count: count}); fileCount += count }
+        }
+        return {missingIds: missingIds, fileCount: fileCount, sets: sets, offlineCount: offlineCount}
     }
 
-    // Shared by the open-time backfill prompt below and the Proxy tab's
-    // bulk "Generate Proxy for All Bin Items" button - skips anything
-    // already ready at this exact (resolution, format) variant (registry
-    // v3, Part J.1), queues the rest. Returns how many were actually queued.
-    function requestProxiesFor(ids, resolution, format, device) {
-        var n = 0
-        for (var i = 0; i < ids.length; i++) {
-            if (Backend.cacheManager.getProxyStatus(ids[i], resolution, format) === "ready") continue
-            if (Backend.cacheManager.requestProxyGeneration(ids[i], resolution, format, device))
-                n++
+    // Queues what is missing in a set (the bin's videos that have no ready/queued proxy
+    // of it); returns how many were queued. Used by the Proxy tab and the open prompt.
+    function generateMissingProxiesFor(resolution, format, device) {
+        return Backend.cacheManager.generateMissingProxies(resolution, format, device)
+    }
+
+    // A confirmed delete from the Proxy tab (ProjectSettingsDialog.proxyVariantDeleteRequested):
+    // if the set is the active proxy the preview first switches to the original (its files
+    // must not be deleted while the timeline plays them), then the set leaves the list and
+    // its queued/running jobs and cache files are removed.
+    property var pendingProxyDelete: null
+    function deleteProxySet(resolution, format) {
+        if (Backend.proxyActiveVariant() === resolution + "@" + format) {
+            pendingProxyDelete = {resolution: resolution, format: format}
+            Backend.setProxyActiveVariant("")
+            root.beginProxySwitch("Switching to original media\u2026", function() {
+                Backend.setProxyActiveVariant("")
+                return Backend.refreshProxyInstallations()
+            })
+        } else {
+            finishProxyDelete(resolution, format)
         }
-        return n
+    }
+    function finishProxyDelete(resolution, format) {
+        Backend.removeProxyVariantFromList(resolution, format)
+        Backend.cacheManager.deleteProxyVariant(resolution, format)
+        newProjectWindow.pxRefresh()
+        Backend.logOperation("proxy_variant_delete", {resolution: resolution, format: format})
+    }
+    onProxySwitchBusyChanged: {
+        if (!proxySwitchBusy && pendingProxyDelete) {
+            var d = pendingProxyDelete
+            pendingProxyDelete = null
+            finishProxyDelete(d.resolution, d.format)
+        }
     }
 
     // proxy_build_plan.md Part J.2: called once the loading dialog closes
@@ -585,13 +606,8 @@ ApplicationWindow {
         if (result.missingIds.length === 0) return
         proxyBackfillPromptDialog.missingIds = result.missingIds
         proxyBackfillPromptDialog.offlineCount = result.offlineCount
-        // Same resolution missingTimelineProxyItemIds() just checked
-        // against (active-over-target preference, see its own comment) -
-        // "Generate Now" must queue at that SAME resolution, or it would
-        // generate at a different (target) resolution than what's
-        // actually missing, leaving the real gap unfilled and this
-        // prompt firing again next launch.
-        proxyBackfillPromptDialog.checkedResolution = result.resolution
+        proxyBackfillPromptDialog.missingFiles = result.fileCount
+        proxyBackfillPromptDialog.missingSets = result.sets
         proxyBackfillPromptDialog.open()
     }
 
@@ -1100,6 +1116,9 @@ ApplicationWindow {
                     targetResolution: Backend.getSetting("project/proxyTargetResolution", "960x540"),
                     activeResolution: Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)"),
                     format: Backend.getSetting("project/proxyFormat", "h264_intra"),
+                    // additive keys (the three above stay for older readers)
+                    variants: Backend.proxyVariants().map(function(v) { return {resolution: v.resolution, format: v.format} }),
+                    activeVariant: Backend.proxyActiveVariant(),
                     pauseDuringPlayback: Backend.getSetting("project/proxyPauseDuringPlayback", false),
                     generationPaused: String(Backend.getSetting("project/proxyGenerationPaused", false)) === "true",
                     computeDevice: Backend.getSetting("project/proxyComputeDevice", "")
@@ -1152,6 +1171,10 @@ ApplicationWindow {
 
         onProxySwitchRequested: function(label) {
             root.beginProxySwitch(label, function() { return Backend.refreshProxyInstallations() })
+        }
+
+        onProxyVariantDeleteRequested: function(resolution, format) {
+            root.deleteProxySet(resolution, format)
         }
 
         onAccepted: {
@@ -1539,8 +1562,8 @@ ApplicationWindow {
         Backend.setSetting("project/fitAnchorV", "center")
         Backend.setSetting("project/proxyEnabled", Backend.getSetting("proxy/defaultEnabled", false))
         Backend.setSetting("project/proxyTargetResolution", Backend.getSetting("proxy/defaultTargetResolution", "960x540"))
-        Backend.setSetting("project/proxyActiveResolution", "Original (no proxy)")
         Backend.setSetting("project/proxyFormat", Backend.getSetting("proxy/defaultFormat", "h264_intra"))
+        Backend.seedProxyVariantsForNewProject()
         Backend.setSetting("project/proxyPauseDuringPlayback", Backend.getSetting("proxy/defaultPauseDuringPlayback", false))
         Backend.cacheManager.setProxyPauseDuringPlayback(String(Backend.getSetting("project/proxyPauseDuringPlayback", false)) === "true")
         Backend.setSetting("project/proxyGenerationPaused", false)
@@ -1733,10 +1756,18 @@ ApplicationWindow {
                                                                : Backend.getSetting("proxy/defaultEnabled", false)) === "true")
                 Backend.setSetting("project/proxyTargetResolution",
                     proxySettings.targetResolution || Backend.getSetting("proxy/defaultTargetResolution", "960x540"))
-                Backend.setSetting("project/proxyActiveResolution",
-                    proxySettings.activeResolution || "Original (no proxy)")
                 Backend.setSetting("project/proxyFormat",
                     proxySettings.format || Backend.getSetting("proxy/defaultFormat", "h264_intra"))
+                // The sets list and the active one (older files: derived from the cache;
+                // the cache registry was loaded above).
+                var restoreArg = {
+                    activeResolution: proxySettings.activeResolution || "Original (no proxy)",
+                    format: proxySettings.format || Backend.getSetting("proxy/defaultFormat", "h264_intra"),
+                    targetResolution: proxySettings.targetResolution || Backend.getSetting("proxy/defaultTargetResolution", "960x540")
+                }
+                if (proxySettings.variants !== undefined) restoreArg.variants = proxySettings.variants
+                if (proxySettings.activeVariant !== undefined) restoreArg.activeVariant = proxySettings.activeVariant
+                Backend.restoreProxyVariants(restoreArg)
                 Backend.setSetting("project/proxyPauseDuringPlayback",
                     proxySettings.pauseDuringPlayback !== undefined ? proxySettings.pauseDuringPlayback : Backend.getSetting("proxy/defaultPauseDuringPlayback", false))
                 Backend.setSetting("project/proxyComputeDevice",
@@ -1995,22 +2026,25 @@ ApplicationWindow {
 
         property var missingIds: []
         property int offlineCount: 0
-        property string checkedResolution: ""
+        property int missingFiles: 0
+        property var missingSets: []
 
         ColumnLayout {
             spacing: 15
             Label {
                 Layout.preferredWidth: 440
                 wrapMode: Text.WordWrap
-                text: "Proxy files are missing for " + proxyBackfillPromptDialog.missingIds.length
+                text: proxyBackfillPromptDialog.missingFiles + " proxy file(s) are missing in "
+                      + proxyBackfillPromptDialog.missingSets.length + " proxy set(s) for "
+                      + proxyBackfillPromptDialog.missingIds.length
                       + " source file(s) used on the timeline, and generating them may take a while."
             }
             Label {
                 Layout.preferredWidth: 440
                 wrapMode: Text.WordWrap
                 color: "#888888"
-                text: "Target: " + proxyBackfillPromptDialog.checkedResolution
-                      + " · " + Backend.getSetting("project/proxyFormat", "h264_intra")
+                text: proxyBackfillPromptDialog.missingSets.map(function(x) {
+                          return x.resolution + " \u00b7 " + x.format + " (" + x.count + ")" }).join(", ")
                       + (proxyBackfillPromptDialog.offlineCount > 0
                          ? " (" + proxyBackfillPromptDialog.offlineCount + " file(s) are missing from disk and were skipped)"
                          : "")
@@ -2035,23 +2069,17 @@ ApplicationWindow {
             }
         }
 
-        // Shared by Generate Now and Later: queue the missing ones and point the
-        // preview at that resolution (only READY proxies are used, the rest stay
-        // on the originals until generated).
+        // Shared by Generate Now and Later: queue what is missing in every set. The
+        // active proxy is NOT changed (generating and viewing are independent: only the
+        // Project monitor's Active proxy combo switches what the preview plays).
         function queueMissing(paused) {
-            var res = checkedResolution
-            var fmt = Backend.getSetting("project/proxyFormat", "h264_intra")
             var dev = Backend.getSetting("project/proxyComputeDevice", "")
             // pause first: nothing may start between queueing and pausing
             Backend.setSetting("project/proxyGenerationPaused", paused)
             Backend.cacheManager.setProxyQueuePaused(paused)
-            var n = root.requestProxiesFor(missingIds, res, fmt, dev)
-            root.beginProxySwitch("Switching proxy to " + res + "\u2026", function() {
-                Backend.setSetting("project/proxyActiveResolution", res)
-                return Backend.refreshProxyInstallations()
-            })
-            // the save writes proxyActiveResolution itself (switch runs ~80 ms later)
-            Backend.setSetting("project/proxyActiveResolution", res)
+            var n = 0
+            for (var i = 0; i < missingSets.length; i++)
+                n += root.generateMissingProxiesFor(missingSets[i].resolution, missingSets[i].format, dev)
             root.saveProject()
             return n
         }
@@ -2066,12 +2094,9 @@ ApplicationWindow {
             close()
         }
 
-        // D11 (proxy_build_plan.md Part J.2.3): Generate Now also points the
-        // preview at what was queued - never "enabled but silently incomplete".
         onAccepted: {
             var n = queueMissing(false)
-            Backend.logOperation("proxy_backfill_prompt", {choice: "now", count: n, resolution: checkedResolution,
-                                                          format: Backend.getSetting("project/proxyFormat", "h264_intra")})
+            Backend.logOperation("proxy_backfill_prompt", {choice: "now", count: n, sets: missingSets.length})
         }
         // Later: proxy editing stays on, the missing ones are queued but paused
         onRejected: {

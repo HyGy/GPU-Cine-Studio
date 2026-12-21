@@ -1253,6 +1253,8 @@ void BackendManager::connectCacheAndWaveform()
     });
     connect(&m_cacheManager, &CacheManager::requestProxyCancel,
             &m_proxyGenerator, &ProxyGenerator::cancelGeneration);
+    // Only the bin's video items get proxies.
+    m_cacheManager.setVideoItemProvider([this]() { return m_projectBinModel.videoItemIds(); });
     connect(&m_cacheManager, &CacheManager::requestProxySuspend,
             &m_proxyGenerator, &ProxyGenerator::setSuspended);
 
@@ -1321,8 +1323,9 @@ QString BackendManager::installedProxyFor(const QString &sourcePath) const
 QHash<QString, QString> BackendManager::computeProxyStep(bool &changed)
 {
     const bool proxyEnabled = getSetting("project/proxyEnabled", false).toBool();
-    const QString activeRes = getSetting("project/proxyActiveResolution", "Original (no proxy)").toString();
-    const QString format = getSetting("project/proxyFormat", "h264_intra").toString();
+    QString activeRes, format;
+    CacheManager::splitVariant(proxyActiveVariant(), &activeRes, &format);
+    if (activeRes.isEmpty()) activeRes = QStringLiteral("Original (no proxy)");
 
     // sourcePath -> proxyPath this project's settings currently call for.
     // Resolution-only "active variant" (paired with the project's current
@@ -1364,6 +1367,111 @@ QHash<QString, QString> BackendManager::computeProxyStep(bool &changed)
         toInstall.insert(it.key(), it.value());
     }
     return toInstall;
+}
+
+// ---- Proxy variants -------------------------------------------------------
+
+static QString variantToken(const QString &res, const QString &fmt) { return res + "@" + fmt; }
+
+QVariantList BackendManager::proxyVariants() const
+{
+    QVariantList out;
+    const QJsonArray arr = QJsonDocument::fromJson(getSetting("project/proxyVariants", "[]").toString().toUtf8()).array();
+    for (const QJsonValue &v : arr) {
+        const QJsonObject o = v.toObject();
+        const QString res = o["resolution"].toString(), fmt = o["format"].toString();
+        if (res.isEmpty() || fmt.isEmpty()) continue;
+        out << QVariantMap{{"resolution", res}, {"format", fmt}, {"key", variantToken(res, fmt)}};
+    }
+    return out;
+}
+
+void BackendManager::setProxyVariants(const QVariantList &variants)
+{
+    QJsonArray arr;
+    QSet<QString> seen;
+    for (const QVariant &v : variants) {
+        const QVariantMap m = v.toMap();
+        const QString res = m.value("resolution").toString(), fmt = m.value("format").toString();
+        if (res.isEmpty() || fmt.isEmpty() || seen.contains(variantToken(res, fmt))) continue;
+        seen.insert(variantToken(res, fmt));
+        arr.append(QJsonObject{{"resolution", res}, {"format", fmt}});
+    }
+    setSetting("project/proxyVariants", QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    if (!arr.isEmpty()) {
+        // For older readers: the first set stands in for "the target" (the active one,
+        // when there is one, overrides the format in setProxyActiveVariant()).
+        setSetting("project/proxyTargetResolution", arr.first().toObject()["resolution"].toString());
+        if (proxyActiveVariant().isEmpty())
+            setSetting("project/proxyFormat", arr.first().toObject()["format"].toString());
+    }
+}
+
+bool BackendManager::addProxyVariant(const QString &resolution, const QString &format)
+{
+    QVariantList list = proxyVariants();
+    for (const QVariant &v : list)
+        if (v.toMap().value("key").toString() == variantToken(resolution, format)) return false;
+    list << QVariantMap{{"resolution", resolution}, {"format", format}};
+    setProxyVariants(list);
+    return true;
+}
+
+bool BackendManager::removeProxyVariantFromList(const QString &resolution, const QString &format)
+{
+    QVariantList list = proxyVariants(), out;
+    for (const QVariant &v : list)
+        if (v.toMap().value("key").toString() != variantToken(resolution, format)) out << v;
+    if (out.size() == list.size()) return false;
+    setProxyVariants(out);
+    return true;
+}
+
+QString BackendManager::proxyActiveVariant() const
+{
+    // Settings of a project that never wrote the new key (an older QML path):
+    // what activeResolution + format named.
+    if (ProjectSettings::contains("project/proxyActiveVariant"))
+        return getSetting("project/proxyActiveVariant", "").toString();
+    const QString res = getSetting("project/proxyActiveResolution", "Original (no proxy)").toString();
+    if (res.isEmpty() || res == QLatin1String("Original (no proxy)")) return QString();
+    return variantToken(res, getSetting("project/proxyFormat", "h264_intra").toString());
+}
+
+void BackendManager::setProxyActiveVariant(const QString &variant)
+{
+    setSetting("project/proxyActiveVariant", variant);
+    QString res, fmt;
+    CacheManager::splitVariant(variant, &res, &fmt);
+    setSetting("project/proxyActiveResolution", res.isEmpty() ? QStringLiteral("Original (no proxy)") : res);
+    if (!fmt.isEmpty()) setSetting("project/proxyFormat", fmt);
+}
+
+void BackendManager::restoreProxyVariants(const QVariantMap &p)
+{
+    // variants + activeVariant are the source of truth; a file without them has
+    // an empty list and the original media active.
+    QVariantList list = p.value("variants").toList();
+    QString active = p.value("activeVariant").toString();
+    // The active set is always one of the list.
+    if (!active.isEmpty()) {
+        QString ar, af;
+        CacheManager::splitVariant(active, &ar, &af);
+        bool found = false;
+        for (const QVariant &v : list)
+            if (v.toMap().value("resolution").toString() == ar && v.toMap().value("format").toString() == af) found = true;
+        if (!found && !ar.isEmpty() && !af.isEmpty()) list << QVariantMap{{"resolution", ar}, {"format", af}};
+    }
+    setProxyVariants(list);
+    setProxyActiveVariant(active);
+}
+
+void BackendManager::seedProxyVariantsForNewProject()
+{
+    const QString res = getSetting("proxy/defaultTargetResolution", "960x540").toString();
+    const QString fmt = getSetting("proxy/defaultFormat", "h264_intra").toString();
+    setProxyVariants(QVariantList{QVariantMap{{"resolution", res}, {"format", fmt}}});
+    setProxyActiveVariant(QString());
 }
 
 bool BackendManager::refreshProxyInstallations()

@@ -141,17 +141,13 @@ public:
 
     // proxy_build_plan.md Part J.4.3: (re-)computes which video items
     // SHOULD have their proxy installed as the GES-level active asset
-    // right now - project/proxyEnabled + project/proxyActiveResolution/
-    // proxyFormat are the "effective active variant" (see that section;
-    // full per-variant active-proxy tracking via a dedicated
-    // proxyActiveVariant setting is deferred, same scoping call as the
-    // registry-v3 commit's ProjectBinModel role deferral) - and installs/
-    // uninstalls via ProxyAssets to match. Called after project load,
-    // after every proxyReady, and must ALSO be called explicitly by QML
-    // after it changes proxyEnabled/proxyActiveResolution/proxyFormat
-    // (Project Settings' Save, the open-time backfill prompt) - plain
-    // setSetting() has no change-notification CacheManager/BackendManager
-    // could otherwise observe on its own.
+    // right now - project/proxyEnabled + project/proxyActiveVariant (the one set
+    // the preview plays, "" = original media) - and installs/uninstalls via
+    // ProxyAssets to match. Called after project load, after every proxyReady,
+    // and must ALSO be called explicitly by QML after it changes proxyEnabled /
+    // the active variant (the monitor's Active proxy combo, Project Settings'
+    // OK) - plain setSetting() has no change-notification BackendManager could
+    // otherwise observe on its own.
     // Uninstalls are immediate; installs are asynchronous: the source and proxy
     // assets are resolved on the shared AssetLoader thread (never on the GUI
     // thread - a GstDiscoverer run on a slow disk takes seconds) and installed
@@ -164,6 +160,23 @@ public:
     // one when it finishes (proxyInstallPassFinished(false) = it did not);
     // false = nothing will follow.
     Q_INVOKABLE bool refreshProxyInstallations();
+
+    // ---- Proxy variants of the open project ----
+    // The project's list of proxy sets (resolution x format) lives in
+    // project/proxyVariants (JSON text), the one the preview plays in
+    // project/proxyActiveVariant ("<WxH>@<format>", "" = original media).
+    // activeResolution/format are kept in step for older readers.
+    Q_INVOKABLE QVariantList proxyVariants() const;                       // [{resolution, format, key}]
+    Q_INVOKABLE bool addProxyVariant(const QString &resolution, const QString &format);   // false = already in the list
+    Q_INVOKABLE bool removeProxyVariantFromList(const QString &resolution, const QString &format);
+    Q_INVOKABLE void setProxyVariants(const QVariantList &variants);
+    Q_INVOKABLE QString proxyActiveVariant() const;
+    Q_INVOKABLE void setProxyActiveVariant(const QString &variant);
+    // A project file's "proxy" object -> the settings above (no variants key =
+    // empty list, original media).
+    Q_INVOKABLE void restoreProxyVariants(const QVariantMap &proxySettings);
+    // New project: the list starts with the global default size + format.
+    Q_INVOKABLE void seedProxyVariantsForNewProject();
     // The proxy file currently installed for a source (path or file:// URL),
     // "" when the source plays from the original. For thumbnails, which decode
     // the cheaper proxy when there is one.

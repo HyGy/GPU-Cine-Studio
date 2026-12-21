@@ -75,11 +75,16 @@ Window {
     function tlModelCount() { return tlModel.count }
     function tabBarIndex() { return tabBar.currentIndex }
     function setTab(i) { tabBar.currentIndex = i }
-    // test seam: open the proxy-set delete confirmation for row i, grab it to a file
-    function pxAskRemoveForTests(i, path) {
-        pxRemoveDialog.ask(pxRows()[i])
-        if (path) Qt.callLater(function() { pxRemoveDialog.background.parent.grabToImage(function(r) { r.saveToFile(path) }) })
+    // test seams: open the delete confirmation of the set with this key, accept it
+    function pxAskRemoveForTests(key) {
+        var rows = pxRows()
+        for (var i = 0; i < rows.length; i++) if (rows[i].key === key) { pxRemoveDialog.ask(rows[i]); return true }
+        return false
     }
+    function pxAcceptRemoveForTests() { pxRemoveDialog.accept() }
+    function pxRowsForTests() { return pxRows() }
+    function pxAddForTests(res, fmtId) { return pxAdd(res, fmtId) }
+    function pxGenerateMissingForTests(key) { pxGenerateMissing(key) }
     function setTrackCountsForTests(v, a) { videoTracksSpinBox.value = v; audioTracksSpinBox.value = a }
     function trackCountMaxForTests() { return [videoTracksSpinBox.to, audioTracksSpinBox.to] }
     function setTopPane(h) { tlTop.SplitView.preferredHeight = h }
@@ -215,9 +220,6 @@ Window {
             // per-project values don't exist yet.
             loadProxySettings(
                 Backend.getSetting("proxy/defaultEnabled", false),
-                Backend.getSetting("proxy/defaultTargetResolution", "960x540"),
-                "Original (no proxy)",
-                Backend.getSetting("proxy/defaultFormat", "h264_intra"),
                 Backend.getSetting("proxy/defaultPauseDuringPlayback", false),
                 Backend.getSetting("proxy/defaultComputeDevice", ""))
         } else {
@@ -280,9 +282,6 @@ Window {
             // was ever saved with a Proxy tab present (see save handler).
             loadProxySettings(
                 Backend.getSetting("project/proxyEnabled", Backend.getSetting("proxy/defaultEnabled", false)),
-                Backend.getSetting("project/proxyTargetResolution", Backend.getSetting("proxy/defaultTargetResolution", "960x540")),
-                Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)"),
-                Backend.getSetting("project/proxyFormat", Backend.getSetting("proxy/defaultFormat", "h264_intra")),
                 Backend.getSetting("project/proxyPauseDuringPlayback", Backend.getSetting("proxy/defaultPauseDuringPlayback", false)),
                 Backend.getSetting("project/proxyComputeDevice", Backend.getSetting("proxy/defaultComputeDevice", "")))
         }
@@ -478,45 +477,10 @@ Window {
     }
 
     // Shared by both the new-project (global defaults) and existing-project
-    // (per-project, falling back to global) branches above.
-    function loadProxySettings(enabled, targetResolution, activeResolution, formatId, pauseDuringPlayback, computeDevice) {
+    // (per-project, falling back to global) branches above. The variant list is
+    // not a setting of this dialog (see the proxy variant list).
+    function loadProxySettings(enabled, pauseDuringPlayback, computeDevice) {
         proxyEnabledCheckBox.checked = (String(enabled) === "true")   // bool or "true"/"false"
-
-        var presetIdx = proxyResolutionPresets.indexOf(targetResolution)
-        if (presetIdx >= 0) {
-            proxyTargetResolutionCombo.currentIndex = presetIdx
-        } else {
-            proxyTargetResolutionCombo.currentIndex = proxyResolutionPresets.length // Custom
-            var res = parseResolution(targetResolution)
-            proxyCustomWidthSpin.value = res.width
-            proxyCustomHeightSpin.value = res.height
-        }
-
-        // Refresh explicitly rather than relying on the ComboBox's own
-        // declarative `model:` binding (still set below, for the very
-        // first creation) - that binding is a plain JS expression wrapping
-        // an Q_INVOKABLE method call, which QML evaluates ONCE at
-        // component creation and never again, since no property-changed
-        // signal is involved. Without this, "Active resolution" was stuck
-        // showing only whatever existed (usually just "Original") at the
-        // moment this dialog was first ever created for the whole app
-        // session, never picking up proxies generated afterward.
-        var activeModel = ["Original (no proxy)"].concat(
-            Backend.cacheManager ? Backend.cacheManager.getAvailableProxyResolutions() : [])
-        // The active one stays offered even while its proxies are still queued
-        // (Generate Now / Later on the missing-proxies prompt) - otherwise the
-        // combo showed Original and OK wrote that back.
-        if (activeResolution && activeModel.indexOf(activeResolution) < 0)
-            activeModel.push(activeResolution)
-        proxyActiveResolutionCombo.model = activeModel
-        var activeIdx = proxyActiveResolutionCombo.model.indexOf(activeResolution)
-        proxyActiveResolutionCombo.currentIndex = activeIdx >= 0 ? activeIdx : 0
-
-        var formatIdx = 0
-        for (var i = 0; i < proxyFormats.length; i++) {
-            if (proxyFormats[i].id === formatId) { formatIdx = i; break }
-        }
-        proxyFormatCombo.currentIndex = formatIdx
 
         proxyPauseDuringPlaybackCheckBox.checked = pauseDuringPlayback
         // live per-project state (the missing-proxies prompt's Later turns it on)
@@ -525,6 +489,10 @@ Window {
 
         var deviceIdx = proxyComputeDeviceCombo.deviceTokens.indexOf(computeDevice)
         proxyComputeDeviceCombo.currentIndex = deviceIdx >= 0 ? deviceIdx : 0
+        if (isNewProject)
+            pxNewList = [{ resolution: String(Backend.getSetting("proxy/defaultTargetResolution", "960x540")),
+                           format: String(Backend.getSetting("proxy/defaultFormat", "h264_intra")) }]
+        pxRefresh()
     }
 
     signal accepted()
@@ -532,6 +500,9 @@ Window {
     // shows its blocking "switching" overlay and runs the (synchronous)
     // install itself, so the overlay is painted before that work starts.
     signal proxySwitchRequested(string label)
+    // A confirmed delete of an existing project's proxy set: main.qml switches the
+    // preview to the original first when it is the active one, then deletes.
+    signal proxyVariantDeleteRequested(string resolution, string format)
     signal rejected()
 
     // Folder dialog for selecting project location
@@ -579,52 +550,83 @@ Window {
     ]
     readonly property var proxyResolutionPresets: ["1920x1080", "1280x720", "960x540", "640x360"]
 
-    // ---- Proxy variant list (UI-first: static sample data) ----
-    // The project's variants (resolution x format), in the order added. ES6 Map: rows
-    // are removed (plain-object delete + insert crashes Qt 6.4.2's QV4).
-    property var pxSample: new Map([
-        ["1280x720|h264_intra", { total: 21, ready: 21, generating: 0, progress: 0, failed: 0, queued: 0,
-                                  device: "", disk: "1.6 GB" }],
-        ["960x540|h264_intra",  { total: 21, ready: 8,  generating: 1, progress: 43, failed: 0, queued: 12,
-                                  device: "NVIDIA GeForce RTX 4070 (NVENC)", disk: "412 MB" }],
-        ["640x360|mjpeg",       { total: 21, ready: 19, generating: 0, progress: 0, failed: 2, queued: 0,
-                                  device: "", disk: "2.3 GB" }]
-    ])
+    // ---- Proxy variant list ----
+    // The project's sets (resolution x format), in the order added. Existing project:
+    // the list and the stats are live (Backend.proxyVariants() / CacheManager) and
+    // Add / generate / delete act at once - they are actions, not settings, so Cancel
+    // of this dialog does not undo them. New project: nothing exists on disk yet; the
+    // list is a local copy written to the project by OK.
+    property var pxNewList: []
     property int pxRevision: 0
     readonly property int pxColDot: 16
     readonly property int pxColName: 230
     readonly property int pxColDisk: 70
     readonly property int pxColBtn: 26
-    // the variant the preview plays (top bar's proxy selector); only marked here
-    property string pxActiveKey: "1280x720|h264_intra"
-    readonly property int pxBinVideos: 21
+    // the set the preview plays ("<WxH>@<format>", "" = original media); switched in the top bar
+    property string pxActiveKey: ""
+    function pxRefresh() {
+        pxActiveKey = isNewProject ? "" : String(Backend.proxyActiveVariant())
+        pxRevision++
+    }
+    Connections {
+        target: Backend.cacheManager
+        function onProxyStatsChanged() { projectSettingsWindow.pxRefresh() }
+        function onProxyVariantDeleted(res, fmt) { projectSettingsWindow.pxRefresh() }
+    }
+    Connections {
+        target: Backend
+        function onProxyInstallationChanged() { projectSettingsWindow.pxRefresh() }
+    }
     function pxFormat(id) {
         for (var i = 0; i < proxyFormats.length; i++) if (proxyFormats[i].id === id) return proxyFormats[i]
         return null
     }
+    function pxVariantList() { return isNewProject ? pxNewList : Backend.proxyVariants() }
+    function pxDeviceToken() { return proxyComputeDeviceCombo.deviceTokens[proxyComputeDeviceCombo.currentIndex] }
+    function pxDeviceName(token) {
+        if (!token) return ""
+        var g = Backend.gpuDevices
+        for (var i = 0; i < g.length; i++) if (String(g[i].id).split("-")[0] === token) return g[i].name
+        return token
+    }
+    function pxBytesText(b) {
+        if (!(b > 0)) return ""
+        if (b >= 1e9) return (b / 1e9).toFixed(1) + " GB"
+        return Math.max(1, Math.round(b / 1e6)) + " MB"
+    }
     function pxRows() {
         pxRevision
         var rows = []
-        pxSample.forEach(function(d, key) {
-            var parts = key.split("|"), fmt = pxFormat(parts[1])
-            var sz = pxEstimateGb(fmt, parts[0])
-            rows.push({ key: key, original: false, res: parts[0], fmt: fmt.id, label: fmt.label,
-                        sizeNote: "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour" + (fmt.estimated ? " (estimated)" : ""),
-                        total: d.total, ready: d.ready, generating: d.generating, queued: d.queued || 0,
-                        progress: d.progress, failed: d.failed, device: d.device, disk: d.disk,
+        var list = pxVariantList()
+        for (var i = 0; i < list.length; i++) {
+            var v = list[i]
+            var fmt = pxFormat(v.format) || { id: v.format, label: v.format, gbPerHour: 0, estimated: false }
+            var key = v.resolution + "@" + v.format
+            var st = isNewProject ? null : Backend.cacheManager.proxyVariantStats(v.resolution, v.format)
+            var sz = pxEstimateGb(fmt, v.resolution)
+            rows.push({ key: key, res: v.resolution, fmt: fmt.id, label: fmt.label,
+                        sizeNote: fmt.gbPerHour > 0 ? "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour" + (fmt.estimated ? " (estimated)" : "") : "",
+                        total: st ? st.total : 0, ready: st ? st.ready : 0, generating: st ? st.generating : 0,
+                        queued: st ? st.queued : 0, progress: st ? st.progress : 0, failed: st ? st.failed : 0,
+                        missing: st ? st.missing : 0, offline: st ? st.offline : 0,
+                        device: st ? pxDeviceName(st.device) : "", bytes: st ? st.bytes : 0,
+                        disk: st ? pxBytesText(st.bytes) : "",
                         active: key === pxActiveKey })
-        })
+        }
         return rows
     }
-    function pxAddKey(res, fmt) { return (fmt.fixedResolution || res) + "|" + fmt.id }
+    function pxAddKey(res, fmt) { return (fmt.fixedResolution || res) + "@" + fmt.id }
     // formats that can still be added at this size (not in the list; DNxHR only at its fixed size)
     function pxFreeFormats(res) {
         pxRevision
+        var have = {}
+        var list = pxVariantList()
+        for (var j = 0; j < list.length; j++) have[list[j].resolution + "@" + list[j].format] = true
         var out = []
         for (var i = 0; i < proxyFormats.length; i++) {
             var f = proxyFormats[i]
             if (f.fixedResolution && f.fixedResolution !== res) continue
-            if (!pxSample.has(pxAddKey(res, f))) out.push(f.id)
+            if (!have[pxAddKey(res, f)]) out.push(f.id)
         }
         return out
     }
@@ -633,25 +635,38 @@ Window {
         var sz = pxEstimateGb(fmt, res)
         return "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour" + (fmt.estimated ? " (estimated)" : "")
     }
+    // Adds the set to the project and queues it for every video of the bin.
     function pxAdd(res, fmtId) {
-        var key = pxAddKey(res, pxFormat(fmtId))
-        if (pxSample.has(key)) return
-        // added = generated for every video in the bin (queued)
-        pxSample.set(key, { total: pxBinVideos, ready: 0, generating: 0, progress: 0, failed: 0, queued: pxBinVideos,
-                            device: "", disk: "" })
-        pxRevision++
+        var f = pxFormat(fmtId)
+        if (!f) return false
+        var r = f.fixedResolution || res
+        if (isNewProject) {
+            for (var i = 0; i < pxNewList.length; i++)
+                if (pxNewList[i].resolution === r && pxNewList[i].format === fmtId) return false
+            pxNewList = pxNewList.concat([{ resolution: r, format: fmtId }])
+        } else {
+            if (!Backend.addProxyVariant(r, fmtId)) return false      // already in the list
+            Backend.cacheManager.generateMissingProxies(r, fmtId, pxDeviceToken())
+        }
+        pxRefresh()
+        return true
     }
+    // Confirmed delete of a set (the cache files go too; the active one first switches
+    // the preview to the original - main.qml does that and the deletion).
     function pxRemove(key) {
-        pxSample.delete(key)
-        pxRevision++
+        var parts = key.split("@")
+        if (isNewProject) {
+            pxNewList = pxNewList.filter(function(v) { return v.resolution + "@" + v.format !== key })
+            pxRefresh()
+        } else {
+            proxyVariantDeleteRequested(parts[0], parts[1])
+        }
     }
-    function pxMissing(r) { return Math.max(0, r.total - r.ready - r.generating - (r.queued || 0)) }
     function pxGenerateMissing(key) {
-        var d = pxSample.get(key)
-        if (!d) return
-        d.queued = (d.queued || 0) + Math.max(0, d.total - d.ready - d.generating - (d.queued || 0))
-        d.failed = 0
-        pxRevision++
+        if (isNewProject) return
+        var parts = key.split("@")
+        Backend.cacheManager.generateMissingProxies(parts[0], parts[1], pxDeviceToken())
+        pxRefresh()
     }
     function pxEstimateGb(fmt, res) {
         if (fmt.fixedResolution) return fmt.gbPerHour
@@ -659,20 +674,23 @@ Window {
         return fmt.gbPerHour * (t.width * t.height) / (proxyMeasurementBaseline.width * proxyMeasurementBaseline.height)
     }
     function pxStatusText(r) {
+        if (isNewProject) return "Generated once the project exists"
+        if (r.total === 0) return "No video files in the project"
         if (r.ready === r.total) return "Ready \u00b7 " + r.ready + " / " + r.total + " files"
         var parts = [r.ready + " / " + r.total + " ready"]
         if (r.generating > 0) parts.push("1 generating (" + r.progress + "%)")
         if (r.queued > 0) parts.push(r.queued + " queued")
-        var miss = pxMissing(r) - r.failed
+        var miss = r.missing - r.failed
         if (miss > 0) parts.push(miss + " missing")
         if (r.failed > 0) parts.push(r.failed + " failed")
         return parts.join(" \u00b7 ")
     }
     function pxTotalsText() {
         pxRevision
-        var rows = pxRows(), q = 0, miss = 0
-        for (var i = 0; i < rows.length; i++) { q += rows[i].queued + rows[i].generating; miss += pxMissing(rows[i]) }
-        return rows.length + " proxy set(s) \u00b7 " + q + " file(s) queued \u00b7 " + miss + " missing \u00b7 4.3 GB on disk"
+        var rows = pxRows(), q = 0, miss = 0, bytes = 0
+        for (var i = 0; i < rows.length; i++) { q += rows[i].queued + rows[i].generating; miss += rows[i].missing; bytes += rows[i].bytes }
+        return rows.length + " proxy set(s) \u00b7 " + q + " file(s) queued \u00b7 " + miss + " missing"
+               + (bytes > 0 ? " \u00b7 " + pxBytesText(bytes) + " on disk" : "")
     }
 
     // Baseline the measured gbPerHour figures were measured at (B.4/B.5's
@@ -1492,8 +1510,7 @@ Window {
                         contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
                     }
 
-                    // ---- proxy variants (resolution x format) of the project; per-row "generate missing".
-                    // UI-first: static sample data (pxSample), not wired yet.
+                    // ---- proxy variants (resolution x format) of the project; per-row "generate missing" and delete.
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -1671,11 +1688,11 @@ Window {
                                                 objectName: "pxGenerate"
                                                 anchors.centerIn: parent
                                                 width: pxColBtn; height: pxColBtn
-                                                enabled: pxMissing(modelData) > 0
+                                                enabled: modelData.missing > 0
                                                 onClicked: pxGenerateMissing(modelData.key)
                                                 ToolTip.visible: hovered
-                                                ToolTip.text: pxMissing(modelData) > 0
-                                                    ? "Generate missing proxies (" + pxMissing(modelData) + ")"
+                                                ToolTip.text: modelData.missing > 0
+                                                    ? "Generate missing proxies (" + modelData.missing + ")"
                                                     : "Nothing missing"
                                                 contentItem: Text {
                                                     text: "\u27f3"
@@ -1717,89 +1734,6 @@ Window {
                         Layout.fillWidth: true
                         enabled: proxyEnabledCheckBox.checked
                         opacity: enabled ? 1.0 : 0.5
-
-                        // Target resolution
-                        Label { visible: false; text: "Proxy resolution:"; color: colorText; Layout.alignment: Qt.AlignRight }
-                        RowLayout {
-                            visible: false      // replaced by the variant list (UI-first: still what is saved)
-                            Layout.fillWidth: true
-                            spacing: 8
-                            ComboBox {
-                                id: proxyTargetResolutionCombo
-                                Layout.preferredWidth: 160
-                                Layout.preferredHeight: 30
-                                model: proxyResolutionPresets.concat(["Custom"])
-                                contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8 }
-                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                            }
-                            SpinBox {
-                                id: proxyCustomWidthSpin
-                                visible: proxyTargetResolutionCombo.currentIndex === proxyResolutionPresets.length
-                                from: 16; to: 7680; value: 960
-                                editable: true
-                                Layout.preferredWidth: 90
-                                Layout.preferredHeight: 30
-                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                                contentItem: TextInput { text: parent.value; color: colorText; horizontalAlignment: Qt.AlignHCenter; verticalAlignment: Qt.AlignVCenter; readOnly: true }
-                            }
-                            Label { text: "×"; color: colorText; visible: proxyCustomWidthSpin.visible }
-                            SpinBox {
-                                id: proxyCustomHeightSpin
-                                visible: proxyTargetResolutionCombo.currentIndex === proxyResolutionPresets.length
-                                from: 16; to: 4320; value: 540
-                                editable: true
-                                Layout.preferredWidth: 90
-                                Layout.preferredHeight: 30
-                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                                contentItem: TextInput { text: parent.value; color: colorText; horizontalAlignment: Qt.AlignHCenter; verticalAlignment: Qt.AlignVCenter; readOnly: true }
-                            }
-                            // Fits INSIDE the box, preserving the source's
-                            // actual aspect ratio - drone/action-cam material
-                            // isn't always 16:9 (proxy_build_plan.md F.1).
-                            Label { text: "(fits inside, keeps aspect ratio)"; color: colorDisabled; font.pixelSize: 11 }
-                        }
-
-                        // Active resolution - which already-generated set preview uses
-                        Label { visible: false; text: "Active resolution:"; color: colorText; Layout.alignment: Qt.AlignRight }
-                        ComboBox {
-                            id: proxyActiveResolutionCombo
-                            visible: false      // the list's Active column
-                            Layout.preferredWidth: 220
-                            Layout.preferredHeight: 30
-                            // Populated with "Original (no proxy)" plus
-                            // whatever WxH variants currently exist on disk
-                            // (CacheManager::getAvailableProxyResolutions())
-                            // - re-read each time the dialog opens, since
-                            // nothing else here triggers live model updates.
-                            model: ["Original (no proxy)"].concat(
-                                Backend.cacheManager ? Backend.cacheManager.getAvailableProxyResolutions() : [])
-                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8 }
-                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                        }
-
-                        // Format
-                        Label { visible: false; text: "Format:"; color: colorText; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
-                        ColumnLayout {
-                            visible: false      // the list's rows
-                            spacing: 4
-                            ComboBox {
-                                id: proxyFormatCombo
-                                Layout.preferredWidth: 260
-                                Layout.preferredHeight: 30
-                                model: proxyFormats.map(function(f) { return f.label })
-                                contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8 }
-                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                            }
-                            Label {
-                                text: proxyFormatHelperText(
-                                    proxyFormats[proxyFormatCombo.currentIndex] ? proxyFormats[proxyFormatCombo.currentIndex].id : "h264_intra",
-                                    proxyTargetResolutionCombo.currentIndex === proxyResolutionPresets.length
-                                        ? (proxyCustomWidthSpin.value + "x" + proxyCustomHeightSpin.value)
-                                        : proxyResolutionPresets[proxyTargetResolutionCombo.currentIndex])
-                                color: colorDisabled
-                                font.pixelSize: 11
-                            }
-                        }
 
                         // Compute device - which GPU/CPU generates the
                         // proxy, independent of the timeline's own preview
@@ -1871,52 +1805,6 @@ Window {
                             }
                         }
 
-                        // Bulk, explicit, opt-in - NOT automatic background
-                        // generation (that's Phase 6, still undecided/
-                        // unbuilt). For the "I dumped a folder of footage
-                        // in tonight, want it all proxied by morning"
-                        // case the user explicitly asked for, on top of
-                        // (not instead of) the timeline-driven default
-                        // being considered for Phase 6.
-                        Label { visible: false; text: ""; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
-                        ColumnLayout {
-                            visible: false      // ticking a row queues it
-                            spacing: 4
-                            Button {
-                                text: "Generate Proxy for All Bin Items"
-                                onClicked: {
-                                    var res = proxyTargetResolutionCombo.currentIndex === proxyResolutionPresets.length
-                                        ? (proxyCustomWidthSpin.value + "x" + proxyCustomHeightSpin.value)
-                                        : proxyResolutionPresets[proxyTargetResolutionCombo.currentIndex]
-                                    var fmt = proxyFormats[proxyFormatCombo.currentIndex] ? proxyFormats[proxyFormatCombo.currentIndex].id : "h264_intra"
-                                    var dev = proxyComputeDeviceCombo.deviceTokens[proxyComputeDeviceCombo.currentIndex]
-                                    var ids = Backend.projectBinModel.videoItemIds()
-                                    for (var i = 0; i < ids.length; i++) {
-                                        // Skip what's already done at this exact
-                                        // (resolution, format) variant -
-                                        // requestProxyGeneration() itself only
-                                        // guards against re-queueing something
-                                        // already pending/generating, not
-                                        // something already finished. Passing
-                                        // fmt here matters (registry v3,
-                                        // Part J.1): without it, an item
-                                        // already "ready" in a DIFFERENT
-                                        // format at this resolution would be
-                                        // wrongly skipped instead of generating
-                                        // the format actually selected above.
-                                        if (Backend.cacheManager.getProxyStatus(ids[i], res, fmt) === "ready") continue
-                                        Backend.cacheManager.requestProxyGeneration(ids[i], res, fmt, dev)
-                                    }
-                                }
-                            }
-                            Label {
-                                text: "Queues every video file currently in the Project Bin, using the resolution/format/device above. Progress shows in the Render workspace's Proxy Queue tab."
-                                color: colorDisabled
-                                font.pixelSize: 11
-                                wrapMode: Text.WordWrap
-                                Layout.maximumWidth: 320
-                            }
-                        }
                     }
 
                     Item { Layout.fillHeight: true }
@@ -2052,23 +1940,6 @@ Window {
                         folderErrorLabel.text = ""
                     }
 
-                    // proxy_build_plan.md Part J.3: a target resolution/
-                    // format change while proxy jobs are already queued/
-                    // generating must ask first, not silently supersede
-                    // them (D7'). Reads the OLD setting values - must run
-                    // BEFORE any setSetting() call below overwrites them.
-                    // Does NOT fire for disabling proxy editing outright
-                    // (that's an unconditional cancel in commitSettings()
-                    // below, no prompt needed - the user already said
-                    // "stop") or for a brand-new project (nothing could
-                    // possibly be queued yet).
-                    var conflict = projectSettingsWindow.computeProxyQueueConflict(effectiveLocation)
-                    if (conflict) {
-                        proxyQueueConflictDialog.conflict = conflict
-                        proxyQueueConflictDialog.effectiveLocation = effectiveLocation
-                        proxyQueueConflictDialog.open()
-                        return
-                    }
                     projectSettingsWindow.commitSettings(effectiveLocation)
                 }
                 background: Rectangle {
@@ -2080,12 +1951,8 @@ Window {
         }
     }
 
-    // proxy_build_plan.md Part J.3 - D7': the mechanism (bulk dequeue,
-    // CacheManager::cancelPendingProxyGeneration()) is the same one D7
-    // originally proposed running automatically; what changed is WHO
-    // decides. closePolicy NoAutoClose deliberately - unlike the open-time
-    // backfill prompt (where "dismiss = Later" is harmless), a stray Esc
-    // here would silently pick a fate for in-flight GPU work.
+    // Asks before a proxy set is deleted: its cache files go with it. Not closable
+    // by a stray click - only Delete / Cancel / Esc.
     Dialog {
         id: pxRemoveDialog
         objectName: "pxRemoveDialog"
@@ -2145,65 +2012,6 @@ Window {
         onAccepted: { projectSettingsWindow.rescaleDecision = "rescale"; projectSettingsWindow.commitSettings(effectiveLocation) }
         onDiscarded: { projectSettingsWindow.rescaleDecision = "keep"; projectSettingsWindow.commitSettings(effectiveLocation) }
         // Cancel: leave everything (profile included) as it was; the settings dialog stays open.
-    }
-
-    Dialog {
-        id: proxyQueueConflictDialog
-        title: "Proxy Jobs In Progress"
-        modal: true
-        anchors.centerIn: parent
-        closePolicy: Popup.NoAutoClose
-
-        property var conflict: null
-        property string effectiveLocation: ""
-
-        ColumnLayout {
-            spacing: 15
-            Label {
-                Layout.preferredWidth: 440
-                wrapMode: Text.WordWrap
-                text: proxyQueueConflictDialog.conflict
-                      ? ("You have " + proxyQueueConflictDialog.conflict.pendingCount
-                         + " proxy job(s) waiting in the queue at "
-                         + proxyQueueConflictDialog.conflict.oldResolution + " · "
-                         + proxyQueueConflictDialog.conflict.oldFormat
-                         + (proxyQueueConflictDialog.conflict.generatingCount > 0
-                            ? " (one more is currently generating and will finish regardless)."
-                            : "."))
-                      : ""
-            }
-            Label {
-                Layout.preferredWidth: 440
-                wrapMode: Text.WordWrap
-                color: "#888888"
-                text: proxyQueueConflictDialog.conflict
-                      ? ("Letting them finish means new proxies at "
-                         + proxyQueueConflictDialog.conflict.newResolution + " · "
-                         + proxyQueueConflictDialog.conflict.newFormat
-                         + " will only start once the current queue drains.")
-                      : ""
-            }
-        }
-
-        footer: DialogButtonBox {
-            Button { text: "Cancel Them"; DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole }
-            Button { text: "Let Them Finish"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
-        }
-
-        // Both outcomes still save the settings change - this dialog is
-        // about the fate of the QUEUE, not whether Save happens. The user
-        // already pressed OK/Save; "let them finish" silently also
-        // discarding that would be a third, unasked-for outcome hidden
-        // behind a two-button dialog.
-        onAccepted: projectSettingsWindow.commitSettings(effectiveLocation) // "Let Them Finish"
-        onDiscarded: {
-            // "Cancel Them" - DestructiveRole in a DialogButtonBox maps to
-            // the box's discarded() signal, not accepted() - QtQuick.Controls'
-            // own role-to-signal mapping, not a Part J invention.
-            Backend.cacheManager.cancelPendingProxyGeneration(
-                "resolution-changed", conflict.oldResolution, conflict.oldFormat)
-            projectSettingsWindow.commitSettings(effectiveLocation)
-        }
     }
 
     // Split out of the OK button's onClicked so the Part J.3 conflict
@@ -2304,76 +2112,34 @@ Window {
         Backend.setSetting("project/videoThumbnails", videoThumbnailsCheckBox.checked)
         Backend.setSetting("project/audioThumbnails", audioThumbnailsCheckBox.checked)
 
-        // Save proxy settings
+        // Save proxy settings. The variant list and the active proxy are not written
+        // here for an existing project (Add / delete act at once, the top bar switches
+        // the active one); a new project gets its list now.
         var oldProxyEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
-        var oldProxyActive = Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")
-        var oldProxyFormat = Backend.getSetting("project/proxyFormat", "h264_intra")
         Backend.setSetting("project/proxyEnabled", proxyEnabledCheckBox.checked)
-        Backend.setSetting("project/proxyTargetResolution",
-            proxyTargetResolutionCombo.currentIndex === proxyResolutionPresets.length
-                ? (proxyCustomWidthSpin.value + "x" + proxyCustomHeightSpin.value)
-                : proxyResolutionPresets[proxyTargetResolutionCombo.currentIndex])
-        Backend.setSetting("project/proxyActiveResolution", proxyActiveResolutionCombo.currentText)
-        Backend.setSetting("project/proxyFormat",
-            proxyFormats[proxyFormatCombo.currentIndex] ? proxyFormats[proxyFormatCombo.currentIndex].id : "h264_intra")
+        if (isNewProject) {
+            Backend.setProxyVariants(pxNewList)
+            Backend.setProxyActiveVariant("")
+        }
         Backend.setSetting("project/proxyPauseDuringPlayback", proxyPauseDuringPlaybackCheckBox.checked)
         Backend.cacheManager.setProxyPauseDuringPlayback(proxyPauseDuringPlaybackCheckBox.checked)
         Backend.setSetting("project/proxyGenerationPaused", proxyGenerationPausedCheckBox.checked)
         Backend.cacheManager.setProxyQueuePaused(proxyGenerationPausedCheckBox.checked)
         Backend.setSetting("project/proxyComputeDevice", proxyComputeDeviceCombo.deviceTokens[proxyComputeDeviceCombo.currentIndex])
 
-        // proxy_build_plan.md Part J.4.3: proxyEnabled/proxyActiveResolution/
-        // proxyFormat just (possibly) changed above - setSetting() has no
-        // change-notification BackendManager could react to on its own,
-        // so every QML site that writes these must explicitly ask it to
-        // re-derive which proxies should be GES-installed.
-        var newProxyActive = Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")
-        var proxyStateChanged = (oldProxyEnabled !== (String(Backend.getSetting("project/proxyEnabled", false)) === "true"))
-            || (oldProxyActive !== newProxyActive)
-            || (oldProxyFormat !== Backend.getSetting("project/proxyFormat", "h264_intra"))
-        if (proxyStateChanged && !isNewProject) {
-            var effectiveActive = (String(Backend.getSetting("project/proxyEnabled", false)) === "true") ? newProxyActive : "Original (no proxy)"
-            projectSettingsWindow.proxySwitchRequested(effectiveActive === "Original (no proxy)" || effectiveActive === ""
-                ? "Switching to original media…"
-                : "Switching proxy to " + effectiveActive + "…")
+        // proxyEnabled just (possibly) changed: setSetting() has no change
+        // notification BackendManager could react to, so ask it to re-derive
+        // which proxies should be installed.
+        var newProxyEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
+        if (oldProxyEnabled !== newProxyEnabled && !isNewProject && Backend.proxyActiveVariant() !== "") {
+            projectSettingsWindow.proxySwitchRequested(newProxyEnabled
+                ? "Switching proxy to " + Backend.getSetting("project/proxyActiveResolution", "") + "…"
+                : "Switching to original media…")
         } else {
             Backend.refreshProxyInstallations()
         }
 
         projectSettingsWindow.accepted()
         projectSettingsWindow.close()
-    }
-
-    // proxy_build_plan.md Part J.3: returns {oldResolution, oldFormat,
-    // newResolution, newFormat, pendingCount, generatingCount} if the
-    // target variant is actually changing while proxy editing stays
-    // enabled AND something is already queued/generating - null
-    // otherwise (including: proxy editing being newly enabled or being
-    // disabled entirely, a brand-new project, or no actual variant
-    // change). Must be called BEFORE any setSetting() call in
-    // commitSettings() - it reads the OLD values via Backend.getSetting.
-    function computeProxyQueueConflict(effectiveLocation) {
-        if (projectSettingsWindow.isNewProject) return null // nothing could be queued yet
-        if (!proxyEnabledCheckBox.checked) return null // disabling has its own unconditional cancel
-        var wasEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
-        if (!wasEnabled) return null // newly enabling - nothing queued yet to conflict with
-
-        var oldRes = Backend.getSetting("project/proxyTargetResolution", "960x540")
-        var oldFmt = Backend.getSetting("project/proxyFormat", "h264_intra")
-        var newRes = proxyTargetResolutionCombo.currentIndex === proxyResolutionPresets.length
-            ? (proxyCustomWidthSpin.value + "x" + proxyCustomHeightSpin.value)
-            : proxyResolutionPresets[proxyTargetResolutionCombo.currentIndex]
-        var newFmt = proxyFormats[proxyFormatCombo.currentIndex] ? proxyFormats[proxyFormatCombo.currentIndex].id : "h264_intra"
-        if (oldRes === newRes && oldFmt === newFmt) return null // no actual change
-
-        var pending = Backend.cacheManager.pendingProxyCount()
-        var generating = Backend.cacheManager.generatingProxyCount
-        if (pending === 0 && generating === 0) return null // nothing queued to conflict with
-
-        return {
-            oldResolution: oldRes, oldFormat: oldFmt,
-            newResolution: newRes, newFormat: newFmt,
-            pendingCount: pending, generatingCount: generating
-        }
     }
 }
