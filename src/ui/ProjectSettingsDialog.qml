@@ -75,6 +75,8 @@ Window {
     function tlModelCount() { return tlModel.count }
     function tabBarIndex() { return tabBar.currentIndex }
     function setTab(i) { tabBar.currentIndex = i }
+    function setTrackCountsForTests(v, a) { videoTracksSpinBox.value = v; audioTracksSpinBox.value = a }
+    function trackCountMaxForTests() { return [videoTracksSpinBox.to, audioTracksSpinBox.to] }
     function setTopPane(h) { tlTop.SplitView.preferredHeight = h }
     // {top, topMin, topContent, bottom, bottomContent, bottomBottom, okTop} - layout checks
     function tlLayoutInfo() {
@@ -1322,12 +1324,15 @@ Window {
                                     value: 2
                                     editable: true
                                     Layout.preferredHeight: 30
-                                    Layout.preferredWidth: 96
+                                    to: 99                      // two digits at most
+                                    Layout.preferredWidth: 62   // room for "99" + the arrows
+                                    leftPadding: 4
+                                    rightPadding: up.indicator ? up.indicator.width + 6 : 26
                                     contentItem: TextInput {
                                         text: parent.value
                                         color: colorText
                                         verticalAlignment: Qt.AlignVCenter
-                                        horizontalAlignment: Qt.AlignHCenter
+                                        horizontalAlignment: Qt.AlignRight
                                         readOnly: true
                                     }
                                     background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
@@ -1341,12 +1346,15 @@ Window {
                                     value: 2
                                     editable: true
                                     Layout.preferredHeight: 30
-                                    Layout.preferredWidth: 96
+                                    to: 99                      // two digits at most
+                                    Layout.preferredWidth: 62   // room for "99" + the arrows
+                                    leftPadding: 4
+                                    rightPadding: up.indicator ? up.indicator.width + 6 : 26
                                     contentItem: TextInput {
                                         text: parent.value
                                         color: colorText
                                         verticalAlignment: Qt.AlignVCenter
-                                        horizontalAlignment: Qt.AlignHCenter
+                                        horizontalAlignment: Qt.AlignRight
                                         readOnly: true
                                     }
                                     background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }

@@ -2044,8 +2044,11 @@ ApplicationWindow {
             Backend.logOperation("proxy_backfill_prompt", {choice: "now", count: n, resolution: res, format: fmt})
         }
         onRejected: {
+            // Turned off BEFORE the save: the switch itself runs ~80 ms later, and
+            // saving first wrote "enabled" back into the file - the prompt came
+            // again on every open while the Proxy tab showed it unticked.
+            Backend.setSetting("project/proxyEnabled", false)
             root.beginProxySwitch("Switching to original media\u2026", function() {
-                Backend.setSetting("project/proxyEnabled", false)
                 return Backend.refreshProxyInstallations()
             })
             root.saveProject()
