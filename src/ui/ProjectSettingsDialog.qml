@@ -59,15 +59,16 @@ Window {
             for (var i = 0; i < s.order.length; i++) {
                 var it = s.items.get(s.order[i])
                 tlModel.append({ id: it.id, name: it.name, comment: it.comment || "",
-                                 active: it.id === s.activeId, profileIndex: pi })
+                                 active: it.id === s.activeId, profileIndex: pi,
+                                 info: tlInfo(it.state, profileModel.count > pi && pi >= 0 ? profileModel.get(pi) : null) })
             }
         } else {
-            tlModel.append({ id: "tl1", name: "Timeline 1", comment: "", active: true, profileIndex: pi })
+            tlModel.append({ id: "tl1", name: "Timeline 1", comment: "", active: true, profileIndex: pi,
+                             info: tlInfo(null, profileModel.count > pi && pi >= 0 ? profileModel.get(pi) : null) })
         }
         tlCounter = tlModel.count
         tlSelected = 0
         for (var j = 0; j < tlModel.count; j++) if (tlModel.get(j).active) tlSelected = j
-        defaultProfileCombo.currentIndex = pi
     }
     // test seams
     property alias tlModel: tlModel
@@ -80,7 +81,49 @@ Window {
         profileList.currentIndex = tlModel.get(i).profileIndex
     }
     function tlProfilePicked(pi) {
-        if (tlSelected >= 0 && tlSelected < tlModel.count) tlModel.setProperty(tlSelected, "profileIndex", pi)
+        if (tlSelected < 0 || tlSelected >= tlModel.count) return
+        tlModel.setProperty(tlSelected, "profileIndex", pi)
+        var p = profileModel.get(pi)
+        if (p && !p.isTransient) Backend.setSetting("timelines/lastProfile", p.name)   // New uses it next time
+        tlModel.setProperty(tlSelected, "info", tlInfoWithProfile(tlModel.get(tlSelected).info, p))
+    }
+    // The profile a new timeline gets: the last one picked here, else Automatic.
+    function tlNewProfileIndex() {
+        var last = String(Backend.getSetting("timelines/lastProfile", ""))
+        var auto = 0
+        for (var i = 0; i < profileModel.count; i++) {
+            var p = profileModel.get(i)
+            if (last !== "" && p.name === last) return i
+            if (p.isAuto) auto = i
+        }
+        return auto
+    }
+    function tlProfileText(p) {
+        if (!p) return ""
+        return p.isAuto ? "Auto profile" : (p.w + "x" + p.h + " " + p.fps + " fps")
+    }
+    // "V2 A2 · 12 clips · 03:24 · 1920x1080 25 fps" from a timeline state (null = a new, empty one)
+    function tlInfo(state, profile) {
+        var tracks = state && state.tracks ? state.tracks : null
+        var nv = 0, na = 0
+        if (tracks) for (var i = 0; i < tracks.length; i++) { if (tracks[i].type === "audio") na++; else nv++ }
+        else { nv = videoTracksSpinBox.value; na = audioTracksSpinBox.value }
+        var clips = state && state.clips ? state.clips : []
+        var end = 0
+        for (var j = 0; j < clips.length; j++)
+            end = Math.max(end, (Number(clips[j].startTime) || 0) + (Number(clips[j].durationSeconds) || 0))
+        var mm = Math.floor(end / 60), ss = Math.floor(end % 60)
+        var len = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss
+        var parts = ["V" + nv + " A" + na, clips.length + (clips.length === 1 ? " clip" : " clips"), len]
+        var pt = tlProfileText(profile)
+        if (pt !== "") parts.push(pt)
+        return parts.join("  \u00B7  ")
+    }
+    function tlInfoWithProfile(info, profile) {
+        var parts = String(info).split("  \u00B7  ").slice(0, 3)
+        var pt = tlProfileText(profile)
+        if (pt !== "") parts.push(pt)
+        return parts.join("  \u00B7  ")
     }
     function tlUniqueName(base) {
         var n = tlModel.count + 1
@@ -93,8 +136,9 @@ Window {
     }
     function tlNew() {
         tlCounter++
+        var npi = tlNewProfileIndex()
         tlModel.append({ id: "new" + tlCounter, name: tlUniqueName("Timeline"), comment: "",
-                         active: false, profileIndex: defaultProfileCombo.currentIndex })
+                         active: false, profileIndex: npi, info: tlInfo(null, profileModel.get(npi)) })
         tlSelect(tlModel.count - 1)
     }
     function tlDuplicate() {
@@ -102,7 +146,7 @@ Window {
         var src = tlModel.get(tlSelected)
         tlCounter++
         tlModel.append({ id: "new" + tlCounter, name: src.name + " copy", comment: src.comment,
-                         active: false, profileIndex: src.profileIndex })
+                         active: false, profileIndex: src.profileIndex, info: src.info })
         tlSelect(tlModel.count - 1)
     }
     function tlDelete(i) {
@@ -785,35 +829,37 @@ Window {
                         }
                     }
 
-                    // B2) CLIP FITTING (project default for newly added clips)
-                    Rectangle {
+                    Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
+
+                    GridLayout {
+                        columns: 2
+                        rowSpacing: 10
+                        columnSpacing: 15
                         Layout.fillWidth: true
-                        Layout.preferredHeight: fitGroupCol.implicitHeight + 16
-                        color: "transparent"
-                        border.color: colorBorder
-                        radius: 3
 
+                        // Thumbnails (project level)
+                        Label { text: "Thumbnails:"; color: colorText; Layout.alignment: Qt.AlignRight }
+                        RowLayout {
+                            spacing: 20
+                            CheckBox {
+                                id: videoThumbnailsCheckBox
+                                text: "Video"
+                                checked: true
+                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
+                            }
+                            CheckBox {
+                                id: audioThumbnailsCheckBox
+                                text: "Audio"
+                                checked: true
+                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
+                            }
+                        }
+
+                        // Canvas frame (app-wide view preference, not per timeline)
+                        Label { text: "Monitor:"; color: colorText; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
                         ColumnLayout {
-                            id: fitGroupCol
-                            anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 4
-                            Label {
-                                text: "Clip fitting - how a newly added clip is placed in the frame"
-                                color: colorText
-                                font.bold: true
-                                font.pixelSize: 11
-                            }
-                            FitControls {
-                                id: fitControls
-                                objectName: "fitControls"
-                                Layout.fillWidth: true
-                                textColor: colorText
-                                dimColor: colorDisabled
-                                panelColor: colorPanel
-                                borderColor: colorBorder
-                            }
-
+                            Layout.fillWidth: true
+                            spacing: 2
                             // plan_home_end_canvasframe.md: moved here from the
                             // monitor's control row. The stored key stays
                             // monitor/showCanvasFrame (app-wide view preference,
@@ -832,38 +878,6 @@ Window {
                                 Layout.fillWidth: true
                             }
                         }
-                    }
-
-                    // Profile for NEW timelines (each timeline has its own: Timelines tab)
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Label { text: "New timelines start with:"; color: colorText }
-                        ComboBox {
-                            id: defaultProfileCombo
-                            objectName: "defaultProfileCombo"
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 30
-                            model: {
-                                profileModel.count
-                                var a = []
-                                for (var i = 0; i < profileModel.count; i++) a.push(profileModel.get(i).name)
-                                return a
-                            }
-                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; elide: Text.ElideRight }
-                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                            ToolTip.visible: hovered
-                            ToolTip.text: "The profile (frame size / frame rate) a newly created timeline gets"
-                        }
-                    }
-
-                    Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
-
-                    GridLayout {
-                        columns: 2
-                        rowSpacing: 10
-                        columnSpacing: 15
-                        Layout.fillWidth: true
 
                         // Timeline Preview
                         Label { text: "Timeline Preview:"; color: colorText; Layout.alignment: Qt.AlignRight }
@@ -900,348 +914,422 @@ Window {
 
             // --- TIMELINES TAB ---
             Item {
-                ColumnLayout {
+                SplitView {
+                    id: tlSplit
+                    objectName: "tlSplit"
                     anchors.fill: parent
-                    spacing: 10
-
-                    // The project's timelines (one always exists): a scrolling list with the
-                    // names editable in place, a delete at the end of each row; New / Duplicate /
-                    // Delete on the right.
-                    Label { text: "Timelines"; color: colorText; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 150
-                        spacing: 8
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            color: colorPanel
-                            border.color: colorBorder
-                            radius: 3
-                            ListView {
-                                id: tlList
-                                objectName: "tlList"
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                clip: true
-                                model: tlModel
-                                currentIndex: projectSettingsWindow.tlSelected
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                delegate: Rectangle {
-                                    width: ListView.view.width
-                                    height: 32
-                                    color: index === projectSettingsWindow.tlSelected ? "#2d5d7b" : "transparent"
-                                    MouseArea { anchors.fill: parent; onClicked: projectSettingsWindow.tlSelect(index) }
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 6
-                                        anchors.rightMargin: 4
-                                        spacing: 6
-                                        Text {
-                                            text: model.active ? "\u25CF" : ""
-                                            color: colorHighlight
-                                            Layout.preferredWidth: 12
-                                            ToolTip.visible: model.active && activeMa.containsMouse
-                                            ToolTip.text: "Active timeline"
-                                            MouseArea { id: activeMa; anchors.fill: parent; hoverEnabled: true }
-                                        }
-                                        TextField {
-                                            objectName: "tlName_" + index
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 26
-                                            text: model.name
-                                            color: colorText
-                                            selectByMouse: true
-                                            background: Rectangle { color: "transparent"; border.color: parent.activeFocus ? colorHighlight : "transparent"; radius: 2 }
-                                            onActiveFocusChanged: if (activeFocus) projectSettingsWindow.tlSelect(index)
-                                            onTextEdited: tlModel.setProperty(index, "name", text)
-                                        }
-                                        ToolButton {
-                                            objectName: "tlDelete_" + index
-                                            text: "\u2715"
-                                            enabled: tlModel.count > 1
-                                            opacity: enabled ? 1.0 : 0.35
-                                            Layout.preferredWidth: 28
-                                            Layout.preferredHeight: 26
-                                            ToolTip.visible: hovered
-                                            ToolTip.text: tlModel.count > 1 ? "Delete this timeline" : "The last timeline cannot be deleted"
-                                            onClicked: projectSettingsWindow.tlDelete(index)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        ColumnLayout {
-                            Layout.alignment: Qt.AlignTop
-                            Layout.fillWidth: false
-                            Layout.preferredWidth: 110
-                            Layout.maximumWidth: 110
-                            spacing: 6
-                            Button { objectName: "tlNewBtn"; text: "New"; Layout.fillWidth: true; onClicked: projectSettingsWindow.tlNew() }
-                            Button { objectName: "tlDuplicateBtn"; text: "Duplicate"; Layout.fillWidth: true; onClicked: projectSettingsWindow.tlDuplicate() }
-                            Button {
-                                objectName: "tlDeleteBtn"; text: "Delete"; Layout.fillWidth: true
-                                enabled: tlModel.count > 1
-                                onClicked: projectSettingsWindow.tlDelete(projectSettingsWindow.tlSelected)
-                            }
-                        }
+                    orientation: Qt.Vertical
+                    handle: Rectangle {
+                        implicitHeight: 7
+                        color: SplitHandle.pressed ? colorHighlight : (SplitHandle.hovered ? "#4d5057" : "transparent")
+                        Rectangle { anchors.centerIn: parent; width: 40; height: 3; radius: 1.5; color: colorBorder }
                     }
 
-                    // Notes of the selected timeline (shown as the tooltip of the timeline combo)
-                    Label { text: "Notes"; color: colorText; font.bold: true }
-                    TextArea {
-                        id: tlNotes
-                        objectName: "tlNotes"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 60
-                        placeholderText: "Notes about this timeline (shown in the timeline selector's tooltip)..."
-                        color: colorText
-                        wrapMode: TextArea.Wrap
-                        text: projectSettingsWindow.tlSelected >= 0 && projectSettingsWindow.tlSelected < tlModel.count
-                              ? tlModel.get(projectSettingsWindow.tlSelected).comment : ""
-                        onTextChanged: if (activeFocus && projectSettingsWindow.tlSelected >= 0)
-                                           tlModel.setProperty(projectSettingsWindow.tlSelected, "comment", text)
-                        background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                    }
-
-                    // B) PROFILE SELECTION (Középső nagy blokk)
+                    // ---- top: the timelines + notes of the selected one
                     ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 5
+                        SplitView.preferredHeight: 300
+                        SplitView.minimumHeight: 220
+                        spacing: 6
 
-                        Label {
-                            text: "Profile (frame size / frame rate) of the selected timeline"
-                            color: colorText
-                            font.bold: true
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-
-                        // Kis térköz
-                        Item { Layout.preferredHeight: 8 }
-
-                        // Lista és Részletek SplitView
-                        Rectangle {
+                        Label { text: "Timelines"; color: colorText; font.bold: true }
+                        RowLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.minimumHeight: 180
-                            color: "transparent"
-                            border.color: colorBorder
-                            
-                            RowLayout {
-                                anchors.fill: parent
-                                spacing: 0
-
-                                // Left side: profile list + management buttons
-                                ColumnLayout {
-                                    Layout.fillHeight: true
-                                    Layout.fillWidth: false
-                                    Layout.preferredWidth: parent.width * 0.6
-                                    Layout.maximumWidth: parent.width * 0.6
-                                    spacing: 4
-
+                            spacing: 8
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 110
+                                color: colorPanel
+                                border.color: colorBorder
+                                radius: 3
                                 ListView {
-                                    id: profileList
-                                    Layout.fillHeight: true
-                                    Layout.fillWidth: true
+                                    id: tlList
+                                    objectName: "tlList"
+                                    anchors.fill: parent
+                                    anchors.margins: 2
                                     clip: true
-                                    model: ListModel { id: profileModel }
-
+                                    model: tlModel
+                                    currentIndex: projectSettingsWindow.tlSelected
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                     delegate: Rectangle {
                                         width: ListView.view.width
-                                        height: 25
-                                        color: ListView.isCurrentItem ? "#2d5d7b" : "transparent"
-
-                                        Text {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.left: parent.left
-                                            anchors.leftMargin: 5
-                                            anchors.right: tagText.left
-                                            anchors.rightMargin: 4
-                                            elide: Text.ElideRight
-                                            text: model.name
-                                            color: model.isTransient ? colorHighlight : colorText
-                                            font.pixelSize: 12
-                                            font.italic: model.isTransient
-                                        }
-                                        Text {
-                                            id: tagText
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: 6
-                                            visible: !model.builtin && !model.isTransient
-                                            text: "custom"
-                                            color: colorHighlight
-                                            font.pixelSize: 10
-                                        }
-                                        MouseArea {
+                                        height: rowCol.implicitHeight + 8
+                                        color: index === projectSettingsWindow.tlSelected ? "#2d5d7b" : "transparent"
+                                        MouseArea { anchors.fill: parent; onClicked: projectSettingsWindow.tlSelect(index) }
+                                        RowLayout {
                                             anchors.fill: parent
-                                            onClicked: { profileList.currentIndex = index; projectSettingsWindow.tlProfilePicked(index) }
+                                            anchors.leftMargin: 6
+                                            anchors.rightMargin: 4
+                                            spacing: 6
+                                            Text {
+                                                text: model.active ? "\u25CF" : ""
+                                                color: colorHighlight
+                                                Layout.preferredWidth: 12
+                                                Layout.alignment: Qt.AlignTop
+                                                Layout.topMargin: 8
+                                                ToolTip.visible: model.active && activeMa.containsMouse
+                                                ToolTip.text: "Active timeline"
+                                                MouseArea { id: activeMa; anchors.fill: parent; hoverEnabled: true }
+                                            }
+                                            ColumnLayout {
+                                                id: rowCol
+                                                Layout.fillWidth: true
+                                                spacing: 0
+                                                TextField {
+                                                    objectName: "tlName_" + index
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 26
+                                                    text: model.name
+                                                    color: colorText
+                                                    font.bold: true
+                                                    selectByMouse: true
+                                                    leftPadding: 4
+                                                    background: Rectangle { color: "transparent"; border.color: parent.activeFocus ? colorHighlight : "transparent"; radius: 2 }
+                                                    onActiveFocusChanged: if (activeFocus) projectSettingsWindow.tlSelect(index)
+                                                    onTextEdited: tlModel.setProperty(index, "name", text)
+                                                }
+                                                // the beginning of the notes (one line)
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    leftPadding: 4
+                                                    visible: model.comment !== ""
+                                                    text: model.comment.split("\n")[0]
+                                                    elide: Text.ElideRight
+                                                    color: colorText
+                                                    opacity: 0.8
+                                                    font.italic: true
+                                                    font.pixelSize: 11
+                                                }
+                                                // basic facts: tracks, clips, length, profile
+                                                Text {
+                                                    objectName: "tlInfo_" + index
+                                                    Layout.fillWidth: true
+                                                    leftPadding: 4
+                                                    bottomPadding: 2
+                                                    text: model.info
+                                                    elide: Text.ElideRight
+                                                    color: colorDisabled
+                                                    font.pixelSize: 11
+                                                }
+                                            }
+                                            ToolButton {
+                                                objectName: "tlDelete_" + index
+                                                text: "\u2715"
+                                                Layout.alignment: Qt.AlignTop
+                                                enabled: tlModel.count > 1
+                                                opacity: enabled ? 1.0 : 0.35
+                                                Layout.preferredWidth: 28
+                                                Layout.preferredHeight: 26
+                                                ToolTip.visible: hovered
+                                                ToolTip.text: tlModel.count > 1 ? "Delete this timeline" : "The last timeline cannot be deleted"
+                                                onClicked: projectSettingsWindow.tlDelete(index)
+                                            }
                                         }
                                     }
                                 }
+                            }
+                            ColumnLayout {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.fillWidth: false
+                                Layout.preferredWidth: 110
+                                Layout.maximumWidth: 110
+                                spacing: 6
+                                Button { objectName: "tlNewBtn"; text: "New"; Layout.fillWidth: true; onClicked: projectSettingsWindow.tlNew() }
+                                Button { objectName: "tlDuplicateBtn"; text: "Duplicate"; Layout.fillWidth: true; onClicked: projectSettingsWindow.tlDuplicate() }
+                                Button {
+                                    objectName: "tlDeleteBtn"; text: "Delete"; Layout.fillWidth: true
+                                    enabled: tlModel.count > 1
+                                    onClicked: projectSettingsWindow.tlDelete(projectSettingsWindow.tlSelected)
+                                }
+                            }
+                        }
 
+                        // Notes of the selected timeline (the timeline combo's tooltip)
+                        Label { text: "Notes"; color: colorText; font.bold: true }
+                        ScrollView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 90
+                            Layout.minimumHeight: 60
+                            clip: true
+                            TextArea {
+                                id: tlNotes
+                                objectName: "tlNotes"
+                                placeholderText: "Notes about this timeline (shown in the timeline selector's tooltip)..."
+                                color: colorText
+                                wrapMode: TextArea.Wrap
+                                selectByMouse: true
+                                text: projectSettingsWindow.tlSelected >= 0 && projectSettingsWindow.tlSelected < tlModel.count
+                                      ? tlModel.get(projectSettingsWindow.tlSelected).comment : ""
+                                onTextChanged: if (activeFocus && projectSettingsWindow.tlSelected >= 0)
+                                                   tlModel.setProperty(projectSettingsWindow.tlSelected, "comment", text)
+                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
+                            }
+                        }
+                    }
+
+                    // ---- bottom: profile, clip fitting and tracks of the selected timeline
+                    ColumnLayout {
+                        SplitView.fillHeight: true
+                        SplitView.minimumHeight: 260
+                        spacing: 8
+
+                        // B) PROFILE SELECTION (Középső nagy blokk)
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 5
+
+                            Label {
+                                text: "Profile (frame size / frame rate) of the selected timeline"
+                                color: colorText
+                                font.bold: true
+                                Layout.alignment: Qt.AlignHCenter
+                            }
+
+                            // Kis térköz
+                            Item { Layout.preferredHeight: 8 }
+
+                            // Lista és Részletek SplitView
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 120
+                                color: "transparent"
+                                border.color: colorBorder
+                            
                                 RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.margins: 4
-                                    spacing: 4
-                                    property var sel: profileList.currentIndex >= 0 ? profileModel.get(profileList.currentIndex) : null
-                                    property bool selAuto: sel ? sel.isAuto : true
-                                    property bool selEditable: sel ? (!sel.builtin && !sel.isTransient) : false
-                                    Button {
-                                        id: newProfileBtn; objectName: "profileNewBtn"
-                                        text: "New..."; Layout.fillWidth: true
-                                        onClicked: projectSettingsWindow.openProfileEditor("new", null)
-                                    }
-                                    Button {
-                                        id: dupProfileBtn; objectName: "profileDuplicateBtn"
-                                        text: "Duplicate"; Layout.fillWidth: true
-                                        enabled: !parent.selAuto
-                                        onClicked: projectSettingsWindow.duplicateSelectedProfile()
-                                    }
-                                    Button {
-                                        id: editProfileBtn; objectName: "profileEditBtn"
-                                        text: "Edit..."; Layout.fillWidth: true
-                                        enabled: parent.selEditable
-                                        onClicked: projectSettingsWindow.openProfileEditor("edit", profileModel.get(profileList.currentIndex))
-                                    }
-                                    Button {
-                                        id: deleteProfileBtn; objectName: "profileDeleteBtn"
-                                        text: "Delete"; Layout.fillWidth: true
-                                        enabled: parent.selEditable
-                                        onClicked: deleteProfileDialog.open()
-                                    }
-                                }
-                                }
+                                    anchors.fill: parent
+                                    spacing: 0
 
-                                // Elválasztó
-                                Rectangle { width: 1; Layout.fillHeight: true; color: colorBorder }
-
-                                // Jobb oldal: Részletek
-                                Rectangle {
-                                    Layout.fillHeight: true
-                                    Layout.fillWidth: true
-                                    color: colorPanel
-                                    
+                                    // Left side: profile list + management buttons
                                     ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 10
-                                        spacing: 5
+                                        Layout.fillHeight: true
+                                        Layout.fillWidth: false
+                                        Layout.preferredWidth: parent.width * 0.6
+                                        Layout.maximumWidth: parent.width * 0.6
+                                        spacing: 4
 
-                                        property var currentProfile: profileList.currentIndex >= 0 ? profileModel.get(profileList.currentIndex) : null
+                                    ListView {
+                                        id: profileList
+                                        Layout.fillHeight: true
+                                        Layout.fillWidth: true
+                                        clip: true
+                                        model: ListModel { id: profileModel }
 
-                                        Label { text: "Video Settings"; font.bold: true; color: colorText }
-                                        Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
+                                        delegate: Rectangle {
+                                            width: ListView.view.width
+                                            height: 25
+                                            color: ListView.isCurrentItem ? "#2d5d7b" : "transparent"
 
-                                        // Automatic mode explanation
-                                        Label {
-                                            visible: parent.currentProfile && parent.currentProfile.isAuto
-                                            text: "Profile will be automatically determined from the first video file added to the project."
-                                            color: colorText
-                                            font.pixelSize: 11
-                                            wrapMode: Text.WordWrap
-                                            Layout.fillWidth: true
-                                            Layout.topMargin: 10
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 5
+                                                anchors.right: tagText.left
+                                                anchors.rightMargin: 4
+                                                elide: Text.ElideRight
+                                                text: model.name
+                                                color: model.isTransient ? colorHighlight : colorText
+                                                font.pixelSize: 12
+                                                font.italic: model.isTransient
+                                            }
+                                            Text {
+                                                id: tagText
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 6
+                                                visible: !model.builtin && !model.isTransient
+                                                text: "custom"
+                                                color: colorHighlight
+                                                font.pixelSize: 10
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                onClicked: { profileList.currentIndex = index; projectSettingsWindow.tlProfilePicked(index) }
+                                            }
                                         }
+                                    }
 
-                                        // Manual profile details
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.margins: 4
+                                        spacing: 4
+                                        property var sel: profileList.currentIndex >= 0 ? profileModel.get(profileList.currentIndex) : null
+                                        property bool selAuto: sel ? sel.isAuto : true
+                                        property bool selEditable: sel ? (!sel.builtin && !sel.isTransient) : false
+                                        Button {
+                                            id: newProfileBtn; objectName: "profileNewBtn"
+                                            text: "New..."; Layout.fillWidth: true
+                                            onClicked: projectSettingsWindow.openProfileEditor("new", null)
+                                        }
+                                        Button {
+                                            id: dupProfileBtn; objectName: "profileDuplicateBtn"
+                                            text: "Duplicate"; Layout.fillWidth: true
+                                            enabled: !parent.selAuto
+                                            onClicked: projectSettingsWindow.duplicateSelectedProfile()
+                                        }
+                                        Button {
+                                            id: editProfileBtn; objectName: "profileEditBtn"
+                                            text: "Edit..."; Layout.fillWidth: true
+                                            enabled: parent.selEditable
+                                            onClicked: projectSettingsWindow.openProfileEditor("edit", profileModel.get(profileList.currentIndex))
+                                        }
+                                        Button {
+                                            id: deleteProfileBtn; objectName: "profileDeleteBtn"
+                                            text: "Delete"; Layout.fillWidth: true
+                                            enabled: parent.selEditable
+                                            onClicked: deleteProfileDialog.open()
+                                        }
+                                    }
+                                    }
+
+                                    // Elválasztó
+                                    Rectangle { width: 1; Layout.fillHeight: true; color: colorBorder }
+
+                                    // Jobb oldal: Részletek
+                                    Rectangle {
+                                        Layout.fillHeight: true
+                                        Layout.fillWidth: true
+                                        color: colorPanel
+                                    
                                         ColumnLayout {
-                                            visible: parent.currentProfile && !parent.currentProfile.isAuto
+                                            anchors.fill: parent
+                                            anchors.margins: 10
                                             spacing: 5
-                                            Layout.fillWidth: true
 
+                                            property var currentProfile: profileList.currentIndex >= 0 ? profileModel.get(profileList.currentIndex) : null
+
+                                            Label { text: "Video Settings"; font.bold: true; color: colorText }
+                                            Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
+
+                                            // Automatic mode explanation
                                             Label {
-                                                text: parent.parent.currentProfile ? ("Frame size: " + parent.parent.currentProfile.w + " x " + parent.parent.currentProfile.h) : "Frame size: -"
+                                                visible: parent.currentProfile && parent.currentProfile.isAuto
+                                                text: "Profile will be automatically determined from the first video file added to the project."
                                                 color: colorText
-                                                font.pixelSize: 11
-                                            }
-                                            Label {
-                                                text: parent.parent.currentProfile ? ("Frame rate: " + parent.parent.currentProfile.fps + " fps") : "Frame rate: -"
-                                                color: colorText
-                                                font.pixelSize: 11
-                                            }
-                                            Label { text: "Pixel aspect ratio: 1.0"; color: colorText; font.pixelSize: 11 }
-                                            Label {
-                                                text: parent.parent.currentProfile ? ("Display aspect ratio: " + parent.parent.currentProfile.aspect) : "Display aspect ratio: -"
-                                                color: colorText
-                                                font.pixelSize: 11
-                                            }
-                                            Label { text: "Color space: ITU-R 709"; color: colorText; font.pixelSize: 11 }
-                                            Label { text: "Interlaced: no"; color: colorText; font.pixelSize: 11 }
-                                            Label {
-                                                visible: parent.parent.currentProfile && parent.parent.currentProfile.description !== ""
-                                                text: parent.parent.currentProfile ? parent.parent.currentProfile.description : ""
-                                                color: colorDisabled
                                                 font.pixelSize: 11
                                                 wrapMode: Text.WordWrap
                                                 Layout.fillWidth: true
-                                                Layout.topMargin: 8
+                                                Layout.topMargin: 10
                                             }
-                                        }
 
-                                        Item { Layout.fillHeight: true } // Kitöltés
+                                            // Manual profile details
+                                            ColumnLayout {
+                                                visible: parent.currentProfile && !parent.currentProfile.isAuto
+                                                spacing: 5
+                                                Layout.fillWidth: true
+
+                                                Label {
+                                                    text: parent.parent.currentProfile ? ("Frame size: " + parent.parent.currentProfile.w + " x " + parent.parent.currentProfile.h) : "Frame size: -"
+                                                    color: colorText
+                                                    font.pixelSize: 11
+                                                }
+                                                Label {
+                                                    text: parent.parent.currentProfile ? ("Frame rate: " + parent.parent.currentProfile.fps + " fps") : "Frame rate: -"
+                                                    color: colorText
+                                                    font.pixelSize: 11
+                                                }
+                                                Label { text: "Pixel aspect ratio: 1.0"; color: colorText; font.pixelSize: 11 }
+                                                Label {
+                                                    text: parent.parent.currentProfile ? ("Display aspect ratio: " + parent.parent.currentProfile.aspect) : "Display aspect ratio: -"
+                                                    color: colorText
+                                                    font.pixelSize: 11
+                                                }
+                                                Label { text: "Color space: ITU-R 709"; color: colorText; font.pixelSize: 11 }
+                                                Label { text: "Interlaced: no"; color: colorText; font.pixelSize: 11 }
+                                                Label {
+                                                    visible: parent.parent.currentProfile && parent.parent.currentProfile.description !== ""
+                                                    text: parent.parent.currentProfile ? parent.parent.currentProfile.description : ""
+                                                    color: colorDisabled
+                                                    font.pixelSize: 11
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                    Layout.topMargin: 8
+                                                }
+                                            }
+
+                                            Item { Layout.fillHeight: true } // Kitöltés
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
+                        // Clip fitting of this timeline (how a newly added clip is placed in the frame)
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: fitGroupCol.implicitHeight + 16
+                            color: "transparent"
+                            border.color: colorBorder
+                            radius: 3
 
-                    Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
-
-                    // Tracks + thumbnails: two columns, each checkbox under its track count
-                    GridLayout {
-                        columns: 2
-                        columnSpacing: 40
-                        rowSpacing: 6
-                        Layout.fillWidth: true
-                        RowLayout {
-                            spacing: 8
-                            Label { text: "Video tracks:"; color: colorText }
-                            SpinBox {
-                                id: videoTracksSpinBox
-                                value: 2
-                                editable: true
-                                Layout.preferredHeight: 30
-                                contentItem: TextInput {
-                                    text: parent.value
+                            ColumnLayout {
+                                id: fitGroupCol
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                spacing: 4
+                                Label {
+                                    text: "Clip fitting - how a newly added clip is placed in the frame"
                                     color: colorText
-                                    verticalAlignment: Qt.AlignVCenter
-                                    horizontalAlignment: Qt.AlignHCenter
-                                    readOnly: true
+                                    font.bold: true
+                                    font.pixelSize: 11
                                 }
-                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
+                                FitControls {
+                                    id: fitControls
+                                    objectName: "fitControls"
+                                    Layout.fillWidth: true
+                                    textColor: colorText
+                                    dimColor: colorDisabled
+                                    panelColor: colorPanel
+                                    borderColor: colorBorder
+                                }
+
                             }
                         }
+
+
+                        // Track counts of this timeline
                         RowLayout {
-                            spacing: 8
-                            Label { text: "Audio tracks:"; color: colorText }
-                            SpinBox {
-                                id: audioTracksSpinBox
-                                value: 2
-                                editable: true
-                                Layout.preferredHeight: 30
-                                contentItem: TextInput {
-                                    text: parent.value
-                                    color: colorText
-                                    verticalAlignment: Qt.AlignVCenter
-                                    horizontalAlignment: Qt.AlignHCenter
-                                    readOnly: true
+                            Layout.fillWidth: true
+                            spacing: 40
+                            RowLayout {
+                                spacing: 8
+                                Label { text: "Video tracks:"; color: colorText }
+                                SpinBox {
+                                    id: videoTracksSpinBox
+                                    value: 2
+                                    editable: true
+                                    Layout.preferredHeight: 30
+                                    contentItem: TextInput {
+                                        text: parent.value
+                                        color: colorText
+                                        verticalAlignment: Qt.AlignVCenter
+                                        horizontalAlignment: Qt.AlignHCenter
+                                        readOnly: true
+                                    }
+                                    background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
                                 }
-                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
                             }
-                        }
-                        CheckBox {
-                            id: videoThumbnailsCheckBox
-                            text: "Video thumbnails"
-                            checked: true
-                            contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
-                        }
-                        CheckBox {
-                            id: audioThumbnailsCheckBox
-                            text: "Audio thumbnails"
-                            checked: true
-                            contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
+                            RowLayout {
+                                spacing: 8
+                                Label { text: "Audio tracks:"; color: colorText }
+                                SpinBox {
+                                    id: audioTracksSpinBox
+                                    value: 2
+                                    editable: true
+                                    Layout.preferredHeight: 30
+                                    contentItem: TextInput {
+                                        text: parent.value
+                                        color: colorText
+                                        verticalAlignment: Qt.AlignVCenter
+                                        horizontalAlignment: Qt.AlignHCenter
+                                        readOnly: true
+                                    }
+                                    background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
                         }
                     }
                 }

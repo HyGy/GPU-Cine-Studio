@@ -209,7 +209,12 @@ def check_settings_timelines_tab(api):
         if api.eval(f"typeof {D}.tlModel") == "object" else None
     tab = api.eval(f"{D}.tabBarIndex()")
     shot = os.environ.get("RE_SETTINGS_SHOT", "")
+    info = api.eval(f"{D}.tlModel.get(0).info")
+    check("timeline row info line: tracks, clips, length, profile", isinstance(info, str)
+          and "clips" in info and "V" in info and ":" in info, {"info": info})
     if shot:
+        api.exec(f"{D}.tlModel.setProperty(1, 'comment', 'Short cut for the festival trailer - music still temporary, colour not final\\nsecond line'); return true;")
+        time.sleep(0.3)
         api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_timelines.png') }})")
         time.sleep(0.8)
     check("timeline button opens Project Settings on the Timelines tab with the project's timelines",
