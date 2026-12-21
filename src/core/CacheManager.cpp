@@ -1492,7 +1492,7 @@ void CacheManager::finishDeleteVariant(const QString &variantKey)
     }
     // The set's own folder holds nothing else (partial output of a stopped encode
     // included); a legacy flat file lives outside it and was removed above.
-    if (validVariantParts(resolution, format))
+    if (!m_cacheDir.isEmpty() && validVariantParts(resolution, format))
         QDir(m_cacheDir + "/" + proxyVariantDir(resolution, format)).removeRecursively();
 
     saveRegistry();

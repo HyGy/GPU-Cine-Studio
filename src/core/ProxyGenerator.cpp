@@ -253,6 +253,12 @@ void ProxyGeneratorWorker::cancelGeneration(const QString &itemId, const QString
     if (!m_cancelledKeys.contains(key)) m_cancelledKeys.append(key);
 }
 
+void ProxyGeneratorWorker::clearCancel(const QString &itemId, const QString &resolution)
+{
+    QMutexLocker locker(&m_mutex);
+    m_cancelledKeys.removeAll(cancelKey(itemId, resolution));
+}
+
 void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
                                           const QString &outputPath,
                                           const QString &itemId,
@@ -823,6 +829,11 @@ void ProxyGenerator::setSuspended(bool suspended)
     // plain call, like cancelGeneration(), since the worker thread is busy
     // inside generateProxy() and cannot service queued invocations.
     m_worker->setSuspended(suspended);
+}
+
+void ProxyGenerator::clearStaleCancel(const QString &itemId, const QString &resolution)
+{
+    m_worker->clearCancel(itemId, resolution);
 }
 
 void ProxyGenerator::cancelGeneration(const QString &itemId, const QString &resolution)

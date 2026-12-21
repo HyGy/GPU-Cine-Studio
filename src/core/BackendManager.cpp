@@ -1248,6 +1248,9 @@ void BackendManager::connectCacheAndWaveform()
     connect(&m_cacheManager, &CacheManager::requestProxyGenerationStart, this,
             [this](const QString &sourcePath, const QString &outputPath, const QString &itemId,
                    const QString &variantKey, const QString &format, int width, int height, const QString &device) {
+        // CacheManager runs one encode at a time: any cancel key still there for this
+        // item + set belongs to an encode that already ended (cancel raced its end).
+        m_proxyGenerator.clearStaleCancel(itemId, variantKey);
         m_proxyGenerator.generateProxy(sourcePath, outputPath, itemId, variantKey, format, width, height,
                                        device.isEmpty() ? m_preferredDecoder : device);
     });

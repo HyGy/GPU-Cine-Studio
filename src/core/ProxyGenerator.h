@@ -33,6 +33,9 @@ public slots:
                         int targetHeight,
                         const QString &device);
     void cancelGeneration(const QString &itemId, const QString &resolution);
+    // Drops a cancel request that arrived after its encode had already ended
+    // (it would otherwise cancel the next encode of the same item + set at start).
+    void clearCancel(const QString &itemId, const QString &resolution);
     // Direct (thread-safe, atomic) call: the running encode's pipeline is set
     // to PAUSED by the worker loop, and back to PLAYING on resume.
     void setSuspended(bool suspended) { m_suspended.store(suspended); }
@@ -91,6 +94,8 @@ public:
                                    int targetHeight,
                                    const QString &device);
     Q_INVOKABLE void cancelGeneration(const QString &itemId, const QString &resolution);
+    // Called right before a NEW encode of this item + set is started (direct call).
+    void clearStaleCancel(const QString &itemId, const QString &resolution);
     // Playback hold: suspend/resume the running encode (see worker).
     Q_INVOKABLE void setSuspended(bool suspended);
 
