@@ -190,12 +190,14 @@ Item {
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
     Row {
         objectName: "highlightButtons"
-        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
-        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 6
-        z: 30
+        // in the monitor header (Colour tab): always shown there, usable only with a corrector node
+        // selected - they show THAT node's qualifier / window selection
+        parent: root.projectMonitor ? root.projectMonitor.headerRightSlot : root
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
         spacing: 2
-        // only with a corrector node selected: they show THAT node's qualifier / window selection
-        visible: root.active && root.matteNode !== ""
+        visible: root.active
+        enabled: root.matteNode !== ""
         Repeater {
             model: [["", "Off"], ["colour", "Highlight"], ["bw", "Matte B/W"]]
             delegate: Rectangle {
@@ -203,11 +205,17 @@ Item {
                 objectName: "highlight_" + (modelData[0] === "" ? "off" : modelData[0])
                 readonly property bool on: root.highlightMode === modelData[0]
                 width: hlText.implicitWidth + 14; height: 20; radius: 3
-                color: on ? "#3a6ea5" : "#2a2c30"
-                border.color: "#4c5056"
-                opacity: 0.92
-                Text { id: hlText; anchors.centerIn: parent; text: modelData[1]; color: "#e8eaed"; font.pixelSize: 11 }
-                MouseArea { anchors.fill: parent; onClicked: root.highlightMode = modelData[0] }
+                color: on && enabled ? "#3a6ea5" : "#2a2c30"
+                border.color: enabled ? "#4c5056" : "#383b40"
+                Text { id: hlText; anchors.centerIn: parent; text: modelData[1]; color: parent.enabled ? "#e8eaed" : "#6d6f73"; font.pixelSize: 11 }
+                MouseArea {
+                    id: hlMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: root.highlightMode = modelData[0]
+                }
+                ToolTip.visible: hlMa.containsMouse && !parent.enabled; ToolTip.delay: 500
+                ToolTip.text: "Select a corrector node: these show its qualifier / window selection"
             }
         }
     }

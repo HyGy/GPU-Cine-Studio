@@ -106,6 +106,7 @@ Rectangle {
     readonly property rect pictureRect: Qt.rect(canvasFrameOutline.picX, canvasFrameOutline.picY,
                                                 canvasFrameOutline.picW, canvasFrameOutline.picH)
     property alias overlayLayer: overlayLayer
+    property alias headerRightSlot: headerRightSlot
     // "Monitor size" combo: the monitor AREA's size in physical px - fixed
     // widths, the height following the canvas aspect (even-rounded), plus
     // "Fit", which the workspace resolves (largest area the window allows,
@@ -231,6 +232,17 @@ Rectangle {
                 font.pixelSize: 12
                 // Not enough room between the zoom and size combos when narrow.
                 visible: parent.width >= 520
+            }
+
+            // Right end of the header for a workspace's own controls (Colour: Off / Highlight / Matte B/W)
+            Item {
+                id: headerRightSlot
+                objectName: "monitorHeaderRight"
+                anchors.right: parent.right
+                anchors.rightMargin: 3
+                anchors.verticalCenter: parent.verticalCenter
+                width: childrenRect.width
+                height: 22
             }
 
             // Zoom of the picture inside the monitor area (all layouts).

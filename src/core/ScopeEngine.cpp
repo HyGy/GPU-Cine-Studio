@@ -210,6 +210,10 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     res.height = SH;
 
     std::vector<unsigned> wfc(size_t(3) * BW * 256, 0), pr(size_t(nP) * PBW * 256, 0);
+    // YCbCr parade: the Y trace is drawn in the picture's own colours (Resolve) - the summed R G B of
+    // the pixels in each (column, level) bin
+    const bool ySums = pmode == 2 && po.colorize;
+    std::vector<float> ys(ySums ? size_t(3) * PBW * 256 : 0, 0.f);
     std::vector<unsigned> vs(size_t(S) * S, 0), vr(vs), vg(vs), vb(vs);
     std::vector<unsigned> cie(vs), cr_(vs), cg_(vs), cb_(vs);
     unsigned hist[3 * 256] = {};
@@ -246,6 +250,10 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
                 const int v6[6] = {r, g, b, clamp255(int(yy + 0.5f)), clamp255(int(127.5f + (b - yy) / 1.8556f + 0.5f)),
                                    clamp255(int(127.5f + (r - yy) / 1.5748f + 0.5f))};
                 for (int k = 0; k < nP; ++k) pr[size_t(k) * PBW * 256 + cp + v6[cs[k]]]++;
+                if (ySums) {
+                    const size_t yi = (cp + size_t(v6[3])) * 3;
+                    ys[yi] += float(r); ys[yi + 1] += float(g); ys[yi + 2] += float(b);
+                }
             }
             hist[r]++; hist[256 + g]++; hist[512 + b]++;
         }
@@ -324,11 +332,36 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
                        mb = !po.colorize || ch == 2 || ch == 3 || ch == 4;
             const bool white = !po.colorize || ch == 3;
             const int px0 = k * (PW + gap), tx0 = px0 + (PW - PBW) / 2;
+            // YCbCr (Resolve): Y in the picture's colours, Cb blue above the middle / yellow below,
+            // Cr red-pink above / cyan-teal below, the tint growing with the distance from the middle
+            const bool ycc = pmode == 2 && po.colorize;
             for (int y = 0; y < outH; ++y) {
                 auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+                const float lev = 255.f * (1.f - float(y) / float(std::max(1, outH - 1)));   // the row's level 0..255
                 for (int x = 0; x < PBW; ++x) {
                     const float s = pl[size_t(y) * PBW + x];
                     if (s <= 0.f) continue;
+                    if (ycc) {
+                        const float m = toneMain(s);
+                        float tr = 1.f, tg = 1.f, tb = 1.f;
+                        if (ch == 3) {
+                            const int v = std::clamp(int(lev + 0.5f), 0, 255);
+                            const size_t yi = ((size_t(x)) * 256 + size_t(v)) * 3;
+                            const float sr = ys[yi], sg = ys[yi + 1], sb = ys[yi + 2];
+                            const float mx = std::max({sr, sg, sb});
+                            if (mx > 0.f) { tr = 0.3f + 0.7f * sr / mx; tg = 0.3f + 0.7f * sg / mx; tb = 0.3f + 0.7f * sb / mx; }
+                        } else {
+                            const float d = std::min(1.f, std::fabs(lev - 127.5f) / 64.f);
+                            const bool up = lev > 127.5f;
+                            const float cr = ch == 4 ? (up ? 0.40f : 1.00f) : (up ? 1.00f : 0.25f);
+                            const float cg = ch == 4 ? (up ? 0.45f : 0.95f) : (up ? 0.50f : 0.95f);
+                            const float cb = ch == 4 ? (up ? 1.00f : 0.35f) : (up ? 0.75f : 0.80f);
+                            tr = 1.f + (cr - 1.f) * d; tg = 1.f + (cg - 1.f) * d; tb = 1.f + (cb - 1.f) * d;
+                        }
+                        line[tx0 + x] = qRgb(clamp255(int(m * tr * 255.f + 0.5f)), clamp255(int(m * tg * 255.f + 0.5f)),
+                                             clamp255(int(m * tb * 255.f + 0.5f)));
+                        continue;
+                    }
                     const float m = toneMain(s), lo = white ? m : toneSpill(s, 0.17f);   // towards white only in the densest core
                     line[tx0 + x] = qRgb(clamp255(int((mr ? m : lo) * 255.f + 0.5f)), clamp255(int((mg ? m : lo) * 255.f + 0.5f)),
                                          clamp255(int((mb ? m : lo) * 255.f + 0.5f)));

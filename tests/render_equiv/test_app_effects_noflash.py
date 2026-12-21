@@ -353,6 +353,20 @@ def check_inspector_ui(api):
     subprocess.run(["xdotool", "mousemove", str(int(b[0])), str(int(b[1])), "click", "1"], env=dict(os.environ, DISPLAY=disp))
     time.sleep(1.0)
     T.check("Position and Zoom: the step-up button adds one pixel", pos() == 124, {"fposx": pos()})
+    # Fit to frame: no Apply button, a pick applies at once (one undo step)
+    u1 = api.eval(f"{P}.undoCount")
+    api.exec(f"var p={insp};{find} var f=find(p,'fitControls'); f.scaling='fill'; f.anchorH='left'; f.edited(); return true;")
+    time.sleep(1.2)
+    fx1 = api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params")
+    d1 = api.eval(f"(function(){{var cv={P}.projectCanvasSize(), s={P}.clipSourceSize('c1');"
+                  f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,'fill','left','center')}})()")
+    noapply = api.exec(f"var p={insp};{find} return !find(p,'fitApplyBtn');")
+    T.check("Fit to frame: applied at once on a pick, no Apply button",
+            noapply is True and all(abs(fx1[k] - d1[k]) < 0.01 for k in ("fposx", "fposy", "fwidth", "fheight"))
+            and api.eval(f"{P}.undoCount") == u1 + 1, {"params": fx1, "fit": d1})
+    rb = api.exec(f"var p={insp};{find} var o=find(p,'transformResetBtn'); var u=find(p,'transformResetBtn').parent;"
+                  " return [String(o.icon.source), o.display];")
+    T.check("Reset Position and Zoom is an icon button in the effect header", rb[0].endswith("edit-reset.svg") and rb[1] == 0, {"btn": rb})
     api.exec(f"var p={insp};{find} var o=find(p,'transformResetBtn'); o.clicked(); return true;")
     time.sleep(1.2)
     fx = api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params")

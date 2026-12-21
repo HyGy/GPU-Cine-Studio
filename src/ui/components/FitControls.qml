@@ -10,6 +10,8 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    // the user picked a mode / anchor (not a binding change): callers that apply at once listen here
+    signal edited()
     property string scaling: "fill"
     property string anchorH: "center"
     property string anchorV: "center"
@@ -63,7 +65,7 @@ Item {
                 Layout.preferredHeight: 26
                 model: root.modes.map(function(m) { return m.name })
                 currentIndex: root.modeIndex(root.scaling)
-                onActivated: root.scaling = root.modes[currentIndex].id
+                onActivated: { root.scaling = root.modes[currentIndex].id; root.edited() }
                 contentItem: Text {
                     text: scalingCombo.displayText
                     color: root.textColor
@@ -107,7 +109,7 @@ Item {
                         Accessible.name: "Anchor " + v + " " + h
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: { root.anchorH = parent.h; root.anchorV = parent.v }
+                            onClicked: { root.anchorH = parent.h; root.anchorV = parent.v; root.edited() }
                         }
                     }
                 }

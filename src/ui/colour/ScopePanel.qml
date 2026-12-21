@@ -116,16 +116,11 @@ Rectangle {
                 ToolTip.visible: hovered
                 ToolTip.text: "Parade settings"
                 onClicked: paradeMenu.opened ? paradeMenu.close() : paradeMenu.open()
-                contentItem: Item {
-                    Repeater {
-                        model: 3
-                        delegate: Item {
-                            required property int index
-                            Rectangle { x: 6; y: 6 + index * 6; width: 16; height: 1; color: "#c4c8ce" }
-                            Rectangle { x: 7 + (index * 7) % 11; y: 4 + index * 6; width: 4; height: 5; radius: 2; color: "#c4c8ce" }
-                        }
-                    }
-                }
+                // an SVG icon: centred by the button itself
+                icon.source: "qrc:/icons/settings-sliders.svg"
+                icon.color: "#c4c8ce"
+                icon.width: 18; icon.height: 18
+                display: AbstractButton.IconOnly
                 Popup {
                     id: paradeMenu
                     objectName: "scopeParadeMenu"

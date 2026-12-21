@@ -299,6 +299,21 @@ Rectangle {
                             font.pixelSize: 12
                             font.bold: true
                         }
+                        ToolButton {
+                            objectName: "transformResetBtn"
+                            visible: effectDelegate.effectData.type === "transform"
+                            implicitWidth: 24; implicitHeight: 24
+                            icon.source: "qrc:/icons/edit-reset.svg"
+                            icon.color: enabled ? "#eff0f1" : "#6d6f73"
+                            icon.width: 16; icon.height: 16
+                            display: AbstractButton.IconOnly
+                            enabled: !!root.timelinePanel && !!root.timelinePanel.projectCanvasSize()
+                                     && !!root.timelinePanel.clipSourceSize(root.selectedClipId)
+                            ToolTip.visible: hovered; ToolTip.delay: 500
+                            ToolTip.text: "Reset Position and Zoom (the project's default fit, keyframes removed)"
+                            onClicked: root.resetTransform(effectDelegate.effectIndex)
+                        }
+                        Item { visible: effectDelegate.effectData.type === "transform"; implicitWidth: 10; implicitHeight: 1 }
                         Button {
                             text: "▲"
                             implicitWidth: 24; implicitHeight: 24
@@ -348,6 +363,7 @@ Rectangle {
                                    : (!fitCanvas ? "The project frame size is not set yet (auto profile)." : ""))
                             Text { text: "Fit to frame"; color: "#cccccc"; font.pixelSize: 11; font.bold: true }
                             FitControls {
+                                objectName: "fitControls"
                                 Layout.fillWidth: true
                                 showExplanation: false
                                 textColor: "#dddddd"; dimColor: "#999999"
@@ -358,24 +374,16 @@ Rectangle {
                                 onScalingChanged: root.fitScaling = scaling
                                 onAnchorHChanged: root.fitAnchorH = anchorH
                                 onAnchorVChanged: root.fitAnchorV = anchorV
-                            }
-                            Button {
-                                objectName: "fitApplyBtn"
-                                text: "Apply"
-                                implicitHeight: 24
+                                // applied at once (no Apply button), only on a user pick - not when the
+                                // controls are reset for another clip
                                 enabled: fitRow.whyDisabled === ""
-                                ToolTip.visible: hovered && fitRow.whyDisabled !== ""
-                                ToolTip.text: fitRow.whyDisabled
-                                onClicked: root.applyFit(effectDelegate.effectIndex)
+                                onEdited: root.applyFit(effectDelegate.effectIndex)
                             }
-                            Button {
-                                objectName: "transformResetBtn"
-                                text: "Reset"
-                                implicitHeight: 24
-                                enabled: !!fitRow.fitSrc && !!fitRow.fitCanvas
-                                ToolTip.visible: hovered
-                                ToolTip.text: "Reset Position and Zoom: the project's default fit, keyframes removed"
-                                onClicked: root.resetTransform(effectDelegate.effectIndex)
+                            Text {
+                                visible: fitRow.whyDisabled !== ""
+                                Layout.fillWidth: true
+                                text: fitRow.whyDisabled
+                                color: "#999999"; font.pixelSize: 10; wrapMode: Text.WordWrap
                             }
                         }
 

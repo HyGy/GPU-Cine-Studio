@@ -574,9 +574,27 @@ def check_parade_settings(api, t):
         lit2 = pm[:-1].sum(axis=2).max(axis=0) > 30
         pan = [bool(lit2[c * (PW2 + g2): c * (PW2 + g2) + PW2].any()) for c in range(n2)]
         yw = pm[:-1, :PW2][pm[:-1, :PW2].sum(axis=2) > 200]
-        check(f"parade: {name} shows {want} panels, the first (Y) is white / grey",
-              n2 == want and all(pan) and len(yw) > 20 and np.abs(yw[:, 0] - yw[:, 2]).max() <= 6, {"n": n2, "lit": pan})
+        if mode == 1:
+            check(f"parade: {name} shows {want} panels, the first (Y) is white / grey",
+                  n2 == want and all(pan) and len(yw) > 20 and np.abs(yw[:, 0] - yw[:, 2]).max() <= 6, {"n": n2, "lit": pan})
+        else:
+            # Resolve: Y in the picture's colours; Cb blue above the middle / yellow below; Cr red above / cyan below
+            H2 = pm.shape[0] - 1
+
+            def mean_col(c, top):
+                blk = pm[(slice(2, H2 // 2 - 6) if top else slice(H2 // 2 + 6, H2 - 2)), c * (PW2 + g2): c * (PW2 + g2) + PW2]
+                px = blk[blk.sum(axis=2) > 90]
+                return px.mean(axis=0).tolist() if len(px) > 5 else None
+            cbu, cbd, cru, crd = mean_col(1, True), mean_col(1, False), mean_col(2, True), mean_col(2, False)
+            ychroma = float(np.abs(yw[:, 0] - yw[:, 2]).mean()) if len(yw) else 0
+            ok = (n2 == want and all(pan) and ychroma > 8 and cbu and cbd and cru and crd
+                  and cbu[2] > cbu[0] + 15 and cbd[0] > cbd[2] + 15 and cru[0] > cru[1] + 15 and crd[1] > crd[0] + 15)
+            check("parade: YCbCr - Y in the picture's colours, Cb blue / yellow, Cr red / cyan (Resolve)", ok,
+                  {"n": n2, "lit": pan, "Ychroma": ychroma, "CbUp": cbu, "CbDown": cbd, "CrUp": cru, "CrDown": crd})
     setp("Scopes.paradeMode = 0")
+    ic = t.js(f"var b=F({sp},'scopeParadeSettingsButton'); return [String(b.icon.source), b.display]")
+    check("parade settings button: an SVG icon, centred by the button (IconOnly)",
+          ic[0].endswith("settings-sliders.svg") and ic[1] == 0, {"icon": ic})
     # --- graticule: far left hides the numbers, otherwise only fades
     api.exec(f"{sp}.viewA.gratLevel = 0.2; return true;"); time.sleep(0.4)
     fade = t.js(f"return !!F({sp},'scopeLevelLabel')")
@@ -1679,13 +1697,15 @@ def check_picker_highlight(api, t, NE):
     t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.5)
     check("Highlight off hides the matte image", api.eval(f"{CL}.highlightImage.visible") is False and api.eval("Matte.mode") == "", {})
     hb = (f"(function(){{function F(o){{if(!o)return null;if(o.objectName==='highlightButtons')return o;var c=o.children||[];"
-          f"for(var i=0;i<c.length;i++){{var r=F(c[i]);if(r)return r}}return null}} return F({CL}.projectMonitor).visible}})()")
+          f"for(var i=0;i<c.length;i++){{var r=F(c[i]);if(r)return r}}return null}} var b=F({CL}.projectMonitor);"
+          f" return [b.visible, b.enabled, b.parent.objectName]}})()")
     shown_sel = api.eval(hb)
     api.exec(f"{NE}.selectedNodeId = ''; return true;"); time.sleep(0.3)
     shown_none = api.eval(hb)
     api.exec(f"{NE}.selectedNodeId = 'n1'; return true;"); time.sleep(0.3)
-    check("Off / Highlight / Matte B/W only shown while a corrector node is selected",
-          shown_sel is True and shown_none is False and api.eval(hb) is True, {"selected": shown_sel, "none": shown_none})
+    check("Off / Highlight / Matte B/W in the monitor header, always shown, enabled only with a corrector node selected",
+          shown_sel == [True, True, "monitorHeaderRight"] and shown_none == [True, False, "monitorHeaderRight"]
+          and api.eval(hb)[1] is True, {"selected": shown_sel, "none": shown_none})
     time.sleep(0.8)
     sq = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))"))
     gq = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("params", {}).get("qualifier", {})
