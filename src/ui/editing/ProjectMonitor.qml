@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Window
 import VideoEditor 1.0
 // qml6glsink spike (feature/qml6-gl-video-sink branch only) - renders
@@ -230,11 +231,15 @@ Rectangle {
             }
         }
 
-        // Video display area
+        // Video display area. Dark grey, not black (as in Resolve's viewer): the GL
+        // item draws only the letterboxed picture, so the canvas edge shows even
+        // on a black picture. The dashed outline below is an optional extra.
         Rectangle {
+            id: monitorSurround
+            objectName: "monitorSurround"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "black"
+            color: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink ? "#232326" : "black"
 
             Component.onCompleted: {
                 console.log("Timeline Preview Rectangle created, size:", width, "x", height)
@@ -289,9 +294,15 @@ Rectangle {
                 z: 20
             }
 
-            // Canvas outline: 1 px just outside the letterboxed picture.
-            Rectangle {
+            // Canvas outline: 1 px just outside the letterboxed picture, dashed in the
+            // timeline's two clip colours (video blue / audio green) so it shows on any
+            // picture: a solid blue path under a green dashed one.
+            Item {
                 id: canvasFrameOutline
+                objectName: "canvasFrameOutline"
+                readonly property color colorA: "#43769f"   // TimelineClip video blue
+                readonly property color colorB: "#448f64"   // TimelineClip audio green
+                readonly property int dash: 6
                 readonly property real cw: projectMonitor.timelineEngine ? projectMonitor.timelineEngine.canvasWidth : 0
                 readonly property real ch: projectMonitor.timelineEngine ? projectMonitor.timelineEngine.canvasHeight : 0
                 readonly property bool ok: cw > 0 && ch > 0 && timelineGLVideoItem.width > 0 && timelineGLVideoItem.height > 0
@@ -309,13 +320,38 @@ Rectangle {
                          && projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink
                          && ok
                 z: 10
-                color: "transparent"
-                border.width: 1
-                border.color: "#ffcc00"
                 x: picX - 1
                 y: picY - 1
                 width: picW + 2
                 height: picH + 2
+
+                Shape {
+                    anchors.fill: parent
+                    // the 1 px line sits on the outermost pixel row/column (x + 0.5)
+                    ShapePath {
+                        strokeColor: canvasFrameOutline.colorA
+                        strokeWidth: 1
+                        fillColor: "transparent"
+                        startX: 0.5; startY: 0.5
+                        PathLine { x: canvasFrameOutline.width - 0.5; y: 0.5 }
+                        PathLine { x: canvasFrameOutline.width - 0.5; y: canvasFrameOutline.height - 0.5 }
+                        PathLine { x: 0.5; y: canvasFrameOutline.height - 0.5 }
+                        PathLine { x: 0.5; y: 0.5 }
+                    }
+                    ShapePath {
+                        strokeColor: canvasFrameOutline.colorB
+                        strokeWidth: 1
+                        fillColor: "transparent"
+                        strokeStyle: ShapePath.DashLine
+                        dashPattern: [canvasFrameOutline.dash, canvasFrameOutline.dash]   // in stroke widths
+                        capStyle: ShapePath.FlatCap
+                        startX: 0.5; startY: 0.5
+                        PathLine { x: canvasFrameOutline.width - 0.5; y: 0.5 }
+                        PathLine { x: canvasFrameOutline.width - 0.5; y: canvasFrameOutline.height - 0.5 }
+                        PathLine { x: 0.5; y: canvasFrameOutline.height - 0.5 }
+                        PathLine { x: 0.5; y: 0.5 }
+                    }
+                }
             }
 
             // Video rendering area for timeline (native-window path - only

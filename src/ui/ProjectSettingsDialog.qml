@@ -1193,11 +1193,11 @@ Window {
                             CheckBox {
                                 id: canvasFrameCheckBox
                                 objectName: "canvasFrameCheckBox"
-                                text: "Show canvas frame in the monitor"
+                                text: "Show dashed canvas frame in the monitor"
                                 contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
                             }
                             Label {
-                                text: "Outline around the project canvas. Only with the GL video output."
+                                text: "The area around the picture is always dark grey, so the canvas edge shows. This adds a blue/green dashed outline at the edge, for very dark pictures. Only with the GL video output."
                                 color: colorDisabled
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
