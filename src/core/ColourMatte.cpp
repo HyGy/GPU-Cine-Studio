@@ -298,16 +298,38 @@ void ColourMatte::setEngine(TimelineEngine *e)
 
 QQuickImageProvider *ColourMatte::createProvider() { return new MatteProvider(m_shared); }
 
+void ColourMatte::setProbe(const QString &clipId, const QString &nodeId)
+{
+    m_probeNode = nodeId;
+    if (m_engine) m_engine->setGradeProbe(clipId, nodeId);
+    m_dirty = true;
+}
+
+// probe picture of the probed node: -(rev + 10); else the monitor's pts
+qint64 ColourMatte::frameKey() const
+{
+    if (!m_engine) return -2;
+    int rev = 0;
+    if (!m_probeNode.isEmpty() && m_engine->copyGradeProbe(nullptr, nullptr, &rev)) return -qint64(rev) - 10;
+    return m_engine->lastCanvasPtsNs();
+}
+
 bool ColourMatte::grab()
 {
     if (!m_engine) return false;
-    const qint64 pts = m_engine->lastCanvasPtsNs();
-    if (pts == m_framePts && !m_frame.isNull()) return true;
+    const qint64 key = frameKey();
+    if (key == m_framePts && !m_frame.isNull()) return true;
     QImage f;
-    qint64 fp = pts;
-    if (!m_engine->copyLastCanvasFrame(&f, &fp, nullptr)) return false;
+    if (key <= -10) {
+        if (!m_engine->copyGradeProbe(&f, nullptr, nullptr)) return false;
+        m_frameIsProbe = true;
+    } else {
+        qint64 fp = key;
+        if (!m_engine->copyLastCanvasFrame(&f, &fp, nullptr)) return false;
+        m_frameIsProbe = false;
+    }
     m_frame = f.convertToFormat(QImage::Format_RGBA8888);
-    m_framePts = pts;
+    m_framePts = key;
     return !m_frame.isNull();
 }
 
@@ -515,7 +537,7 @@ void ColourMatte::setHighlight(const QString &mode, const QVariantMap &q, const 
 void ColourMatte::poll()
 {
     if (m_mode.isEmpty() || !m_engine || m_busy.load()) return;
-    const qint64 pts = m_engine->lastCanvasPtsNs();
+    const qint64 pts = frameKey();
     if (!m_dirty && pts == m_lastPts) return;
     if (!grab()) return;
     m_lastPts = pts;

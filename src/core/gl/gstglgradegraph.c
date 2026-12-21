@@ -51,6 +51,8 @@ enum
   PROP_GRAPH,
   PROP_NODE_THUMBS,
   PROP_NODE_THUMB_WIDTH,
+  PROP_PROBE_NODE,
+  PROP_PROBE_WIDTH,
 };
 
 typedef struct
@@ -71,6 +73,9 @@ struct _GstGLGradeGraph
   guint graph_gen;              /* ++ per new graph (thumbnail refresh) */
   gboolean node_thumbs;
   gint node_thumb_width;
+  gchar *probe_node;            /* "" = no probe */
+  gint probe_width;
+  guint probe_gen;              /* ++ per probe change */
 
   /* GL-thread-only */
   GstGLShader *shader;
@@ -89,6 +94,9 @@ struct _GstGLGradeGraph
   GgThumbClock thumb_clock;
   GstBufferPool *atlas_pool;
   gint atlas_w, atlas_h;
+  GgThumbClock probe_clock;
+  GstBufferPool *probe_pool;
+  gint probe_w, probe_h;
 };
 
 G_DEFINE_TYPE (GstGLGradeGraph, gst_gl_grade_graph, GST_TYPE_GL_FILTER)
@@ -799,19 +807,102 @@ gst_gl_grade_graph_draw_cell (gpointer data)
 typedef struct
 {
   gboolean on;
-  gint n, cols, cw, ch;
+  gboolean probe;               /* a node input probe (one cell), else thumbs */
+  gint n, cols, cw, ch, aw, ah;
   gint *slots;
   gchar *ids;
   GstBuffer *atlas;
   GstGLMemory *mem;
 } Thumbs;
 
+/* Takes an aw x ah RGBA buffer from *pool (re-made on a size change). */
+static gboolean
+gst_gl_grade_graph_atlas_acquire (GstGLGradeGraph * self,
+    GstGLContext * context, Thumbs * t, GstBufferPool ** pool, gint * pw,
+    gint * ph)
+{
+  GstGLFilter *filter = GST_GL_FILTER (self);
+  if (!*pool || *pw != t->aw || *ph != t->ah) {
+    GstCaps *caps = gst_caps_copy (filter->out_caps);
+    GstVideoInfo vi;
+    GstStructure *config;
+    if (*pool) {
+      gst_buffer_pool_set_active (*pool, FALSE);
+      gst_object_unref (*pool);
+      *pool = NULL;
+    }
+    gst_caps_set_simple (caps, "format", G_TYPE_STRING, "RGBA", "width",
+        G_TYPE_INT, t->aw, "height", G_TYPE_INT, t->ah, NULL);
+    gst_video_info_from_caps (&vi, caps);
+    *pool = gst_gl_buffer_pool_new (context);
+    config = gst_buffer_pool_get_config (*pool);
+    gst_buffer_pool_config_set_params (config, caps, GST_VIDEO_INFO_SIZE (&vi),
+        0, 0);
+    gst_caps_unref (caps);
+    if (!gst_buffer_pool_set_config (*pool, config)
+        || !gst_buffer_pool_set_active (*pool, TRUE)) {
+      gst_object_unref (*pool);
+      *pool = NULL;
+    }
+    *pw = t->aw;
+    *ph = t->ah;
+  }
+  if (!*pool || gst_buffer_pool_acquire_buffer (*pool, &t->atlas,
+          NULL) != GST_FLOW_OK) {
+    g_free (t->slots);
+    g_free (t->ids);
+    t->slots = NULL;
+    t->ids = NULL;
+    return FALSE;
+  }
+  t->mem = (GstGLMemory *) gst_buffer_peek_memory (t->atlas, 0);
+  t->on = TRUE;
+  return TRUE;
+}
+
+/* The node input probe of this frame, when one is set and due. */
+static gboolean
+gst_gl_grade_graph_probe_begin (GstGLGradeGraph * self, GstGLContext * context,
+    GgGraph * g, Thumbs * t)
+{
+  GstGLFilter *filter = GST_GL_FILTER (self);
+  gchar *node;
+  gint width, slot;
+  guint gen;
+
+  memset (t, 0, sizeof (*t));
+  g_mutex_lock (&self->lock);
+  node = g_strdup (self->probe_node ? self->probe_node : "");
+  width = self->probe_width;
+  gen = self->graph_gen * 7919u + self->probe_gen;
+  g_mutex_unlock (&self->lock);
+  slot = gg_probe_slot (g, node);
+  if (slot < 0 || width <= 0
+      || !gg_thumbs_due (&self->probe_clock, GST_BUFFER_PTS (filter->inbuf),
+          gen, width)) {
+    g_free (node);
+    return FALSE;
+  }
+  t->probe = TRUE;
+  t->n = 1;
+  t->cols = 1;
+  t->slots = g_new (gint, 1);
+  t->slots[0] = slot;
+  t->ids = node;
+  gg_probe_geometry (GST_VIDEO_INFO_WIDTH (&filter->out_info),
+      GST_VIDEO_INFO_HEIGHT (&filter->out_info), width, &t->cw, &t->ch);
+  t->aw = t->cw;
+  t->ah = t->ch;
+  return gst_gl_grade_graph_atlas_acquire (self, context, t, &self->probe_pool,
+      &self->probe_w, &self->probe_h);
+}
+
 static gboolean
 gst_gl_grade_graph_thumbs_begin (GstGLGradeGraph * self, GstGLContext * context,
     GgGraph * g, Thumbs * t)
 {
   GstGLFilter *filter = GST_GL_FILTER (self);
-  gint rows, aw, ah;
+  gint rows;
   gboolean on;
   gint width;
   guint gen;
@@ -832,43 +923,10 @@ gst_gl_grade_graph_thumbs_begin (GstGLGradeGraph * self, GstGLContext * context,
   gg_thumb_geometry (GST_VIDEO_INFO_WIDTH (&filter->out_info),
       GST_VIDEO_INFO_HEIGHT (&filter->out_info), width, t->n, &t->cw, &t->ch,
       &t->cols, &rows);
-  aw = t->cw * t->cols;
-  ah = t->ch * rows;
-  if (!self->atlas_pool || self->atlas_w != aw || self->atlas_h != ah) {
-    GstCaps *caps = gst_caps_copy (filter->out_caps);
-    GstVideoInfo vi;
-    GstStructure *config;
-    if (self->atlas_pool) {
-      gst_buffer_pool_set_active (self->atlas_pool, FALSE);
-      gst_object_unref (self->atlas_pool);
-      self->atlas_pool = NULL;
-    }
-    gst_caps_set_simple (caps, "format", G_TYPE_STRING, "RGBA", "width",
-        G_TYPE_INT, aw, "height", G_TYPE_INT, ah, NULL);
-    gst_video_info_from_caps (&vi, caps);
-    self->atlas_pool = gst_gl_buffer_pool_new (context);
-    config = gst_buffer_pool_get_config (self->atlas_pool);
-    gst_buffer_pool_config_set_params (config, caps, GST_VIDEO_INFO_SIZE (&vi),
-        0, 0);
-    gst_caps_unref (caps);
-    if (!gst_buffer_pool_set_config (self->atlas_pool, config)
-        || !gst_buffer_pool_set_active (self->atlas_pool, TRUE)) {
-      gst_object_unref (self->atlas_pool);
-      self->atlas_pool = NULL;
-    }
-    self->atlas_w = aw;
-    self->atlas_h = ah;
-  }
-  if (!self->atlas_pool
-      || gst_buffer_pool_acquire_buffer (self->atlas_pool, &t->atlas,
-          NULL) != GST_FLOW_OK) {
-    g_free (t->slots);
-    g_free (t->ids);
-    return FALSE;
-  }
-  t->mem = (GstGLMemory *) gst_buffer_peek_memory (t->atlas, 0);
-  t->on = TRUE;
-  return TRUE;
+  t->aw = t->cw * t->cols;
+  t->ah = t->ch * rows;
+  return gst_gl_grade_graph_atlas_acquire (self, context, t, &self->atlas_pool,
+      &self->atlas_w, &self->atlas_h);
 }
 
 /* Draws every atlas entry whose slot is `slot` from texture `src`. */
@@ -915,20 +973,23 @@ gst_gl_grade_graph_thumbs_end (GstGLGradeGraph * self, Thumbs * t)
 
   if (!t->on)
     return;
-  gst_video_info_set_format (&vi, GST_VIDEO_FORMAT_RGBA, self->atlas_w,
-      self->atlas_h);
+  gst_video_info_set_format (&vi, GST_VIDEO_FORMAT_RGBA, t->aw, t->ah);
   if (gst_video_frame_map (&vf, &vi, t->atlas, GST_MAP_READ)) {
-    const gsize row = (gsize) self->atlas_w * 4;
-    GstBuffer *out = gst_buffer_new_allocate (NULL, row * self->atlas_h, NULL);
+    const gsize row = (gsize) t->aw * 4;
+    GstBuffer *out = gst_buffer_new_allocate (NULL, row * t->ah, NULL);
     GstMapInfo om;
     gst_buffer_map (out, &om, GST_MAP_WRITE);
-    for (gint y = 0; y < self->atlas_h; y++)
+    for (gint y = 0; y < t->ah; y++)
       memcpy (om.data + row * y, (guint8 *) GST_VIDEO_FRAME_PLANE_DATA (&vf, 0)
           + (gsize) GST_VIDEO_FRAME_PLANE_STRIDE (&vf, 0) * y, row);
     gst_buffer_unmap (out, &om);
     gst_video_frame_unmap (&vf);
-    gg_thumb_post (GST_ELEMENT (self), t->ids, t->n, t->cols, t->cw, t->ch,
-        GST_BUFFER_PTS (GST_GL_FILTER (self)->inbuf), out);
+    if (t->probe)
+      gg_probe_post (GST_ELEMENT (self), t->ids, t->aw, t->ah,
+          GST_BUFFER_PTS (GST_GL_FILTER (self)->inbuf), out);
+    else
+      gg_thumb_post (GST_ELEMENT (self), t->ids, t->n, t->cols, t->cw, t->ch,
+          GST_BUFFER_PTS (GST_GL_FILTER (self)->inbuf), out);
   }
   gst_buffer_unref (t->atlas);
   g_free (t->slots);
@@ -947,7 +1008,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   GstBuffer **bufs;
   GstGLMemory **mem;
   gboolean ok = TRUE, wrote_out = FALSE;
-  Thumbs thumbs;
+  Thumbs thumbs, probe;
 
   if (!self->shader) {
     GError *err = NULL;
@@ -983,6 +1044,8 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   /* node thumbnails: each slot is drawn into the atlas while it exists */
   gst_gl_grade_graph_thumbs_begin (self, context, g, &thumbs);
   gst_gl_grade_graph_thumbs_slot (self, &thumbs, 0, in);
+  gst_gl_grade_graph_probe_begin (self, context, g, &probe);
+  gst_gl_grade_graph_thumbs_slot (self, &probe, 0, in);
 
   gst_gl_shader_use (self->shader);
   for (gint i = 0; i < g->n_ops && ok; i++) {
@@ -1028,6 +1091,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
     if (target != out)
       gst_memory_unmap ((GstMemory *) target, &map);
     gst_gl_grade_graph_thumbs_slot (self, &thumbs, op->out, target);
+    gst_gl_grade_graph_thumbs_slot (self, &probe, op->out, target);
 
     /* release the intermediates this op read for the last time */
     for (gint k = 0; k < op->n_in; k++) {
@@ -1049,6 +1113,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   }
 
   gst_gl_grade_graph_thumbs_end (self, &thumbs);
+  gst_gl_grade_graph_thumbs_end (self, &probe);
   for (gint s = 0; s < g->n_slots; s++)
     if (bufs[s])
       gst_buffer_unref (bufs[s]);
@@ -1077,7 +1142,13 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
     gst_object_unref (self->atlas_pool);
     self->atlas_pool = NULL;
   }
+  if (self->probe_pool) {
+    gst_buffer_pool_set_active (self->probe_pool, FALSE);
+    gst_object_unref (self->probe_pool);
+    self->probe_pool = NULL;
+  }
   memset (&self->thumb_clock, 0, sizeof (self->thumb_clock));
+  memset (&self->probe_clock, 0, sizeof (self->probe_clock));
   if (self->curve_tex && gl) {
     gl->DeleteTextures (1, &self->curve_tex);
   }
@@ -1157,6 +1228,19 @@ gst_gl_grade_graph_set_property (GObject * object, guint prop_id,
       self->graph_gen++;        /* first frame after switching on: now */
       g_mutex_unlock (&self->lock);
       break;
+    case PROP_PROBE_NODE:
+      g_mutex_lock (&self->lock);
+      g_free (self->probe_node);
+      self->probe_node = g_value_dup_string (value);
+      self->probe_gen++;
+      g_mutex_unlock (&self->lock);
+      break;
+    case PROP_PROBE_WIDTH:
+      g_mutex_lock (&self->lock);
+      self->probe_width = g_value_get_int (value);
+      self->probe_gen++;
+      g_mutex_unlock (&self->lock);
+      break;
     case PROP_NODE_THUMB_WIDTH:
       g_mutex_lock (&self->lock);
       self->node_thumb_width = g_value_get_int (value);
@@ -1186,6 +1270,14 @@ gst_gl_grade_graph_get_property (GObject * object, guint prop_id,
     case PROP_NODE_THUMB_WIDTH:
       g_value_set_int (value, self->node_thumb_width);
       break;
+    case PROP_PROBE_NODE:
+      g_mutex_lock (&self->lock);
+      g_value_set_string (value, self->probe_node);
+      g_mutex_unlock (&self->lock);
+      break;
+    case PROP_PROBE_WIDTH:
+      g_value_set_int (value, self->probe_width);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -1205,6 +1297,7 @@ gst_gl_grade_graph_finalize (GObject * object)
   gg_graph_unref (self->graph);
   g_free (self->graph_str);
   g_free (self->last_warning);
+  g_free (self->probe_node);
   g_mutex_clear (&self->lock);
   G_OBJECT_CLASS (gst_gl_grade_graph_parent_class)->finalize (object);
 }
@@ -1235,6 +1328,15 @@ gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
       g_param_spec_int ("node-thumb-width", "Node thumbnail width",
           "Width of one node thumbnail (height by the frame's aspect)", 8,
           GG_THUMB_MAX_WIDTH, 128, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (gobject_class, PROP_PROBE_NODE,
+      g_param_spec_string ("probe-node", "Probe node",
+          "Post this node's INPUT picture as \"gcs-node-probe\" messages "
+          "(Colour tab qualifier picker / Highlight); \"\" = off", "",
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (gobject_class, PROP_PROBE_WIDTH,
+      g_param_spec_int ("probe-width", "Probe width",
+          "Width of the probe picture (at most the frame width)", 8,
+          GG_PROBE_MAX_WIDTH, 960, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
   gst_element_class_set_static_metadata (element_class,
       "Colour grade node graph (GPU)", "Filter/Effect/Video",
@@ -1255,6 +1357,8 @@ gst_gl_grade_graph_init (GstGLGradeGraph * self)
   self->graph = gg_graph_new (NULL);
   self->luts = g_array_new (FALSE, TRUE, sizeof (GlLut));
   self->node_thumb_width = 128;
+  self->probe_node = g_strdup ("");
+  self->probe_width = 960;
 }
 
 gboolean

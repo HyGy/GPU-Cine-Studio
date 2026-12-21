@@ -79,6 +79,12 @@ Item {
     property string highlightMode: ""            // "" | "colour" | "bw"
     readonly property string matteNode: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
     Binding { target: Matte; property: "engine"; value: root.timelineEngine }
+    // The picker and the Highlight sample the selected node's INPUT (Resolve):
+    // the grade element posts it while the Qualifier palette or a Highlight is up.
+    readonly property bool probeWanted: root.active && root.matteNode !== ""
+                                        && (curvesInspector.paletteKind === "qualifier" || root.highlightMode !== "")
+    readonly property string probeKey: probeWanted ? root.clipId + "\n" + root.matteNode : ""
+    onProbeKeyChanged: Matte.setProbe(probeWanted ? root.clipId : "", probeWanted ? root.matteNode : "")
     function updateHighlight() {
         var on = root.active && root.highlightMode !== "" && root.matteNode !== ""
         Matte.setHighlight(on ? root.highlightMode : "",

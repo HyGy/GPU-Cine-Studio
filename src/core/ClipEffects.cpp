@@ -838,6 +838,14 @@ GstElement *gradeGraphElement(GESClip *clip)
     return el;
 }
 
+bool setGradeProbe(GESClip *clip, const QString &nodeId, int width)
+{
+    GESBaseEffect *eff = gradeEffectOf(clip);
+    if (!eff) return false;
+    bool ok = setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), QStringLiteral("probe-width"), width);
+    return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), QStringLiteral("probe-node"), nodeId) && ok;
+}
+
 bool setGradeNodeThumbs(GESClip *clip, bool on, int width)
 {
     GESBaseEffect *eff = gradeEffectOf(clip);

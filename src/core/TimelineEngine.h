@@ -248,6 +248,15 @@ public:
     Q_INVOKABLE void pauseGradeNodeThumbs(bool paused);
     // Test seam: NodeThumbs::info() of the clip's newest atlas.
     Q_INVOKABLE QVariantMap gradeNodeThumbsInfo(const QString &clipId) const;
+    // The INPUT picture of one grade node of one clip (the Colour tab's
+    // qualifier picker and Highlight work on it, as Resolve's): switches the
+    // clip's grade element "probe-node" on (any other clip's off; clipId ""
+    // = off). Pictures arrive as gradeProbeChanged(); copyGradeProbe() hands
+    // out the newest. Kept across rebuilds of that clip.
+    Q_INVOKABLE bool setGradeProbe(const QString &clipId, const QString &nodeId, int width = 960);
+    bool copyGradeProbe(QImage *rgba, QString *nodeId, int *rev) const;
+    // Test seam: {clip, node, width, height, rev} of the newest probe picture.
+    Q_INVOKABLE QVariantMap gradeProbeInfo() const;
 
     // Same contract as setClipEffectParam() above, for a TITLE clip's
     // GES child properties (text / font-desc / colours / xpos / ypos /
@@ -379,6 +388,7 @@ signals:
     void clipEffectParamSet();   // a live effect/grade parameter was set (scopes refresh)
     // A new node-thumbnail atlas of the clip's grade (see setGradeNodeThumbs()).
     void gradeNodeThumbsChanged(const QString &clipId, int rev);
+    void gradeProbeChanged(int rev);
     void totalDurationChanged();
     void inGapChanged();
     void reloadingAssetsChanged();
@@ -784,6 +794,11 @@ private:
     QString m_projectDir;
     QString m_nodeThumbClip;      // clip whose grade posts node thumbnails
     int m_nodeThumbWidth = 128;
+    QString m_probeClip, m_probeNode;   // grade node input probe (setGradeProbe)
+    int m_probeWidth = 960;
+    QImage m_probeImage;                // newest probe picture, RGBA8888
+    QString m_probeImageNode;
+    int m_probeRev = 0;
 
     // === Incremental-update scaffolding (Stage 4/5 prep, Step 2) ===
     // Master switch for the remove-only fast path in setClips(): when the

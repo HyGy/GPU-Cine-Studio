@@ -1360,12 +1360,38 @@ def check_key_ui(api, t, NE):
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
 
 
+def check_flush_on_timeline_switch(api, t):
+    """A palette change is written to the grade 450 ms after it stops; a timeline switch inside
+    that window must still put it on THIS timeline's clip (TimelineStore.flushPending)."""
+    st = f"{CL}.staticStore"
+    api.eval(f"{st}.setQualifier('c1','n1','mode','rgb')"); time.sleep(1.0)
+    api.eval(f"{st}.setQualifier('c1','n1','mode','lum')")   # staged, not yet written
+    r = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.create('Flush test', ''))"))
+    t.idle(); time.sleep(0.8)
+    back = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.switchTo('tl1', null))"))
+    for _ in range(60):
+        if api.eval(f"{P}.clipsModel.count") > 0:
+            break
+        time.sleep(0.1)
+    t.idle(); time.sleep(0.8)
+    g = t.grade("c1")
+    n1 = [n for n in (g or {}).get("nodes", []) if n.get("id") == "n1"]
+    mode = ((n1[0].get("params") or {}).get("qualifier") or {}).get("mode") if n1 else None
+    check("a staged qualifier change survives an immediate timeline switch (written before the switch)",
+          r.get("ok") and back.get("ok") and mode == "lum", {"create": r, "back": back, "mode": mode})
+    api.exec("var s = root.timelineStoreRef; s.remove(s.order[s.order.length - 1]); return true;")
+    t.idle(); time.sleep(0.5)
+
+
 def check_picker_highlight(api, t, NE):
     """The qualifier picker on the monitor picture (a click on the yellow bar switches on a hue range
     around yellow) and the Highlight view (image://matte over the picture, B/W matte white on the
     yellow bar only). Values in ColourStaticStore, the grade stays unchanged."""
     G.set_grade(api, "c1", serial1(), "picker"); t.idle(); time.sleep(0.5)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    # n1 turns the hues by 120 degrees: the monitor shows the yellow bar in another colour, but
+    # the picker samples n1's INPUT (Resolve), where it is still yellow
+    api.eval(f"{CL}.gradeOps.setNodeParam('n1', 'hue', 120, 'test hue')"); t.idle(); time.sleep(0.5)
     st = f"{CL}.staticStore"
     api.eval(f"{st}.resetQualifier('c1','n1')"); api.eval(f"{st}.setQualifier('c1','n1','mode','hsl')")
     # the window left on n1 by check_qualifier_window would limit the matte to its shape
@@ -1375,6 +1401,15 @@ def check_picker_highlight(api, t, NE):
     tab = t.rect("paletteTab_qualifier", ci)
     t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); time.sleep(0.4)
     g0 = json.dumps(t.grade("c1"))
+    for _ in range(40):
+        pi = api.eval(f"{CL}.timelineEngine.gradeProbeInfo()")
+        if pi and pi.get("node") == "n1" and pi.get("width", 0) > 0:
+            break
+        time.sleep(0.1)
+    sm = api.eval("Matte.sample(0.42, 0.92, 2)")
+    check("the picker samples n1's input picture (the grade element's probe), not the graded monitor",
+          pi.get("node") == "n1" and pi.get("width", 0) >= 320 and api.eval("Matte.usingProbe()") is True
+          and abs(sm.get("hue", -99) - 38.9) < 4, {"probe": pi, "sample": sm})
     po = f"{CL}.pickOverlay"
     vis = api.eval(f"{po}.visible")
     p = api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*0.42, o.height*0.92); var b=o.mapToGlobal(o.width*0.43, o.height*0.95); return [a.x,a.y,b.x,b.y]}})()")
@@ -1421,13 +1456,20 @@ def check_picker_highlight(api, t, NE):
         from PIL import Image
         im = Image.open(path).convert("L")
         w, h = im.size
-        row = [im.getpixel((int(w * f), int(h * 0.92))) for f in (0.08, 0.25, 0.42, 0.58, 0.75, 0.92)]
+        # y 0.80: inside the bars (lower, the picture's slightly turned edge mixes red and green
+        # into a thin yellow line - rightly selected, but not a bar)
+        row = [im.getpixel((int(w * f), int(h * 0.80))) for f in (0.08, 0.25, 0.42, 0.58, 0.75, 0.92)]
         stats = row
     except Exception as e:
         stats = str(e)
     check("Matte B/W highlight over the picture: white on the yellow bar only",
           hv is True and api.eval("Matte.mode") == "bw" and isinstance(stats, list) and stats[2] > 200
           and all(v < 40 for i, v in enumerate(stats) if i != 2), {"visible": hv, "row": stats})
+    # the Highlight picture is the same matte matteAt() computes (both from n1's input probe)
+    ma = [api.eval(f"Matte.matteAt({f}, 0.80, {qs}, {ws})") for f in (0.08, 0.25, 0.42, 0.58, 0.75, 0.92)]
+    check("Highlight matches matteAt() point by point (same source picture, same maths)",
+          isinstance(stats, list) and all(abs(v / 255.0 - m) < 0.2 for v, m in zip(stats, ma)),
+          {"highlight": stats, "matteAt": ma})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_highlight.png"))
     b = t.rect("highlight_colour", f"{CL}.projectMonitor")
@@ -1969,6 +2011,7 @@ def main():
     check_window_points(api, t, NE)
     check_key_ui(api, t, NE)
     check_picker_highlight(api, t, NE)
+    check_flush_on_timeline_switch(api, t)
     check_app_menu(api, t)
 
     # screenshot of a graded clip

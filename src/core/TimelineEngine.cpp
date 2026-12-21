@@ -1040,6 +1040,8 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                                              ClipEffects::DisabledEffects::AddInactive);
                     if (!m_nodeThumbClip.isEmpty() && clipId == m_nodeThumbClip)
                         ClipEffects::setGradeNodeThumbs(addedClip, true, m_nodeThumbWidth);
+                    if (!m_probeClip.isEmpty() && clipId == m_probeClip)
+                        ClipEffects::setGradeProbe(addedClip, m_probeNode, m_probeWidth);
 
                     // Stage C2/C3: hidden per-track metering and panning.
                     // Pan is added first (so the meter measures its output);
@@ -3497,6 +3499,36 @@ QVariantMap TimelineEngine::gradeNodeThumbsInfo(const QString &clipId) const {
     return NodeThumbs::info(clipId);
 }
 
+bool TimelineEngine::setGradeProbe(const QString &clipId, const QString &nodeId, int width) {
+    const QString target = nodeId.isEmpty() ? QString() : clipId;
+    const QString node = target.isEmpty() ? QString() : nodeId;
+    if (!m_probeClip.isEmpty() && m_probeClip != target)
+        ClipEffects::setGradeProbe(m_clipObjects.value(m_probeClip, nullptr), QString(), m_probeWidth);
+    const bool same = target == m_probeClip && node == m_probeNode;
+    m_probeClip = target;
+    m_probeNode = node;
+    m_probeWidth = qBound(8, width, 2048);
+    if (target.isEmpty()) { m_probeImage = QImage(); m_probeImageNode.clear(); return true; }
+    const bool found = ClipEffects::setGradeProbe(m_clipObjects.value(target, nullptr), node, m_probeWidth);
+    // A paused pipeline renders nothing until asked: refresh the frame once.
+    if (found && !same && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
+    return found;
+}
+
+bool TimelineEngine::copyGradeProbe(QImage *rgba, QString *nodeId, int *rev) const {
+    if (m_probeClip.isEmpty() || m_probeImage.isNull() || m_probeImageNode != m_probeNode) return false;
+    if (rgba) *rgba = m_probeImage;
+    if (nodeId) *nodeId = m_probeImageNode;
+    if (rev) *rev = m_probeRev;
+    return true;
+}
+
+QVariantMap TimelineEngine::gradeProbeInfo() const {
+    return {{QStringLiteral("clip"), m_probeClip}, {QStringLiteral("node"), m_probeImageNode},
+            {QStringLiteral("width"), m_probeImage.width()}, {QStringLiteral("height"), m_probeImage.height()},
+            {QStringLiteral("rev"), m_probeRev}};
+}
+
 bool TimelineEngine::setTitleParam(const QString &clipId, const QString &param,
                                     const QVariant &value) {
     GESClip *clip = m_clipObjects.value(clipId, nullptr);
@@ -3666,6 +3698,32 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
 
     case GST_MESSAGE_ELEMENT: {
         const GstStructure *s = gst_message_get_structure(msg);
+        if (s && gst_structure_has_name(s, "gcs-node-probe")) {
+            // Grade node input probe (gstgradegraphcommon.h): only from the
+            // probed clip's current grade element.
+            const QString cid = engine->m_probeClip;
+            GESClip *clip = cid.isEmpty() ? nullptr : engine->m_clipObjects.value(cid, nullptr);
+            GstElement *el = clip ? ClipEffects::gradeGraphElement(clip) : nullptr;
+            if (!el || GST_MESSAGE_SRC(msg) != GST_OBJECT(el)) break;
+            gint w = 0, h = 0;
+            GstBuffer *buf = nullptr;
+            gst_structure_get(s, "width", G_TYPE_INT, &w, "height", G_TYPE_INT, &h,
+                              "data", GST_TYPE_BUFFER, &buf, NULL);   // buf: transfer full
+            const gchar *node = gst_structure_get_string(s, "node");
+            if (buf && node && w > 0 && h > 0) {
+                GstMapInfo mi;
+                if (gst_buffer_map(buf, &mi, GST_MAP_READ)) {
+                    if (mi.size >= gsize(w) * h * 4) {
+                        engine->m_probeImage = QImage(mi.data, w, h, w * 4, QImage::Format_RGBA8888).copy();
+                        engine->m_probeImageNode = QString::fromUtf8(node);
+                        emit engine->gradeProbeChanged(++engine->m_probeRev);
+                    }
+                    gst_buffer_unmap(buf, &mi);
+                }
+            }
+            if (buf) gst_buffer_unref(buf);
+            break;
+        }
         if (s && gst_structure_has_name(s, "gcs-node-thumbs")) {
             // Grade node thumbnails (gstgradegraphcommon.h): only the clip
             // they were switched on for; a stale element (rebuilt clip,

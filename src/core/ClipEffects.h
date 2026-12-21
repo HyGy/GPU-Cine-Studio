@@ -84,6 +84,9 @@ GstElement *gradeGraphElement(GESClip *clip);
 // Live "node-thumbs" switch of the clip's grade element (no rebuild).
 // False when the clip has no built grade.
 bool setGradeNodeThumbs(GESClip *clip, bool on, int width = 128);
+// The grade element's node input probe ("probe-node" / "probe-width",
+// gstgradegraphcommon.h): node "" = off. False when the clip has no grade.
+bool setGradeProbe(GESClip *clip, const QString &nodeId, int width);
 
 enum class DisabledEffects { Skip, AddInactive };
 void applyToClip(GESClip *clip, const QString &effectsJson, const QString &projectDir, bool glMode = false,

@@ -590,7 +590,11 @@ def section_fps(c, A):
 
 def section_perf(c, A):
     log("== perf: 2000 synthetic clips, list_clips(limit 1000)")
+    # setup, not the measurement (that is list_clips below): ~17 s on a loaded desktop, past the 10 s
+    # default socket timeout
+    A.api._sock.settimeout(180)
     A.exec(f"{P}.devGenerateClips(2000); return true;")
+    A.api._sock.settimeout(10)
     n = A.eval(f"{P}.clipsModel.count")
     times = []
     for _ in range(3):

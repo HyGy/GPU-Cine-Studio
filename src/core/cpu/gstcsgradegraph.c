@@ -26,6 +26,8 @@ enum
   PROP_GRAPH,
   PROP_NODE_THUMBS,
   PROP_NODE_THUMB_WIDTH,
+  PROP_PROBE_NODE,
+  PROP_PROBE_WIDTH,
 };
 
 struct _GstCsGradeGraph
@@ -39,6 +41,10 @@ struct _GstCsGradeGraph
   guint graph_gen;
   gboolean node_thumbs;
   gint node_thumb_width;
+  gchar *probe_node;            /* "" = no probe (gstgradegraphcommon.h) */
+  gint probe_width;
+  guint probe_gen;
+  GgThumbClock probe_clock;
 
   /* streaming thread only: reusable intermediate images */
   guint8 **slots;
@@ -286,6 +292,7 @@ slot_buffer (GstCsGradeGraph * self, gint i, gsize size)
 typedef struct
 {
   gboolean on;
+  gboolean probe;
   gint n, cols, cw, ch, aw, ah;
   gint *slots;
   gchar *ids;
@@ -356,7 +363,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   gboolean *in_use;
   gboolean wrote_out = FALSE;
   gfloat *rows, *rin[GG_MAX_IN], *rout;
-  Thumbs thumbs;
+  Thumbs thumbs, probe;
 
   g_mutex_lock (&self->lock);
   g = gg_graph_ref (self->graph);
@@ -393,6 +400,36 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
       thumbs.atlas = g_malloc0 ((gsize) thumbs.aw * thumbs.ah * 4);
       thumbs_slot (&thumbs, 0, src, w, h);
     }
+  }
+  /* the node input probe (gstgradegraphcommon.h) */
+  memset (&probe, 0, sizeof (probe));
+  {
+    gchar *node;
+    gint width, ps;
+    guint gen;
+    g_mutex_lock (&self->lock);
+    node = g_strdup (self->probe_node ? self->probe_node : "");
+    width = self->probe_width;
+    gen = self->graph_gen * 7919u + self->probe_gen;
+    g_mutex_unlock (&self->lock);
+    ps = gg_probe_slot (g, node);
+    if (ps >= 0 && width > 0 && gg_thumbs_due (&self->probe_clock,
+            GST_BUFFER_PTS (inframe->buffer), gen, width)) {
+      probe.on = TRUE;
+      probe.probe = TRUE;
+      probe.n = 1;
+      probe.cols = 1;
+      probe.slots = g_new (gint, 1);
+      probe.slots[0] = ps;
+      probe.ids = node;
+      node = NULL;
+      gg_probe_geometry (w, h, width, &probe.cw, &probe.ch);
+      probe.aw = probe.cw;
+      probe.ah = probe.ch;
+      probe.atlas = g_malloc0 ((gsize) probe.aw * probe.ah * 4);
+      thumbs_slot (&probe, 0, src, w, h);
+    }
+    g_free (node);
   }
   /* Intermediate images are reused buffers: a slot takes a free buffer when
    * its op writes it and gives it back after the last op that reads it -
@@ -439,6 +476,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
       store_row (dst, y, w, rout);
     }
     thumbs_slot (&thumbs, op->out, dst, w, h);
+    thumbs_slot (&probe, op->out, dst, w, h);
 
     for (gint k = 0; k < op->n_in; k++) {
       gint s = op->in[k];
@@ -463,6 +501,13 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     g_free (thumbs.slots);
     g_free (thumbs.ids);
   }
+  if (probe.on) {
+    gg_probe_post (GST_ELEMENT (self), probe.ids, probe.aw, probe.ah,
+        GST_BUFFER_PTS (inframe->buffer),
+        gst_buffer_new_wrapped (probe.atlas, (gsize) probe.aw * probe.ah * 4));
+    g_free (probe.slots);
+    g_free (probe.ids);
+  }
   g_free (rows);
   g_free (slot);
   g_free (slot_buf);
@@ -482,6 +527,7 @@ gst_cs_grade_graph_stop (GstBaseTransform * trans)
   self->n_slot_bufs = 0;
   self->slot_size = 0;
   memset (&self->thumb_clock, 0, sizeof (self->thumb_clock));
+  memset (&self->probe_clock, 0, sizeof (self->probe_clock));
   return TRUE;
 }
 
@@ -541,6 +587,19 @@ gst_cs_grade_graph_set_property (GObject * object, guint prop_id,
       self->graph_gen++;
       g_mutex_unlock (&self->lock);
       break;
+    case PROP_PROBE_NODE:
+      g_mutex_lock (&self->lock);
+      g_free (self->probe_node);
+      self->probe_node = g_value_dup_string (value);
+      self->probe_gen++;
+      g_mutex_unlock (&self->lock);
+      break;
+    case PROP_PROBE_WIDTH:
+      g_mutex_lock (&self->lock);
+      self->probe_width = g_value_get_int (value);
+      self->probe_gen++;
+      g_mutex_unlock (&self->lock);
+      break;
     case PROP_NODE_THUMB_WIDTH:
       g_mutex_lock (&self->lock);
       self->node_thumb_width = g_value_get_int (value);
@@ -570,6 +629,14 @@ gst_cs_grade_graph_get_property (GObject * object, guint prop_id,
     case PROP_NODE_THUMB_WIDTH:
       g_value_set_int (value, self->node_thumb_width);
       break;
+    case PROP_PROBE_NODE:
+      g_mutex_lock (&self->lock);
+      g_value_set_string (value, self->probe_node);
+      g_mutex_unlock (&self->lock);
+      break;
+    case PROP_PROBE_WIDTH:
+      g_value_set_int (value, self->probe_width);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -584,6 +651,7 @@ gst_cs_grade_graph_finalize (GObject * object)
   gst_cs_grade_graph_stop (GST_BASE_TRANSFORM (object));
   gg_graph_unref (self->graph);
   g_free (self->graph_str);
+  g_free (self->probe_node);
   g_free (self->last_warning);
   g_mutex_clear (&self->lock);
   G_OBJECT_CLASS (gst_cs_grade_graph_parent_class)->finalize (object);
@@ -616,6 +684,15 @@ gst_cs_grade_graph_class_init (GstCsGradeGraphClass * klass)
       g_param_spec_int ("node-thumb-width", "Node thumbnail width",
           "Width of one node thumbnail (height by the frame's aspect)", 8,
           GG_THUMB_MAX_WIDTH, 128, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (gobject_class, PROP_PROBE_NODE,
+      g_param_spec_string ("probe-node", "Probe node",
+          "Post this node's INPUT picture as \"gcs-node-probe\" messages "
+          "(Colour tab qualifier picker / Highlight); \"\" = off", "",
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (gobject_class, PROP_PROBE_WIDTH,
+      g_param_spec_int ("probe-width", "Probe width",
+          "Width of the probe picture (at most the frame width)", 8,
+          GG_PROBE_MAX_WIDTH, 960, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
   gst_element_class_add_static_pad_template (element_class, &sink_template);
   gst_element_class_add_static_pad_template (element_class, &src_template);
@@ -637,6 +714,8 @@ gst_cs_grade_graph_init (GstCsGradeGraph * self)
   g_mutex_init (&self->lock);
   self->graph = gg_graph_new (NULL);
   self->node_thumb_width = 128;
+  self->probe_node = g_strdup ("");
+  self->probe_width = 960;
 }
 
 gboolean

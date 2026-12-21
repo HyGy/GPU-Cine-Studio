@@ -15,16 +15,16 @@
 
 #include "TimelineEngine.h"
 
-// Colour tab, Qualifier / Window round (2026-12-19): the picker tools on the
-// monitor and the Highlight view, before the qualifier and the windows are
-// part of the grade.
+// Colour tab: the qualifier picker tools on the monitor and the Highlight view.
 //
-// Source picture: TimelineEngine::copyLastCanvasFrame() - the frame the
-// monitor shows (the readback CPU mode allows, as the scopes). Until the
-// engine keys, that is the GRADED output, not the node's input; with the
-// qualifier values outside the grade the two only differ by what other nodes
-// do. When the qualifier moves into the engine, the picker and the matte come
-// from the node's input there and this class keeps only the parameter maths.
+// Source picture: the selected node's INPUT (setProbe -> the grade element's
+// "probe-node", TimelineEngine::copyGradeProbe), as in Resolve: the node's
+// qualifier / windows select from what enters the node, so the picker must
+// sample there, not in the graded picture the monitor shows (the monitor
+// keeps showing the output; the click only says WHERE). Until the first probe
+// picture arrives (or with no probe set) it falls back to the monitor frame,
+// TimelineEngine::copyLastCanvasFrame(). Coordinates: the probe is the clip's
+// own frame - it matches the monitor while the clip fills the picture.
 //
 // Values are the palettes' (ColourStaticStore): Resolve's 0..100 display
 // scales. The hue scale is the hue bar's: 0..100 across the bar, hue degrees =
@@ -62,6 +62,10 @@ public:
     // Matte value 0..1 at a picture point for the given values (tests, and
     // the same function the highlight uses).
     Q_INVOKABLE double matteAt(double nx, double ny, const QVariantMap &q, const QVariantList &windows);
+    // Sample the INPUT of node nodeId of clip clipId (nodeId "" = off: the
+    // monitor frame). Whether the current frame is a probe picture: usingProbe.
+    Q_INVOKABLE void setProbe(const QString &clipId, const QString &nodeId);
+    Q_INVOKABLE bool usingProbe() const { return m_frameIsProbe; }
 
     QQuickImageProvider *createProvider();
 
@@ -75,8 +79,11 @@ private:
     bool grab();
     void poll();
     QPointer<TimelineEngine> m_engine;
-    QImage m_frame;                 // last grabbed monitor frame (RGBA8888)
-    qint64 m_framePts = -2;
+    QImage m_frame;                 // last grabbed frame (RGBA8888): probe or monitor
+    qint64 m_framePts = -2;         // its key: canvas pts, or -(probe rev + 10)
+    bool m_frameIsProbe = false;
+    QString m_probeNode;
+    qint64 frameKey() const;
     QString m_mode;
     QVariantMap m_q;
     QVariantList m_windows;

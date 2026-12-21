@@ -1459,6 +1459,51 @@ gg_thumb_geometry (gint frame_w, gint frame_h, gint width, gint count,
   *rows = (count + *cols - 1) / *cols;
 }
 
+/* ---- node input probe (Colour tab qualifier picker / Highlight) ----
+ * With "probe-node" set, the element also posts the INPUT picture of that
+ * node (the image its qualifier / windows select from - Resolve's picker
+ * samples there, not the graded viewer picture), downscaled to "probe-width"
+ * (never above the frame width), 8-bit RGBA, as an element message
+ *   "gcs-node-probe": node (string), width, height (int), pts (guint64),
+ *                     data (GstBuffer, width * height * 4 bytes)
+ * on the same cadence as the node thumbnails (a new graph / probe: now,
+ * playing: <= 4 per second, a seek / step: now). */
+#define GG_PROBE_MAX_WIDTH 2048
+
+/* the slot holding the input of node `id` on the evaluated path, -1 = none */
+G_GNUC_UNUSED static gint
+gg_probe_slot (const GgGraph * g, const gchar * id)
+{
+  gint i = id && *id ? gg_find_node (g, id) : -1;
+  gint from;
+  if (i < 0 || !g->node_slot || g->nodes[i].n_ports < 1)
+    return -1;
+  from = g->nodes[i].from[0];
+  if (from == GG_FROM_SRC)
+    return 0;
+  return from >= 0 ? g->node_slot[from] : -1;
+}
+
+G_GNUC_UNUSED static void
+gg_probe_geometry (gint frame_w, gint frame_h, gint width, gint * w, gint * h)
+{
+  *w = CLAMP (MIN (width, frame_w), 8, GG_PROBE_MAX_WIDTH);
+  *h = MAX (1, (gint) ((gint64) *w * frame_h / MAX (frame_w, 1)));
+}
+
+/* Posts a probe picture (takes ownership of `data`). */
+G_GNUC_UNUSED static void
+gg_probe_post (GstElement * el, const gchar * node, gint w, gint h,
+    GstClockTime pts, GstBuffer * data)
+{
+  GstStructure *st = gst_structure_new ("gcs-node-probe",
+      "node", G_TYPE_STRING, node, "width", G_TYPE_INT, w,
+      "height", G_TYPE_INT, h, "pts", G_TYPE_UINT64, (guint64) pts,
+      "data", GST_TYPE_BUFFER, data, NULL);
+  gst_buffer_unref (data);
+  gst_element_post_message (el, gst_message_new_element (GST_OBJECT (el), st));
+}
+
 /* Posts the atlas (takes ownership of `atlas`). */
 G_GNUC_UNUSED static void
 gg_thumb_post (GstElement * el, const gchar * ids, gint count, gint cols,
