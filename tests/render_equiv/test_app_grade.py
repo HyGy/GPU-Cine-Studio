@@ -74,6 +74,39 @@ def write_cube(path, n=9):
         f.write("\n".join(lines) + "\n")
 
 
+# Matte (qualifier / windows, E1) on two of the graded clips: preview == export covers it too.
+MATTE_Q = {"mode": "lum", "invert": False, "finesse": {"blackClip": 0, "whiteClip": 100},
+           "lum": {"on": True, "low": 30, "high": 80, "lsoft": 10, "hsoft": 10}}
+MATTE_CIRCLE = {"type": "circle", "on": True, "invert": False, "size": 45, "aspect": 50, "pan": 40, "tilt": 55,
+                "rotate": 0, "opacity": 100, "soft1": 12}
+MATTE_STAR = {"type": "polygon", "on": True, "invert": True, "size": 60, "aspect": 50, "pan": 55, "tilt": 45,
+              "rotate": 15, "opacity": 100, "soft1": 4,
+              "points": [[0, -0.5], [0.15, -0.1], [0.5, -0.05], [0.2, 0.15], [0.3, 0.5], [0, 0.28], [-0.3, 0.5],
+                         [-0.2, 0.15], [-0.5, -0.05], [-0.15, -0.1]]}
+
+
+def check_matte_effect(api, g, grabs):
+    """The mattes on c1 (frame 0) / c2 (frame 1) really change the picture (else preview == export
+    would pass on a matte that does nothing), and putting the grade back restores the frame."""
+    import numpy as np
+    for cid, fr in (("c1", FRAMES[0]), ("c2", FRAMES[1])):
+        bare = copy.deepcopy(g[cid])
+        for n in bare["nodes"]:
+            (n.get("params") or {}).pop("qualifier", None)
+            (n.get("params") or {}).pop("windows", None)
+        api.eval(f'{E}.setClipGradeLive("{cid}", {json.dumps(json.dumps(bare))})')
+        idle(api)
+        a = grab(api, fr, f"matte_off_{cid}.rgba").astype(int)
+        api.eval(f'{E}.setClipGradeLive("{cid}", {json.dumps(json.dumps(g[cid]))})')
+        idle(api)
+        b = grab(api, fr, f"matte_on_{cid}.rgba").astype(int)
+        ref = read_rgba(grabs[fr]).astype(int)
+        changed = float((np.abs(a[..., :3] - ref[..., :3]).max(axis=2) > 8).mean())
+        back = int(np.abs(b[..., :3] - ref[..., :3]).max())
+        check(f"matte on {cid} changes part of the picture (not all, not none); grade back = same frame",
+              0.05 < changed < 0.95 and back <= 1, {"changed_fraction": round(changed, 3), "back_max": back})
+
+
 def corrector(nid, params, enabled=True):
     return {"id": nid, "type": "corrector", "enabled": enabled, "label": "", "params": params}
 
@@ -86,7 +119,9 @@ def grades(lut):
             # a corrector with its own LUT (params.lut): corrector -> lut3d in the engine graph only
             corrector("n1", {"lift-master": 0.04, "gain-r": 1.15, "saturation": 1.3, "contrast": 1.2,
                              "lut": lut, "lutIntensity": 0.7}),
-            corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95", "saturation": 0.4}),
+            # + a matte (E1): soft luminance qualifier x soft circle window - only that part is corrected
+            corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95", "saturation": 0.4,
+                             "qualifier": MATTE_Q, "windows": [MATTE_CIRCLE]}),
             {"id": "m1", "type": "layer", "enabled": True, "label": "", "params": {"mode": "softlight", "opacity": 0.7}}],
             "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "n2", "port": 0},
                       {"from": "n1", "to": "m1", "port": 0}, {"from": "n2", "to": "m1", "port": 1},
@@ -95,7 +130,9 @@ def grades(lut):
         "c2": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
             # + the Resolve-style adjustment controls (hue, lum mix, color boost, shadows/highlights)
             corrector("n1", {"temperature": 0.6, "gamma-master": 0.2, "hue": 25, "lum-mix": 100,
-                             "color-boost": 40, "shadows": 30, "highlights": -30}),
+                             "color-boost": 40, "shadows": 30, "highlights": -30,
+                             # + an inverted soft star (polygon) window: everything but the star
+                             "windows": [MATTE_STAR]}),
             {"id": "n2", "type": "lut3d", "enabled": True, "params": {"lut-file": lut, "intensity": 0.8}},
             corrector("n3", {"saturation": 0.0}, enabled=False)]},
         # whole grade off: nodes built inactive
@@ -350,8 +387,12 @@ def check_live(api, g, grabs):
     base = read_rgba(grabs[fr])
     s0 = stats(api)
 
-    # node param change -> SetParam of the graph
+    # node param change -> SetParam of the graph (live-update checks: without the matte, so a node
+    # switched off changes the whole picture, not just the selected part)
     g1 = copy.deepcopy(g["c1"])
+    for n in g1["nodes"]:
+        (n.get("params") or {}).pop("qualifier", None)
+        (n.get("params") or {}).pop("windows", None)
     g1["nodes"][0]["params"]["gain-master"] = 1.4
     set_grade(api, "c1", g1)
     idle(api)
@@ -746,6 +787,7 @@ def main(argv):
     import numpy as np
     chroma = float(np.abs(c3[..., 0].astype(int) - c3[..., 1].astype(int)).mean())
     check("disabled grade does nothing (c3 still coloured)", chroma > 10, {"mean_abs_r_minus_g": chroma})
+    check_matte_effect(api, g, grabs)
     check_live(api, g, grabs)
     check_thumbs(api, g, grabs, gl)
     check_stack(api, g)
