@@ -176,6 +176,7 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
   const gboolean mid = n->k.use_lummix > 0.5f || n->k.use_tonal > 0.5f
       || n->k.use_hue > 0.5f;
   const gboolean boost = n->k.use_boost > 0.5f;
+  const gboolean clip = n->k.use_clip > 0.5f;
   const gfloat *rt = n->k.use_lummix > 0.5f ? ref_table (n) : NULL;
   for (gint x = 0; x < w; x++, in += 4, out += 4) {
     const gint i0 = u16_index (in[0]), i1 = u16_index (in[1]),
@@ -207,6 +208,7 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
       g = y[1];
       b = y[2];
     }
+    const gfloat cr = r, cg = g, cb = b;        /* before the clamp */
     r = CLAMP (r, 0.0f, 1.0f);
     g = CLAMP (g, 0.0f, 1.0f);
     b = CLAMP (b, 0.0f, 1.0f);
@@ -214,6 +216,11 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
       r = curve_lookup (n->curve_table, 0, r);
       g = curve_lookup (n->curve_table, 1, g);
       b = curve_lookup (n->curve_table, 2, b);
+    }
+    if (clip) {
+      r = gcc_grade_clip (&n->k, 0, r, cr);
+      g = gcc_grade_clip (&n->k, 1, g, cg);
+      b = gcc_grade_clip (&n->k, 2, b, cb);
     }
     if (matte) {
       const gfloat k = gg_matte_at (&n->matte, in,

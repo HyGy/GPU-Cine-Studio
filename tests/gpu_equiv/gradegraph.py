@@ -73,6 +73,10 @@ C7 = {"curve-points": "m:0,0.1;0.5,0.4;1,0.9|r:0,0;0.6,0.7;1,1"}
 CS = [C1, C2, C3, C4, C5, C6, C7]
 # Resolve-style adjustment controls (gstgradecommon.h steps 7-9, 11)
 NEW_DEFAULTS = {"hue": 0, "lum-mix": 100, "color-boost": 0, "shadows": 0, "highlights": 0}
+for _c in ("master", "r", "g", "b"):
+    NEW_DEFAULTS["curve-intensity-" + _c] = 100
+for _c in "rgb":
+    NEW_DEFAULTS.update({"clip-low-" + _c: 50, "clip-high-" + _c: 50, "clip-low-soft-" + _c: 0, "clip-high-soft-" + _c: 0})
 # a corrector param that makes lum-mix (default 100) do something
 PER_CHANNEL = ("lift-r", "lift-g", "lift-b", "gamma-r", "gamma-g", "gamma-b", "gain-r", "gain-g",
                "gain-b", "offset-r", "offset-g", "offset-b", "temperature", "tint")
@@ -81,7 +85,12 @@ P2 = {"lum-mix": 100, "gain-r": 1.4, "lift-b": 0.05, "temperature": 0.4}
 P3 = {"color-boost": 70, "shadows": 40, "highlights": -60}
 P4 = {"color-boost": -80, "hue": -150, "lum-mix": 40, "gamma-g": 0.3,
       "curve-points": "m:0,0;0.3,0.25;1,1"}
-PS = [P1, P2, P3, P4]
+# curve intensity + soft clip (gstgradecommon.h steps 12, 13)
+P5 = {"gain-master": 1.7, "clip-high-soft-r": 60, "clip-high-soft-g": 60, "clip-high-soft-b": 60, "clip-low-g": 65,
+      "clip-high-b": 25, "clip-low-soft-r": 40}
+P6 = {"contrast": 1.8, "curve-intensity-master": 50, "curve-intensity-b": 0, "clip-high-soft-g": 80,
+      "curve-points": "m:0,0.1;0.5,0.7;1,0.9|b:0,1;1,0"}
+PS = [P1, P2, P3, P4, P5, P6]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -535,7 +544,39 @@ def direction_cases():
             return ok, f"mean dY: dark {dd:+.2f}, mid |dY| {dm:.2f}, bright {db:+.2f} (/255)"
         return f
 
+    def soft_high(i, o, o0):
+        # gain 1.6: the brightest third is flat white without High Soft, keeps its steps with it
+        y = i.max(1)
+        a, b = (y > 0.70) & (y < 0.75), y > 0.95
+        s1, s0 = float((o.max(1)[b].mean() - o.max(1)[a].mean()) * 255), float((o0.max(1)[b].mean() - o0.max(1)[a].mean()) * 255)
+        return s1 > 5.0 and s0 < 1.0 and o.max() <= 1.0, f"steps in the blown highlights: {s1:.1f}/255, without High Soft {s0:.1f}"
+
+    def levels(lo, hi):
+        def f(i, o):
+            return abs(o.min() - lo) < 0.006 and abs(o.max() - hi) < 0.006, f"output {o.min():.3f}..{o.max():.3f} (want {lo}..{hi})"
+        return f
+
+    CV = "m:0,0;0.5,0.8;1,1"
+
+    def half(i, o, o0):
+        # intensity 50: half way between the input and the full curve
+        d = float(np.abs(o - (i + o0) / 2).mean() * 255)
+        return d < 1.0 and np.abs(o0 - i).mean() * 255 > 10, f"mean distance from the half-way picture {d:.2f}/255"
+
+    def same_g(i, o, o0):
+        d, r = float(np.abs(o[:, 1] - i[:, 1]).max() * 255), float(np.abs(o[:, 0] - o0[:, 0]).max() * 255)
+        return d <= 1.0 and r <= 1.0, f"intensity g 0: g changed by max {d:.1f}/255, r differs from the full curve by max {r:.1f}"
+
+    def all3(n, v):
+        return {f"{n}-{c}": v for c in "rgb"}
+
     return [
+        ("clip-high-soft 60, gain 1.6", {"gain-master": 1.6, **all3("clip-high-soft", 60)},
+         ("vs", {"gain-master": 1.6}, soft_high)),
+        ("clip-low 70, clip-high 30: output levels", {**all3("clip-low", 70), **all3("clip-high", 30)}, levels(0.2, 0.8)),
+        ("curve intensity 50", {"curve-points": CV, "curve-intensity-master": 50}, ("vs", {"curve-points": CV}, half)),
+        ("curve intensity g 0", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1", "curve-intensity-g": 0},
+         ("vs", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1"}, same_g)),
         ("hue +30", {"hue": 30}, hue_check(30)),
         ("hue -90", {"hue": -90}, hue_check(-90)),
         ("hue 180", {"hue": 180}, hue_check(180)),

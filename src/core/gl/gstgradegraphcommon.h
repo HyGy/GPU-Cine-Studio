@@ -904,12 +904,12 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
           gcc_grade_set_double_by_name (&p, params->keys[i], v->num);
         }
       }
-      gcc_grade_derive (&p, &n->k);
       gg_matte_parse (&n->matte, params, n->id, g->warnings);
       n->matte.win_row = g->n_win_rows;
       g->n_win_rows += n->matte.n_win;
       n->use_curves =
-          !gcc_grade_build_curve_table (p.curve_points, n->curve_table);
+          !gcc_grade_build_curve_table (&p, n->curve_table);
+      gcc_grade_derive (&p, n->curve_table, &n->k);
       gcc_grade_params_clear (&p);
       break;
     }

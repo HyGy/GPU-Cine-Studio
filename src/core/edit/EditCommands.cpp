@@ -981,6 +981,11 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     for (const auto &gr : groups)
                         for (const char *c : {"master", "r", "g", "b"})
                             h.insert(QLatin1String(gr.prefix) + QLatin1String(c), {gr.lo, gr.hi});
+                    for (const char *c : {"master", "r", "g", "b"})
+                        h.insert(QLatin1String("curve-intensity-") + QLatin1String(c), {0.0, 100.0});
+                    for (const char *p : {"clip-low-", "clip-high-", "clip-low-soft-", "clip-high-soft-"})
+                        for (const char *c : {"r", "g", "b"})
+                            h.insert(QLatin1String(p) + QLatin1String(c), {0.0, 100.0});
                     const struct { const char *name; double lo, hi; } singles[] = {
                         {"contrast", 0.0, 8.0}, {"pivot", 0.0, 1.0}, {"saturation", 0.0, 8.0},
                         {"temperature", -5.0, 5.0}, {"tint", -5.0, 5.0}, {"hue", -180.0, 180.0},

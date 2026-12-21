@@ -52,9 +52,20 @@ def _default_socket_path():
 class GcsApi:
     def __init__(self, socket_path=None, timeout=10.0):
         self.socket_path = socket_path or _default_socket_path()
-        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._sock.settimeout(timeout)
-        self._sock.connect(self.socket_path)
+        # The app opens the socket late in its start-up (after the decoder
+        # detection), which takes longer on a loaded machine: wait for it.
+        deadline = time.monotonic() + 60
+        while True:
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._sock.settimeout(timeout)
+            try:
+                self._sock.connect(self.socket_path)
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                self._sock.close()
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.25)
         self._buf = b""
         self._next_id = 1
 

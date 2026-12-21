@@ -167,6 +167,7 @@ static const gchar *graph_frag_body =
     "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n"
     "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
     "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"
+    "  vec3 yc = y;\n"
     "  y = clamp (y, 0.0, 1.0);\n"
     "  if (usecurves > 0.5) {\n"
     "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
@@ -174,6 +175,7 @@ static const gchar *graph_frag_body =
     "              TEX2D (curves, vec2 (u.g, curvev)).g,\n"
     "              TEX2D (curves, vec2 (u.b, curvev)).b);\n"
     "  }\n"
+    "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
     "  return y;\n"
     "}\n"
     /* corrector matte (qualifier / windows): the C twin is gg_matte_at ()

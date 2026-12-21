@@ -227,22 +227,41 @@ parse_curve_points (const gchar * spec, Curve1D * m, Curve1D * r,
 
 /* Builds the composed 256x3 table: per Photoshop's own semantics, the
  * master (RGB-combined) curve is applied ON TOP OF each already
- * per-channel-curved value, not independently of it. */
-G_GNUC_UNUSED static void
-build_table (const gchar * spec, gfloat * table_out)
+ * per-channel-curved value, not independently of it.
+ * mix (NULL = all 1): how much of each curve is used, m r g b, 0..1 -
+ * out = in + (curve (in) - in) * mix, per curve. */
+G_GNUC_UNUSED static inline gfloat
+curve_mix (gfloat in, gfloat out, gfloat mix)
 {
+  return mix == 1.0f ? out : in + (out - in) * mix;
+}
+
+G_GNUC_UNUSED static void
+build_table_mix (const gchar * spec, const gfloat * mix, gfloat * table_out)
+{
+  static const gfloat full[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+  const gfloat *k = mix ? mix : full;
   Curve1D m, r, g, b;
   parse_curve_points (spec, &m, &r, &g, &b);
 
   for (gint i = 0; i < CURVE_TABLE_SIZE; i++) {
     gfloat x = (gfloat) i / (gfloat) (CURVE_TABLE_SIZE - 1);
-    gfloat rv = pchip_eval (r.x, r.y, r.n, x);
-    gfloat gv = pchip_eval (g.x, g.y, g.n, x);
-    gfloat bv = pchip_eval (b.x, b.y, b.n, x);
-    table_out[i * 3 + 0] = CLAMP (pchip_eval (m.x, m.y, m.n, rv), 0.0f, 1.0f);
-    table_out[i * 3 + 1] = CLAMP (pchip_eval (m.x, m.y, m.n, gv), 0.0f, 1.0f);
-    table_out[i * 3 + 2] = CLAMP (pchip_eval (m.x, m.y, m.n, bv), 0.0f, 1.0f);
+    gfloat rv = curve_mix (x, pchip_eval (r.x, r.y, r.n, x), k[1]);
+    gfloat gv = curve_mix (x, pchip_eval (g.x, g.y, g.n, x), k[2]);
+    gfloat bv = curve_mix (x, pchip_eval (b.x, b.y, b.n, x), k[3]);
+    rv = curve_mix (rv, pchip_eval (m.x, m.y, m.n, rv), k[0]);
+    gv = curve_mix (gv, pchip_eval (m.x, m.y, m.n, gv), k[0]);
+    bv = curve_mix (bv, pchip_eval (m.x, m.y, m.n, bv), k[0]);
+    table_out[i * 3 + 0] = CLAMP (rv, 0.0f, 1.0f);
+    table_out[i * 3 + 1] = CLAMP (gv, 0.0f, 1.0f);
+    table_out[i * 3 + 2] = CLAMP (bv, 0.0f, 1.0f);
   }
+}
+
+G_GNUC_UNUSED static void
+build_table (const gchar * spec, gfloat * table_out)
+{
+  build_table_mix (spec, NULL, table_out);
 }
 
 #endif

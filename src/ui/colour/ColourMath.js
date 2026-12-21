@@ -48,3 +48,31 @@ function ringColor(a, amp) {
     var c = function(x) { return Math.round(255 * Math.max(0, Math.min(1, x))) }
     return "rgb(" + c(r) + "," + c(g) + "," + c(b) + ")"
 }
+
+// Black / white point picker (Resolve's pickers at Lift / Gain): the Lift
+// (black) or Gain (white) params that turn the picked INPUT colour rgb (0..1)
+// into black / white after the lift and gain steps (gstgradecommon.h steps
+// 1-3: y = (L + x wb (1 - L)) G), each channel on its own, so a cast at that
+// point goes too. The master takes the part that belongs to the point's
+// luma, the channels the rest: with it Lum Mix has nothing to compensate at
+// the picked colour. val(name, default) reads the node's current params.
+function pickPoint(tool, rgb, val) {
+    var lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    var t = val("temperature", 0), ti = val("tint", 0)
+    var wb = [1 + 0.2 * t, 1 - 0.2 * ti, 1 - 0.2 * t]
+    var ch = ["r", "g", "b"], p = {}
+    var lim = function(v, lo, hi) { return Math.round(Math.max(lo, Math.min(hi, v)) * 1e5) / 1e5 }
+    if (tool === "black") {
+        var lift = function(x) { x = Math.max(0, Math.min(0.66, x)); return -x / (1 - x) }
+        var lm = lift(lum)
+        p["lift-master"] = lim(lm, -2, 2)
+        for (var i = 0; i < 3; i++) p["lift-" + ch[i]] = lim(lift(rgb[i] * wb[i]) - lm, -2, 2)
+    } else {
+        var m = val("lift-master", 0)
+        var gain = function(x, L) { return 1 / Math.max(1 / 16, L + x * (1 - L)) }
+        var gm = gain(lum, m)
+        p["gain-master"] = lim(gm, 0, 16)
+        for (var j = 0; j < 3; j++) p["gain-" + ch[j]] = lim(gain(rgb[j] * wb[j], m + val("lift-" + ch[j], 0)) / gm, 0, 16)
+    }
+    return p
+}

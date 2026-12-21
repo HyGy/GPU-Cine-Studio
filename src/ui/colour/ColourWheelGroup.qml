@@ -41,9 +41,39 @@ ColumnLayout {
         for (var i = 0; i < 3; i++) ctl.liveParam(kind + "-" + chanNames[i], rgb[i])
     }
 
+    // the point picker of this wheel (Resolve: black point at Lift, white point at Gain)
+    readonly property string pointKind: kind === "lift" ? "black" : kind === "gain" ? "white" : ""
+
     RowLayout {
         Layout.fillWidth: true
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 16
+            Rectangle {
+                objectName: root.kind + "PointPicker"
+                visible: root.pointKind !== ""
+                readonly property bool on: !!root.ctl && root.pointKind !== "" && root.ctl.pointTool === root.pointKind
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20; height: 18; radius: 3
+                color: on ? "#3a6ea5" : (pointMouse.containsMouse ? "#2d3035" : "transparent")
+                ToolGlyph {
+                    anchors.centerIn: parent
+                    width: 14; height: 14
+                    kind: root.pointKind === "black" ? "pointBlack" : "pointWhite"
+                    tint: parent.on || pointMouse.containsMouse ? "#ffffff" : "#aeb3b9"
+                }
+                MouseArea {
+                    id: pointMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: root.ctl.pointTool = parent.on ? "" : root.pointKind
+                }
+                ToolTip.visible: pointMouse.containsMouse; ToolTip.delay: 500
+                ToolTip.text: root.pointKind === "black" ? "Pick black point: click what should be black in the picture (Esc: cancel)"
+                                                         : "Pick white point: click what should be white in the picture (Esc: cancel)"
+            }
+        }
         Text { text: root.title; color: "#dddddd"; font.pixelSize: 12; font.bold: true }
         Item {
             Layout.fillWidth: true

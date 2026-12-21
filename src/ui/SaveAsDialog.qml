@@ -263,8 +263,6 @@ Window {
         }
     }
 
-    // Lets the caller report a post-click failure (folder creation, write)
-    // without closing the dialog, so the user can correct and retry.
     function cancel() { saveAsWindow.rejected(); saveAsWindow.close() }
 
     // Esc = the Cancel button
@@ -274,5 +272,7 @@ Window {
         onActivated: saveAsWindow.cancel()
     }
 
+    // Lets the caller report a post-click failure (folder creation, write)
+    // without closing the dialog, so the user can correct and retry.
     function showError(msg) { errorLabel.text = msg }
 }

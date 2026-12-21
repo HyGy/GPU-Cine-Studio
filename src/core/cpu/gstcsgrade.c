@@ -76,7 +76,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
   gfloat lut[3][256], ref[256];
 
   g_mutex_lock (&self->lock);
-  gcc_grade_derive (&self->params, &k);
+  gcc_grade_derive (&self->params, self->table, &k);
   use_curves = !self->table_identity;
   if (use_curves)
     memcpy (table, self->table, sizeof (table));
@@ -94,6 +94,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
   const gboolean mid = k.use_lummix > 0.5f || k.use_tonal > 0.5f
       || k.use_hue > 0.5f;
   const gboolean boost = k.use_boost > 0.5f;
+  const gboolean clip = k.use_clip > 0.5f;
 
   const gint w = GST_VIDEO_FRAME_WIDTH (frame);
   const gint h = GST_VIDEO_FRAME_HEIGHT (frame);
@@ -124,6 +125,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
         g = y[1];
         b = y[2];
       }
+      const gfloat cr = r, cg = g, cb = b;      /* before the clamp */
       r = CLAMP (r, 0.0f, 1.0f);
       g = CLAMP (g, 0.0f, 1.0f);
       b = CLAMP (b, 0.0f, 1.0f);
@@ -131,6 +133,11 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
         r = curve_lookup (table, 0, r);
         g = curve_lookup (table, 1, g);
         b = curve_lookup (table, 2, b);
+      }
+      if (clip) {
+        r = gcc_grade_clip (&k, 0, r, cr);
+        g = gcc_grade_clip (&k, 1, g, cg);
+        b = gcc_grade_clip (&k, 2, b, cb);
       }
       p[0] = to_byte (r);
       p[1] = to_byte (g);
@@ -165,7 +172,7 @@ gst_cs_grade_set_property (GObject * object, guint prop_id,
     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
   if (curves)
     self->table_identity =
-        gcc_grade_build_curve_table (self->params.curve_points, self->table);
+        gcc_grade_build_curve_table (&self->params, self->table);
   g_mutex_unlock (&self->lock);
 }
 
@@ -224,7 +231,7 @@ gst_cs_grade_init (GstCsGrade * self)
   g_mutex_init (&self->lock);
   gcc_grade_params_init (&self->params);
   self->table_identity =
-      gcc_grade_build_curve_table (self->params.curve_points, self->table);
+      gcc_grade_build_curve_table (&self->params, self->table);
 }
 
 gboolean

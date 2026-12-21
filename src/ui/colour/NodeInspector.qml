@@ -3,7 +3,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "../editing"
+import "../components"
 import VideoEditor 1.0
+import "ColourMath.js" as CM
 
 // Inspector of the selected grade node (Colour tab, bottom right).
 // Corrector: Primaries (4 wheels + 5 sliders) / Curves. LUT: file + intensity.
@@ -136,6 +138,21 @@ Rectangle {
         str.split("|").forEach(function(p) { var i = p.indexOf(":"); if (i > 0) seg[p.slice(0, i)] = p.slice(i + 1) })
         var pts = seg[curveChannel] !== undefined ? seg[curveChannel] : seg["m"]
         return ["m", "r", "g", "b"].map(function(c) { return c + ":" + pts }).join("|")
+    }
+    // Soft Clip gang (Resolve: on by default): on = R, G and B change together
+    property bool softClipGang: true
+    property string softClipChannel: "r"
+    function softClipParams(name, v) {
+        var p = {}
+        ;(softClipGang ? ["r", "g", "b"] : [softClipChannel]).forEach(function(c) { p[name + "-" + c] = v })
+        return p
+    }
+    // Black / white point picker of the Lift / Gain header: "" | "black" | "white" (ColourLayout picks)
+    property string pointTool: ""
+    // A picked input colour becomes black (Lift) / white (Gain): one undo step
+    function applyPoint(tool, rgb) {
+        var p = CM.pickPoint(tool, rgb, function(name, def) { return root.val(name, def) })
+        commitParams(p, tool === "black" ? "Pick black point" : "Pick white point")
     }
     // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
     // or "curves" (the corrector's curve editor): the Colour tab shows one of
@@ -477,65 +494,109 @@ Rectangle {
                             objectName: "curveResetAll"
                             icon.source: "qrc:/icons/edit-reset.svg"; icon.color: "#c4c8ce"; icon.width: 18; icon.height: 18
                             display: AbstractButton.IconOnly
-                            implicitWidth: 28; implicitHeight: 28
+                            implicitWidth: curveFlick.wide ? 28 : 22; implicitHeight: 28
                             onClicked: curveEditor.resetAll()
                             ToolTip.visible: hovered; ToolTip.text: "Reset all curves"; ToolTip.delay: 500
                         }
                     }
-                    // per-channel intensity (Resolve): laid out, not in the engine yet
+                    // per-channel intensity (Resolve): how much of each curve is used
                     Repeater {
                         model: curveSide.chans
                         delegate: RowLayout {
+                            id: intRow
                             required property var modelData
+                            readonly property string pname: "curve-intensity-" + (modelData[0] === "m" ? "master" : modelData[0])
+                            readonly property color chanColor: modelData[0] === "m" ? "#d9d9d9" : modelData[2]
+                            readonly property real cur: (root.rev, root.val(pname, 100))
                             spacing: 8
-                            enabled: false
-                            Item {
+                            Slider {
+                                id: intSlider
+                                objectName: "curveIntensitySlider_" + intRow.modelData[0]
                                 Layout.fillWidth: true
                                 visible: curveFlick.wide
                                 implicitHeight: 20
-                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: "#141516" }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: parent.width - width; width: 14; height: 14; radius: 7
-                                    color: modelData[0] === "m" ? "#d9d9d9" : modelData[2]
-                                    opacity: 0.6
+                                padding: 0
+                                from: 0; to: 100
+                                value: intRow.cur
+                                onPressedChanged: pressed ? root.gestureBegin() : root.gestureEnd("Adjust curve intensity")
+                                onMoved: root.liveParam(intRow.pname, value)
+                                WheelStep {
+                                    onWheelStarted: root.gestureBegin()
+                                    onWheelFinished: root.gestureEnd("Adjust curve intensity")
+                                }
+                                TapHandler { onDoubleTapped: Qt.callLater(intRow.reset) }
+                                background: Rectangle { y: (intSlider.height - height) / 2; width: intSlider.width; height: 4; radius: 2; color: "#141516" }
+                                handle: Rectangle {
+                                    x: intSlider.visualPosition * (intSlider.width - width); y: (intSlider.height - height) / 2
+                                    width: 14; height: 14; radius: 7
+                                    color: intRow.chanColor
                                 }
                             }
+                            function reset() { var p = {}; p[pname] = 100; root.commitParams(p, "Reset curve intensity") }
                             ValueField {
-                                enabled: false
-                                from: 0; to: 100; value: 100; defaultValue: 100; decimals: 0
+                                objectName: "curveIntensity_" + intRow.modelData[0]
+                                from: 0; to: 100; value: intRow.cur; defaultValue: 100; decimals: 0
                                 boxWidth: curveFlick.wide ? 62 : 46
-                                underline: modelData[0] === "m" ? "#d9d9d9" : modelData[2]
-                                tip: "Intensity: coming"
+                                underline: intRow.chanColor
+                                onGestureStarted: root.gestureBegin()
+                                onMoved: function(v) { root.liveParam(intRow.pname, v) }
+                                onGestureFinished: root.gestureEnd("Adjust curve intensity")
+                                onTyped: function(v) { var p = {}; p[intRow.pname] = v; root.commitParams(p, "Set curve intensity") }
+                                onResetRequested: intRow.reset()
                             }
                             ToolButton {
-                                enabled: false
-                                icon.source: "qrc:/icons/edit-reset.svg"; icon.color: "#6d7177"; icon.width: 16; icon.height: 16
+                                objectName: "curveIntensityReset_" + intRow.modelData[0]
+                                icon.source: "qrc:/icons/edit-reset.svg"; icon.color: intRow.cur !== 100 ? "#c4c8ce" : "#6d7177"; icon.width: 16; icon.height: 16
                                 display: AbstractButton.IconOnly
                                 implicitWidth: 26; implicitHeight: 26
+                                onClicked: intRow.reset()
+                                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Reset the " + intRow.modelData[1] + " curve's intensity"
                             }
                         }
                     }
                     Rectangle { Layout.fillWidth: true; height: 1; color: "#4a4c50"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
-                    // Soft Clip (Resolve): laid out, not in the engine yet
+                    // Soft Clip (Resolve): the chain gangs R G B (default); a channel button edits that one alone
                     RowLayout {
                         spacing: 6
-                        enabled: false
-                        opacity: 0.55
                         Text { text: curveFlick.wide ? "Soft Clip" : "Clip"; color: "#e4e6e8"; font.pixelSize: curveFlick.wide ? 14 : 12; Layout.preferredWidth: curveFlick.wide ? 76 : 30 }
                         ToolButton {
-                            icon.source: "qrc:/icons/link.svg"; icon.color: "#e4e6e8"; icon.width: 16; icon.height: 16
+                            objectName: "softClipGang"
+                            icon.source: "qrc:/icons/link.svg"; icon.color: root.softClipGang ? "#e4e6e8" : "#7d8187"; icon.width: 16; icon.height: 16
                             display: AbstractButton.IconOnly
                             implicitWidth: 24; implicitHeight: 26
+                            onClicked: root.softClipGang = true
                             background: Item {}
+                            ToolTip.visible: hovered; ToolTip.delay: 500
+                            ToolTip.text: root.softClipGang ? "R, G and B soft clip ganged" : "Gang R, G and B soft clip"
                         }
                         Repeater {
                             model: curveSide.chans.slice(1)
                             delegate: Rectangle {
+                                id: scChan
                                 required property var modelData
-                                width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4; color: modelData[2]
-                                Text { anchors.centerIn: parent; text: modelData[1]; color: "#ffffff"; font.pixelSize: 13 }
+                                objectName: "softClipChan_" + modelData[0]
+                                readonly property bool lit: root.softClipGang || root.softClipChannel === modelData[0]
+                                width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4
+                                color: lit ? modelData[2] : "transparent"
+                                border.width: lit ? 0 : 1; border.color: "#6d7177"
+                                Text { anchors.centerIn: parent; text: scChan.modelData[1]; color: scChan.lit ? "#ffffff" : "#b8bcc2"; font.pixelSize: 13 }
+                                MouseArea { anchors.fill: parent; onClicked: { root.softClipGang = false; root.softClipChannel = scChan.modelData[0] } }
                             }
+                        }
+                        Item { Layout.fillWidth: true }
+                        ToolButton {
+                            objectName: "softClipReset"
+                            icon.source: "qrc:/icons/edit-reset.svg"; icon.color: "#c4c8ce"; icon.width: 18; icon.height: 18
+                            display: AbstractButton.IconOnly
+                            implicitWidth: curveFlick.wide ? 28 : 22; implicitHeight: 28
+                            onClicked: {
+                                var p = {}
+                                ;["r", "g", "b"].forEach(function(c) {
+                                    p["clip-low-" + c] = 50; p["clip-high-" + c] = 50; p["clip-low-soft-" + c] = 0; p["clip-high-soft-" + c] = 0
+                                })
+                                root.commitParams(p, "Reset soft clip")
+                            }
+                            ToolTip.visible: hovered; ToolTip.text: "Reset soft clip"; ToolTip.delay: 500
                         }
                     }
                     GridLayout {
@@ -543,15 +604,27 @@ Rectangle {
                         columnSpacing: curveFlick.wide ? 18 : 4
                         rowSpacing: curveFlick.wide ? 4 : 0
                         Repeater {
-                            model: [["Low", 50, 1], ["High", 50, 1], ["L.S.", 0, 1], ["H.S.", 0, 1]]
+                            model: [["Low", "clip-low", 50, "Low clip level: 50 = black, higher lifts the darkest level"],
+                                    ["High", "clip-high", 50, "High clip level: 50 = white, lower dims the brightest level"],
+                                    ["L.S.", "clip-low-soft", 0, "Low Soft: rolls the shadows off softly before the low level"],
+                                    ["H.S.", "clip-high-soft", 0, "High Soft: rolls the highlights off softly before the high level (brings back blown-out detail)"]]
                             delegate: ValueField {
+                                id: scField
                                 required property var modelData
+                                objectName: "softClip_" + modelData[1]
                                 label: modelData[0]
-                                enabled: false
-                                from: 0; to: 100; value: modelData[1]; decimals: modelData[2]
+                                from: 0; to: 100; defaultValue: modelData[2]; decimals: 1
+                                value: (root.rev, root.val(modelData[1] + "-" + root.softClipChannel, modelData[2]))
                                 boxWidth: curveFlick.wide ? 62 : 40
                                 underline: "transparent"
-                                tip: "Soft Clip: coming"
+                                function commit(v, verb) { root.commitParams(root.softClipParams(modelData[1], v), verb + " soft clip") }
+                                onGestureStarted: root.gestureBegin()
+                                onMoved: function(v) { var p = root.softClipParams(modelData[1], v); for (var k in p) root.liveParam(k, p[k]) }
+                                onGestureFinished: root.gestureEnd("Adjust soft clip")
+                                onTyped: function(v) { commit(v, "Set") }
+                                onResetRequested: commit(modelData[2], "Reset")
+                                HoverHandler { id: scHover }
+                                ToolTip.visible: scHover.hovered; ToolTip.delay: 700; ToolTip.text: modelData[3]
                             }
                         }
                     }

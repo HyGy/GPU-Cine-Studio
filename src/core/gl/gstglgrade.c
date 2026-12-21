@@ -75,6 +75,7 @@ static const gchar *grade_frag_body =
     "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n" /* 10 saturation */
     "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
     "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"  /* 11 color boost */
+    "  vec3 yc = y;\n"
     "  y = clamp (y, 0.0, 1.0);\n"                       /* 12 clamp, curves */
     "  if (usecurves > 0.5) {\n"
     "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
@@ -82,6 +83,7 @@ static const gchar *grade_frag_body =
     "              TEX2D (curves, vec2 (u.g, 0.5)).g,\n"
     "              TEX2D (curves, vec2 (u.b, 0.5)).b);\n"
     "  }\n"
+    "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
     "  fragColor = vec4 (y, src.a);\n"
     "}\n";
 
@@ -222,7 +224,7 @@ gst_gl_grade_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   gst_gl_grade_upload_table (self, context);
 
   g_mutex_lock (&self->lock);
-  gcc_grade_derive (&self->params, &k);
+  gcc_grade_derive (&self->params, self->table, &k);
   use_curves = !self->table_identity;
   g_mutex_unlock (&self->lock);
 
@@ -282,7 +284,7 @@ gst_gl_grade_set_property (GObject * object, guint prop_id,
     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
   if (curves) {
     self->table_identity =
-        gcc_grade_build_curve_table (self->params.curve_points, self->table);
+        gcc_grade_build_curve_table (&self->params, self->table);
     self->table_dirty = TRUE;
   }
   g_mutex_unlock (&self->lock);
@@ -339,7 +341,7 @@ gst_gl_grade_init (GstGLGrade * self)
   g_mutex_init (&self->lock);
   gcc_grade_params_init (&self->params);
   self->table_identity =
-      gcc_grade_build_curve_table (self->params.curve_points, self->table);
+      gcc_grade_build_curve_table (&self->params, self->table);
   self->table_dirty = TRUE;
 }
 

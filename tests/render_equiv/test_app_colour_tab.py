@@ -13,7 +13,6 @@ Set RE_SCREENSHOT=/path/x.png to save a screenshot of the Colour tab.
 import json
 import os
 import subprocess
-import tempfile
 import sys
 import time
 
@@ -1697,7 +1696,7 @@ def check_picker_highlight(api, t, NE):
         time.sleep(0.1)
     time.sleep(0.8)
     hv = api.eval(f"{CL}.highlightImage.visible")
-    path = os.path.join(tempfile.gettempdir(), "gcs_matte_bw.png")
+    path = os.path.join(WORK, "gcs_matte_bw.png")
     ok = api.eval(f"{CL}.highlightImage.grabToImage(function(r){{ r.saveToFile('{path}') }})")
     time.sleep(0.8)
     stats = None
@@ -1832,6 +1831,108 @@ def check_live_curve(api, t, NE):
           {"d": None if g1 is None or base is None else G.mean_diff(g1, base), "undo": [u0, u1]})
     check("curve drag: release stores the moved point (one undo step)",
           p != pts and t.undo_count() == u0 + 1, {"points": p, "undo": [u0, t.undo_count()]})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
+def check_curve_panel(api, t, NE):
+    """Curves palette: curve intensity and Soft Clip (gang, channels, reset) reach the grade and the picture."""
+    ci = f"{CL}.curvesInspector"
+    par = lambda: t.grade("c1")["nodes"][0].get("params", {})  # noqa: E731
+    centre = lambda n: t.js(f"var b=F({ci},'{n}'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")  # noqa: E731
+    cv = "m:0,0;0.5,0.8;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
+    G.set_grade(api, "c1", serial1(), "panel base"); t.idle(); time.sleep(0.6)
+    plain = canvas_frame(api, "cp_plain.rgba")
+    G.set_grade(api, "c1", serial1({"curve-points": cv}), "panel curve"); t.idle(); time.sleep(0.6)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    full = canvas_frame(api, "cp_full.rgba")
+    u0 = t.undo_count()
+    t.js(f"F({ci},'curveIntensity_m').typed(0); return true"); t.idle(); time.sleep(0.8)
+    off = canvas_frame(api, "cp_off.rgba")
+    v0 = par().get("curve-intensity-master")
+    x, y = centre("curveIntensityReset_m"); t.click(x, y); t.idle(); time.sleep(0.8)
+    back = canvas_frame(api, "cp_back.rgba")
+    check("curve intensity: Y at 0 switches the curve off on the monitor, its reset icon brings it back (two undo steps)",
+          v0 == 0 and par().get("curve-intensity-master") == 100 and G.mean_diff(plain, full) > 2
+          and G.max_diff(off, plain) <= 1 and G.max_diff(back, full) <= 1 and t.undo_count() == u0 + 2,
+          {"stored": v0, "curve": G.mean_diff(plain, full), "off": G.max_diff(off, plain), "back": G.max_diff(back, full)})
+    G.set_grade(api, "c1", serial1(), "panel soft clip"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.4)
+    r = centre("softClip_clip-high")
+    u0 = t.undo_count()
+    xd("mousemove", int(r[0] + 12), int(r[1] - 4)); time.sleep(0.2)
+    xd("click", "--repeat", 20, "--delay", 30, 5); time.sleep(0.9); t.idle()
+    p1, u1 = dict(par()), t.undo_count()
+    f1 = canvas_frame(api, "cp_high.rgba")
+    top = [int(f1[..., c].max()) for c in range(3)]
+    want = 255 * (1 + (p1.get("clip-high-r", 50) - 50) / 100)
+    check("Soft Clip High: 20 wheel notches down, ganged R G B, the picture's brightest level follows (one undo step)",
+          abs(p1.get("clip-high-r", 50) - 30) < 0.01 and p1.get("clip-high-g") == p1.get("clip-high-b") == p1["clip-high-r"]
+          and all(abs(v - want) <= 2 for v in top) and u1 == u0 + 1, {"params": p1, "top": top, "want": want, "undo": [u0, u1]})
+    x, y = centre("softClipChan_g"); t.click(x, y); time.sleep(0.3)
+    t.js(f"F({ci},'softClip_clip-low').typed(80); return true"); t.idle(); time.sleep(0.4)
+    p2 = dict(par()); gang = t.js(f"return {ci}.softClipGang")
+    x, y = centre("softClipGang"); t.click(x, y); time.sleep(0.3)
+    gang2 = t.js(f"return {ci}.softClipGang")
+    check("Soft Clip: a channel button ungangs (G alone changes), the chain gangs again",
+          gang is False and p2.get("clip-low-g") == 80 and p2.get("clip-low-r", 50) == 50 and p2.get("clip-low-b", 50) == 50
+          and gang2 is True, {"params": p2})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_curvepanel.png"))
+    x, y = centre("softClipReset"); t.click(x, y); t.idle(); time.sleep(0.8)
+    p3 = par()
+    f3 = canvas_frame(api, "cp_reset.rgba")
+    check("Soft Clip reset: every value at its default, the picture is the plain one",
+          all(v == (0 if "-soft-" in k else 50) for k, v in p3.items() if k.startswith("clip-")) and G.max_diff(f3, plain) <= 1,
+          {"params": p3, "d": G.max_diff(f3, plain)})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+
+
+def check_point_pickers(api, t, NE):
+    """Lift's black point and Gain's white point picker: a real click makes that point black / white."""
+    ni, po = f"{CL}.nodeInspector", f"{CL}.pointOverlay"
+    # n1 makes a flat, slightly tinted picture (a strong tint needs a gain that turns one 8-bit step into many); the pickers work in n2 (its INPUT is n1's output)
+    g = {"id": "grade", "type": "grade", "enabled": True,
+         "nodes": [cnode("n1", {"contrast": 0.4, "pivot": 0.45, "saturation": 0.12, "offset-r": 0.02, "lum-mix": 0}, 0, 0),
+                   cnode("n2", {"temperature": 0.2}, 200, 0)],
+         "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
+                   {"from": "n2", "to": "out", "port": 0}]}
+    G.set_grade(api, "c1", g, "point pickers"); t.idle(); time.sleep(0.6)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle(); time.sleep(0.5)
+    par = lambda: t.grade("c1")["nodes"][1].get("params", {})  # noqa: E731
+    btn = lambda k: t.js(f"var b=F({ni},'{k}PointPicker'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")  # noqa: E731
+
+    def at(img, fx, fy):
+        h, w = img.shape[:2]
+        x, y = int(fx * w), int(fy * h)
+        return [float(v) for v in img[y - 1:y + 2, x - 1:x + 2, :3].reshape(-1, 3).mean(0)]
+
+    before = canvas_frame(api, "pp_0.rgba")
+    lum = lambda f: 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]  # noqa: E731
+    bars = sorted((0.08, 0.25, 0.42, 0.58, 0.75, 0.92), key=lambda f: lum(at(before, f, 0.8)))
+    dark, bright = bars[0], bars[-1]
+    x, y = btn("lift"); t.click(x, y); time.sleep(0.3)
+    on = (t.js(f"return {ni}.pointTool"), api.eval(f"{po}.visible"))
+    xd("key", "Escape"); time.sleep(0.3)
+    esc = (t.js(f"return {ni}.pointTool"), api.eval(f"{po}.visible"))
+    check("black point picker: the Lift button turns it on, Esc off, nothing stored",
+          on == ("black", True) and esc == ("", False) and "lift-master" not in par(), {"on": on, "esc": esc})
+    res = {}
+    for kind, tool, f in (("lift", "black", dark), ("gain", "white", bright)):
+        u0 = t.undo_count()
+        x, y = btn(kind); t.click(x, y); time.sleep(0.4)
+        q = t.js(f"var o={po}; var p=o.mapToGlobal(o.width*{f},o.height*0.8); return [p.x,p.y]")
+        t.click(q[0], q[1]); time.sleep(1.2); t.idle()
+        res[tool] = {"px": at(canvas_frame(api, f"pp_{tool}.rgba"), f, 0.8), "was": at(before, f, 0.8),
+                     "undo": t.undo_count() - u0, "tool": t.js(f"return {ni}.pointTool"),
+                     "params": {k: v for k, v in par().items() if k.startswith(kind)}}
+    check("black point: the clicked tinted grey becomes black in R, G and B, one undo step, the tool ends",
+          max(res["black"]["px"]) <= 4 and min(res["black"]["was"]) > 20 and res["black"]["undo"] == 1 and res["black"]["tool"] == "",
+          res["black"])
+    check("white point: the clicked point becomes white in R, G and B, one undo step",
+          min(res["white"]["px"]) >= 250 and min(res["white"]["was"]) < 240 and res["white"]["undo"] == 1, res["white"])
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_points.png"))
     G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
@@ -2350,6 +2451,8 @@ def main():
     check_node_drag(api, t, NE)
     check_live_monitor(api, t, NE)
     check_live_curve(api, t, NE)
+    check_curve_panel(api, t, NE)
+    check_point_pickers(api, t, NE)
     check_new_primaries(api, t, NE)
     check_qualifier_window(api, t, NE)
     check_window_points(api, t, NE)

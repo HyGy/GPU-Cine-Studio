@@ -47,6 +47,24 @@
  *      composes them (each channel's own curve first, then the master curve
  *      on top - build_table()), looked up in a 256-entry table with linear
  *      interpolation between entries (table position = y * 255).
+ *      curve-intensity-<master|r|g|b> (0..100, default 100) mixes each curve
+ *      with "no curve" (Resolve's curve intensity sliders): it is baked into
+ *      the table (build_table_mix()).
+ *  13. soft clip       (only when one of its values is not at its default)
+ *                      per channel, on the curves' result v plus what step
+ *                      12's clamp cut off (e = y - clamp (y, 0, 1), so High /
+ *                      Low Soft bring over-range detail back):
+ *                      lo = (clip-low - 50) / 100, hi = 1 + (clip-high - 50) / 100
+ *                      wl, wh = clip-low-soft, clip-high-soft / 100 * (hi - lo) / 2
+ *                      v > hi - wh:  v = hi - wh * exp (-(v - (hi - wh)) / wh)
+ *                      v < lo + wl:  v = lo + wl * exp (-((lo + wl) - v) / wl)
+ *                      (w = 0: a hard clip at hi / lo), then clamp to [0,1].
+ *                      Resolve (manual, "Soft Clip Controls"): High / Low are
+ *                      the levels the signal is clipped at, High / Low Soft
+ *                      where compression begins before them, 0 = none. The
+ *                      0..100 scale of the levels and the knee's shape are
+ *                      ours. A curve whose ends are not at 0 / 1 keeps them as
+ *                      the limits, so Soft 0 is exactly the plain clamp.
  *
  * Lum (c) = 0.2126 r + 0.7152 g + 0.0722 b (Rec.709 luma weights, on the
  * non-linear values, like the saturation step always did).
@@ -132,6 +150,12 @@ typedef struct
   gdouble color_boost;          /* -100..100 */
   gdouble shadows;              /* -100..100 */
   gdouble highlights;           /* -100..100 */
+  /* index 0 = master, 1..3 = r, g, b (the clip ones use 1..3 only) */
+  gdouble curve_intensity[4];   /* 0..100 */
+  gdouble clip_low[4];          /* 0..100, 50 = level 0 */
+  gdouble clip_high[4];         /* 0..100, 50 = level 1 */
+  gdouble clip_low_soft[4];     /* 0..100 */
+  gdouble clip_high_soft[4];    /* 0..100 */
   gchar *curve_points;
 } GccGradeParams;
 
@@ -159,6 +183,18 @@ enum
   GCC_GRADE_PROP_COLOR_BOOST,
   GCC_GRADE_PROP_SHADOWS,
   GCC_GRADE_PROP_HIGHLIGHTS,
+  /* master, r, g, b */
+  GCC_GRADE_PROP_CURVE_INTENSITY,
+  GCC_GRADE_PROP_CURVE_INTENSITY_LAST = GCC_GRADE_PROP_CURVE_INTENSITY + 3,
+  /* r, g, b */
+  GCC_GRADE_PROP_CLIP_LOW,
+  GCC_GRADE_PROP_CLIP_LOW_LAST = GCC_GRADE_PROP_CLIP_LOW + 2,
+  GCC_GRADE_PROP_CLIP_HIGH,
+  GCC_GRADE_PROP_CLIP_HIGH_LAST = GCC_GRADE_PROP_CLIP_HIGH + 2,
+  GCC_GRADE_PROP_CLIP_LOW_SOFT,
+  GCC_GRADE_PROP_CLIP_LOW_SOFT_LAST = GCC_GRADE_PROP_CLIP_LOW_SOFT + 2,
+  GCC_GRADE_PROP_CLIP_HIGH_SOFT,
+  GCC_GRADE_PROP_CLIP_HIGH_SOFT_LAST = GCC_GRADE_PROP_CLIP_HIGH_SOFT + 2,
   GCC_GRADE_N_PROPS
 };
 
@@ -166,8 +202,11 @@ G_GNUC_UNUSED static void
 gcc_grade_params_init (GccGradeParams * p)
 {
   memset (p, 0, sizeof (*p));
-  for (int i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++) {
     p->gain[i] = 1.0;
+    p->curve_intensity[i] = 100.0;
+    p->clip_low[i] = p->clip_high[i] = 50.0;
+  }
   p->contrast = 1.0;
   p->pivot = GCC_GRADE_DEFAULT_PIVOT;
   p->saturation = 1.0;
@@ -254,6 +293,35 @@ gcc_grade_install_properties (GObjectClass * klass)
   g_object_class_install_property (klass, GCC_GRADE_PROP_HIGHLIGHTS,
       g_param_spec_double ("highlights", "Highlights",
           "lift / drop the highlights", -100.0, 100.0, 0.0, f));
+  {
+    static const struct
+    {
+      const char *prefix, *nick, *blurb;
+      guint base;
+      int first;                /* 0 = master r g b, 1 = r g b */
+      gdouble def;
+    } g[] = {
+      { "curve-intensity-", "Curve intensity", "how much of the curve is used",
+          GCC_GRADE_PROP_CURVE_INTENSITY, 0, 100.0 },
+      { "clip-low-", "Soft clip low", "low clip level (50 = black)",
+          GCC_GRADE_PROP_CLIP_LOW, 1, 50.0 },
+      { "clip-high-", "Soft clip high", "high clip level (50 = white)",
+          GCC_GRADE_PROP_CLIP_HIGH, 1, 50.0 },
+      { "clip-low-soft-", "Soft clip low soft", "knee above the low level",
+          GCC_GRADE_PROP_CLIP_LOW_SOFT, 1, 0.0 },
+      { "clip-high-soft-", "Soft clip high soft", "knee below the high level",
+          GCC_GRADE_PROP_CLIP_HIGH_SOFT, 1, 0.0 },
+    };
+    for (guint j = 0; j < G_N_ELEMENTS (g); j++)
+      for (int i = g[j].first; i < 4; i++) {
+        gchar *n = g_strconcat (g[j].prefix, chan[i], NULL);
+        g_object_class_install_property (klass, g[j].base + i - g[j].first,
+            g_param_spec_double (g_intern_string (n), g[j].nick, g[j].blurb,
+                0.0, 100.0, g[j].def,
+                (GParamFlags) (f & ~G_PARAM_STATIC_STRINGS)));
+        g_free (n);
+      }
+  }
 }
 
 G_GNUC_UNUSED static gdouble *
@@ -267,6 +335,21 @@ gcc_grade_double_slot (GccGradeParams * p, guint prop_id)
     return &p->gain[prop_id - GCC_GRADE_PROP_GAIN_M];
   if (prop_id >= GCC_GRADE_PROP_OFFSET_M && prop_id <= GCC_GRADE_PROP_OFFSET_B)
     return &p->offset[prop_id - GCC_GRADE_PROP_OFFSET_M];
+  if (prop_id >= GCC_GRADE_PROP_CURVE_INTENSITY
+      && prop_id <= GCC_GRADE_PROP_CURVE_INTENSITY_LAST)
+    return &p->curve_intensity[prop_id - GCC_GRADE_PROP_CURVE_INTENSITY];
+  if (prop_id >= GCC_GRADE_PROP_CLIP_LOW
+      && prop_id <= GCC_GRADE_PROP_CLIP_LOW_LAST)
+    return &p->clip_low[prop_id - GCC_GRADE_PROP_CLIP_LOW + 1];
+  if (prop_id >= GCC_GRADE_PROP_CLIP_HIGH
+      && prop_id <= GCC_GRADE_PROP_CLIP_HIGH_LAST)
+    return &p->clip_high[prop_id - GCC_GRADE_PROP_CLIP_HIGH + 1];
+  if (prop_id >= GCC_GRADE_PROP_CLIP_LOW_SOFT
+      && prop_id <= GCC_GRADE_PROP_CLIP_LOW_SOFT_LAST)
+    return &p->clip_low_soft[prop_id - GCC_GRADE_PROP_CLIP_LOW_SOFT + 1];
+  if (prop_id >= GCC_GRADE_PROP_CLIP_HIGH_SOFT
+      && prop_id <= GCC_GRADE_PROP_CLIP_HIGH_SOFT_LAST)
+    return &p->clip_high_soft[prop_id - GCC_GRADE_PROP_CLIP_HIGH_SOFT + 1];
   switch (prop_id) {
     case GCC_GRADE_PROP_CONTRAST: return &p->contrast;
     case GCC_GRADE_PROP_PIVOT: return &p->pivot;
@@ -283,7 +366,8 @@ gcc_grade_double_slot (GccGradeParams * p, guint prop_id)
 }
 
 /* Returns FALSE for an unknown id (caller warns). *curves_changed is set
- * when "curve-points" was written (the caller rebuilds its table). The
+ * when "curve-points" or a curve intensity was written (the caller rebuilds
+ * its table). The
  * caller holds its own lock. */
 G_GNUC_UNUSED static gboolean
 gcc_grade_set_property (GccGradeParams * p, guint prop_id, const GValue * value,
@@ -301,6 +385,9 @@ gcc_grade_set_property (GccGradeParams * p, guint prop_id, const GValue * value,
   if (!slot)
     return FALSE;
   *slot = g_value_get_double (value);
+  if (curves_changed && prop_id >= GCC_GRADE_PROP_CURVE_INTENSITY
+      && prop_id <= GCC_GRADE_PROP_CURVE_INTENSITY_LAST)
+    *curves_changed = TRUE;
   return TRUE;
 }
 
@@ -332,12 +419,18 @@ gcc_grade_set_double_by_name (GccGradeParams * p, const gchar * name, gdouble v)
   {
     const char *prefix;
     guint base;
+    guint first;                /* 0 = master r g b, 1 = r g b */
     gdouble lo, hi;
   } groups[] = {
-    { "lift-", GCC_GRADE_PROP_LIFT_M, -2.0, 2.0 },
-    { "gamma-", GCC_GRADE_PROP_GAMMA_M, -8.0, 8.0 },
-    { "gain-", GCC_GRADE_PROP_GAIN_M, 0.0, 16.0 },
-    { "offset-", GCC_GRADE_PROP_OFFSET_M, -2.0, 2.0 },
+    { "lift-", GCC_GRADE_PROP_LIFT_M, 0, -2.0, 2.0 },
+    { "gamma-", GCC_GRADE_PROP_GAMMA_M, 0, -8.0, 8.0 },
+    { "gain-", GCC_GRADE_PROP_GAIN_M, 0, 0.0, 16.0 },
+    { "offset-", GCC_GRADE_PROP_OFFSET_M, 0, -2.0, 2.0 },
+    { "curve-intensity-", GCC_GRADE_PROP_CURVE_INTENSITY, 0, 0.0, 100.0 },
+    { "clip-low-", GCC_GRADE_PROP_CLIP_LOW, 1, 0.0, 100.0 },
+    { "clip-high-", GCC_GRADE_PROP_CLIP_HIGH, 1, 0.0, 100.0 },
+    { "clip-low-soft-", GCC_GRADE_PROP_CLIP_LOW_SOFT, 1, 0.0, 100.0 },
+    { "clip-high-soft-", GCC_GRADE_PROP_CLIP_HIGH_SOFT, 1, 0.0, 100.0 },
   };
   static const struct
   {
@@ -366,9 +459,9 @@ gcc_grade_set_double_by_name (GccGradeParams * p, const gchar * name, gdouble v)
     gsize n = strlen (groups[i].prefix);
     if (strncmp (name, groups[i].prefix, n) != 0)
       continue;
-    for (guint c = 0; c < 4; c++) {
+    for (guint c = groups[i].first; c < 4; c++) {
       if (strcmp (name + n, chan[c]) == 0) {
-        id = groups[i].base + c;
+        id = groups[i].base + c - groups[i].first;
         lo = groups[i].lo;
         hi = groups[i].hi;
         break;
@@ -408,6 +501,9 @@ typedef struct
   gfloat use_tonal, shadows, highlights;        /* step 8, -1..1 */
   gfloat use_hue, hue[9];                       /* step 9, row-major */
   gfloat use_boost, boost;                      /* step 11, -1..1 */
+  /* step 13: levels, knee widths, and whether the cut-off part is added
+   * (0 where the curve does not rise from its first to its last entry) */
+  gfloat use_clip, clip_lo[3], clip_hi[3], clip_wl[3], clip_wh[3], clip_ext[3];
   gboolean neutral;      /* every number at its default (curves separate) */
 } GccGradeConsts;
 
@@ -433,8 +529,10 @@ gcc_grade_hue_matrix (gdouble deg, gfloat m[9])
   }
 }
 
+/* `table`: the node's curve table (gcc_grade_build_curve_table ()). */
 G_GNUC_UNUSED static void
-gcc_grade_derive (const GccGradeParams * p, GccGradeConsts * k)
+gcc_grade_derive (const GccGradeParams * p, const guint8 * table,
+    GccGradeConsts * k)
 {
   const gdouble t = p->temperature, ti = p->tint;
   k->wb[0] = (gfloat) (1.0 + 0.2 * t);
@@ -484,6 +582,28 @@ gcc_grade_derive (const GccGradeParams * p, GccGradeConsts * k)
   k->use_boost = p->color_boost != 0.0 ? 1.0f : 0.0f;
   if (k->use_lummix > 0.5f || k->use_tonal > 0.5f || k->use_hue > 0.5f
       || k->use_boost > 0.5f)
+    neutral = FALSE;
+  k->use_clip = 0.0f;
+  for (int c = 0; c < 3; c++) {
+    const gdouble t0 = table[c] / 255.0;
+    const gdouble t1 = table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0;
+    gdouble lo = (p->clip_low[c + 1] - 50.0) / 100.0;
+    gdouble hi = 1.0 + (p->clip_high[c + 1] - 50.0) / 100.0;
+    if (p->clip_low[c + 1] != 50.0 || p->clip_high[c + 1] != 50.0
+        || p->clip_low_soft[c + 1] != 0.0 || p->clip_high_soft[c + 1] != 0.0)
+      k->use_clip = 1.0f;
+    if (t1 > t0) {              /* the curve's own ends stay the limits */
+      lo = MAX (lo, t0 + MIN (lo, 0.0));
+      hi = MIN (hi, t1 + MAX (hi - 1.0, 0.0));
+    }
+    hi = MAX (hi, lo);
+    k->clip_lo[c] = (gfloat) lo;
+    k->clip_hi[c] = (gfloat) hi;
+    k->clip_wl[c] = (gfloat) (p->clip_low_soft[c + 1] / 200.0 * (hi - lo));
+    k->clip_wh[c] = (gfloat) (p->clip_high_soft[c + 1] / 200.0 * (hi - lo));
+    k->clip_ext[c] = t1 > t0 ? 1.0f : 0.0f;
+  }
+  if (k->use_clip > 0.5f)
     neutral = FALSE;
   /* pivot alone changes nothing while contrast == 1 */
   k->neutral = neutral;
@@ -575,9 +695,27 @@ gcc_grade_boost (const GccGradeConsts * k, gfloat y[3])
   y[2] = l + (y[2] - l) * f;
 }
 
-/* GLSL of steps 7-9 and 11 for both GL elements (gccgrade, gccgradegraph):
+/* Step 13 for channel c: v = the value after the curves, y = before step
+ * 12's clamp. GLSL twin: gcc_grade_clip(). */
+G_GNUC_UNUSED static inline gfloat
+gcc_grade_clip (const GccGradeConsts * k, int c, gfloat v, gfloat y)
+{
+  const gfloat yc = y < 0.0f ? 0.0f : (y > 1.0f ? 1.0f : y);
+  const gfloat wl = k->clip_wl[c], wh = k->clip_wh[c];
+  const gfloat kl = k->clip_lo[c] + wl, kh = k->clip_hi[c] - wh;
+  v = v + (y - yc) * k->clip_ext[c];
+  if (v > kh)
+    v = wh > 0.00001f ? k->clip_hi[c] - wh * expf (-(v - kh) / wh)
+        : k->clip_hi[c];
+  else if (v < kl)
+    v = wl > 0.00001f ? k->clip_lo[c] + wl * expf (-(kl - v) / wl)
+        : k->clip_lo[c];
+  return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
+/* GLSL of steps 7-9, 11 and 13 for both GL elements (gccgrade, gccgradegraph):
  * the uniforms they set with gcc_grade_set_uniforms() and the functions
- * gcc_grade_ref / gcc_grade_mid / gcc_grade_boost, same float operations
+ * gcc_grade_ref / _mid / _boost / _clip, same float operations
  * and order as the C above. Needs the "contrast" and "pivot" uniforms to be
  * declared before it (both shaders have them). */
 #define GCC_GRADE_GLSL \
@@ -597,6 +735,31 @@ gcc_grade_boost (const GccGradeConsts * k, gfloat y[3])
     "uniform vec3 gp_hue2;\n" \
     "uniform float gp_useboost;\n" \
     "uniform float gp_boost;\n" \
+    "uniform float gp_useclip;\n" \
+    "uniform vec3 gp_cliplo;\n" \
+    "uniform vec3 gp_cliphi;\n" \
+    "uniform vec3 gp_clipwl;\n" \
+    "uniform vec3 gp_clipwh;\n" \
+    "uniform vec3 gp_clipext;\n" \
+    "float gcc_grade_clip1 (float v, float lo, float hi, float wl, float wh)\n" \
+    "{\n" \
+    "  float kl = lo + wl;\n" \
+    "  float kh = hi - wh;\n" \
+    "  if (v > kh) {\n" \
+    "    v = wh > 0.00001 ? hi - wh * exp (-(v - kh) / wh) : hi;\n" \
+    "  } else if (v < kl) {\n" \
+    "    v = wl > 0.00001 ? lo + wl * exp (-(kl - v) / wl) : lo;\n" \
+    "  }\n" \
+    "  return clamp (v, 0.0, 1.0);\n" \
+    "}\n" \
+    "vec3 gcc_grade_clip (vec3 v, vec3 y)\n" \
+    "{\n" \
+    "  v = v + (y - clamp (y, 0.0, 1.0)) * gp_clipext;\n" \
+    "  return vec3 (\n" \
+    "      gcc_grade_clip1 (v.r, gp_cliplo.r, gp_cliphi.r, gp_clipwl.r, gp_clipwh.r),\n" \
+    "      gcc_grade_clip1 (v.g, gp_cliplo.g, gp_cliphi.g, gp_clipwl.g, gp_clipwh.g),\n" \
+    "      gcc_grade_clip1 (v.b, gp_cliplo.b, gp_cliphi.b, gp_clipwl.b, gp_clipwh.b));\n" \
+    "}\n" \
     "float gcc_grade_luma (vec3 c)\n" \
     "{\n" \
     "  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;\n" \
@@ -667,6 +830,12 @@ gcc_grade_set_uniforms (GstGLShader * sh, const GccGradeConsts * k)
   gst_gl_shader_set_uniform_3fv (sh, "gp_hue2", 1, k->hue + 6);
   gst_gl_shader_set_uniform_1f (sh, "gp_useboost", k->use_boost);
   gst_gl_shader_set_uniform_1f (sh, "gp_boost", k->boost);
+  gst_gl_shader_set_uniform_1f (sh, "gp_useclip", k->use_clip);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_cliplo", 1, k->clip_lo);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_cliphi", 1, k->clip_hi);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_clipwl", 1, k->clip_wl);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_clipwh", 1, k->clip_wh);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_clipext", 1, k->clip_ext);
 }
 #endif
 
@@ -674,11 +843,14 @@ gcc_grade_set_uniforms (GstGLShader * sh, const GccGradeConsts * k)
  * (alpha 255). Returns TRUE when it is the identity (table[i] == i for every
  * channel), i.e. the curves stage can be skipped. */
 G_GNUC_UNUSED static gboolean
-gcc_grade_build_curve_table (const gchar * spec, guint8 * rgba_out)
+gcc_grade_build_curve_table (const GccGradeParams * p, guint8 * rgba_out)
 {
+  gfloat mix[4];
   gfloat t[CURVE_TABLE_SIZE * 3];
   gboolean identity = TRUE;
-  build_table (spec, t);
+  for (int c = 0; c < 4; c++)
+    mix[c] = (gfloat) (p->curve_intensity[c] / 100.0);
+  build_table_mix (p->curve_points, mix, t);
   for (int i = 0; i < CURVE_TABLE_SIZE; i++) {
     for (int c = 0; c < 3; c++) {
       gfloat v = t[i * 3 + c];

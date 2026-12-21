@@ -36,8 +36,13 @@ for pt in "" \
   "color-boost=100" "color-boost=-100" "color-boost=50,saturation=1.3" \
   "shadows=100" "shadows=-100" "highlights=100" "highlights=-100" "shadows=-50,highlights=50,contrast=1.4" \
   "shadows=60,highlights=-40,hue=20,color-boost=40,lum-mix=80,gain-b=1.2,contrast=1.3" \
+  "clip-high-soft-r=60,clip-high-soft-g=60,clip-high-soft-b=60,gain-master=1.8" \
+  "clip-low-r=70,clip-high-g=20,clip-low-soft-b=100,offset-master=-0.1" \
+  "clip-low-r=100,clip-high-r=0,clip-low-soft-r=50,clip-high-soft-r=50,clip-high-g=80,clip-high-soft-g=100,clip-low-b=20,clip-low-soft-b=40,contrast=2" \
   "curve-points=m:0,0;0.25,0.18;0.75,0.85;1,1|r:0,0.05;0.5,0.6;1,1|b:0,0;0.4,0.3;1,0.95" \
   "gain-master=1.3,saturation=1.5,curve-points=m:0,0;0.3,0.2;0.7,0.8;1,1" \
+  "curve-intensity-master=40,curve-intensity-r=70,curve-intensity-g=0,gain-master=1.4,clip-high-soft-r=50,clip-high-soft-g=30,curve-points=m:0,0.1;0.5,0.7;1,0.9|r:0,0;0.5,0.2;1,1|g:0,1;1,0" \
+  "curve-intensity-master=0,curve-intensity-r=0,curve-points=m:0,0.1;0.5,0.7;1,0.9|r:0,0;0.5,0.2;1,1" \
   "curve-points=m:0,0;1,1" ; do
   # curve-points is a string property: apply_point() does not reset it, so
   # the points that set one come last and the identity curve ends the list.
@@ -47,4 +52,5 @@ INPUTS=()
 case " $* " in *" --input "*) ;; *) INPUTS=(--input pattern:640x360:alpha --input cube) ;; esac
 exec tests/gpu_equiv/run.sh "$BACKEND" --cpu "gcsgrade name=effect0" --gpu "gccgrade name=effect0" --ref \
    "${P[@]}" "${INPUTS[@]}" --bar colorbalance --bar-cmp A-B --bar-max 2 --bar-mean 1.0 \
-   --neutral "curve-points=m:0,0;1,1" --neutral "lum-mix=0" "$@"
+   --neutral "curve-points=m:0,0;1,1" --neutral "lum-mix=0" \
+   --neutral "curve-intensity-master=0,curve-intensity-r=0,curve-points=m:0,0.1;0.5,0.7;1,0.9|r:0,0;0.5,0.2;1,1" "$@"

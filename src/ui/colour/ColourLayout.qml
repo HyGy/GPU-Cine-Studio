@@ -110,7 +110,7 @@ Item {
     // The picker and the Highlight sample the selected node's INPUT (Resolve):
     // the grade element posts it while the Qualifier palette or a Highlight is up.
     readonly property bool probeWanted: root.active && root.matteNode !== ""
-                                        && (curvesInspector.paletteKind === "qualifier" || root.highlightMode !== "")
+                                        && (curvesInspector.paletteKind === "qualifier" || root.highlightMode !== "" || root.pointTool !== "")
     readonly property string probeKey: probeWanted ? root.clipId + "\n" + root.matteNode : ""
     onProbeKeyChanged: Matte.setProbe(probeWanted ? root.clipId : "", probeWanted ? root.matteNode : "")
     function updateHighlight() {
@@ -156,7 +156,7 @@ Item {
         enabled: visible
         Shortcut {
             sequence: "Esc"
-            enabled: pickOverlay.visible
+            enabled: pickOverlay.visible && !pointOverlay.visible
             onActivated: staticStore.setQualifier(root.clipId, root.matteNode, "tool", "")
         }
         cursorShape: Qt.CrossCursor
@@ -184,6 +184,44 @@ Item {
                 for (var i = 1; i < s.length; i++) c.lineTo(s[i][0] * width, s[i][1] * height)
                 c.stroke()
             }
+        }
+    }
+
+    // Black / white point picker (Lift / Gain header): one click on the picture, in the node's INPUT
+    // picture like the qualifier picker; over every other overlay while it is on
+    readonly property string pointTool: nodeInspector.pointTool
+    property alias pointOverlay: pointOverlay
+    readonly property string pointKey: root.active + "\n" + root.clipId + "\n" + root.matteNode
+    onPointKeyChanged: nodeInspector.pointTool = ""     // another clip / node / tab: picking ends
+    MouseArea {
+        id: pointOverlay
+        objectName: "pointOverlay"
+        parent: pictureClip
+        z: 10
+        readonly property rect pic: root.placedRect
+        x: pic.x - root.monitorPic.x; y: pic.y - root.monitorPic.y; width: pic.width; height: pic.height
+        visible: root.active && root.matteNode !== "" && root.pointTool !== ""
+        enabled: visible
+        cursorShape: Qt.CrossCursor
+        property var at: null
+        property int tries: 0
+        onVisibleChanged: { at = null; waitProbe.stop() }
+        onClicked: function(m) { at = [m.x / width, m.y / height]; tries = 0; pick() }
+        // the node's input picture may still be on its way right after the tool was chosen
+        function pick() {
+            var s = Matte.sample(at[0], at[1], 2)
+            if (s.ok && Matte.usingProbe()) {
+                nodeInspector.applyPoint(root.pointTool, [s.r, s.g, s.b])
+                nodeInspector.pointTool = ""
+            } else if (++tries < 20) {
+                waitProbe.restart()
+            }
+        }
+        Timer { id: waitProbe; interval: 100; onTriggered: if (pointOverlay.at) pointOverlay.pick() }
+        Shortcut {
+            sequence: "Esc"
+            enabled: pointOverlay.visible
+            onActivated: nodeInspector.pointTool = ""
         }
     }
 

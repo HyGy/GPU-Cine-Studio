@@ -547,6 +547,11 @@ function tools(n) {
             continue
         }
         if (typeof v !== "number" || k === "pivot") continue
+        if (k.indexOf("curve-intensity-") === 0) continue        // says nothing without a curve
+        if (k.indexOf("clip-") === 0) {                          // Soft Clip: part of the Curves palette
+            if (Math.abs(v - (k.indexOf("-soft-") > 0 ? 0 : 50)) > 1e-6) t.curves = true
+            continue
+        }
         var def = (k.indexOf("gain") === 0 || k === "contrast" || k === "saturation") ? 1 : k === "lum-mix" ? 100 : 0
         if (Math.abs(v - def) > 1e-6) t.wheels = true
     }
