@@ -87,6 +87,10 @@
 		<file>icons/document-open.svg</file>
 		<file>icons/document-save.svg</file>
 		<file>icons/edit-undo.svg</file>
+		<file>icons/media-skip-start.svg</file>
+		<file>icons/media-play.svg</file>
+		<file>icons/media-pause.svg</file>
+		<file>icons/media-stop.svg</file>
 		<file>icons/edit-redo.svg</file>
 		<file>icons/edit-cut.svg</file>
 		<file>icons/edit-copy.svg</file>

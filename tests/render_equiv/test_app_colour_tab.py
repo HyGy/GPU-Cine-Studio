@@ -247,7 +247,12 @@ def check_header_clean(api, t, what):
     api.screenshot(shot)
     im = Image.open(shot).convert("RGB")
     x0, y0 = int(r[0]) + 2, int(r[1]) + 2
-    box = im.crop((x0 + 4, y0 + 8, x0 + 140, y0 + 22))   # inside the header bar, left of its title
+    # inside the header bar, between the zoom combo (left edge) and the title
+    zr = api.eval(f"(function(){{function F(o,n){{if(!o)return null;if(o.objectName===n)return o;var c=o.children||[];"
+                  f"for(var i=0;i<c.length;i++){{var q=F(c[i],n);if(q)return q}}return null}}"
+                  f"var z=F({CL}.monitorSlot,'monitorZoomCombo'); if(!z) return null; var p=z.mapToItem(null,z.width,0); return p.x}})()")
+    bx = int(zr) + 6 if zr else x0 + 4
+    box = im.crop((bx, y0 + 8, bx + 50, y0 + 22))
     px = list(box.getdata())
     base = max(set(px), key=px.count)
     dev = max(max(abs(a - b) for a, b in zip(p, base)) for p in px)

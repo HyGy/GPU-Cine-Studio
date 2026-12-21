@@ -27,59 +27,102 @@ Rectangle {
     // to it (and thus to the timeline's own shortcuts) after a control
     // inside this panel grabs it (see previewScaleCombo.onActivated).
     property var workspace: null
-    // Size of the video item (the monitor's "chrome" is panel size minus this).
-    readonly property real videoAreaWidth: timelineGLVideoItem.width
-    readonly property real videoAreaHeight: timelineGLVideoItem.height
+    // Size of the monitor's picture AREA (the monitor's "chrome" is panel size
+    // minus this). Not the video item: zoomed in, that is larger than the area.
+    readonly property real videoAreaWidth: monitorSurround.width - 2 * frameMargin
+    readonly property real videoAreaHeight: monitorSurround.height - 2 * frameMargin
+    // Room for the dashed canvas outline outside the picture.
+    readonly property int frameMargin: showCanvasFrame ? 2 : 0
+
+    // ---- Zoom (the picture inside the monitor area) ----------------------
+    // "fit": the whole canvas fits the area (letterboxed). A percentage:
+    // 100 = one TIMELINE pixel per physical screen pixel (also with a proxy
+    // or a Half / Quarter preview: those are then shown upscaled). Larger
+    // than the area: cropped, middle-drag pans, Ctrl+wheel steps the zoom.
+    readonly property var zoomEntries: [
+        { key: "fit", label: "Fit", z: 0 },
+        { key: "6.25", label: "6.25%", z: 0.0625 },
+        { key: "12.5", label: "12.5%", z: 0.125 },
+        { key: "25", label: "25%", z: 0.25 },
+        { key: "50", label: "50%", z: 0.5 },
+        { key: "75", label: "75%", z: 0.75 },
+        { key: "100", label: "100% (actual pixels)", z: 1 },
+        { key: "200", label: "200%", z: 2 },
+        { key: "300", label: "300%", z: 3 }
+    ]
+    property string zoomKey: "fit"
+    readonly property real zoomFactor: {
+        for (var i = 0; i < zoomEntries.length; i++) if (zoomEntries[i].key === zoomKey) return zoomEntries[i].z
+        return 0
+    }
+    // Pan offset of a zoomed picture from the centre (logical px), clamped below.
+    property real panX: 0
+    property real panY: 0
+    // The zoomed picture's size in logical px (0 when fitting).
+    readonly property real zoomPicW: {
+        var te = projectMonitor.timelineEngine
+        if (zoomFactor <= 0 || !te || te.canvasWidth <= 0) return 0
+        return te.canvasWidth * zoomFactor / (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)
+    }
+    readonly property real zoomPicH: {
+        var te = projectMonitor.timelineEngine
+        if (zoomFactor <= 0 || !te || te.canvasHeight <= 0) return 0
+        return te.canvasHeight * zoomFactor / (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)
+    }
+    function clampPan(v, pic, area) { var m = Math.max(0, (pic - area) / 2); return Math.max(-m, Math.min(m, v)) }
+    function setZoom(key) {
+        zoomKey = key
+        panX = 0; panY = 0
+    }
+    // The zoom the picture is shown at now (also when fitting), as a factor.
+    function effectiveZoom() {
+        var te = projectMonitor.timelineEngine
+        if (zoomFactor > 0) return zoomFactor
+        if (!te || te.canvasWidth <= 0 || te.canvasHeight <= 0) return 1
+        var dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+        return Math.min(videoAreaWidth / te.canvasWidth, videoAreaHeight / te.canvasHeight) * dpr
+    }
+    // Ctrl+wheel: the next / previous percentage from the current zoom.
+    function stepZoom(up) {
+        var cur = effectiveZoom()
+        var best = null
+        for (var i = 1; i < zoomEntries.length; i++) {
+            var z = zoomEntries[i].z
+            if (up && z > cur * 1.001) { best = zoomEntries[i]; break }
+            if (!up && z < cur * 0.999) best = zoomEntries[i]
+        }
+        if (best) {
+            var oldKey = zoomKey, oldZ = cur
+            zoomKey = best.key
+            // keep the same picture point in the middle
+            panX = clampPan(panX * best.z / oldZ, zoomPicW, videoAreaWidth)
+            panY = clampPan(panY * best.z / oldZ, zoomPicH, videoAreaHeight)
+            if (oldKey === "fit") { panX = 0; panY = 0 }
+        }
+    }
     // The picture inside the video area (letterboxed canvas) and a layer above
     // it, both in the video area's coordinates: the Colour tab draws its
     // window outlines there.
     readonly property rect pictureRect: Qt.rect(canvasFrameOutline.picX, canvasFrameOutline.picY,
                                                 canvasFrameOutline.picW, canvasFrameOutline.picH)
     property alias overlayLayer: overlayLayer
-    // Base size of the "Monitor size" combo, in physical pixels. Width: the
-    // active proxy's width; with no proxy active, the smallest available
-    // proxy resolution's width; with no proxies at all, 960. So the entries
-    // are the same whether or not a proxy is active. Never wider than the
-    // canvas; height always follows the canvas aspect.
-    readonly property var sizeBase: {
+    // "Monitor size" combo: the monitor AREA's size in physical px - fixed
+    // widths, the height following the canvas aspect (even-rounded), plus
+    // "Fit", which the workspace resolves (largest area the window allows,
+    // all minimums respected). The picture inside follows the zoom combo.
+    readonly property var sizeEntries: {
         var te = projectMonitor.timelineEngine
         var cw = te ? te.canvasWidth : 0
         var ch = te ? te.canvasHeight : 0
-        if (cw <= 0 || ch <= 0) return null
-        var re = /^(\d+)x(\d+)$/
-        var m = re.exec(activeProxyCombo.currentText)
-        var bw = 0
-        var isProxy = false
-        if (m) {
-            bw = parseInt(m[1]); isProxy = true
-        } else {
-            var list = activeProxyCombo.model
-            for (var i = 0; list && i < list.length; i++) {
-                var mm = re.exec(String(list[i]))
-                if (mm && (bw === 0 || parseInt(mm[1]) < bw)) bw = parseInt(mm[1])
-            }
-            isProxy = bw > 0
-            if (bw <= 0) bw = 960
-        }
-        bw = Math.min(bw, cw)
-        return { proxy: isProxy, active: !!m, w: bw, h: Math.floor(bw * ch / cw) & ~1 }
-    }
-    // Entries: percentages of the base (above 100% too - a proxy is always
-    // smaller than the display), even-rounded like the rest of the code,
-    // plus "Max", which the workspace resolves (largest picture the window
-    // allows, all minimums respected).
-    readonly property var sizeEntries: {
-        var b = projectMonitor.sizeBase
         var out = []
-        if (b) {
-            var pcts = [50, 75, 100, 125, 150, 175, 200, 250, 300, 400]
-            for (var i = 0; i < pcts.length; i++) {
-                var w = Math.floor(b.w * pcts[i] / 100) & ~1
-                var h = Math.floor(b.h * pcts[i] / 100) & ~1
-                out.push({ key: String(pcts[i]), label: pcts[i] + "% (" + w + "\u00d7" + h + ")", w: w, h: h })
+        if (cw > 0 && ch > 0) {
+            var widths = [640, 960, 1280, 1600, 1920]
+            for (var i = 0; i < widths.length; i++) {
+                var w = widths[i], h = Math.floor(w * ch / cw) & ~1
+                out.push({ key: String(w), label: w + "\u00d7" + h, w: w, h: h })
             }
         }
-        out.push({ key: "max", label: "Max", w: 0, h: 0 })
+        out.push({ key: "max", label: "Fit", w: 0, h: 0 })
         return out
     }
     // Key of the entry the user picked last ("" = nothing chosen yet).
@@ -186,8 +229,42 @@ Rectangle {
                 text: "Project Monitor"
                 color: "white"
                 font.pixelSize: 12
-                // Not enough room next to the size combo when narrow.
-                visible: parent.width >= 440
+                // Not enough room between the zoom and size combos when narrow.
+                visible: parent.width >= 520
+            }
+
+            // Zoom of the picture inside the monitor area (all layouts).
+            ComboBox {
+                id: zoomCombo
+                objectName: "monitorZoomCombo"
+                anchors.left: parent.left
+                anchors.leftMargin: 3
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(150, parent.width / 2 - 6)
+                height: 22
+                font.pixelSize: 11
+                model: projectMonitor.zoomEntries
+                textRole: "label"
+                displayText: "Zoom: " + currentText
+                currentIndex: {
+                    for (var i = 0; i < projectMonitor.zoomEntries.length; i++)
+                        if (projectMonitor.zoomEntries[i].key === projectMonitor.zoomKey) return i
+                    return 0
+                }
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: "Monitor zoom"
+                // the native-window output (no GL item) always fits
+                enabled: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink
+                ToolTip.visible: hovered && !popup.visible
+                ToolTip.delay: 500
+                ToolTip.text: "Zoom: Fit shows the whole canvas; 100% shows one timeline pixel per screen\n"
+                              + "pixel (actual pixels). Zoomed in, drag with the middle mouse button to move\n"
+                              + "around; Ctrl+wheel over the picture zooms."
+                onActivated: function(index) {
+                    var e = projectMonitor.zoomEntries[index]
+                    if (e) projectMonitor.setZoom(e.key)
+                    if (projectMonitor.workspace) projectMonitor.workspace.forceActiveFocus()
+                }
             }
 
             // Editing layout only: size the monitor so the picture has a
@@ -214,10 +291,10 @@ Rectangle {
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: "Monitor size"
                 ToolTip.visible: hovered && !popup.visible
-                ToolTip.text: !projectMonitor.sizeBase ? "Resize the monitor so the picture has this size"
-                    : "Picture size relative to " + projectMonitor.sizeBase.w + "\u00d7" + projectMonitor.sizeBase.h
-                      + (projectMonitor.sizeBase.active ? " (active proxy size)"
-                         : projectMonitor.sizeBase.proxy ? " (proxy size)" : " (default base)")
+                ToolTip.delay: 500
+                ToolTip.text: "Monitor size: resizes the panels so the Project Monitor's picture area\n"
+                              + "is this big (physical pixels, the timeline's aspect). Fit: as large as\n"
+                              + "the window allows. How big the picture is inside: the zoom on the left."
 
                 onActivated: function(index) {
                     var e = projectMonitor.sizeEntries[index]
@@ -240,6 +317,32 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink ? "#1a1a1a" : "black"
+            clip: true
+
+            // Zoomed picture: middle-drag pans, Ctrl+wheel zooms. Other buttons
+            // and plain wheel go through (overlays, the Colour tab's tools).
+            MouseArea {
+                id: zoomPanArea
+                anchors.fill: parent
+                z: 30
+                acceptedButtons: Qt.MiddleButton
+                property real lastX: 0
+                property real lastY: 0
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                onPressed: function(m) { lastX = m.x; lastY = m.y }
+                onPositionChanged: function(m) {
+                    if (projectMonitor.zoomFactor <= 0) return
+                    projectMonitor.panX = projectMonitor.clampPan(projectMonitor.panX + m.x - lastX,
+                                                                  projectMonitor.zoomPicW, projectMonitor.videoAreaWidth)
+                    projectMonitor.panY = projectMonitor.clampPan(projectMonitor.panY + m.y - lastY,
+                                                                  projectMonitor.zoomPicH, projectMonitor.videoAreaHeight)
+                    lastX = m.x; lastY = m.y
+                }
+                onWheel: function(w) {
+                    if (!(w.modifiers & Qt.ControlModifier)) { w.accepted = false; return }
+                    projectMonitor.stepZoom(w.angleDelta.y > 0)
+                }
+            }
 
             Component.onCompleted: {
                 console.log("Timeline Preview Rectangle created, size:", width, "x", height)
@@ -251,9 +354,19 @@ Rectangle {
             // timelineEngine.glVideoSink is true.
             GstGLQt6VideoItem {
                 id: timelineGLVideoItem
-                anchors.fill: parent
-                // Room for the canvas outline outside the picture.
-                anchors.margins: projectMonitor.showCanvasFrame ? 2 : 0
+                // Fit: the whole area (minus room for the canvas outline); the
+                // item centres the canvas inside. Zoomed: exactly the picture's
+                // size, centred + panned (the surround clips what sticks out).
+                readonly property bool zoomed: projectMonitor.zoomPicW > 0
+                readonly property real m: projectMonitor.frameMargin
+                x: zoomed ? m + (projectMonitor.videoAreaWidth - projectMonitor.zoomPicW) / 2
+                            + projectMonitor.clampPan(projectMonitor.panX, projectMonitor.zoomPicW, projectMonitor.videoAreaWidth)
+                          : m
+                y: zoomed ? m + (projectMonitor.videoAreaHeight - projectMonitor.zoomPicH) / 2
+                            + projectMonitor.clampPan(projectMonitor.panY, projectMonitor.zoomPicH, projectMonitor.videoAreaHeight)
+                          : m
+                width: zoomed ? projectMonitor.zoomPicW : projectMonitor.videoAreaWidth
+                height: zoomed ? projectMonitor.zoomPicH : projectMonitor.videoAreaHeight
                 visible: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink
 
                 // itemInitialized only goes true once this item has a
@@ -473,7 +586,14 @@ Rectangle {
 
                 Button {
                     id: playPauseButton
-                    text: projectMonitor.timelineEngine && projectMonitor.timelineEngine.playing ? "⏸" : "▶"
+                    icon.source: projectMonitor.timelineEngine && projectMonitor.timelineEngine.playing ? "qrc:/icons/media-pause.svg" : "qrc:/icons/media-play.svg"
+                    icon.color: enabled ? "#eff0f1" : "#6d6f73"
+                    icon.width: 18
+                    icon.height: 18
+                    display: AbstractButton.IconOnly
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: projectMonitor.timelineEngine && projectMonitor.timelineEngine.playing ? "Pause" : "Play"
                     width: 35
                     height: 35
                     font.pixelSize: 14

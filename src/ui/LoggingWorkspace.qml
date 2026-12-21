@@ -2043,7 +2043,14 @@ Item {
                             // "transport buttons shifted up" report was).
                             Button {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "⏮"
+                                icon.source: "qrc:/icons/media-skip-start.svg"
+                                icon.color: enabled ? "#eff0f1" : "#6d6f73"
+                                icon.width: 18
+                                icon.height: 18
+                                display: AbstractButton.IconOnly
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: "Go to start"
                                 width: 35
                                 height: 30
                                 enabled: videoEngine.currentFile
@@ -2052,7 +2059,14 @@ Item {
 
                             Button {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: videoEngine.playing ? "⏸" : "▶"
+                                icon.source: videoEngine.playing ? "qrc:/icons/media-pause.svg" : "qrc:/icons/media-play.svg"
+                                icon.color: enabled ? "#eff0f1" : "#6d6f73"
+                                icon.width: 18
+                                icon.height: 18
+                                display: AbstractButton.IconOnly
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: videoEngine.playing ? "Pause" : "Play"
                                 width: 35
                                 height: 30
                                 enabled: videoEngine.currentFile
@@ -2067,7 +2081,14 @@ Item {
 
                             Button {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "⏹"
+                                icon.source: "qrc:/icons/media-stop.svg"
+                                icon.color: enabled ? "#eff0f1" : "#6d6f73"
+                                icon.width: 18
+                                icon.height: 18
+                                display: AbstractButton.IconOnly
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: "Stop"
                                 width: 35
                                 height: 30
                                 enabled: videoEngine.currentFile

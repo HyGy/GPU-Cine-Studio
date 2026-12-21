@@ -154,9 +154,58 @@ def main():
           near(inside, (0, 0, 0)) and near(outside, SURROUND), {"inside": inside, "outside": outside})
     set_frame(api, False)
 
+    # zoom: 100% = one timeline pixel per screen pixel, centred; 300% fills the
+    # area (cropped), pan is clamped; Ctrl+wheel steps; Fit restores
+    PM = f"{WS}.projectMonitor"
+    GI = f"(function(){{{FIND} return F({PM},'canvasFrameOutline')}})()"
+    def item_geo():
+        return api.eval(f"(function(){{var o={GI}; return [o.picX, o.picY, o.picW, o.picH]}})()")
+    area = api.eval(f"[{PM}.videoAreaWidth, {PM}.videoAreaHeight]")
+    fit = item_geo()
+    api.exec(f"{PM}.setZoom('100'); return true;")
+    time.sleep(0.4)
+    g100 = item_geo()
+    check("zoom 100%: the picture is the canvas size (360x360), centred in the area",
+          g100[2] == SIDE and g100[3] == SIDE and abs(g100[0] - (area[0] - SIDE) / 2) <= 3,
+          {"geo": g100, "area": area, "fit": fit})
+    api.exec(f"{PM}.setZoom('300'); {PM}.panX = 100000; {PM}.panY = -100000; return true;")
+    time.sleep(0.6)
+    g300 = item_geo()
+    check("zoom 300%: 1080x1080, pan clamped so the picture still covers the area",
+          g300[2] == 3 * SIDE and g300[0] <= 0 and g300[0] + g300[2] >= area[0] - 1
+          and g300[1] <= 0 and g300[1] + g300[3] >= area[1] - 1, {"geo": g300, "area": area})
+    x, y, w, h = outline_rect(api)
+    img = shot(api, "canvas_zoom300.png")
+    mx, my = api.eval(f"(function(){{var p={PM}.overlayLayer.mapToItem(null,0,0); return [Math.round(p.x),Math.round(p.y)]}})()")
+    corner = img.getpixel((mx + 3, my + 3))
+    check("zoom 300%: the area is all picture (black), no grey surround left", near(corner, (0, 0, 0)), {"corner": corner})
+    api.exec(f"{PM}.setZoom('fit'); {PM}.stepZoom(true); return true;")
+    k = api.eval(f"{PM}.zoomKey")
+    check("Ctrl+wheel up from Fit steps to the next percentage above the fit zoom",
+          k != "fit" and api.eval(f"{PM}.zoomFactor") > api.eval(f"Math.min({area[0]}/{SIDE},{area[1]}/{SIDE})") * 0.999, {"key": k})
+    api.exec(f"{PM}.setZoom('fit'); return true;")
+    time.sleep(0.4)
+    check("Fit restores the fitted picture", item_geo() == fit, {"geo": item_geo(), "fit": fit})
+    labels = api.eval(f"{PM}.sizeEntries.map(function(e){{return e.label}})")
+    check("monitor size combo: fixed widths with the canvas aspect, then Fit",
+          labels == ["640\u00d7640", "960\u00d7960", "1280\u00d71280", "1600\u00d71600", "1920\u00d71920", "Fit"], {"labels": labels})
+
     # the Clip Monitor: the same surround colour around its picture (GL output)
     cm = api.eval(f"(function(){{{FIND} var o=F({WS},'clipMonitorSurround'); return o ? String(o.color) : ''}})()")
     check("clip monitor: #1a1a1a around the picture too", cm == "#1a1a1a", {"color": cm})
+
+    # transport buttons: SVG icons (not font glyphs), tinted; a shot of the row for review
+    api.exec(f"{WS}.sourceMonitor.videoEngine.loadVideo({json.dumps('file://' + os.path.join(MEDIA, 'pic.mp4'))}); return true;")
+    wait_until(lambda: api.eval(f"!!{WS}.sourceMonitor.videoEngine.currentFile"), 30, "clip loaded")
+    time.sleep(1.0)
+    icons = api.eval(f"""(function(){{var o=[];function W(n){{if(!n)return;if(n.icon&&n.icon.source&&String(n.icon.source).indexOf('media-')>=0)o.push(String(n.icon.source).split('/').pop());
+        var c=n.children||[];for(var i=0;i<c.length;i++)W(c[i])}} W({WS}.sourceMonitor); return o}})()""")
+    # each button is met twice (the button and its icon label); the loaded clip may be playing
+    uniq = [x for i, x in enumerate(icons) if i == 0 or icons[i - 1] != x]
+    check("clip monitor transport: SVG icons go to start / play (or pause) / stop",
+          uniq in (["media-skip-start.svg", "media-play.svg", "media-stop.svg"],
+                   ["media-skip-start.svg", "media-pause.svg", "media-stop.svg"]), {"icons": icons})
+    shot(api, "transport.png")
 
 
 if __name__ == "__main__":
