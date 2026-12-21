@@ -57,6 +57,9 @@ BackendManager::BackendManager(QObject *parent)
     // stale values a previous version left in the shared file so they cannot
     // be read back by another instance.
     { QSettings s; s.remove("project"); }
+    // The MJPEG proxy format was removed: an older global default naming it
+    // falls back to the default format.
+    { QSettings s; if (s.value("proxy/defaultFormat").toString() == QLatin1String("mjpeg")) s.setValue("proxy/defaultFormat", "h264_intra"); }
 
     // Detect available decoders FIRST (needed by detectGPUDevices)
     detectDecoders();

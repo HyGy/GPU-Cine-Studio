@@ -204,7 +204,7 @@ Rectangle {
     // "960x540 \u00b7 H.264 all-intra" for "960x540@h264_intra"
     readonly property var proxyFormatLabels: ({
         "h264_intra": "H.264 all-intra", "h264_longgop": "H.264 long-GOP", "h265_intra": "H.265 all-intra",
-        "mjpeg": "MJPEG", "raw_i420": "Raw I420", "dnxhr_lb": "DNxHR LB"
+        "raw_i420": "Raw I420", "dnxhr_lb": "DNxHR LB"
     })
     function variantLabel(variant) {
         if (variant === "") return "Original (no proxy)"

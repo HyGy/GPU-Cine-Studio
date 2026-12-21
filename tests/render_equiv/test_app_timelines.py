@@ -256,7 +256,7 @@ def check_settings_timelines_tab(api):
         time.sleep(0.5)
         api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_settings.png') }})")
         time.sleep(0.8)
-    api.exec(f"{D}.close(); return true;")
+    api.exec(f"{D}.guardBypass = true; {D}.close(); return true;")   # the rows were edited: discard without the question
     time.sleep(0.3)
     check("the dialog (UI-first) leaves the project's timelines unchanged",
           json.dumps(store_json(api), sort_keys=True) == before, {})

@@ -458,13 +458,6 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
         videoElement = enc + allIntraProperties(enc) + qualityProperties(enc, kProxyQualityQp);
         parserElement = "h265parse";
         muxerElement = "qtmux";
-    } else if (format == "mjpeg") {
-        if (!elementExists("jpegenc")) {
-            emit proxyError(itemId, resolution, "jpegenc not available");
-            return;
-        }
-        videoElement = "jpegenc quality=90";
-        muxerElement = "matroskamux";
     } else if (format == "raw_i420") {
         videoElement.clear(); // no encoder - raw passthrough
         muxerElement = "matroskamux";
@@ -488,7 +481,7 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
     }
 
     // Decode on the encoder's backend too - see the "autoplug-sort" hookup
-    // below. An empty actualBackend (mjpeg / raw_i420 / dnxhr_lb) keeps the
+    // below. An empty actualBackend (raw_i420 / dnxhr_lb) keeps the
     // default autoplug.
     const QByteArray decodeBackend = actualBackend.toUtf8();
 
@@ -511,9 +504,6 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
     //
     // Colorimetry is per format:
     //  - h264/h265: bt709 (HD video convention).
-    //  - mjpeg: 1:4:0:0 (JPEG is full-range BT.601, which is what jpegdec
-    //    reports), so videoconvert converts into what playback will assume;
-    //    a blanket bt709 would mislabel it and shift colours.
     //  - raw_i420 (no colorimetry) and dnxhr_lb: none - forcing bt709 makes
     //    avenc_dnxhd fail to negotiate (not-negotiated, pipeline never starts).
     QString videoCaps = QString("video/x-raw,width=%1,height=%2").arg(effectiveWidth).arg(effectiveHeight);
@@ -521,8 +511,6 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
         videoCaps = QString("video/x-raw,format=I420,width=%1,height=%2").arg(effectiveWidth).arg(effectiveHeight);
     } else if (format == "h264_intra" || format == "h264_longgop" || format == "h265_intra") {
         videoCaps += ",colorimetry=bt709";
-    } else if (format == "mjpeg") {
-        videoCaps += ",colorimetry=1:4:0:0";
     }
 
     // Intel/AMD: keep the frames in GPU memory from decoder to encoder. The
