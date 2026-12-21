@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QSet>
 #include <QTimer>
+#include <QVariantList>
 #include <functional>
 
 // One generated artifact's state (a waveform, or one resolution's proxy).
@@ -70,6 +71,13 @@ class CacheManager : public QObject
     // Proxy generation paused (per project): the proxy being generated finishes,
     // the queued ones wait until it is switched off again.
     Q_PROPERTY(bool proxyPlaybackHold READ proxyPlaybackHold NOTIFY proxyPlaybackHoldChanged)
+    // Cache browser (Project Settings > Cache): per-kind usage, scanned off the GUI thread.
+    // Entry: {kind, label, bytes, files, deletable, busy, children:[{key, label, bytes, files, detail, res, fmt}]}
+    Q_PROPERTY(QVariantList cacheUsage READ cacheUsage NOTIFY cacheUsageChanged)
+    Q_PROPERTY(bool cacheUsageBusy READ cacheUsageBusy NOTIFY cacheUsageChanged)
+    Q_PROPERTY(double cacheFreeBytes READ cacheFreeBytes NOTIFY cacheUsageChanged)
+    // The registry file and loose files in the cache root (not deletable from the UI).
+    Q_PROPERTY(double cacheOtherBytes READ cacheOtherBytes NOTIFY cacheUsageChanged)
     Q_PROPERTY(bool proxyQueuePaused READ proxyQueuePaused WRITE setProxyQueuePaused NOTIFY proxyQueuePausedChanged)
 
 public:
@@ -229,6 +237,19 @@ public:
     // completed when the generator reports that it has stopped (so the call can
     // return before the files are gone - see proxyVariantDeleted()).
     Q_INVOKABLE bool deleteProxyVariant(const QString &resolution, const QString &format);
+    // ---- Cache browser ----
+    QVariantList cacheUsage() const { return m_cacheUsage; }
+    bool cacheUsageBusy() const { return m_cacheUsageBusy; }
+    double cacheFreeBytes() const { return m_cacheFreeBytes; }
+    double cacheOtherBytes() const { return m_cacheOtherBytes; }
+    // Rescans the cache folders in a worker thread and emits cacheUsageChanged().
+    Q_INVOKABLE void refreshCacheUsage();
+    // Deletes the files of one kind ("proxies", "waveforms", "thumbs", or another folder
+    // directly under the cache dir) or, with key, of one sub kind ("<res>|<fmt>" for a proxy
+    // variant, a sub folder name otherwise). Returns false for anything that is not a plain
+    // folder inside the cache dir (".." / separators / symlinks / the registry). Waveforms are
+    // queued for generation again; a running encode is stopped (see deleteProxyVariant()).
+    Q_INVOKABLE bool emptyCache(const QString &kind, const QString &key = QString());
     // Cache sub folder of a set, relative to the cache dir ("proxies/1280x720-h264_intra").
     Q_INVOKABLE QString proxyVariantDir(const QString &resolution, const QString &format) const;
     // "<WxH>@<format>" -> its two parts (both empty for "").
@@ -295,6 +316,7 @@ signals:
     void proxyPlaybackHoldChanged();
     void requestProxySuspend(bool suspend);
     void cacheDirChanged();
+    void cacheUsageChanged();
     void validationCompleted(int invalidCount);
     void requestWaveformGeneration(const QString &sourcePath, const QString &outputPath, const QString &itemId);
 
@@ -378,6 +400,13 @@ private:
     // report "failed" over a perfectly good "ready" variant at another
     // resolution just because its key sorts first.
     static QString bestProxyStatus(const QMap<QString, CacheArtifact> &proxies, const QString &resolutionFilter);
+
+    QVariantList m_cacheUsage;
+    bool m_cacheUsageBusy = false;
+    bool m_cacheUsageAgain = false;
+    double m_cacheFreeBytes = 0;
+    double m_cacheOtherBytes = 0;
+    static bool plainName(const QString &name);
 
     QString m_projectDir;
     QString m_cacheDir;

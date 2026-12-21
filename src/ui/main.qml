@@ -569,20 +569,21 @@ ApplicationWindow {
     // must not be deleted while the timeline plays them), then the set leaves the list and
     // its queued/running jobs and cache files are removed.
     property var pendingProxyDelete: null
-    function deleteProxySet(resolution, format) {
+    // keepInList: only the cache files go (Cache tab "Empty"), the set stays in the project's list.
+    function deleteProxySet(resolution, format, keepInList) {
         if (Backend.proxyActiveVariant() === resolution + "@" + format) {
-            pendingProxyDelete = {resolution: resolution, format: format}
+            pendingProxyDelete = {resolution: resolution, format: format, keep: keepInList === true}
             Backend.setProxyActiveVariant("")
             root.beginProxySwitch("Switching to original media\u2026", function() {
                 Backend.setProxyActiveVariant("")
                 return Backend.refreshProxyInstallations()
             })
         } else {
-            finishProxyDelete(resolution, format)
+            finishProxyDelete(resolution, format, keepInList === true)
         }
     }
-    function finishProxyDelete(resolution, format) {
-        Backend.removeProxyVariantFromList(resolution, format)
+    function finishProxyDelete(resolution, format, keepInList) {
+        if (keepInList !== true) Backend.removeProxyVariantFromList(resolution, format)
         Backend.cacheManager.deleteProxyVariant(resolution, format)
         newProjectWindow.pxRefresh()
         Backend.logOperation("proxy_variant_delete", {resolution: resolution, format: format})
@@ -591,7 +592,7 @@ ApplicationWindow {
         if (!proxySwitchBusy && pendingProxyDelete) {
             var d = pendingProxyDelete
             pendingProxyDelete = null
-            finishProxyDelete(d.resolution, d.format)
+            finishProxyDelete(d.resolution, d.format, d.keep === true)
         }
     }
 
@@ -1187,6 +1188,9 @@ ApplicationWindow {
 
         onProxyVariantDeleteRequested: function(resolution, format) {
             root.deleteProxySet(resolution, format)
+        }
+        onProxyVariantEmptyRequested: function(resolution, format) {
+            root.deleteProxySet(resolution, format, true)
         }
 
         onAccepted: {
