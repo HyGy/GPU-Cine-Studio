@@ -196,6 +196,41 @@ def check_saved_json(path):
           {"problems": problems[:12]})
 
 
+def check_settings_timelines_tab(api):
+    """The button next to the timeline combo opens Project Settings on its Timelines tab: the
+    project's timelines listed (names editable), New / Duplicate add rows, the last one cannot be
+    deleted. UI-first round: nothing is written back to the project."""
+    D = "newProjectWindow"
+    before = json.dumps(store_json(api), sort_keys=True)
+    api.exec("root.openTimelineSettings(); return true;")
+    wait_until(lambda: api.eval(f"{D}.visible") is True, 20, "settings dialog")
+    time.sleep(0.6)
+    names = api.eval(f"(function(){{var m={D}.tlModel, a=[]; for (var i=0;i<m.count;i++) a.push(m.get(i).name); return a}})()") \
+        if api.eval(f"typeof {D}.tlModel") == "object" else None
+    tab = api.eval(f"{D}.tabBarIndex()")
+    shot = os.environ.get("RE_SETTINGS_SHOT", "")
+    if shot:
+        api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_timelines.png') }})")
+        time.sleep(0.8)
+    check("timeline button opens Project Settings on the Timelines tab with the project's timelines",
+          tab == 1 and names == ["Timeline 1", "Short"], {"tab": tab, "names": names})
+    api.exec(f"{D}.tlNew(); {D}.tlDuplicate(); return true;")
+    n = api.eval(f"{D}.tlModelCount()")
+    api.exec(f"for (var i = 0; i < 5; i++) {D}.tlDelete(0); return true;")
+    left = api.eval(f"{D}.tlModelCount()")
+    check("New / Duplicate add rows; deleting stops at the last timeline", n == 4 and left == 1,
+          {"after_new_dup": n, "after_deletes": left})
+    if shot:
+        api.exec(f"{D}.setTab(0); return true;")
+        time.sleep(0.5)
+        api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_settings.png') }})")
+        time.sleep(0.8)
+    api.exec(f"{D}.close(); return true;")
+    time.sleep(0.3)
+    check("the dialog (UI-first) leaves the project's timelines unchanged",
+          json.dumps(store_json(api), sort_keys=True) == before, {})
+
+
 def main():
     api = GcsApi(timeout=90)
     path, n1, n2 = make_project(os.path.join(WORK, "proj"))
@@ -209,6 +244,7 @@ def main():
     combo = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.comboModel())"))
     check("combo shows the two timelines", [c["id"] for c in combo] == ["tl1", "tl2"], {"combo": combo})
     check("active timeline is tl1", api.eval("root.timelineStoreRef.activeId") == "tl1", {})
+    check_settings_timelines_tab(api)
     check("active timeline's clips are on the timeline",
           api.eval(f"{P}.clipsModel.count") == n1, {})
     items = store_json(api)["items"]

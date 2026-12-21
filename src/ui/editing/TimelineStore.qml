@@ -108,6 +108,7 @@ QtObject {
             items.set(id, {
                 id: id,
                 name: (it.name && String(it.name).trim() !== "") ? String(it.name) : ("Timeline " + (order.length + 1)),
+                comment: (typeof it.comment === "string") ? it.comment : "",
                 settings: (it.settings && typeof it.settings === "object") ? it.settings : defaultSettings(),
                 view: (it.view && typeof it.view === "object") ? it.view : defaultView(),
                 state: (it.state && typeof it.state === "object") ? it.state : emptyState()
@@ -180,7 +181,7 @@ QtObject {
         var arr = []
         for (var i = 0; i < order.length; i++) {
             var it = items.get(order[i])
-            arr.push({ id: it.id, name: it.name, settings: it.settings, view: it.view, state: it.state })
+            arr.push({ id: it.id, name: it.name, comment: it.comment || "", settings: it.settings, view: it.view, state: it.state })
         }
         return { count: order.length, active: activeId, nextId: nextId, items: arr }
     }

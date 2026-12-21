@@ -617,6 +617,14 @@ ApplicationWindow {
     readonly property var timelineStoreRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineStore : null
 
+    // Project Settings opened on its Timelines tab (the button next to the
+    // timeline combo, Timeline > Manage Timelines...).
+    function openTimelineSettings() {
+        newProjectWindow.isNewProject = false
+        newProjectWindow.initialTab = 1
+        newProjectWindow.show()
+    }
+
     // A switch from the combo / Manage window: a small notice in the middle
     // (not the project Loading dialog), shown first and painted, then the
     // switch; it closes when the engine reports the timeline ready, at once
@@ -1130,6 +1138,7 @@ ApplicationWindow {
     ProjectSettingsDialog {
         transientParent: root
         id: newProjectWindow
+        timelineStore: root.timelineStoreRef
 
         transformCountFn: function() {
             return root.timelinePanelRef ? root.timelinePanelRef.countTransformClips() : 0
@@ -1269,12 +1278,6 @@ ApplicationWindow {
         }
     }
 
-    TimelineManagerDialog {
-        id: timelineManagerDialog
-        onSwitchRequested: function(id) { root.switchTimeline(id) }
-        store: root.timelineStoreRef
-        loadingDialog: loadingDialog
-    }
     LoadingDialog {
         transientParent: root
         id: loadingDialog
@@ -2079,8 +2082,15 @@ ApplicationWindow {
                         root.switchTimeline(s.order[index])
                 }
 
+                // the active timeline's notes (Project Settings > Timelines)
                 ToolTip.visible: hovered
-                ToolTip.text: "Active timeline"
+                ToolTip.text: {
+                    var s = root.timelineStoreRef
+                    if (!s) return "Active timeline"
+                    s.revision
+                    var it = s.activeItem()
+                    return (it && it.comment) ? it.comment : "Active timeline"
+                }
             }
 
             ToolButton {
@@ -2095,7 +2105,7 @@ ApplicationWindow {
                 font.pixelSize: 14
                 ToolTip.visible: hovered
                 ToolTip.text: "Manage Timelines"
-                onClicked: timelineManagerDialog.show()
+                onClicked: root.openTimelineSettings()
             }
 
             // Decoder selection ComboBox
@@ -2351,7 +2361,7 @@ ApplicationWindow {
                 text: "Manage Timelines..."
                 enabled: isProjectOpen
                 opacity: enabled ? 1.0 : 0.5
-                onTriggered: timelineManagerDialog.show()
+                onTriggered: root.openTimelineSettings()
             }
         }
 

@@ -36,7 +36,81 @@ Window {
     onVisibleChanged: {
         if (visible) {
             loadSettings()
+            loadTimelines()
+            tabBar.currentIndex = initialTab
+            initialTab = 0
         }
+    }
+
+    // ---- Timelines tab (UI-first round: the dialog works on its own copy of the
+    // project's timelines; New / Duplicate / Delete / rename / notes / profile are
+    // NOT written back to the project yet)
+    property var timelineStore: null       // TimelineStore of the open project
+    property int initialTab: 0              // tab to show when the dialog opens (1 = Timelines)
+    property int tlSelected: 0
+    property int tlCounter: 0
+    ListModel { id: tlModel }               // {id, name, comment, active, profileIndex}
+
+    function loadTimelines() {
+        tlModel.clear()
+        var pi = profileList.currentIndex
+        var s = timelineStore
+        if (!isNewProject && s && s.order && s.order.length > 0) {
+            for (var i = 0; i < s.order.length; i++) {
+                var it = s.items.get(s.order[i])
+                tlModel.append({ id: it.id, name: it.name, comment: it.comment || "",
+                                 active: it.id === s.activeId, profileIndex: pi })
+            }
+        } else {
+            tlModel.append({ id: "tl1", name: "Timeline 1", comment: "", active: true, profileIndex: pi })
+        }
+        tlCounter = tlModel.count
+        tlSelected = 0
+        for (var j = 0; j < tlModel.count; j++) if (tlModel.get(j).active) tlSelected = j
+        defaultProfileCombo.currentIndex = pi
+    }
+    // test seams
+    property alias tlModel: tlModel
+    function tlModelCount() { return tlModel.count }
+    function tabBarIndex() { return tabBar.currentIndex }
+    function setTab(i) { tabBar.currentIndex = i }
+    function tlSelect(i) {
+        if (i < 0 || i >= tlModel.count) return
+        tlSelected = i
+        profileList.currentIndex = tlModel.get(i).profileIndex
+    }
+    function tlProfilePicked(pi) {
+        if (tlSelected >= 0 && tlSelected < tlModel.count) tlModel.setProperty(tlSelected, "profileIndex", pi)
+    }
+    function tlUniqueName(base) {
+        var n = tlModel.count + 1
+        for (;;) {
+            var nm = base + " " + n, used = false
+            for (var i = 0; i < tlModel.count; i++) if (tlModel.get(i).name === nm) used = true
+            if (!used) return nm
+            n++
+        }
+    }
+    function tlNew() {
+        tlCounter++
+        tlModel.append({ id: "new" + tlCounter, name: tlUniqueName("Timeline"), comment: "",
+                         active: false, profileIndex: defaultProfileCombo.currentIndex })
+        tlSelect(tlModel.count - 1)
+    }
+    function tlDuplicate() {
+        if (tlSelected < 0 || tlSelected >= tlModel.count) return
+        var src = tlModel.get(tlSelected)
+        tlCounter++
+        tlModel.append({ id: "new" + tlCounter, name: src.name + " copy", comment: src.comment,
+                         active: false, profileIndex: src.profileIndex })
+        tlSelect(tlModel.count - 1)
+    }
+    function tlDelete(i) {
+        if (tlModel.count <= 1 || i < 0 || i >= tlModel.count) return
+        var wasActive = tlModel.get(i).active
+        tlModel.remove(i)
+        if (wasActive) tlModel.setProperty(Math.min(i, tlModel.count - 1), "active", true)
+        tlSelect(Math.min(i, tlModel.count - 1))
     }
 
     // See loadSettings(): the project's stored project/decoder value and
@@ -503,6 +577,7 @@ Window {
             background: Rectangle { color: "transparent" } // Nincs háttér
             
             StyledTabButton { text: "Settings" }
+            StyledTabButton { text: "Timelines"; objectName: "timelinesTab" }
             StyledTabButton { text: "Proxy" }
             StyledTabButton { text: "Cache" }
             StyledTabButton { text: "Markers" }
@@ -710,6 +785,225 @@ Window {
                         }
                     }
 
+                    // B2) CLIP FITTING (project default for newly added clips)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: fitGroupCol.implicitHeight + 16
+                        color: "transparent"
+                        border.color: colorBorder
+                        radius: 3
+
+                        ColumnLayout {
+                            id: fitGroupCol
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+                            Label {
+                                text: "Clip fitting - how a newly added clip is placed in the frame"
+                                color: colorText
+                                font.bold: true
+                                font.pixelSize: 11
+                            }
+                            FitControls {
+                                id: fitControls
+                                objectName: "fitControls"
+                                Layout.fillWidth: true
+                                textColor: colorText
+                                dimColor: colorDisabled
+                                panelColor: colorPanel
+                                borderColor: colorBorder
+                            }
+
+                            // plan_home_end_canvasframe.md: moved here from the
+                            // monitor's control row. The stored key stays
+                            // monitor/showCanvasFrame (app-wide view preference,
+                            // not part of the project JSON).
+                            CheckBox {
+                                id: canvasFrameCheckBox
+                                objectName: "canvasFrameCheckBox"
+                                text: "Show canvas frame in the monitor"
+                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
+                            }
+                            Label {
+                                text: "Outline around the project canvas. Only with the GL video output."
+                                color: colorDisabled
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+
+                    // Profile for NEW timelines (each timeline has its own: Timelines tab)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: "New timelines start with:"; color: colorText }
+                        ComboBox {
+                            id: defaultProfileCombo
+                            objectName: "defaultProfileCombo"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 30
+                            model: {
+                                profileModel.count
+                                var a = []
+                                for (var i = 0; i < profileModel.count; i++) a.push(profileModel.get(i).name)
+                                return a
+                            }
+                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; elide: Text.ElideRight }
+                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
+                            ToolTip.visible: hovered
+                            ToolTip.text: "The profile (frame size / frame rate) a newly created timeline gets"
+                        }
+                    }
+
+                    Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
+
+                    GridLayout {
+                        columns: 2
+                        rowSpacing: 10
+                        columnSpacing: 15
+                        Layout.fillWidth: true
+
+                        // Timeline Preview
+                        Label { text: "Timeline Preview:"; color: colorText; Layout.alignment: Qt.AlignRight }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            ComboBox {
+                                id: timelinePreviewCombo
+                                model: [
+                                    "NVIDIA NVDEC (Hardware)",
+                                    "VA-API (Hardware)",
+                                    "Software (CPU)"
+                                ]
+                                currentIndex: 0
+                                onActivated: projectSettingsWindow.decoderTouched = true
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 30
+                                contentItem: Text {
+                                    text: parent.displayText
+                                    color: colorText
+                                    verticalAlignment: Text.AlignVCenter
+                                    leftPadding: 8
+                                }
+                                background: Rectangle {
+                                    color: colorPanel
+                                    border.color: colorBorder
+                                    radius: 2
+                                }
+                            }
+                        }
+                    }
+                    Item { Layout.fillHeight: true }   // pack the Settings tab to the top
+                }
+            }
+
+            // --- TIMELINES TAB ---
+            Item {
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 10
+
+                    // The project's timelines (one always exists): a scrolling list with the
+                    // names editable in place, a delete at the end of each row; New / Duplicate /
+                    // Delete on the right.
+                    Label { text: "Timelines"; color: colorText; font.bold: true }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 150
+                        spacing: 8
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: colorPanel
+                            border.color: colorBorder
+                            radius: 3
+                            ListView {
+                                id: tlList
+                                objectName: "tlList"
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                clip: true
+                                model: tlModel
+                                currentIndex: projectSettingsWindow.tlSelected
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                delegate: Rectangle {
+                                    width: ListView.view.width
+                                    height: 32
+                                    color: index === projectSettingsWindow.tlSelected ? "#2d5d7b" : "transparent"
+                                    MouseArea { anchors.fill: parent; onClicked: projectSettingsWindow.tlSelect(index) }
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 6
+                                        anchors.rightMargin: 4
+                                        spacing: 6
+                                        Text {
+                                            text: model.active ? "\u25CF" : ""
+                                            color: colorHighlight
+                                            Layout.preferredWidth: 12
+                                            ToolTip.visible: model.active && activeMa.containsMouse
+                                            ToolTip.text: "Active timeline"
+                                            MouseArea { id: activeMa; anchors.fill: parent; hoverEnabled: true }
+                                        }
+                                        TextField {
+                                            objectName: "tlName_" + index
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 26
+                                            text: model.name
+                                            color: colorText
+                                            selectByMouse: true
+                                            background: Rectangle { color: "transparent"; border.color: parent.activeFocus ? colorHighlight : "transparent"; radius: 2 }
+                                            onActiveFocusChanged: if (activeFocus) projectSettingsWindow.tlSelect(index)
+                                            onTextEdited: tlModel.setProperty(index, "name", text)
+                                        }
+                                        ToolButton {
+                                            objectName: "tlDelete_" + index
+                                            text: "\u2715"
+                                            enabled: tlModel.count > 1
+                                            opacity: enabled ? 1.0 : 0.35
+                                            Layout.preferredWidth: 28
+                                            Layout.preferredHeight: 26
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: tlModel.count > 1 ? "Delete this timeline" : "The last timeline cannot be deleted"
+                                            onClicked: projectSettingsWindow.tlDelete(index)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.alignment: Qt.AlignTop
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: 110
+                            Layout.maximumWidth: 110
+                            spacing: 6
+                            Button { objectName: "tlNewBtn"; text: "New"; Layout.fillWidth: true; onClicked: projectSettingsWindow.tlNew() }
+                            Button { objectName: "tlDuplicateBtn"; text: "Duplicate"; Layout.fillWidth: true; onClicked: projectSettingsWindow.tlDuplicate() }
+                            Button {
+                                objectName: "tlDeleteBtn"; text: "Delete"; Layout.fillWidth: true
+                                enabled: tlModel.count > 1
+                                onClicked: projectSettingsWindow.tlDelete(projectSettingsWindow.tlSelected)
+                            }
+                        }
+                    }
+
+                    // Notes of the selected timeline (shown as the tooltip of the timeline combo)
+                    Label { text: "Notes"; color: colorText; font.bold: true }
+                    TextArea {
+                        id: tlNotes
+                        objectName: "tlNotes"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 60
+                        placeholderText: "Notes about this timeline (shown in the timeline selector's tooltip)..."
+                        color: colorText
+                        wrapMode: TextArea.Wrap
+                        text: projectSettingsWindow.tlSelected >= 0 && projectSettingsWindow.tlSelected < tlModel.count
+                              ? tlModel.get(projectSettingsWindow.tlSelected).comment : ""
+                        onTextChanged: if (activeFocus && projectSettingsWindow.tlSelected >= 0)
+                                           tlModel.setProperty(projectSettingsWindow.tlSelected, "comment", text)
+                        background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
+                    }
+
                     // B) PROFILE SELECTION (Középső nagy blokk)
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -717,7 +1011,7 @@ Window {
                         spacing: 5
 
                         Label {
-                            text: "Select the profile (preset) of the project"
+                            text: "Profile (frame size / frame rate) of the selected timeline"
                             color: colorText
                             font.bold: true
                             Layout.alignment: Qt.AlignHCenter
@@ -782,7 +1076,7 @@ Window {
                                         }
                                         MouseArea {
                                             anchors.fill: parent
-                                            onClicked: profileList.currentIndex = index
+                                            onClicked: { profileList.currentIndex = index; projectSettingsWindow.tlProfilePicked(index) }
                                         }
                                     }
                                 }
@@ -892,142 +1186,62 @@ Window {
                         }
                     }
 
-                    // B2) CLIP FITTING (project default for newly added clips)
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: fitGroupCol.implicitHeight + 16
-                        color: "transparent"
-                        border.color: colorBorder
-                        radius: 3
-
-                        ColumnLayout {
-                            id: fitGroupCol
-                            anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 4
-                            Label {
-                                text: "Clip fitting - how a newly added clip is placed in the frame"
-                                color: colorText
-                                font.bold: true
-                                font.pixelSize: 11
-                            }
-                            FitControls {
-                                id: fitControls
-                                objectName: "fitControls"
-                                Layout.fillWidth: true
-                                textColor: colorText
-                                dimColor: colorDisabled
-                                panelColor: colorPanel
-                                borderColor: colorBorder
-                            }
-
-                            // plan_home_end_canvasframe.md: moved here from the
-                            // monitor's control row. The stored key stays
-                            // monitor/showCanvasFrame (app-wide view preference,
-                            // not part of the project JSON).
-                            CheckBox {
-                                id: canvasFrameCheckBox
-                                objectName: "canvasFrameCheckBox"
-                                text: "Show canvas frame in the monitor"
-                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
-                            }
-                            Label {
-                                text: "Outline around the project canvas. Only with the GL video output."
-                                color: colorDisabled
-                                font.pixelSize: 11
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                        }
-                    }
 
                     Rectangle { height: 1; Layout.fillWidth: true; color: colorBorder }
 
-                    // C) ALSÓ BEÁLLÍTÁSOK (Tracks, Audio, etc.)
+                    // Tracks + thumbnails: two columns, each checkbox under its track count
                     GridLayout {
                         columns: 2
-                        rowSpacing: 10
-                        columnSpacing: 15
+                        columnSpacing: 40
+                        rowSpacing: 6
                         Layout.fillWidth: true
-
-                        // Video Tracks
-                        Label { text: "Video tracks:"; color: colorText; Layout.alignment: Qt.AlignRight }
-                        SpinBox {
-                            id: videoTracksSpinBox
-                            value: 2
-                            editable: true
-                            Layout.preferredHeight: 30
-                            contentItem: TextInput {
-                                text: parent.value
-                                color: colorText
-                                verticalAlignment: Qt.AlignVCenter
-                                horizontalAlignment: Qt.AlignHCenter
-                                readOnly: true
-                            }
-                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                        }
-
-                        // Audio Tracks
-                        Label { text: "Audio tracks:"; color: colorText; Layout.alignment: Qt.AlignRight }
-                        SpinBox {
-                            id: audioTracksSpinBox
-                            value: 2
-                            editable: true
-                            Layout.preferredHeight: 30
-                            contentItem: TextInput {
-                                text: parent.value
-                                color: colorText
-                                verticalAlignment: Qt.AlignVCenter
-                                horizontalAlignment: Qt.AlignHCenter
-                                readOnly: true
-                            }
-                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
-                        }
-
-                        // Thumbnails
-                        Label { text: "Thumbnails:"; color: colorText; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
-                        ColumnLayout {
-                            CheckBox {
-                                id: videoThumbnailsCheckBox
-                                text: "Video"
-                                checked: true
-                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
-                            }
-                            CheckBox {
-                                id: audioThumbnailsCheckBox
-                                text: "Audio"
-                                checked: true
-                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
-                            }
-                        }
-
-                        // Timeline Preview
-                        Label { text: "Timeline Preview:"; color: colorText; Layout.alignment: Qt.AlignRight }
                         RowLayout {
-                            Layout.fillWidth: true
-                            ComboBox {
-                                id: timelinePreviewCombo
-                                model: [
-                                    "NVIDIA NVDEC (Hardware)",
-                                    "VA-API (Hardware)",
-                                    "Software (CPU)"
-                                ]
-                                currentIndex: 0
-                                onActivated: projectSettingsWindow.decoderTouched = true
-                                Layout.fillWidth: true
+                            spacing: 8
+                            Label { text: "Video tracks:"; color: colorText }
+                            SpinBox {
+                                id: videoTracksSpinBox
+                                value: 2
+                                editable: true
                                 Layout.preferredHeight: 30
-                                contentItem: Text {
-                                    text: parent.displayText
+                                contentItem: TextInput {
+                                    text: parent.value
                                     color: colorText
-                                    verticalAlignment: Text.AlignVCenter
-                                    leftPadding: 8
+                                    verticalAlignment: Qt.AlignVCenter
+                                    horizontalAlignment: Qt.AlignHCenter
+                                    readOnly: true
                                 }
-                                background: Rectangle {
-                                    color: colorPanel
-                                    border.color: colorBorder
-                                    radius: 2
-                                }
+                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
                             }
+                        }
+                        RowLayout {
+                            spacing: 8
+                            Label { text: "Audio tracks:"; color: colorText }
+                            SpinBox {
+                                id: audioTracksSpinBox
+                                value: 2
+                                editable: true
+                                Layout.preferredHeight: 30
+                                contentItem: TextInput {
+                                    text: parent.value
+                                    color: colorText
+                                    verticalAlignment: Qt.AlignVCenter
+                                    horizontalAlignment: Qt.AlignHCenter
+                                    readOnly: true
+                                }
+                                background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
+                            }
+                        }
+                        CheckBox {
+                            id: videoThumbnailsCheckBox
+                            text: "Video thumbnails"
+                            checked: true
+                            contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
+                        }
+                        CheckBox {
+                            id: audioThumbnailsCheckBox
+                            text: "Audio thumbnails"
+                            checked: true
+                            contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
                         }
                     }
                 }
@@ -1542,6 +1756,9 @@ Window {
         // Save profile settings. The transient "Current project" row (and no
         // selection at all) leaves project/width/height/fps untouched.
         profileChanged = false
+        // The live profile is the ACTIVE timeline's (Timelines tab).
+        for (var ti = 0; ti < tlModel.count; ti++)
+            if (tlModel.get(ti).active) { profileList.currentIndex = tlModel.get(ti).profileIndex; break }
         if (profileList.currentIndex >= 0) {
             var selectedProfile = profileModel.get(profileList.currentIndex)
             if (selectedProfile.isTransient) {
