@@ -69,6 +69,13 @@ public:
 
     QQuickImageProvider *createProvider();
 
+    // Node thumbnails showing the node's selection (NodeThumbs::setKeys).
+    Q_INVOKABLE void setThumbKeys(const QString &clipId, const QVariantList &keys);
+    // The node thumbnail with its selection: matte from `input` (the node's
+    // input picture), `output` in colour where selected, mid grey elsewhere -
+    // the Highlight view's look. Both RGBA8888 of the same size.
+    static QImage keyedThumb(const QImage &input, const QImage &output, const QVariantMap &q, const QVariantList &windows);
+
     struct Shared { QMutex mutex; QImage image; };
 
 signals:

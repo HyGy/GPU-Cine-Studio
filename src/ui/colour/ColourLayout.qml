@@ -116,8 +116,15 @@ Item {
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         readonly property rect pic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
         x: pic.x; y: pic.y; width: pic.width; height: pic.height
-        visible: root.active && curvesInspector.paletteKind === "qualifier" && root.matteNode !== ""
+        // a picker tool chosen (clicking the lit tool again or Esc turns picking off)
+        readonly property string tool: root.matteNode !== "" ? (staticStore.revision, staticStore.qualifier(root.clipId, root.matteNode).tool || "") : ""
+        visible: root.active && curvesInspector.paletteKind === "qualifier" && root.matteNode !== "" && tool !== ""
         enabled: visible
+        Shortcut {
+            sequence: "Esc"
+            enabled: pickOverlay.visible
+            onActivated: staticStore.setQualifier(root.clipId, root.matteNode, "tool", "")
+        }
         cursorShape: Qt.CrossCursor
         property var stroke: []
         property int picks: 0
@@ -126,12 +133,10 @@ Item {
         onPositionChanged: function(m) { if (pressed) { var s = stroke; s.push(norm(m)); stroke = s; strokeCanvas.requestPaint() } }
         onReleased: {
             var q = staticStore.qualifier(root.clipId, root.matteNode)
-            var r = Matte.pick(q, stroke, q.tool || "picker")
+            var r = Matte.pick(q, stroke, q.tool)
             staticStore.applyQualifier(root.clipId, root.matteNode, r)
             stroke = []; strokeCanvas.requestPaint()
             picks++
-            // as in Resolve: picking turns the highlight on, so the selection shows at once
-            if (root.highlightMode === "") root.highlightMode = "colour"
         }
         Canvas {                                   // the stroke while dragging
             id: strokeCanvas

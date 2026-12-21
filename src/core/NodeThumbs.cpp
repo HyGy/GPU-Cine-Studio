@@ -1,4 +1,5 @@
 #include "NodeThumbs.h"
+#include "ColourMatte.h"
 
 #include <QMutexLocker>
 #include <cstdlib>
@@ -10,6 +11,7 @@ namespace {
 QMutex g_mutex;
 QHash<QString, Atlas> g_atlases;
 QHash<QString, int> g_revs;      // survives clear(): revisions never repeat
+QHash<QString, QHash<QString, QVariantMap>> g_keys;   // clip -> node -> {input, q, windows}
 
 QImage cellOf(const Atlas &a, int i)
 {
@@ -27,7 +29,7 @@ public:
         // <clipId>/<nodeId>/<rev>; clip ids may not contain '/', node ids neither
         const QStringList parts = id.split(QLatin1Char('/'));
         QImage img;
-        if (parts.size() >= 2) img = cell(parts[0], parts[1]);
+        if (parts.size() >= 2) img = shownCell(parts[0], parts[1]);
         if (img.isNull()) {
             img = QImage(16, 9, QImage::Format_RGBA8888);
             img.fill(Qt::black);
@@ -65,6 +67,34 @@ QImage cell(const QString &clipId, const QString &nodeId)
     int i = it->ids.indexOf(nodeId + QStringLiteral("~lut"));
     if (i < 0) i = it->ids.indexOf(nodeId);
     return cellOf(*it, i);
+}
+
+void setKeys(const QString &clipId, const QVariantList &keys)
+{
+    QHash<QString, QVariantMap> m;
+    for (const QVariant &k : keys) {
+        const QVariantMap e = k.toMap();
+        const QString node = e.value("node").toString();
+        if (!node.isEmpty()) m.insert(node, e);
+    }
+    QMutexLocker l(&g_mutex);
+    if (m.isEmpty()) g_keys.remove(clipId);
+    else g_keys.insert(clipId, m);
+}
+
+QImage shownCell(const QString &clipId, const QString &nodeId)
+{
+    QVariantMap key;
+    {
+        QMutexLocker l(&g_mutex);
+        key = g_keys.value(clipId).value(nodeId);
+    }
+    const QImage out = cell(clipId, nodeId);
+    if (key.isEmpty() || out.isNull()) return out;
+    QImage in = cell(clipId, key.value("input").toString());
+    if (in.isNull() || in.size() != out.size()) in = cell(clipId, QStringLiteral("src"));
+    if (in.isNull() || in.size() != out.size()) return out;
+    return ColourMatte::keyedThumb(in, out, key.value("q").toMap(), key.value("windows").toList());
 }
 
 QVariantMap info(const QString &clipId)

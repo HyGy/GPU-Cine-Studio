@@ -16,8 +16,8 @@ Item {
     readonly property string mode: q ? q.mode : "hsl"
 
     function set(path, value) { if (store && nodeId !== "") store.setQualifier(clipId, nodeId, path, value) }
-    // a narrow panel puts Matte Finesse under the ranges
-    readonly property bool narrow: width < 620
+    // Matte Finesse always sits beside the ranges (Resolve), never under them
+    readonly property bool narrow: false
 
     // a slider row of Matte Finesse: label + value on one line, a thin track under it
     component FinesseSlider: Item {
@@ -146,9 +146,9 @@ Item {
                             width: 28; height: 24; radius: 3
                             color: on ? "#3b3f45" : (tma.containsMouse ? "#2d3035" : "transparent")
                             ToolGlyph { anchors.centerIn: parent; width: 16; height: 16; kind: modelData[0]; tint: parent.on ? "#ffffff" : "#aeb3b9" }
-                            MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; onClicked: root.set("tool", modelData[0]) }
+                            MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; onClicked: root.set("tool", parent.on ? "" : modelData[0]) }
                             ToolTip.visible: tma.containsMouse; ToolTip.delay: 500
-                            ToolTip.text: modelData[1] + " (picking on the monitor comes with the engine)"
+                            ToolTip.text: modelData[1] + (on ? " - click again to stop picking (or Esc)" : " - then click / drag on the monitor")
                         }
                     }
                     Rectangle {

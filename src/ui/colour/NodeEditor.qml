@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import VideoEditor 1.0
 import "GradeGraph.js" as GG
 import "KeyGraph.js" as KG
 
@@ -77,6 +78,32 @@ Rectangle {
     // node thumbnails (image://nodethumb/<clip>/<node>/<rev>)
     property int thumbRev: 0
     property bool thumbsOn: false
+    // A node with a qualifier / window shows its selection in its thumbnail (Resolve): the matte of its
+    // INPUT picture, the node's picture in colour where selected, grey elsewhere (ColourMatte::keyedThumb)
+    property int thumbKeyRev: 0
+    function syncThumbKeys() {
+        var keys = []
+        if (store && clipId !== "" && grade) {
+            var ls = GG.links(grade)
+            for (var i = 0; i < grade.nodes.length; i++) {
+                var n = grade.nodes[i]
+                if (GG.isMixer(n)) continue
+                if (!store.qualifierActive(clipId, n.id) && !store.windowsActive(clipId, n.id)) continue
+                var input = "src"
+                for (var j = 0; j < ls.length; j++) if (ls[j].to === n.id && (ls[j].port || 0) === 0) input = ls[j].from
+                keys.push({ node: n.id, input: input, q: store.qualifier(clipId, n.id), windows: store.windows(clipId, n.id) })
+            }
+        }
+        var sig = JSON.stringify(keys)
+        if (sig === thumbKeySig) return
+        thumbKeySig = sig
+        Matte.setThumbKeys(clipId, keys)
+        thumbKeyRev++
+    }
+    property string thumbKeySig: ""
+    Timer { id: thumbKeyTimer; interval: 120; onTriggered: root.syncThumbKeys() }
+    Connections { target: root.store; function onRevisionChanged() { thumbKeyTimer.restart() } }
+    onGradeChanged: thumbKeyTimer.restart()
 
     // Source / Output are pinned to the view's left / right edge and vertical centre (screen-fixed),
     // they only move outward when the nodes reach past them: the layout gets the visible world rect
@@ -112,7 +139,7 @@ Rectangle {
         }
     }
     onNodesChanged: { syncModel(); ensureSelection() }
-    onClipIdChanged: { selectedNodeId = ""; selectedLinkKey = ""; ensureSelection(); syncModel(); syncThumbs(); Qt.callLater(fit) }
+    onClipIdChanged: { selectedNodeId = ""; selectedLinkKey = ""; ensureSelection(); syncModel(); syncThumbs(); thumbKeyTimer.restart(); Qt.callLater(fit) }
 
     ListModel { id: nodeModel }
     function syncModel() {
@@ -825,7 +852,7 @@ Rectangle {
                                 asynchronous: false
                                 visible: root.thumbsOn && root.thumbRev > 0
                                 source: root.thumbsOn && root.thumbRev > 0
-                                        ? "image://nodethumb/" + root.clipId + "/" + nb.nid + "/" + root.thumbRev : ""
+                                        ? "image://nodethumb/" + root.clipId + "/" + nb.nid + "/" + root.thumbRev + "_" + root.thumbKeyRev : ""
                             }
                         }
                         Rectangle { objectName: "nodeColorBar_" + nb.nid; visible: !nb.mixer; x: 4; y: 58; width: parent.width - 8; height: 3

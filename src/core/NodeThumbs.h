@@ -31,6 +31,13 @@ int store(const QString &clipId, Atlas atlas);
 void clear(const QString &clipId);
 // One cell (null image when unknown).
 QImage cell(const QString &clipId, const QString &nodeId);
+// Nodes whose thumbnail shows their qualifier / window selection (Resolve):
+// keys = [{node, input, q, windows}], the matte is computed on the INPUT
+// node's cell ("src" when it has none), the node's own cell is shown in
+// colour where selected, mid grey elsewhere. Replaces the clip's keys.
+void setKeys(const QString &clipId, const QVariantList &keys);
+// The cell as served: keyed when the node has a key.
+QImage shownCell(const QString &clipId, const QString &nodeId);
 // Test seam: {rev, pts, ids, cellW, cellH, cells: {id: {r, g, b, chroma}}}
 // (mean 0..255 per channel, chroma = mean |r-g| + |g-b|); {} when none.
 QVariantMap info(const QString &clipId);

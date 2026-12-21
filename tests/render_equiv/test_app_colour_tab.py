@@ -1394,7 +1394,17 @@ def check_window_only_matte(api, t, NE, st):
     from PIL import Image
     api.eval(f"{st}.resetQualifier('c1','n1')")
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
-    api.eval(f"{st}.addWindow('c1','n1','circle')"); t.idle(); time.sleep(0.4)
+    api.eval(f"{st}.addWindow('c1','n1','circle')"); t.idle(); time.sleep(0.8)
+    th = t.js(f"var i=F({NE},'nodeThumb_n1'); var p=i.mapToItem(null,0,0); return [p.x,p.y,i.width,i.height,i.source.toString(),i.paintedWidth,i.paintedHeight]")
+    tshot = os.path.join(WORK, "keyed_thumb.png")
+    api.screenshot(tshot); time.sleep(0.3)
+    from PIL import Image as _I
+    ti = _I.open(tshot).convert("RGB")
+    tc = ti.getpixel((int(th[0] + th[2] / 2), int(th[1] + th[3] / 2)))
+    to = ti.getpixel((int(th[0] + 3), int(th[1] + 3)))
+    check("node thumbnail shows the node's selection (Resolve): outside the circle mid grey",
+          th[4].count("_") >= 1 and all(abs(c - 128) < 12 for c in to) and max(tc) - min(tc) + abs(sum(tc) / 3 - 128) > 12,
+          {"thumb": th, "centre": tc, "corner": to})
     ws = json.loads(api.eval(f"JSON.stringify({st}.windows('c1','n1'))"))
     qs, wsx = f"{st}.qualifier('c1','n1')", f"{st}.windows('c1','n1')"
     mc = api.eval(f"Matte.matteAt(0.5, 0.5, {qs}, {wsx})")
@@ -1457,8 +1467,8 @@ def check_picker_highlight(api, t, NE):
     mb = api.eval(f"Matte.matteAt(0.58, 0.92, {qs}, {ws})")
     mr = api.eval(f"Matte.matteAt(0.08, 0.92, {qs}, {ws})")
     check("matte: yellow selected, blue and red not", my > 0.9 and mb < 0.05 and mr < 0.05, {"yellow": my, "blue": mb, "red": mr})
-    check("picking turns the highlight on (as in Resolve), so the selection shows at once",
-          api.eval(f"{CL}.highlightMode") == "colour", {"mode": api.eval(f"{CL}.highlightMode")})
+    check("picking does NOT turn the highlight on (as in Resolve)",
+          api.eval(f"{CL}.highlightMode") == "", {"mode": api.eval(f"{CL}.highlightMode")})
     zp = api.eval(f"(function(){{function F(o,n){{if(!o)return null;if(o.objectName===n)return o;var c=o.children||[];"
                   f"for(var i=0;i<c.length;i++){{var r=F(c[i],n);if(r)return r}}return null}}"
                   f"var z=F({CL}.projectMonitor,'zoomPanArea'), l={CL}.projectMonitor.overlayLayer; return [z.z, l.z, z.parent===l.parent]}})()")
@@ -1531,6 +1541,18 @@ def check_picker_highlight(api, t, NE):
     check("picker result is in the grade (the same ranges as the palette shows)",
           all(gq.get(r) == sq[r] for r in ("hue", "sat", "lum")), {"grade": {r: gq.get(r) for r in ("hue", "sat", "lum")}})
     check_window_only_matte(api, t, NE, st)
+    tl = t.rect("qualTool_picker", ci)
+    api.eval(f"{st}.setQualifier('c1','n1','tool','picker')"); time.sleep(0.2)
+    t.click(tl[0] + tl[2] / 2, tl[1] + tl[3] / 2); time.sleep(0.3)
+    off1 = (api.eval(f"{st}.qualifier('c1','n1').tool"), api.eval(f"{po}.visible"))
+    t.click(tl[0] + tl[2] / 2, tl[1] + tl[3] / 2); time.sleep(0.3)
+    on1 = (api.eval(f"{st}.qualifier('c1','n1').tool"), api.eval(f"{po}.visible"))
+    xd("key", "Escape"); time.sleep(0.3)
+    off2 = (api.eval(f"{st}.qualifier('c1','n1').tool"), api.eval(f"{po}.visible"))
+    check("picker off: click the lit tool again (and Esc) - no tool, no picking on the monitor",
+          off1 == ("", False) and on1 == ("picker", True) and off2 == ("", False), {"click": off1, "again": on1, "esc": off2})
+    fx = t.js(f"var a=F({ci},'finesse_blackClip'), b=F({ci},'qual_hue_center'); var pa=a.mapToItem(null,0,0), pb=b.mapToItem(null,0,0); return [pa.x,pa.y,pb.x,pb.y]")
+    check("Matte Finesse sits beside the ranges (right of them), not under", fx[0] > fx[2] + 100, {"pos": fx})
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     cu = t.rect("paletteTab_curves", ci)
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)

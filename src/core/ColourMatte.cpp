@@ -1,4 +1,5 @@
 #include "ColourMatte.h"
+#include "NodeThumbs.h"
 
 #include <QCoreApplication>
 #include <QThreadPool>
@@ -297,6 +298,31 @@ void ColourMatte::setEngine(TimelineEngine *e)
 }
 
 QQuickImageProvider *ColourMatte::createProvider() { return new MatteProvider(m_shared); }
+
+void ColourMatte::setThumbKeys(const QString &clipId, const QVariantList &keys) { NodeThumbs::setKeys(clipId, keys); }
+
+QImage ColourMatte::keyedThumb(const QImage &input, const QImage &output, const QVariantMap &q, const QVariantList &windows)
+{
+    const Params p = parse(q, windows);
+    const QImage in = input.convertToFormat(QImage::Format_RGBA8888);
+    QImage out = output.convertToFormat(QImage::Format_RGBA8888);
+    const int W = in.width(), H = in.height();
+    std::vector<float> m(size_t(W) * H);
+    for (int y = 0; y < H; ++y) {
+        const uchar *s = in.constScanLine(y);
+        for (int x = 0; x < W; ++x)
+            m[size_t(y) * W + x] = float(matte(p, s[4 * x] / 255.0, s[4 * x + 1] / 255.0, s[4 * x + 2] / 255.0, x + 0.5, y + 0.5, W, H));
+    }
+    boxBlur(m, W, H, int(std::lround(p.blur * H / 1080.0)));
+    for (int y = 0; y < H; ++y) {
+        uchar *o = out.scanLine(y);
+        for (int x = 0; x < W; ++x) {
+            const float k = m[size_t(y) * W + x], g = 128 * (1 - k);
+            for (int c = 0; c < 3; ++c) o[4 * x + c] = uchar(std::lround(o[4 * x + c] * k + g));
+        }
+    }
+    return out;
+}
 
 void ColourMatte::setProbe(const QString &clipId, const QString &nodeId)
 {
