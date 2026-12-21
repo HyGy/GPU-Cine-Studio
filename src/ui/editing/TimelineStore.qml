@@ -38,6 +38,11 @@ QtObject {
     // loading (playhead seek + zoom/scroll/track height).
     property var pendingView: null
 
+    // Emitted after a switch has started loading the new active timeline
+    // (its profile is already live in project/*). main.qml refreshes the
+    // Render tab's resolution / frame-rate defaults from it.
+    signal switched(string id)
+
     function timelinePanel() { return workspace ? workspace.timelinePanel : null }
     function timelineEngine() { return workspace ? workspace.timelineEngine : null }
 
@@ -47,13 +52,198 @@ QtObject {
         return { playhead_s: 0, pps: 50, contentX: 0, contentY: 0, trackHeight: 121 }
     }
 
-    // The default timeline settings (the project profile; "auto" stays "auto").
-    function defaultSettings() {
+    // ---- per-timeline settings --------------------------------------------
+    // settings = {width, height, fps, fit: {scaling, anchorH, anchorV}}
+    // (width/height/fps "auto" = Automatic). The LIVE profile is always the
+    // ACTIVE timeline's: it sits in project/width|height|fps|fit* (everything
+    // that builds or reads the canvas - TimelineEngine caps, fps snapping,
+    // keyframes, the monitor, the Colour tab, the clip fitting of new clips -
+    // reads those keys). switchTo() writes the target's settings there BEFORE
+    // its state is loaded; captureActive() / syncActiveProfile() copy the
+    // live values back into the active entry (the dialog or an "auto"
+    // profile resolving can change them).
+
+    // The live project/* values as a settings object.
+    function liveSettings() {
         return {
             width: Backend.getSetting("project/width", "auto"),
             height: Backend.getSetting("project/height", "auto"),
-            fps: Backend.getSetting("project/fps", "auto")
+            fps: Backend.getSetting("project/fps", "auto"),
+            fit: {
+                scaling: String(Backend.getSetting("project/fitScaling", "fit")),
+                anchorH: String(Backend.getSetting("project/fitAnchorH", "center")),
+                anchorV: String(Backend.getSetting("project/fitAnchorV", "center"))
+            }
         }
+    }
+
+    // The default timeline settings (the live project profile + fit).
+    function defaultSettings() { return liveSettings() }
+
+    // A complete settings object: missing keys (older files: no `fit`) are
+    // taken from the live project values.
+    function normalizeSettings(st) {
+        var live = liveSettings()
+        var o = (st && typeof st === "object") ? st : {}
+        var f = (o.fit && typeof o.fit === "object") ? o.fit : {}
+        return {
+            width: (o.width !== undefined && o.width !== null && o.width !== "") ? o.width : live.width,
+            height: (o.height !== undefined && o.height !== null && o.height !== "") ? o.height : live.height,
+            fps: (o.fps !== undefined && o.fps !== null && o.fps !== "") ? String(o.fps) : String(live.fps),
+            fit: {
+                scaling: f.scaling ? String(f.scaling) : live.fit.scaling,
+                anchorH: f.anchorH ? String(f.anchorH) : live.fit.anchorH,
+                anchorV: f.anchorV ? String(f.anchorV) : live.fit.anchorV
+            }
+        }
+    }
+
+    // Makes a timeline's settings the live profile (project/*).
+    function applySettingsToProject(st) {
+        var n = normalizeSettings(st)
+        Backend.setSetting("project/width", n.width)
+        Backend.setSetting("project/height", n.height)
+        Backend.setSetting("project/fps", n.fps)
+        Backend.setSetting("project/fitScaling", n.fit.scaling)
+        Backend.setSetting("project/fitAnchorH", n.fit.anchorH)
+        Backend.setSetting("project/fitAnchorV", n.fit.anchorV)
+    }
+
+    // The active entry's settings := the live project/* values.
+    function syncActiveSettings() {
+        if (activeId === "" || !items.has(activeId)) return
+        var it = items.get(activeId)
+        it.settings = liveSettings()
+        items.set(activeId, it)
+    }
+
+    // Only the profile part (TimelinePanel.maybeResolveAutoProfile(): an
+    // "auto" profile was just resolved from the first video clip). Runs
+    // also while suppressCapture is set: the panel then loads THIS
+    // (already active) timeline's clips.
+    function syncActiveProfile() {
+        if (activeId === "" || !items.has(activeId)) return
+        var it = items.get(activeId)
+        var n = normalizeSettings(it.settings)
+        n.width = Backend.getSetting("project/width", "auto")
+        n.height = Backend.getSetting("project/height", "auto")
+        n.fps = String(Backend.getSetting("project/fps", "auto"))
+        it.settings = n
+        items.set(activeId, it)
+    }
+
+    // A NEW timeline's settings (Project Settings > Timelines "New", MCP
+    // create_timeline): the profile last picked in the Timelines tab
+    // (timelines/lastProfile), else Automatic; the clip fitting of the
+    // active timeline.
+    function newTimelineSettings() {
+        var act = items.has(activeId) ? normalizeSettings(items.get(activeId).settings) : liveSettings()
+        if (items.has(activeId) && !suppressCapture) act = liveSettings()   // the live values are current
+        var fit = act.fit
+        var last = String(Backend.getSetting("timelines/lastProfile", ""))
+        var prof = null
+        if (last !== "" && Backend.profileStore) {
+            var all = Backend.profileStore.allProfiles()
+            for (var i = 0; i < all.length; i++) if (all[i].name === last) { prof = all[i]; break }
+        }
+        if (!prof || prof.isAuto)
+            return { width: "auto", height: "auto", fps: "auto", fit: fit }
+        return { width: prof.w, height: prof.h, fps: String(prof.fps), fit: fit }
+    }
+
+    // ---- tracks of a stored timeline ----------------------------------------
+
+    // {video, audio}: the track counts of a timeline state.
+    function trackCounts(state) {
+        var nv = 0, na = 0
+        var tracks = (state && state.tracks) ? state.tracks : []
+        for (var i = 0; i < tracks.length; i++) { if (tracks[i].type === "audio") na++; else nv++ }
+        return { video: nv, audio: na }
+    }
+
+    // A copy of `state` with nv video / na audio tracks - only for a timeline
+    // CREATED with New in the Timelines tab (a duplicate keeps its source's
+    // tracks; an existing timeline's tracks are changed in the Editing
+    // workspace only). Adding works like
+    // TimelinePanel.addTrack() (V<max+1> on top, A<max+1> at the bottom);
+    // removing takes only EMPTY tracks, the topmost video / bottom-most
+    // audio first (a track holding clips is never removed).
+    function withTrackCounts(state, nv, na) {
+        var out = JSON.parse(JSON.stringify(state || emptyState()))
+        if (!out.tracks) out.tracks = []
+        var used = new Map()
+        var clips = out.clips || []
+        for (var i = 0; i < clips.length; i++) used.set(String(clips[i].trackId), true)
+        var mk = function(trackId, type) {
+            return { trackId: trackId, type: type, name: "", disabled: false, hidden: false,
+                     muted: false, volume: 1.0, solo: false, pan: 0.0, locked: false }
+        }
+        var maxNum = function(type) {
+            var m = 0
+            for (var k = 0; k < out.tracks.length; k++) {
+                if ((out.tracks[k].type === "audio") !== (type === "audio")) continue
+                var n = parseInt(String(out.tracks[k].trackId).substring(1))
+                if (!isNaN(n) && n > m) m = n
+            }
+            return m
+        }
+        var c = trackCounts(out)
+        while (c.video < nv) { out.tracks.splice(0, 0, mk("V" + (maxNum("video") + 1), "video")); c.video++ }
+        while (c.audio < na) { out.tracks.push(mk("A" + (maxNum("audio") + 1), "audio")); c.audio++ }
+        while (c.video > nv) {
+            var vi = -1
+            for (var a = 0; a < out.tracks.length; a++)
+                if (out.tracks[a].type !== "audio" && !used.has(String(out.tracks[a].trackId))) { vi = a; break }
+            if (vi < 0) break
+            out.tracks.splice(vi, 1); c.video--
+        }
+        while (c.audio > na) {
+            var ai = -1
+            for (var b = out.tracks.length - 1; b >= 0; b--)
+                if (out.tracks[b].type === "audio" && !used.has(String(out.tracks[b].trackId))) { ai = b; break }
+            if (ai < 0) break
+            out.tracks.splice(ai, 1); c.audio--
+        }
+        return out
+    }
+
+    // ---- clip transforms of a stored timeline ---------------------------------
+
+    function parseEffects(e) {
+        if (!e) return []
+        if (typeof e !== "string") return JSON.parse(JSON.stringify(e))
+        if (e === "" || e === "[]") return []
+        try { return JSON.parse(e) } catch (err) { return [] }
+    }
+
+    // How many clips of a stored state carry a real transform.
+    function countStateTransforms(state) {
+        var p = timelinePanel()
+        if (!p || !p.effectsHaveRealTransform) return 0
+        var n = 0
+        var clips = (state && state.clips) ? state.clips : []
+        for (var i = 0; i < clips.length; i++) if (p.effectsHaveRealTransform(parseEffects(clips[i].effects))) n++
+        return n
+    }
+
+    // A copy of `state` with every clip transform rescaled from r.oldW x
+    // r.oldH to r.newW x r.newH (TimelinePanel.rescaleEffectsTransforms - the
+    // same maths the live timeline's "Rescale" uses).
+    function rescaleStateTransforms(state, r) {
+        var out = JSON.parse(JSON.stringify(state || emptyState()))
+        var p = timelinePanel()
+        if (!r || !p || !p.rescaleEffectsTransforms) return out
+        var clips = out.clips || []
+        var changed = 0
+        for (var i = 0; i < clips.length; i++) {
+            var fx = parseEffects(clips[i].effects)
+            if (p.rescaleEffectsTransforms(fx, r.oldW, r.oldH, r.newW, r.newH)) {
+                clips[i].effects = (typeof clips[i].effects === "string" || !clips[i].effects) ? JSON.stringify(fx) : fx
+                changed++
+            }
+        }
+        console.log("TimelineStore.rescaleStateTransforms:", r.oldW + "x" + r.oldH, "->", r.newW + "x" + r.newH, "-", changed, "clips")
+        return out
     }
 
     // The default tracks a brand-new project has (TimelinePanel.tracksModel's
@@ -109,7 +299,7 @@ QtObject {
                 id: id,
                 name: (it.name && String(it.name).trim() !== "") ? String(it.name) : ("Timeline " + (order.length + 1)),
                 comment: (typeof it.comment === "string") ? it.comment : "",
-                settings: (it.settings && typeof it.settings === "object") ? it.settings : defaultSettings(),
+                settings: normalizeSettings(it.settings),
                 view: (it.view && typeof it.view === "object") ? it.view : defaultView(),
                 state: (it.state && typeof it.state === "object") ? it.state : emptyState()
             })
@@ -134,7 +324,8 @@ QtObject {
         items.set(id, {
             id: id,
             name: "Timeline 1",
-            settings: (settings && typeof settings === "object") ? settings : defaultSettings(),
+            comment: "",
+            settings: normalizeSettings(settings),
             view: defaultView(),
             state: (state && typeof state === "object") ? state : emptyState()
         })
@@ -152,8 +343,9 @@ QtObject {
         return items.has(activeId) ? items.get(activeId) : null
     }
 
-    // Saves the live active timeline's state + view into its store entry.
-    function captureActive() {
+    // Saves the live active timeline's state + view (and the live profile /
+    // fit, unless keepSettings) into its store entry.
+    function captureActive(keepSettings) {
         if (suppressCapture || activeId === "" || !items.has(activeId)) return
         var it = items.get(activeId)
         var state = emptyState()
@@ -171,6 +363,7 @@ QtObject {
         }
         it.state = state
         it.view = view
+        if (!keepSettings) it.settings = liveSettings()
         items.set(activeId, it)
     }
 
@@ -181,7 +374,7 @@ QtObject {
         var arr = []
         for (var i = 0; i < order.length; i++) {
             var it = items.get(order[i])
-            arr.push({ id: it.id, name: it.name, comment: it.comment || "", settings: it.settings, view: it.view, state: it.state })
+            arr.push({ id: it.id, name: it.name, comment: it.comment || "", settings: normalizeSettings(it.settings), view: it.view, state: it.state })
         }
         return { count: order.length, active: activeId, nextId: nextId, items: arr }
     }
@@ -241,6 +434,13 @@ QtObject {
         pendingView = it.view
         suppressCapture = true
         activeId = id
+        // The target's profile + fit become the live ones BEFORE its state
+        // is loaded: loadProjectJSON() -> setClips() then builds the track
+        // caps with the new canvas (TimelineEngine rebuilds fully when the
+        // canvas differs from the one it built last).
+        it.settings = normalizeSettings(it.settings)
+        items.set(id, it)
+        applySettingsToProject(it.settings)
         revision++
 
         if (dlg) {
@@ -256,6 +456,7 @@ QtObject {
         // the saved view (playhead/zoom/scroll), so no capture reads the
         // panel before its view is restored.
         Qt.callLater(restorePendingView)
+        switched(id)
         return { ok: true, id: id, name: it.name }
     }
 
@@ -277,7 +478,7 @@ QtObject {
         captureActive()
         var alloc = allocTimeline()
         var nm = (name !== undefined && name !== null && String(name).trim() !== "") ? String(name).trim() : ("Timeline " + alloc.n)
-        items.set(alloc.id, { id: alloc.id, name: nm, settings: defaultSettings(), view: defaultView(), state: emptyState() })
+        items.set(alloc.id, { id: alloc.id, name: nm, comment: "", settings: newTimelineSettings(), view: defaultView(), state: emptyState() })
         order.push(alloc.id)
         revision++
         return switchTo(alloc.id, null)
@@ -295,7 +496,8 @@ QtObject {
         items.set(alloc.id, {
             id: alloc.id,
             name: nm,
-            settings: JSON.parse(JSON.stringify(src.settings || defaultSettings())),
+            comment: src.comment || "",
+            settings: JSON.parse(JSON.stringify(normalizeSettings(src.settings))),
             view: defaultView(),
             state: newState
         })
@@ -372,6 +574,96 @@ QtObject {
         return { ok: true, id: id }
     }
 
+    // --- Project Settings > Timelines (OK) ------------------------------------
+
+    // Applies the Timelines tab's rows (ProjectSettingsDialog.timelinesPlan)
+    // in one go, in a safe order: new timelines (created with the row's
+    // track counts) and duplicates (the source's tracks), names + notes, per-timeline settings (+ the
+    // stored transform rescale of the non-live ones), the row order, the
+    // switch when the live timeline was deleted, then the deletes. Existing
+    // timelines' tracks are never touched here (Editing workspace only). The
+    // live (kept) timeline's profile is already in project/* (commitSettings
+    // wrote it); its rescale + rebuild are done by main.qml.
+    //   plan = {rows: [{key, id ("" for new), isNew, dupOf (a store id or ""),
+    //                   name, comment, settings, vTracks, aTracks (New only), active,
+    //                   rescale ({oldW,oldH,newW,newH} | null)}]}
+    // Returns {ok, switched, activeId}.
+    function applyDialogPlan(plan) {
+        if (!plan || !plan.rows || plan.rows.length === 0) return { ok: false, switched: false }
+        var rows = plan.rows
+        var liveId = activeId
+        var finalRow = null
+        for (var f = 0; f < rows.length; f++) if (rows[f].active) { finalRow = rows[f]; break }
+        if (!finalRow) finalRow = rows[0]
+        var liveStays = !finalRow.isNew && finalRow.id === liveId
+        // The live timeline's own settings as they were before commitSettings
+        // wrote the new active row's profile into project/* (only needed
+        // when it is left: see below).
+        var liveBefore = items.has(liveId) ? normalizeSettings(items.get(liveId).settings) : null
+
+        flushPending()
+        captureActive(!liveStays)
+
+        // 1. new + duplicated timelines (no switch)
+        var keyToId = new Map()
+        for (var i = 0; i < rows.length; i++) {
+            var r = rows[i]
+            if (!r.isNew) continue
+            var st = (r.dupOf && items.has(r.dupOf)) ? remapClipIds(items.get(r.dupOf).state) : emptyState()
+            if (r.rescale) st = rescaleStateTransforms(st, r.rescale)
+            // New: the row's track counts; Duplicate: the source's tracks as they are
+            if (!r.dupOf) st = withTrackCounts(st, r.vTracks, r.aTracks)
+            var alloc = allocTimeline()
+            var nm = (r.name && String(r.name).trim() !== "") ? String(r.name).trim() : ("Timeline " + alloc.n)
+            items.set(alloc.id, { id: alloc.id, name: nm, comment: r.comment || "",
+                                  settings: normalizeSettings(r.settings), view: defaultView(), state: st })
+            keyToId.set(String(r.key), alloc.id)
+        }
+
+        // 2. names, notes, settings (+ stored rescale)
+        for (var j = 0; j < rows.length; j++) {
+            var e = rows[j]
+            if (e.isNew || !items.has(e.id)) continue
+            var it = items.get(e.id)
+            if (e.name !== undefined && String(e.name).trim() !== "") it.name = String(e.name).trim()
+            it.comment = e.comment || ""
+            if (!(e.id === liveId && liveStays) && e.rescale)
+                it.state = rescaleStateTransforms(it.state, e.rescale)
+            it.settings = normalizeSettings(e.settings)
+            items.set(e.id, it)
+        }
+
+        // 3. order = the rows' order; deleted ones are dropped below
+        var newOrder = []
+        for (var k = 0; k < rows.length; k++) {
+            var id = rows[k].isNew ? keyToId.get(String(rows[k].key)) : rows[k].id
+            if (id && items.has(id) && newOrder.indexOf(id) < 0) newOrder.push(id)
+        }
+        var deleted = order.filter(function(x) { return newOrder.indexOf(x) < 0 })
+
+        // 4. the live timeline was deleted: switch to the row that is active
+        var finalId = finalRow.isNew ? keyToId.get(String(finalRow.key)) : finalRow.id
+        var switchedOk = false
+        if (!liveStays && finalId && items.has(finalId)) {
+            // The leaving timeline keeps ITS profile (switchTo() captures
+            // project/* into it; commitSettings already wrote the new one's).
+            if (liveBefore && items.has(liveId)) applySettingsToProject(liveBefore)
+            order = newOrder.concat(deleted)
+            var sw = switchTo(finalId, null)
+            switchedOk = !!(sw && sw.ok)
+            if (!switchedOk) console.warn("TimelineStore.applyDialogPlan: switch to", finalId, "failed:", sw ? sw.message : "")
+        }
+
+        // 5. deletes (never the timeline that is still live)
+        for (var d = 0; d < deleted.length; d++) {
+            if (deleted[d] === activeId) { newOrder.push(deleted[d]); continue }
+            items.delete(deleted[d])
+        }
+        order = newOrder
+        revision++
+        return { ok: true, switched: switchedOk, activeId: activeId }
+    }
+
     // --- UI helpers ----------------------------------------------------------
 
     // [{id, name, active, clipCount, settings}] in display order, for the
@@ -389,7 +681,8 @@ QtObject {
                 name: it.name,
                 active: id === activeId,
                 clipCount: (it.state && it.state.clips) ? it.state.clips.length : 0,
-                settings: it.settings || {}
+                settings: normalizeSettings(it.settings),
+                trackCounts: trackCounts(it.state)
             })
         }
         return out
@@ -409,7 +702,8 @@ QtObject {
                 name: it.name,
                 active: id === activeId,
                 clipCount: (it.state && it.state.clips) ? it.state.clips.length : 0,
-                settings: it.settings || {}
+                settings: normalizeSettings(it.settings),
+                trackCounts: trackCounts(it.state)
             })
         }
         return out

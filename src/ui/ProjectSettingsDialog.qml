@@ -35,40 +35,78 @@ Window {
     // Load settings when window opens
     onVisibleChanged: {
         if (visible) {
+            tlLoading = true
+            timelinesPlan = null
+            rescaleDecisions = ({})
             loadSettings()
             loadTimelines()
+            tlLoading = false
             tabBar.currentIndex = initialTab
             initialTab = 0
         }
     }
 
-    // ---- Timelines tab (UI-first round: the dialog works on its own copy of the
-    // project's timelines; New / Duplicate / Delete / rename / notes / profile are
-    // NOT written back to the project yet)
+    // ---- Timelines tab: the dialog works on its OWN copy of the project's
+    // timelines (tlModel); OK hands the rows to the store as `timelinesPlan`
+    // (main.qml -> TimelineStore.applyDialogPlan), Cancel discards them.
+    // Per row: name, notes, profile (pw/ph/pfps, "auto" = Automatic), clip
+    // fitting (fitS/fitH/fitV) and track counts. Track counts are editable
+    // only on a row made with New in this dialog session (they set the tracks
+    // the timeline is created with); a Duplicate copies its source's tracks
+    // and an existing timeline's tracks are changed in the Editing workspace.
     property var timelineStore: null       // TimelineStore of the open project
     property int initialTab: 0              // tab to show when the dialog opens (1 = Timelines)
     property int tlSelected: 0
     property int tlCounter: 0
-    ListModel { id: tlModel }               // {id, name, comment, active, profileIndex}
+    property bool tlLoading: false          // tlSelect() is filling the bottom pane (no write-back)
+    property bool tlTracksEditable: false   // the selected row is a New one (tlSelect)
+    // Built by commitSettings() for an open project: main.qml applies it.
+    property var timelinesPlan: null
+    ListModel { id: tlModel }  // {id, name, comment, active, info, isNew, isDup, srcId, pw, ph, pfps, pname, vTracks, aTracks, fitS, fitH, fitV}
+
+    function tlRowTracksEditable(i) { var r = tlModel.get(i); return !!(r && r.isNew && !r.isDup) }
+
+    function tlRow(id, name, comment, active, isNew, srcId, prof, fit, tc, state) {
+        return { id: id, name: name, comment: comment || "", active: active, isNew: isNew, isDup: false, srcId: srcId || "",
+                 pw: String(prof.w), ph: String(prof.h), pfps: String(prof.fps), pname: prof.name || "",
+                 vTracks: tc.video, aTracks: tc.audio,
+                 fitS: String(fit.scaling), fitH: String(fit.anchorH), fitV: String(fit.anchorV),
+                 info: tlInfo(state, tc.video, tc.audio, tlProfileText(prof)) }
+    }
+    // {w,h,fps,name} of a profileModel row ("auto" for Automatic)
+    function tlProfOf(p) {
+        if (!p || p.isAuto) return { w: "auto", h: "auto", fps: "auto", name: p ? p.name : "" }
+        return { w: p.w, h: p.h, fps: String(p.fps), name: p.isTransient ? "" : p.name }
+    }
+    function tlSettingsProf(st) {
+        var w = st ? st.width : "auto", h = st ? st.height : "auto", f = st ? st.fps : "auto"
+        if (String(w) === "auto" || String(h) === "auto" || String(f) === "auto" || !(parseInt(w) > 0))
+            return { w: "auto", h: "auto", fps: "auto", name: "" }
+        return { w: parseInt(w), h: parseInt(h), fps: String(f), name: "" }
+    }
 
     function loadTimelines() {
         tlModel.clear()
-        var pi = profileList.currentIndex
         var s = timelineStore
+        var defFit = { scaling: fitControls.scaling, anchorH: fitControls.anchorH, anchorV: fitControls.anchorV }
         if (!isNewProject && s && s.order && s.order.length > 0) {
+            s.captureActive()          // the live timeline's clips/tracks/profile are current
             for (var i = 0; i < s.order.length; i++) {
                 var it = s.items.get(s.order[i])
-                tlModel.append({ id: it.id, name: it.name, comment: it.comment || "",
-                                 active: it.id === s.activeId, profileIndex: pi,
-                                 info: tlInfo(it.state, profileModel.count > pi && pi >= 0 ? profileModel.get(pi) : null) })
+                var st = s.normalizeSettings(it.settings)
+                tlModel.append(tlRow(it.id, it.name, it.comment, it.id === s.activeId, false, "",
+                                     tlSettingsProf(st), st.fit, s.trackCounts(it.state), it.state))
             }
         } else {
-            tlModel.append({ id: "tl1", name: "Timeline 1", comment: "", active: true, profileIndex: pi,
-                             info: tlInfo(null, profileModel.count > pi && pi >= 0 ? profileModel.get(pi) : null) })
+            var pi = profileList.currentIndex
+            var prof = tlProfOf(profileModel.count > pi && pi >= 0 ? profileModel.get(pi) : null)
+            var tc = { video: videoTracksSpinBox.value, audio: audioTracksSpinBox.value }
+            tlModel.append(tlRow("tl1", "Timeline 1", "", true, true, "", prof, defFit, tc, null))
         }
         tlCounter = tlModel.count
-        tlSelected = 0
-        for (var j = 0; j < tlModel.count; j++) if (tlModel.get(j).active) tlSelected = j
+        var sel = 0
+        for (var j = 0; j < tlModel.count; j++) if (tlModel.get(j).active) sel = j
+        tlSelect(sel)
     }
     // test seams
     property alias tlModel: tlModel
@@ -82,6 +120,29 @@ Window {
     }
     function setTrackCountsForTests(v, a) { videoTracksSpinBox.value = v; audioTracksSpinBox.value = a }
     function trackCountMaxForTests() { return [videoTracksSpinBox.to, audioTracksSpinBox.to] }
+    // {v, a, vFrom, aFrom, enabled, tip} of the track spin boxes
+    function trackSpinInfoForTests() {
+        return { v: videoTracksSpinBox.value, a: audioTracksSpinBox.value,
+                 enabled: videoTracksSpinBox.enabled && audioTracksSpinBox.enabled,
+                 tip: tlTracksTip() }
+    }
+    function setFitForTests(sc, h, v) { fitControls.scaling = sc; fitControls.anchorH = h; fitControls.anchorV = v }
+    // picks the profile row whose name is `name` for the selected timeline (a click on the list)
+    function pickProfileForTests(name) {
+        for (var i = 0; i < profileModel.count; i++)
+            if (profileModel.get(i).name === name) { profileList.currentIndex = i; tlProfilePicked(i); return true }
+        return false
+    }
+    function pressOkForTests() { okButton.clicked() }
+    // {open, text} of the Rescale / Keep question; answer it ("rescale" | "keep")
+    function rescaleQuestionForTests() {
+        return { open: rescaleDialog.opened, text: rescaleText.text,
+                 key: rescaleDialog.sizeChange ? rescaleDialog.sizeChange.key : "" }
+    }
+    function answerRescaleForTests(d) { rescaleDialog.decide(d) }
+    function selectedProfileNameForTests() {
+        return profileList.currentIndex >= 0 ? profileModel.get(profileList.currentIndex).name : ""
+    }
     function setTopPane(h) { tlTop.SplitView.preferredHeight = h }
     // {top, topMin, topContent, bottom, bottomContent, bottomBottom, okTop} - layout checks
     function tlLayoutInfo() {
@@ -91,17 +152,76 @@ Window {
                  bottomBottom: tlBottom.mapToItem(null, 0, tlBottom.height).y,
                  okTop: ok ? ok.mapToItem(null, 0, 0).y : -1 }
     }
+    function tlTracksTip() {
+        if (tlTracksEditable) return "The new timeline is created with these tracks"
+        var r = (tlSelected >= 0 && tlSelected < tlModel.count) ? tlModel.get(tlSelected) : null
+        if (r && r.isDup) return "A duplicate gets the tracks of the timeline it copies; tracks are changed in the Editing workspace"
+        return "Tracks of an existing timeline are changed in the Editing workspace"
+    }
+    // The profileModel index for a row's profile (a transient row is added
+    // when no saved profile has its numbers).
+    function tlProfileIndexFor(r) {
+        if (String(r.pw) === "auto") {
+            for (var a = 0; a < profileModel.count; a++) if (profileModel.get(a).isAuto) return a
+            return 0
+        }
+        var w = parseInt(r.pw), h = parseInt(r.ph), f = String(r.pfps)
+        if (r.pname !== "")
+            for (var n = 0; n < profileModel.count; n++) {
+                var pn = profileModel.get(n)
+                if (pn.name === r.pname && !pn.isAuto && pn.w === w && pn.h === h) return n
+            }
+        var mi = Backend.profileStore.findMatch(w, h, f)
+        if (mi >= 0) return transientProfiles.length + mi
+        for (var t = 0; t < transientProfiles.length; t++) {
+            var tp = transientProfiles[t]
+            if (tp.w === w && tp.h === h && String(tp.fps) === f) return t
+        }
+        var cur = profileList.currentIndex >= 0 && profileList.currentIndex < profileModel.count
+                  ? profileModel.get(profileList.currentIndex).name : ""
+        transientProfiles = transientProfiles.concat([makeTransient(w, h, f)])
+        rebuildProfiles(cur)
+        return transientProfiles.length - 1
+    }
     function tlSelect(i) {
         if (i < 0 || i >= tlModel.count) return
+        var was = tlLoading
+        tlLoading = true
         tlSelected = i
-        profileList.currentIndex = tlModel.get(i).profileIndex
+        var r = tlModel.get(i)
+        profileList.currentIndex = tlProfileIndexFor(r)
+        fitControls.scaling = r.fitS
+        fitControls.anchorH = r.fitH
+        fitControls.anchorV = r.fitV
+        tlTracksEditable = !!(r.isNew && !r.isDup)
+        videoTracksSpinBox.value = r.vTracks
+        audioTracksSpinBox.value = r.aTracks
+        tlLoading = was
     }
     function tlProfilePicked(pi) {
         if (tlSelected < 0 || tlSelected >= tlModel.count) return
-        tlModel.setProperty(tlSelected, "profileIndex", pi)
         var p = profileModel.get(pi)
-        if (p && !p.isTransient) Backend.setSetting("timelines/lastProfile", p.name)   // New uses it next time
-        tlModel.setProperty(tlSelected, "info", tlInfoWithProfile(tlModel.get(tlSelected).info, p))
+        if (!p) return
+        var pr = tlProfOf(p)
+        tlModel.setProperty(tlSelected, "pw", String(pr.w))
+        tlModel.setProperty(tlSelected, "ph", String(pr.h))
+        tlModel.setProperty(tlSelected, "pfps", String(pr.fps))
+        tlModel.setProperty(tlSelected, "pname", pr.name)
+        if (!p.isTransient) Backend.setSetting("timelines/lastProfile", p.name)   // New uses it next time
+        tlRefreshInfo(tlSelected)
+    }
+    // The bottom pane's fit / track edits go to the selected row.
+    function tlFitEdited() {
+        if (tlLoading || tlSelected < 0 || tlSelected >= tlModel.count) return
+        tlModel.setProperty(tlSelected, "fitS", fitControls.scaling)
+        tlModel.setProperty(tlSelected, "fitH", fitControls.anchorH)
+        tlModel.setProperty(tlSelected, "fitV", fitControls.anchorV)
+    }
+    function tlTracksEdited() {
+        if (tlLoading || tlSelected < 0 || tlSelected >= tlModel.count || !tlRowTracksEditable(tlSelected)) return
+        tlModel.setProperty(tlSelected, "vTracks", videoTracksSpinBox.value)
+        tlModel.setProperty(tlSelected, "aTracks", audioTracksSpinBox.value)
+        tlRefreshInfo(tlSelected)
     }
     // The profile a new timeline gets: the last one picked here, else Automatic.
     function tlNewProfileIndex() {
@@ -109,21 +229,17 @@ Window {
         var auto = 0
         for (var i = 0; i < profileModel.count; i++) {
             var p = profileModel.get(i)
-            if (last !== "" && p.name === last) return i
+            if (last !== "" && p.name === last && !p.isTransient) return i
             if (p.isAuto) auto = i
         }
         return auto
     }
     function tlProfileText(p) {
         if (!p) return ""
-        return p.isAuto ? "Auto profile" : (p.w + "x" + p.h + " " + p.fps + " fps")
+        return (p.isAuto || String(p.w) === "auto") ? "Auto profile" : (p.w + "x" + p.h + " " + p.fps + " fps")
     }
     // "V2 A2 · 12 clips · 03:24 · 1920x1080 25 fps" from a timeline state (null = a new, empty one)
-    function tlInfo(state, profile) {
-        var tracks = state && state.tracks ? state.tracks : null
-        var nv = 0, na = 0
-        if (tracks) for (var i = 0; i < tracks.length; i++) { if (tracks[i].type === "audio") na++; else nv++ }
-        else { nv = videoTracksSpinBox.value; na = audioTracksSpinBox.value }
+    function tlInfo(state, nv, na, profileText) {
         var clips = state && state.clips ? state.clips : []
         var end = 0
         for (var j = 0; j < clips.length; j++)
@@ -131,15 +247,16 @@ Window {
         var mm = Math.floor(end / 60), ss = Math.floor(end % 60)
         var len = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss
         var parts = ["V" + nv + " A" + na, clips.length + (clips.length === 1 ? " clip" : " clips"), len]
-        var pt = tlProfileText(profile)
-        if (pt !== "") parts.push(pt)
-        return parts.join("  \u00B7  ")
+        if (profileText !== "") parts.push(profileText)
+        return parts.join("  ·  ")
     }
-    function tlInfoWithProfile(info, profile) {
-        var parts = String(info).split("  \u00B7  ").slice(0, 3)
-        var pt = tlProfileText(profile)
+    function tlRefreshInfo(i) {
+        var r = tlModel.get(i)
+        var parts = String(r.info).split("  ·  ").slice(0, 3)
+        parts[0] = "V" + r.vTracks + " A" + r.aTracks
+        var pt = tlProfileText({ w: r.pw, h: r.ph, fps: r.pfps })
         if (pt !== "") parts.push(pt)
-        return parts.join("  \u00B7  ")
+        tlModel.setProperty(i, "info", parts.join("  ·  "))
     }
     function tlUniqueName(base) {
         var n = tlModel.count + 1
@@ -150,19 +267,31 @@ Window {
             n++
         }
     }
+    function tlActiveRow() {
+        for (var i = 0; i < tlModel.count; i++) if (tlModel.get(i).active) return i
+        return 0
+    }
     function tlNew() {
         tlCounter++
         var npi = tlNewProfileIndex()
-        tlModel.append({ id: "new" + tlCounter, name: tlUniqueName("Timeline"), comment: "",
-                         active: false, profileIndex: npi, info: tlInfo(null, profileModel.get(npi)) })
+        var act = tlModel.count > 0 ? tlModel.get(tlActiveRow()) : null
+        var fit = act ? { scaling: act.fitS, anchorH: act.fitH, anchorV: act.fitV }
+                      : { scaling: fitControls.scaling, anchorH: fitControls.anchorH, anchorV: fitControls.anchorV }
+        tlModel.append(tlRow("new" + tlCounter, tlUniqueName("Timeline"), "", false, true, "",
+                             tlProfOf(profileModel.get(npi)), fit, { video: 2, audio: 2 }, null))
         tlSelect(tlModel.count - 1)
     }
     function tlDuplicate() {
         if (tlSelected < 0 || tlSelected >= tlModel.count) return
         var src = tlModel.get(tlSelected)
         tlCounter++
+        // tracks: exactly the source's (not editable on the copy)
         tlModel.append({ id: "new" + tlCounter, name: src.name + " copy", comment: src.comment,
-                         active: false, profileIndex: src.profileIndex, info: src.info })
+                         active: false, isNew: true, isDup: true,
+                         srcId: src.srcId !== "" ? src.srcId : (src.isNew ? "" : src.id),
+                         pw: src.pw, ph: src.ph, pfps: src.pfps, pname: src.pname,
+                         vTracks: src.vTracks, aTracks: src.aTracks,
+                         fitS: src.fitS, fitH: src.fitH, fitV: src.fitV, info: src.info })
         tlSelect(tlModel.count - 1)
     }
     function tlDelete(i) {
@@ -171,6 +300,61 @@ Window {
         tlModel.remove(i)
         if (wasActive) tlModel.setProperty(Math.min(i, tlModel.count - 1), "active", true)
         tlSelect(Math.min(i, tlModel.count - 1))
+    }
+
+    // ---- OK: rescale questions + the plan for the store ----------------------
+
+    // {w, h} the row's timeline has NOW (before OK), or null when unknown /
+    // "auto" or a brand-new empty timeline. live = it is the timeline on the
+    // panel (its numbers are project/*).
+    function tlOldSize(r) {
+        var s = timelineStore
+        var sid = r.isNew ? r.srcId : r.id
+        if (!sid || !s || !s.items.has(sid)) return null
+        var w, h
+        if (sid === s.activeId) {
+            w = parseInt(Backend.getSetting("project/width", "auto")); h = parseInt(Backend.getSetting("project/height", "auto"))
+        } else {
+            var st = s.items.get(sid).settings || {}
+            w = parseInt(st.width); h = parseInt(st.height)
+        }
+        return (w > 0 && h > 0) ? { w: w, h: h, srcId: sid } : null
+    }
+    // Rows whose frame size changes between two concrete sizes while their
+    // clips carry transforms: [{key, name, live, oldW, oldH, newW, newH}].
+    function tlRescaleCandidates() {
+        var out = []
+        var s = timelineStore
+        if (isNewProject || !s) return out
+        for (var i = 0; i < tlModel.count; i++) {
+            var r = tlModel.get(i)
+            var o = tlOldSize(r)
+            var nw = parseInt(r.pw), nh = parseInt(r.ph)
+            if (!o || !(nw > 0 && nh > 0) || (o.w === nw && o.h === nh)) continue
+            var live = !r.isNew && r.id === s.activeId
+            var n = (o.srcId === s.activeId) ? (transformCountFn ? transformCountFn() : 0)
+                                             : s.countStateTransforms(s.items.get(o.srcId).state)
+            if (n > 0) out.push({ key: r.id, name: r.name, live: live, oldW: o.w, oldH: o.h, newW: nw, newH: nh })
+        }
+        return out
+    }
+    function tlSettingsOf(r) {
+        var auto = String(r.pw) === "auto"
+        return { width: auto ? "auto" : parseInt(r.pw), height: auto ? "auto" : parseInt(r.ph),
+                 fps: auto ? "auto" : String(r.pfps),
+                 fit: { scaling: r.fitS, anchorH: r.fitH, anchorV: r.fitV } }
+    }
+    function tlBuildPlan(rescaleFor) {
+        var rows = []
+        for (var i = 0; i < tlModel.count; i++) {
+            var r = tlModel.get(i)
+            var dupOf = (r.isNew && r.srcId !== "" && timelineStore && timelineStore.items.has(r.srcId)) ? r.srcId : ""
+            rows.push({ key: r.id, id: r.isNew ? "" : r.id, isNew: r.isNew, dupOf: dupOf,
+                        name: r.name, comment: r.comment, settings: tlSettingsOf(r),
+                        vTracks: r.vTracks, aTracks: r.aTracks, active: r.active,
+                        rescale: rescaleFor[r.id] || null })
+        }
+        return { rows: rows }
     }
 
     // See loadSettings(): the project's stored project/decoder value and
@@ -204,7 +388,7 @@ Window {
             audioTracksSpinBox.value = 2
             videoThumbnailsCheckBox.checked = true
             audioThumbnailsCheckBox.checked = true
-            transientProfile = null
+            transientProfiles = []
             rebuildProfiles(Backend.profileStore.allProfiles()[0].name)
             fitControls.scaling = "fill"      // new projects crop to fill by default
             fitControls.anchorH = "center"
@@ -250,7 +434,7 @@ Window {
             var savedWidth = Backend.getSetting("project/width", "auto")
             var savedHeight = Backend.getSetting("project/height", "auto")
             var savedFps = Backend.getSetting("project/fps", "auto")
-            transientProfile = null
+            transientProfiles = []
             if (savedWidth === "auto" || savedHeight === "auto" || savedFps === "auto") {
                 rebuildProfiles(Backend.profileStore.allProfiles()[0].name)
             } else {
@@ -260,14 +444,9 @@ Window {
                 if (mi >= 0) {
                     rebuildProfiles(Backend.profileStore.allProfiles()[mi].name)
                 } else {
-                    transientProfile = {
-                        name: "Current project (" + cw + "x" + ch + ", " + cfps + ")",
-                        w: cw, h: ch, fps: cfps,
-                        aspect: Backend.profileStore.aspectLabel(cw, ch),
-                        description: "The size and frame rate this project currently uses. It is not a saved profile - use Duplicate to keep it as a custom profile.",
-                        isAuto: false, builtin: false, isTransient: true
-                    }
-                    rebuildProfiles(transientProfile.name)
+                    var tp = makeTransient(cw, ch, cfps)
+                    transientProfiles = [tp]
+                    rebuildProfiles(tp.name)
                 }
             }
 
@@ -302,34 +481,37 @@ Window {
     // change: {oldW, oldH, newW, newH}; main.qml's accepted handler applies it
     // (timelinePanel.rescaleClipTransforms) together with the rebuild.
     property var rescaleRequest: null
-    // "" = not asked yet, "rescale" | "keep" = the answer for this OK press.
-    property string rescaleDecision: ""
 
-    // {oldW, oldH, newW, newH} when OK would change the project's frame size
-    // between two concrete sizes ("auto"/unknown on either side -> null).
-    function pendingSizeChange() {
-        if (isNewProject || profileList.currentIndex < 0) return null
-        var sel = profileModel.get(profileList.currentIndex)
-        if (sel.isTransient || sel.isAuto) return null
-        var oldW = parseInt(Backend.getSetting("project/width", "auto"))
-        var oldH = parseInt(Backend.getSetting("project/height", "auto"))
-        var newW = parseInt(sel.w), newH = parseInt(sel.h)
-        if (!(oldW > 0 && oldH > 0 && newW > 0 && newH > 0)) return null
-        if (oldW === newW && oldH === newH) return null
-        return { oldW: oldW, oldH: oldH, newW: newW, newH: newH }
+    // "rescale" | "keep" per Timelines-tab row id, for this OK press
+    // (tlRescaleCandidates() are asked one after the other).
+    property var rescaleDecisions: ({})
+    // Not-persisted first rows shown when a timeline's numbers match no
+    // saved profile ("Current project (...)" for the live project values,
+    // "Current timeline (...)" for another timeline's).
+    property var transientProfiles: []
+    function makeTransient(w, h, fps) {
+        var isProject = String(Backend.getSetting("project/width", "")) === String(w)
+                        && String(Backend.getSetting("project/height", "")) === String(h)
+                        && String(Backend.getSetting("project/fps", "")) === String(fps)
+        return {
+            name: (isProject ? "Current project (" : "Current timeline (") + w + "x" + h + ", " + fps + ")",
+            w: w, h: h, fps: String(fps),
+            aspect: Backend.profileStore.aspectLabel(w, h),
+            description: (isProject ? "The size and frame rate this project currently uses."
+                                    : "The size and frame rate this timeline currently uses.")
+                         + " It is not a saved profile - use Duplicate to keep it as a custom profile.",
+            isAuto: false, builtin: false, isTransient: true
+        }
     }
-    // Not-persisted first row shown when the project's numbers match no profile.
-    property var transientProfile: null
 
     function rebuildProfiles(selectName) {
         var all = Backend.profileStore.allProfiles()
         // A transient row that has since become a real profile goes away.
-        if (transientProfile && Backend.profileStore.findMatch(
-                transientProfile.w, transientProfile.h, transientProfile.fps) >= 0
-                && selectName !== transientProfile.name)
-            transientProfile = null
+        transientProfiles = transientProfiles.filter(function(tp) {
+            return !(Backend.profileStore.findMatch(tp.w, tp.h, tp.fps) >= 0 && selectName !== tp.name)
+        })
         profileModel.clear()
-        if (transientProfile) profileModel.append(transientProfile)
+        for (var t = 0; t < transientProfiles.length; t++) profileModel.append(transientProfiles[t])
         for (var i = 0; i < all.length; i++) {
             var p = all[i]
             profileModel.append({ name: p.name, w: p.w, h: p.h, fps: String(p.fps), aspect: p.aspect,
@@ -451,6 +633,8 @@ Window {
                                         : Backend.profileStore.addCustom(m)
             if (err !== "") { console.warn("Profile save failed:", err); return }
             projectSettingsWindow.rebuildProfiles(m.name.trim())
+            // the new / edited profile is the selected timeline's from now on
+            projectSettingsWindow.tlProfilePicked(profileList.currentIndex)
         }
     }
 
@@ -474,6 +658,8 @@ Window {
             var keep = (i > 0) ? profileModel.get(i - 1).name : ""
             Backend.profileStore.removeCustom(profName)
             rebuildProfiles(keep)
+            // rows keep their numbers; show the selected row's again
+            tlSelect(tlSelected)
         }
     }
 
@@ -1412,6 +1598,10 @@ Window {
                                 FitControls {
                                     id: fitControls
                                     objectName: "fitControls"
+                                    // edits go to the selected timeline row
+                                    onScalingChanged: projectSettingsWindow.tlFitEdited()
+                                    onAnchorHChanged: projectSettingsWindow.tlFitEdited()
+                                    onAnchorVChanged: projectSettingsWindow.tlFitEdited()
                                     Layout.fillWidth: true
                                     textColor: colorText
                                     dimColor: colorDisabled
@@ -1429,11 +1619,20 @@ Window {
                             spacing: 40
                             RowLayout {
                                 spacing: 8
+                                // on the row: a disabled spin box gets no hover
+                                HoverHandler { id: tracksHoverv }
                                 Label { text: "Video tracks:"; color: colorText }
                                 SpinBox {
                                     id: videoTracksSpinBox
+                                    objectName: "tlVideoTracks"
                                     value: 2
                                     editable: true
+                                    // only a timeline made with New (tlTracksTip())
+                                    enabled: projectSettingsWindow.tlTracksEditable
+                                    opacity: enabled ? 1.0 : 0.6
+                                    onValueChanged: projectSettingsWindow.tlTracksEdited()
+                                    ToolTip.visible: tracksHoverv.hovered
+                                    ToolTip.text: projectSettingsWindow.tlTracksTip()
                                     Layout.preferredHeight: 30
                                     to: 99                      // two digits at most
                                     Layout.preferredWidth: 62   // room for "99" + the arrows
@@ -1451,11 +1650,20 @@ Window {
                             }
                             RowLayout {
                                 spacing: 8
+                                // on the row: a disabled spin box gets no hover
+                                HoverHandler { id: tracksHovera }
                                 Label { text: "Audio tracks:"; color: colorText }
                                 SpinBox {
                                     id: audioTracksSpinBox
+                                    objectName: "tlAudioTracks"
                                     value: 2
                                     editable: true
+                                    // only a timeline made with New (tlTracksTip())
+                                    enabled: projectSettingsWindow.tlTracksEditable
+                                    opacity: enabled ? 1.0 : 0.6
+                                    onValueChanged: projectSettingsWindow.tlTracksEdited()
+                                    ToolTip.visible: tracksHovera.hovered
+                                    ToolTip.text: projectSettingsWindow.tlTracksTip()
                                     Layout.preferredHeight: 30
                                     to: 99                      // two digits at most
                                     Layout.preferredWidth: 62   // room for "99" + the arrows
@@ -2123,14 +2331,19 @@ Window {
         anchors.centerIn: parent
         closePolicy: Popup.NoAutoClose
 
+        // {key, name, live, oldW, oldH, newW, newH} (tlRescaleCandidates())
         property var sizeChange: null
         property string effectiveLocation: ""
 
         Label {
+            id: rescaleText
             width: 460
             wrapMode: Text.WordWrap
             text: rescaleDialog.sizeChange
-                  ? ("The project frame size changes from " + rescaleDialog.sizeChange.oldW + "x" + rescaleDialog.sizeChange.oldH
+                  ? ((rescaleDialog.sizeChange.live
+                      ? "The project frame size changes from "
+                      : "The frame size of the timeline \"" + rescaleDialog.sizeChange.name + "\" changes from ")
+                     + rescaleDialog.sizeChange.oldW + "x" + rescaleDialog.sizeChange.oldH
                      + " to " + rescaleDialog.sizeChange.newW + "x" + rescaleDialog.sizeChange.newH
                      + ". Rescale the existing clip transforms (position, size, keyframes) to the new frame?")
                   : ""
@@ -2142,9 +2355,19 @@ Window {
             Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
         }
 
-        onAccepted: { projectSettingsWindow.rescaleDecision = "rescale"; projectSettingsWindow.commitSettings(effectiveLocation) }
-        onDiscarded: { projectSettingsWindow.rescaleDecision = "keep"; projectSettingsWindow.commitSettings(effectiveLocation) }
+        function decide(d) {
+            var m = projectSettingsWindow.rescaleDecisions
+            m[sizeChange.key] = d
+            projectSettingsWindow.rescaleDecisions = m
+            var loc = effectiveLocation
+            close()
+            // the next timeline's question (if any) opens after this one closed
+            Qt.callLater(function() { projectSettingsWindow.commitSettings(loc) })
+        }
+        onAccepted: decide("rescale")
+        onDiscarded: decide("keep")
         // Cancel: leave everything (profile included) as it was; the settings dialog stays open.
+        onRejected: projectSettingsWindow.rescaleDecisions = ({})
     }
 
     Dialog {
@@ -2217,18 +2440,30 @@ Window {
     function commitSettings(effectiveLocation) {
         // Frame-size change on an open project with transformed clips: ask
         // first (Cancel = nothing is changed at all and the dialog stays).
+        // Every timeline whose frame size changes is asked, one after the
+        // other (the live one's answer is applied by main.qml, the others'
+        // on their stored clips by TimelineStore.applyDialogPlan()).
         rescaleRequest = null
-        if (rescaleDecision === "") {
-            var sc = pendingSizeChange()
-            if (sc && transformCountFn && transformCountFn() > 0) {
-                rescaleDialog.sizeChange = sc
+        var cands = tlRescaleCandidates()
+        var rescaleFor = ({})
+        for (var ci = 0; ci < cands.length; ci++) {
+            var cd = cands[ci]
+            var dec = rescaleDecisions[cd.key]
+            if (dec === undefined) {
+                rescaleDialog.sizeChange = cd
                 rescaleDialog.effectiveLocation = effectiveLocation
                 rescaleDialog.open()
                 return
             }
+            if (dec !== "rescale") continue
+            var rq = { oldW: cd.oldW, oldH: cd.oldH, newW: cd.newW, newH: cd.newH }
+            if (cd.live) rescaleRequest = rq
+            else rescaleFor[cd.key] = rq
         }
-        if (rescaleDecision === "rescale") rescaleRequest = pendingSizeChange()
-        rescaleDecision = ""
+        rescaleDecisions = ({})
+        // The timeline rows for the store (open project only; a new project
+        // gets its one timeline from main.qml's new-project path).
+        timelinesPlan = (!isNewProject && timelineStore) ? tlBuildPlan(rescaleFor) : null
 
         // D15/J.3.5: unchecking "Enable proxy editing" entirely cancels
         // whatever's still queued UNCONDITIONALLY, no prompt - the user
@@ -2257,33 +2492,24 @@ Window {
         Backend.setSetting("project/name", projectNameField.text)
         Backend.setSetting("project/description", projectDescriptionField.text)
 
-        // Save profile settings. The transient "Current project" row (and no
-        // selection at all) leaves project/width/height/fps untouched.
+        // The live profile + clip fitting are the ACTIVE timeline row's
+        // (Timelines tab). A row keeps its numbers verbatim unless a profile
+        // was picked for it, so an untouched OK changes nothing.
         profileChanged = false
-        // The live profile is the ACTIVE timeline's (Timelines tab).
-        for (var ti = 0; ti < tlModel.count; ti++)
-            if (tlModel.get(ti).active) { profileList.currentIndex = tlModel.get(ti).profileIndex; break }
-        if (profileList.currentIndex >= 0) {
-            var selectedProfile = profileModel.get(profileList.currentIndex)
-            if (selectedProfile.isTransient) {
-                // keep the project's current values
-            } else {
-                var newW = selectedProfile.isAuto ? "auto" : selectedProfile.w
-                var newH = selectedProfile.isAuto ? "auto" : selectedProfile.h
-                var newF = selectedProfile.isAuto ? "auto" : selectedProfile.fps
-                profileChanged = String(Backend.getSetting("project/width", "auto")) !== String(newW)
-                    || String(Backend.getSetting("project/height", "auto")) !== String(newH)
-                    || String(Backend.getSetting("project/fps", "auto")) !== String(newF)
-                Backend.setSetting("project/width", newW)
-                Backend.setSetting("project/height", newH)
-                Backend.setSetting("project/fps", newF)
-            }
+        var actRow = tlModel.count > 0 ? tlModel.get(tlActiveRow()) : null
+        if (actRow) {
+            var ast = tlSettingsOf(actRow)
+            profileChanged = String(Backend.getSetting("project/width", "auto")) !== String(ast.width)
+                || String(Backend.getSetting("project/height", "auto")) !== String(ast.height)
+                || String(Backend.getSetting("project/fps", "auto")) !== String(ast.fps)
+            Backend.setSetting("project/width", ast.width)
+            Backend.setSetting("project/height", ast.height)
+            Backend.setSetting("project/fps", ast.fps)
+            // Clip fitting (only affects clips added from now on)
+            Backend.setSetting("project/fitScaling", ast.fit.scaling)
+            Backend.setSetting("project/fitAnchorH", ast.fit.anchorH)
+            Backend.setSetting("project/fitAnchorV", ast.fit.anchorV)
         }
-
-        // Clip fitting default (only affects clips added from now on)
-        Backend.setSetting("project/fitScaling", fitControls.scaling)
-        Backend.setSetting("project/fitAnchorH", fitControls.anchorH)
-        Backend.setSetting("project/fitAnchorV", fitControls.anchorV)
 
         // Canvas frame is an app-wide view preference, not part of the project JSON.
         Backend.setSetting("monitor/showCanvasFrame", canvasFrameCheckBox.checked)
@@ -2296,9 +2522,12 @@ Window {
             Backend.setSetting("project/decoder", decoderIds[timelinePreviewCombo.currentIndex])
         }
 
-        // Save track settings
-        Backend.setSetting("project/videoTracks", videoTracksSpinBox.value)
-        Backend.setSetting("project/audioTracks", audioTracksSpinBox.value)
+        // Track counts of the active timeline (informational; the real tracks
+        // are each timeline's state.tracks)
+        if (actRow) {
+            Backend.setSetting("project/videoTracks", actRow.vTracks)
+            Backend.setSetting("project/audioTracks", actRow.aTracks)
+        }
 
         // Save thumbnail settings
         Backend.setSetting("project/videoThumbnails", videoThumbnailsCheckBox.checked)

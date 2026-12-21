@@ -5,6 +5,8 @@ import QtQuick.Layouts
 Item {
     id: renderWorkspace
     anchors.fill: parent
+    property alias settingsPanel: settingsPanel
+    property alias jobsPanel: jobsPanel
 
     SplitView {
         anchors.fill: parent
@@ -19,8 +21,8 @@ Item {
             SplitView.fillHeight: true
 
             // JAVÍTÁS: Explicit paraméter deklaráció (Qt 6 kompatibilitás)
-            onJobStarted: function(jobId, queued, filename, path, resolution, fps, codec, format, bitrate, type, deviceName) {
-                jobsPanel.addJob(jobId, queued, filename, path, resolution, fps, codec, format, bitrate, type, deviceName)
+            onJobStarted: function(jobId, queued, filename, path, resolution, fps, codec, format, bitrate, type, deviceName, timelineName) {
+                jobsPanel.addJob(jobId, queued, filename, path, resolution, fps, codec, format, bitrate, type, deviceName, timelineName)
             }
         }
 

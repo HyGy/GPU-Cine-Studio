@@ -74,7 +74,9 @@ Rectangle {
     }
 
     // --- JOB HOZZÁADÁSA ---
-    function addJob(jobId, queued, filename, path, resolution, fps, codec, format, bitrate, type, deviceName) {
+    property alias jobsModel: jobsModel
+    // timelineName: the (active) timeline the job renders ("" = unknown)
+    function addJob(jobId, queued, filename, path, resolution, fps, codec, format, bitrate, type, deviceName, timelineName) {
         var now = new Date().getTime(); // Milliszekundum
         jobsModel.insert(0, {
             "jobId": jobId,
@@ -87,6 +89,7 @@ Rectangle {
             "bitrate": bitrate,
             "type": type,
             "deviceName": deviceName,
+            "timelineName": timelineName || "",
             "progress": 0,
             "status": queued ? "Queued" : "Rendering...",
             "active": true,
@@ -349,6 +352,18 @@ Rectangle {
                         Layout.fillWidth: true
                         spacing: 10
                         
+                        Text {
+                            objectName: "jobTimeline"
+                            visible: model.timelineName !== ""
+                            text: "Timeline: " + model.timelineName
+                            color: colorText
+                            font.pixelSize: 12
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 220
+                        }
+                        Rectangle { visible: model.timelineName !== ""; width: 1; height: 12; color: "#555" }
+
                         Text {
                             text: "Using: " + model.deviceName
                             color: colorHighlight

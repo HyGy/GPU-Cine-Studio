@@ -2074,13 +2074,19 @@ Rectangle {
     function countTransformClips() {
         var n = 0
         for (var i = 0; i < clipsModel.count; i++) {
-            var id = clipsModel.get(i).clipId
-            var fx = clipEffects(id)
-            for (var j = 0; j < fx.length; j++) {
-                if (fx[j].type === "transform" && fx[j].params && !transformIsPlaceholder(fx[j].params)) { n++; break }
-            }
+            if (effectsHaveRealTransform(clipEffects(clipsModel.get(i).clipId))) n++
         }
         return n
+    }
+
+    // True when an effect list (parsed effects JSON) holds a real
+    // (non-placeholder) transform. Also used on a STORED timeline's clips
+    // (TimelineStore.countStateTransforms).
+    function effectsHaveRealTransform(fx) {
+        for (var j = 0; j < (fx ? fx.length : 0); j++) {
+            if (fx[j].type === "transform" && fx[j].params && !transformIsPlaceholder(fx[j].params)) return true
+        }
+        return false
     }
 
     function rescaleTransformValue(name, v, oldW, oldH, newW, newH) {
@@ -2090,6 +2096,38 @@ Rectangle {
         return v * s // fwidth / fheight
     }
 
+    // The rescale maths on ONE clip's parsed effect list (in place): every
+    // real transform's fposx/fposy/fwidth/fheight (static values and
+    // keyframes) from an oldW x oldH frame to newW x newH. Returns true when
+    // something changed. Shared by rescaleClipTransforms() (the live
+    // timeline) and TimelineStore.rescaleStateTransforms() (a stored,
+    // non-active timeline's clips); entries other than "transform" (the
+    // grade too) are left alone.
+    function rescaleEffectsTransforms(fx, oldW, oldH, newW, newH) {
+        if (!fx || !(oldW > 0 && oldH > 0 && newW > 0 && newH > 0)) return false
+        var names = ["fposx", "fposy", "fwidth", "fheight"]
+        var dirty = false
+        for (var j = 0; j < fx.length; j++) {
+            if (fx[j].type !== "transform" || !fx[j].params) continue
+            var params = fx[j].params
+            if (transformIsPlaceholder(params)) continue
+            for (var k = 0; k < names.length; k++) {
+                var nm = names[k]
+                var pv = params[nm]
+                if (pv === undefined || pv === null) continue
+                if (typeof pv === "object") {
+                    if (!pv.kf) continue
+                    for (var q = 0; q < pv.kf.length; q++)
+                        pv.kf[q].v = rescaleTransformValue(nm, Number(pv.kf[q].v), oldW, oldH, newW, newH)
+                } else {
+                    params[nm] = rescaleTransformValue(nm, Number(pv), oldW, oldH, newW, newH)
+                }
+                dirty = true
+            }
+        }
+        return dirty
+    }
+
     // One undo step. Does NOT push to the engine: the caller follows with a
     // single updateTimelineEngine() (together with the canvas change that
     // triggered this) so there is exactly one rebuild. Returns the number of
@@ -2097,32 +2135,12 @@ Rectangle {
     // profile itself is not part of the undo snapshot.)
     function rescaleClipTransforms(oldW, oldH, newW, newH) {
         if (!(oldW > 0 && oldH > 0 && newW > 0 && newH > 0)) return 0
-        var names = ["fposx", "fposy", "fwidth", "fheight"]
         var changed = 0
         beginUndoableEdit()
         for (var i = 0; i < clipsModel.count; i++) {
             var id = clipsModel.get(i).clipId
             var fx = clipEffects(id)
-            var dirty = false
-            for (var j = 0; j < fx.length; j++) {
-                if (fx[j].type !== "transform" || !fx[j].params) continue
-                var params = fx[j].params
-                if (transformIsPlaceholder(params)) continue
-                for (var k = 0; k < names.length; k++) {
-                    var nm = names[k]
-                    var pv = params[nm]
-                    if (pv === undefined || pv === null) continue
-                    if (typeof pv === "object") {
-                        if (!pv.kf) continue
-                        for (var q = 0; q < pv.kf.length; q++)
-                            pv.kf[q].v = rescaleTransformValue(nm, Number(pv.kf[q].v), oldW, oldH, newW, newH)
-                    } else {
-                        params[nm] = rescaleTransformValue(nm, Number(pv), oldW, oldH, newW, newH)
-                    }
-                    dirty = true
-                }
-            }
-            if (dirty) { setClipEffects(id, fx, false); changed++ }
+            if (rescaleEffectsTransforms(fx, oldW, oldH, newW, newH)) { setClipEffects(id, fx, false); changed++ }
         }
         commitUndoableEdit("Rescale clip transforms")
         console.log("rescaleClipTransforms:", oldW + "x" + oldH, "->", newW + "x" + newH, "-", changed, "clips")
@@ -4242,6 +4260,8 @@ Rectangle {
         Backend.setSetting("project/height", parseInt(resMatch[2]))
         var fpsMatch = /([\d.]+)/.exec(meta.frameRate || "")
         if (fpsMatch) Backend.setSetting("project/fps", fpsMatch[1])
+        // The active timeline's own settings follow (multi-timeline store).
+        if (workspace && workspace.timelineStore) workspace.timelineStore.syncActiveProfile()
     }
 
     ListModel {

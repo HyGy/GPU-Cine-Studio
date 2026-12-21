@@ -1,7 +1,7 @@
 {
   "name": "create_timeline",
   "title": "Create timeline",
-  "description": "Creates a new empty timeline and makes it active. With `duplicateOf`, instead duplicates that timeline (deep copy with fresh clip ids; the clip links, transitions and colour grades are preserved and re-pointed to the new clips). The new timeline's settings are the project profile.",
+  "description": "Creates a new empty timeline (tracks V2 V1 A1 A2) and makes it active. With `duplicateOf`, instead duplicates that timeline (deep copy with fresh clip ids; the clip links, transitions and colour grades are preserved and re-pointed to the new clips; its settings are copied). A new empty timeline gets the profile last picked in Project Settings > Timelines (else Automatic) and the active timeline's clip fitting.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
