@@ -193,6 +193,8 @@ def main():
     # the Clip Monitor: the same surround colour around its picture (GL output)
     cm = api.eval(f"(function(){{{FIND} var o=F({WS},'clipMonitorSurround'); return o ? String(o.color) : ''}})()")
     check("clip monitor: #1a1a1a around the picture too", cm == "#1a1a1a", {"color": cm})
+    lm = api.eval(f"(function(){{{FIND} var o=F(loggingWorkspaceLoader.item,'loggingMonitorSurround'); return o ? String(o.color) : ''}})()")
+    check("Logging workspace monitor: #1a1a1a around the picture too", lm == "#1a1a1a", {"color": lm})
 
     # transport buttons: SVG icons (not font glyphs), tinted; a shot of the row for review
     api.exec(f"{WS}.sourceMonitor.videoEngine.loadVideo({json.dumps('file://' + os.path.join(MEDIA, 'pic.mp4'))}); return true;")

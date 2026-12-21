@@ -1839,11 +1839,13 @@ Item {
                         }
                     }
                     
-                    // Video preview area
+                    // Video preview area: #1a1a1a around the picture, the
+                    // picture's own area black (as in the other monitors).
                     Rectangle {
+                        objectName: "loggingMonitorSurround"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        color: "black"
+                        color: videoEngine.glVideoSink ? "#1a1a1a" : "black"
 
                         // qml6glsink: renders directly into the scene
                         // graph - no native child window, no
