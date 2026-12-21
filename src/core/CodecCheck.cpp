@@ -408,7 +408,7 @@ void CodecCheck::evaluate()
         QString status, detail;
         if (!h264Enc.any()) {
             status = QStringLiteral("missing");
-            detail = QStringLiteral("No H.264 encoder - only MJPEG / raw proxies can be generated.");
+            detail = QStringLiteral("No H.264 encoder - only raw / DNxHR proxies can be generated.");
         } else {
             status = h264Enc.sw.isEmpty() ? QStringLiteral("hardware-only") : QStringLiteral("ok");
             detail = QStringLiteral("H.264: %1").arg(names(h264Enc.hw + h264Enc.sw));

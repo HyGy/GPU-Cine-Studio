@@ -801,7 +801,7 @@ void CacheManager::loadRegistry()
                     // which one matches the actual filename on disk.
                     static const QStringList kKnownFormats = {
                         "h264_intra", "h264_longgop", "h265_intra",
-                        "mjpeg", "raw_i420", "dnxhr_lb"
+                        "raw_i420", "dnxhr_lb"
                     };
                     const QString actualFileName = QFileInfo(artifact.path).fileName();
                     QString recoveredFormat;
@@ -925,7 +925,7 @@ QStringList CacheManager::getAvailableProxyResolutions() const
 
 QString CacheManager::proxyFileExtension(const QString &format)
 {
-    if (format == "mjpeg" || format == "raw_i420") return "mkv";
+    if (format == "raw_i420") return "mkv";
     if (format == "dnxhr_lb") return "mxf";
     return "mov"; // h264_intra, h264_longgop, h265_intra (qtmux)
 }

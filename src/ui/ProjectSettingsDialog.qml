@@ -43,8 +43,88 @@ Window {
             tlLoading = false
             tabBar.currentIndex = initialTab
             initialTab = 0
+            guardBypass = false
+            openSnapshot = settingsSnapshot()
         }
     }
+
+    // ---- Unsaved-changes guard ------------------------------------------------
+    // Closing without OK (Cancel, the window's X, Esc) while a setting that OK
+    // would save differs from what it was when the dialog opened asks first.
+    // Not part of the snapshot (they act at once, not on OK): the Proxy tab's
+    // add / generate-missing / delete of an EXISTING project's sets, the custom
+    // profile editor's Save / Delete and Duplicate (profile store), and the
+    // "last picked profile" preference. A new project's proxy list is pending
+    // until OK, so it IS part of the snapshot.
+    property string openSnapshot: ""
+    property bool guardBypass: false
+    function settingsSnapshot() {
+        var rows = []
+        for (var i = 0; i < tlModel.count; i++) {
+            var r = tlModel.get(i)
+            rows.push([r.id, r.name, r.comment, r.active, r.isNew, r.isDup, r.srcId, r.pw, r.ph, r.pfps, r.pname,
+                       r.vTracks, r.aTracks, r.fitS, r.fitH, r.fitV])
+        }
+        return JSON.stringify({
+            file: fileNameField.text, loc: projectLocationField.text, name: projectNameField.text,
+            desc: projectDescriptionField.text,
+            vthumb: videoThumbnailsCheckBox.checked, athumb: audioThumbnailsCheckBox.checked,
+            canvas: canvasFrameCheckBox.checked, decoder: timelinePreviewCombo.currentIndex,
+            pxOn: proxyEnabledCheckBox.checked, pxPause: proxyPauseDuringPlaybackCheckBox.checked,
+            pxGenPaused: proxyGenerationPausedCheckBox.checked, pxDev: proxyComputeDeviceCombo.currentIndex,
+            pxNew: isNewProject ? pxNewList : null, timelines: rows })
+    }
+    function hasUnsavedChanges() { return visible && openSnapshot !== "" && settingsSnapshot() !== openSnapshot }
+    // Tab-level names of what differs, e.g. "Settings, Timelines"
+    function changedAreas() {
+        var a = JSON.parse(openSnapshot), b = JSON.parse(settingsSnapshot())
+        var out = []
+        var gen = ["file", "loc", "name", "desc", "vthumb", "athumb", "canvas", "decoder"]
+        for (var i = 0; i < gen.length; i++) if (JSON.stringify(a[gen[i]]) !== JSON.stringify(b[gen[i]])) { out.push("Settings"); break }
+        if (JSON.stringify(a.timelines) !== JSON.stringify(b.timelines)) out.push("Timelines")
+        var px = ["pxOn", "pxPause", "pxGenPaused", "pxDev", "pxNew"]
+        for (var j = 0; j < px.length; j++) if (JSON.stringify(a[px[j]]) !== JSON.stringify(b[px[j]])) { out.push("Proxy"); break }
+        return out
+    }
+    // Cancel button / Esc: close at once, or ask first
+    function requestClose() {
+        if (hasUnsavedChanges()) { unsavedDialog.ask(); return }
+        rejected()
+        close()
+    }
+    function discardAndClose() {
+        guardBypass = true
+        rejected()
+        close()
+    }
+    onClosing: function(close) {
+        if (!guardBypass && hasUnsavedChanges()) {
+            close.accepted = false
+            unsavedDialog.ask()
+        }
+    }
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        // popups (combo lists, the sub-dialogs) take Esc first
+        enabled: projectSettingsWindow.visible && !projectSettingsWindow.anyPopupOpen()
+        onActivated: projectSettingsWindow.requestClose()
+    }
+    function anyPopupOpen() {
+        return profileEditor.opened || deleteProfileDialog.opened || pxRemoveDialog.opened
+               || rescaleDialog.opened || unsavedDialog.opened
+               || timelinePreviewCombo.popup.visible || pxAddRes.popup.visible || pxAddFmt.popup.visible
+               || proxyComputeDeviceCombo.popup.visible
+    }
+    // test seams (popups are not in the children tree)
+    function hasUnsavedChangesForTests() { return hasUnsavedChanges() }
+    function requestCloseForTests() { requestClose() }
+    function unsavedDialogVisibleForTests() { return unsavedDialog.opened }
+    function unsavedTextForTests() { return unsavedText.text }
+    function unsavedDiscardForTests() { unsavedDialog.discard() }
+    function unsavedKeepForTests() { unsavedDialog.close() }
+    function pressCancelForTests() { cancelButton.clicked() }
+    function setDescriptionForTests(t) { projectDescriptionField.text = t }
+    function descriptionForTests() { return projectDescriptionField.text }
 
     // ---- Timelines tab: the dialog works on its OWN copy of the project's
     // timelines (tlModel); OK hands the rows to the store as `timelinesPlan`
@@ -730,7 +810,6 @@ Window {
         { id: "h264_intra", label: "H.264 all-intra", gbPerHour: 0.9, estimated: false },
         { id: "h264_longgop", label: "H.264 long-GOP", gbPerHour: 7.0, estimated: false },
         { id: "h265_intra", label: "H.265 all-intra", gbPerHour: 3.5, estimated: true },
-        { id: "mjpeg", label: "MJPEG", gbPerHour: 27.2, estimated: false, ignoresComputeDevice: "fixed CPU encoder" },
         { id: "raw_i420", label: "Raw I420 (uncompressed)", gbPerHour: 203.8, estimated: false, ignoresComputeDevice: "no encoder at all" },
         { id: "dnxhr_lb", label: "DNxHR LB", gbPerHour: 16.3, estimated: false, fixedResolution: "1920x1080", ignoresComputeDevice: "fixed CPU encoder" }
     ]
@@ -2071,12 +2150,10 @@ Window {
             spacing: 10
 
             Button {
+                id: cancelButton
                 text: "Cancel"
                 Accessible.name: "Cancel project settings"
-                onClicked: {
-                    projectSettingsWindow.rejected()
-                    projectSettingsWindow.close()
-                }
+                onClicked: projectSettingsWindow.requestClose()
                 background: Rectangle {
                     color: "transparent"
                     border.color: colorBorder
@@ -2368,7 +2445,46 @@ Window {
             Backend.refreshProxyInstallations()
         }
 
+        guardBypass = true
         projectSettingsWindow.accepted()
         projectSettingsWindow.close()
+    }
+
+    // "Close without saving?" - Cancel / X / Esc with unsaved changes
+    Dialog {
+        id: unsavedDialog
+        objectName: "unsavedDialog"
+        title: "Unsaved changes"
+        width: 420
+        modal: true
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape      // Esc = Keep editing
+        padding: 16
+        function ask() {
+            var areas = projectSettingsWindow.changedAreas()
+            unsavedAreas = areas.length > 0 ? ("Changed: " + areas.join(", ")) : ""
+            open()
+        }
+        function discard() { close(); projectSettingsWindow.discardAndClose() }
+        property string unsavedAreas: ""
+        contentItem: Label {
+            id: unsavedText
+            wrapMode: Text.WordWrap
+            text: "You changed settings that are not saved yet. Close without saving?"
+                  + (unsavedDialog.unsavedAreas !== "" ? "\n\n" + unsavedDialog.unsavedAreas : "")
+        }
+        // own footer row: the buttons keep a margin to the dialog's edges
+        footer: Item {
+            implicitHeight: unsavedButtons.implicitHeight + 28
+            RowLayout {
+                id: unsavedButtons
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 10
+                Button { objectName: "unsavedDiscard"; text: "Discard changes"; onClicked: unsavedDialog.discard() }
+                Button { objectName: "unsavedKeep"; text: "Keep editing"; highlighted: true; focus: true; onClicked: unsavedDialog.close() }
+            }
+        }
     }
 }

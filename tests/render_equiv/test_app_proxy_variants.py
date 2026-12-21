@@ -145,6 +145,9 @@ def main():
 
     # 1. add through the Proxy tab
     open_tab(api)
+    fmt_ids = api.eval("newProjectWindow.proxyFormats.map(function(f) { return f.id })")
+    check("the format picker offers no MJPEG", isinstance(fmt_ids, list) and "mjpeg" not in fmt_ids
+          and "h264_intra" in fmt_ids, {"ids": fmt_ids})
     added = api.eval("newProjectWindow.pxAddForTests('640x360', 'h264_intra')")
     wait_until(lambda: all_ready(api, K_H264, n), 120, "set 1 ready")
     d1 = set_dir(path, K_H264)

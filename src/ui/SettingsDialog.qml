@@ -104,15 +104,15 @@ Window {
     // Machine-wide defaults for new projects (proxy_build_plan.md F.1) -
     // same id list as ProjectSettingsDialog.qml's proxyFormats, kept in
     // sync by hand since this dialog doesn't need the GB/hour helper text.
-    readonly property var proxyFormatIds: ["h264_intra", "h264_longgop", "h265_intra", "mjpeg", "raw_i420", "dnxhr_lb"]
+    readonly property var proxyFormatIds: ["h264_intra", "h264_longgop", "h265_intra", "raw_i420", "dnxhr_lb"]
     // No "(NVENC)" in the H.26x labels any more: which encoder actually runs
     // is the Compute device setting's business now, not the format's. The
     // three fixed-encoder formats say so, since the device picker below has
-    // no effect on them (ProxyGenerator hardcodes jpegenc / avenc_dnxhd /
+    // no effect on them (ProxyGenerator hardcodes avenc_dnxhd /
     // no encoder at all) - mirrors ProjectSettingsDialog's helper text.
     readonly property var proxyFormatLabels: [
         "H.264 all-intra", "H.264 long-GOP", "H.265 all-intra (estimated)",
-        "MJPEG (fixed CPU encoder)", "Raw I420 (uncompressed, no encoder)", "DNxHR LB (fixed CPU encoder)"
+        "Raw I420 (uncompressed, no encoder)", "DNxHR LB (fixed CPU encoder)"
     ]
     function loadProxyDefaults() {
         proxyDefaultEnabledCheck.checked = Backend.getSetting("proxy/defaultEnabled", false)
