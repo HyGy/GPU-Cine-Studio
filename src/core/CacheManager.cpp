@@ -9,6 +9,10 @@
 #include <QRegularExpression>
 #include <QCryptographicHash>
 #include <QSet>
+#include <QDirIterator>
+#include <QStorageInfo>
+#include <QThread>
+#include <QPointer>
 
 CacheManager::CacheManager(QObject *parent)
     : QObject(parent)
@@ -1498,4 +1502,224 @@ void CacheManager::finishDeleteVariant(const QString &variantKey)
     saveRegistry();
     scheduleStatsChanged();
     emit proxyVariantDeleted(resolution, format);
+}
+
+
+// ===== Cache browser ========================================================
+
+namespace {
+struct ScanDir { QString name; qint64 bytes = 0; qint64 files = 0; };
+struct ScanKind { QString name; qint64 bytes = 0; qint64 files = 0; QList<ScanDir> subs; };
+struct ScanResult { QList<ScanKind> kinds; qint64 otherBytes = 0; double freeBytes = 0; };
+
+// Sizes a folder tree without following symlinks (a link counts as one tiny file).
+void sizeTree(const QString &path, qint64 *bytes, qint64 *files)
+{
+    QDirIterator it(path, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        const QFileInfo fi = it.fileInfo();
+        *bytes += fi.isSymLink() ? 0 : fi.size();
+        ++*files;
+    }
+}
+
+ScanResult scanCacheDir(const QString &cacheDir)
+{
+    ScanResult r;
+    const QDir root(cacheDir);
+    const QFileInfoList top = root.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                                                 QDir::Name);
+    QMap<QString, ScanKind> kinds;
+    for (const char *k : {"proxies", "waveforms", "thumbs"}) { ScanKind sk; sk.name = k; kinds.insert(k, sk); }
+    for (const QFileInfo &fi : top) {
+        if (fi.isDir() && !fi.isSymLink()) {
+            ScanKind sk = kinds.value(fi.fileName());
+            sk.name = fi.fileName();
+            const QFileInfoList subs = QDir(fi.absoluteFilePath()).entryInfoList(
+                QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::Name);
+            for (const QFileInfo &s : subs) {
+                if (s.isDir() && !s.isSymLink()) {
+                    ScanDir d;
+                    d.name = s.fileName();
+                    sizeTree(s.absoluteFilePath(), &d.bytes, &d.files);
+                    sk.subs.append(d);
+                    sk.bytes += d.bytes;
+                    sk.files += d.files;
+                } else {
+                    sk.bytes += s.isSymLink() ? 0 : s.size();
+                    ++sk.files;
+                }
+            }
+            kinds.insert(sk.name, sk);
+        } else {
+            r.otherBytes += fi.isSymLink() ? 0 : fi.size();
+        }
+    }
+    // known kinds first, in this order, then whatever else is there
+    for (const char *k : {"proxies", "waveforms", "thumbs"}) r.kinds.append(kinds.take(k));
+    for (auto it = kinds.begin(); it != kinds.end(); ++it) r.kinds.append(it.value());
+    r.freeBytes = double(QStorageInfo(cacheDir).bytesAvailable());
+    return r;
+}
+
+// Deletes everything inside a folder (the folder stays). Symlinks are removed, never followed.
+bool removeContents(const QString &path)
+{
+    bool ok = true;
+    const QFileInfoList list = QDir(path).entryInfoList(
+        QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QFileInfo &fi : list) {
+        if (fi.isSymLink() || !fi.isDir()) ok = QFile::remove(fi.absoluteFilePath()) && ok;
+        else ok = QDir(fi.absoluteFilePath()).removeRecursively() && ok;
+    }
+    return ok;
+}
+}
+
+bool CacheManager::plainName(const QString &name)
+{
+    return !name.isEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
+           && !name.contains(QChar(0)) && name != QLatin1String("cache_registry.json");
+}
+
+void CacheManager::refreshCacheUsage()
+{
+    if (m_cacheDir.isEmpty()) return;
+    if (m_cacheUsageBusy) { m_cacheUsageAgain = true; return; }
+    m_cacheUsageBusy = true;
+    emit cacheUsageChanged();
+    const QString dir = m_cacheDir;
+    QPointer<CacheManager> self(this);
+    QThread *t = QThread::create([self, dir]() {
+        const ScanResult res = scanCacheDir(dir);
+        if (!self) return;
+        QMetaObject::invokeMethod(self.data(), [self, res, dir]() {
+            if (!self) return;
+            self->m_cacheUsageBusy = false;
+            if (dir != self->m_cacheDir) { self->refreshCacheUsage(); return; }
+            QVariantList list;
+            for (const ScanKind &k : res.kinds) {
+                QVariantMap e;
+                e["kind"] = k.name;
+                e["label"] = k.name == "proxies" ? QStringLiteral("Proxy files")
+                           : k.name == "waveforms" ? QStringLiteral("Waveforms")
+                           : k.name == "thumbs" ? QStringLiteral("Thumbnails") : k.name;
+                e["bytes"] = double(k.bytes);
+                e["files"] = double(k.files);
+                e["deletable"] = true;
+                bool busy = false;
+                if (k.name == "waveforms") busy = !self->m_currentlyGenerating.isEmpty() || !self->m_pendingQueue.isEmpty();
+                QVariantList kids;
+                for (const ScanDir &d : k.subs) {
+                    QVariantMap c;
+                    c["key"] = d.name;
+                    c["label"] = d.name;
+                    c["bytes"] = double(d.bytes);
+                    c["files"] = double(d.files);
+                    c["detail"] = QString();
+                    if (k.name == "proxies") {
+                        const int dash = d.name.indexOf('-');
+                        const QString rs = dash < 0 ? d.name : d.name.left(dash);
+                        const QString fm = dash < 0 ? QString() : d.name.mid(dash + 1);
+                        if (validVariantParts(rs, fm)) {
+                            c["key"] = rs + "|" + fm;
+                            c["res"] = rs;
+                            c["fmt"] = fm;
+                            const QVariantMap st = self->proxyVariantStats(rs, fm);
+                            c["detail"] = QStringLiteral("%1 of %2 clips").arg(st.value("ready").toInt()).arg(st.value("total").toInt());
+                            const bool vb = st.value("generating").toInt() > 0 || st.value("queued").toInt() > 0;
+                            c["busy"] = vb;
+                            busy = busy || vb;
+                        }
+                    }
+                    kids.append(c);
+                }
+                e["busy"] = busy;
+                e["children"] = kids;
+                list.append(e);
+            }
+            self->m_cacheUsage = list;
+            self->m_cacheFreeBytes = res.freeBytes;
+            self->m_cacheOtherBytes = double(res.otherBytes);
+            emit self->cacheUsageChanged();
+            if (self->m_cacheUsageAgain) { self->m_cacheUsageAgain = false; self->refreshCacheUsage(); }
+        }, Qt::QueuedConnection);
+    });
+    connect(t, &QThread::finished, t, &QObject::deleteLater);
+    t->start();
+}
+
+bool CacheManager::emptyCache(const QString &kind, const QString &key)
+{
+    if (m_cacheDir.isEmpty() || !plainName(kind)) return false;
+    const QFileInfo kfi(m_cacheDir + "/" + kind);
+    if (!kfi.isDir() || kfi.isSymLink()) return false;
+    const QString kindDir = kfi.absoluteFilePath();
+    if (!kindDir.startsWith(m_cacheDir + "/")) return false;
+
+    bool ok = true;
+    if (kind == QLatin1String("proxies")) {
+        auto variantOf = [](const QString &folderOrKey, QString *res, QString *fmt) {
+            const int bar = folderOrKey.indexOf('|');
+            if (bar < 0) return false;
+            *res = folderOrKey.left(bar);
+            *fmt = folderOrKey.mid(bar + 1);
+            return validVariantParts(*res, *fmt);
+        };
+        if (!key.isEmpty()) {
+            QString r, f;
+            if (!variantOf(key, &r, &f)) return false;
+            ok = deleteProxyVariant(r, f);
+        } else {
+            const QFileInfoList subs = QDir(kindDir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+            for (const QFileInfo &s : subs) {
+                const int dash = s.fileName().indexOf('-');
+                if (dash < 0) { QDir(s.absoluteFilePath()).removeRecursively(); continue; }
+                const QString r = s.fileName().left(dash), f = s.fileName().mid(dash + 1);
+                if (validVariantParts(r, f)) ok = deleteProxyVariant(r, f) && ok;
+                else QDir(s.absoluteFilePath()).removeRecursively();
+            }
+            removeContents(kindDir);   // legacy loose files; running encodes keep their folder until they stop
+        }
+    } else if (!key.isEmpty()) {
+        if (!plainName(key)) return false;
+        const QFileInfo sfi(kindDir + "/" + key);
+        if (!sfi.isDir() || sfi.isSymLink()) return false;
+        ok = QDir(sfi.absoluteFilePath()).removeRecursively();
+    } else if (kind == QLatin1String("waveforms")) {
+        // a waveform being written right now keeps its file (the generator cannot be stopped)
+        QSet<QString> keep;
+        for (const QString &id : std::as_const(m_currentlyGenerating)) keep.insert(id + ".wfm");
+        const QFileInfoList list = QDir(kindDir).entryInfoList(
+            QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+        for (const QFileInfo &fi : list) {
+            if (keep.contains(fi.fileName())) continue;
+            if (fi.isSymLink() || !fi.isDir()) ok = QFile::remove(fi.absoluteFilePath()) && ok;
+            else ok = QDir(fi.absoluteFilePath()).removeRecursively() && ok;
+        }
+    } else {
+        ok = removeContents(kindDir);
+    }
+
+    if (kind == QLatin1String("waveforms") && key.isEmpty()) {
+        // The files are gone: every item that is not being generated right now goes back
+        // to "pending" and is queued like a freshly imported clip (nothing else would ever
+        // regenerate them while the project stays open).
+        for (auto it = m_items.begin(); it != m_items.end(); ++it) {
+            CacheArtifact &w = it->waveform;
+            if (w.status == "generating" || w.status == "no-audio") continue;
+            w.status = "pending";
+            w.path.clear();
+            w.progress = 0;
+            if (!m_pendingQueue.contains(it.key())) m_pendingQueue.enqueue(it.key());
+            emit itemStatusChanged(it.key(), "waveform", "pending", 0);
+        }
+        saveRegistry();
+        emit pendingCountChanged();
+        startPendingGeneration();
+    }
+    refreshCacheUsage();
+    return ok;
 }
