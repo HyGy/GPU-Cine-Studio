@@ -1101,6 +1101,7 @@ ApplicationWindow {
                     activeResolution: Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)"),
                     format: Backend.getSetting("project/proxyFormat", "h264_intra"),
                     pauseDuringPlayback: Backend.getSetting("project/proxyPauseDuringPlayback", false),
+                    generationPaused: String(Backend.getSetting("project/proxyGenerationPaused", false)) === "true",
                     computeDevice: Backend.getSetting("project/proxyComputeDevice", "")
                 },
                 clipFitting: {
@@ -1541,6 +1542,8 @@ ApplicationWindow {
         Backend.setSetting("project/proxyActiveResolution", "Original (no proxy)")
         Backend.setSetting("project/proxyFormat", Backend.getSetting("proxy/defaultFormat", "h264_intra"))
         Backend.setSetting("project/proxyPauseDuringPlayback", Backend.getSetting("proxy/defaultPauseDuringPlayback", false))
+        Backend.setSetting("project/proxyGenerationPaused", false)
+        Backend.cacheManager.setProxyQueuePaused(false)
         Backend.setSetting("project/proxyComputeDevice", Backend.getSetting("proxy/defaultComputeDevice", ""))
 
         root.isProjectOpen = true
@@ -1737,6 +1740,8 @@ ApplicationWindow {
                     proxySettings.pauseDuringPlayback !== undefined ? proxySettings.pauseDuringPlayback : Backend.getSetting("proxy/defaultPauseDuringPlayback", false))
                 Backend.setSetting("project/proxyComputeDevice",
                     proxySettings.computeDevice !== undefined ? proxySettings.computeDevice : Backend.getSetting("proxy/defaultComputeDevice", ""))
+                Backend.setSetting("project/proxyGenerationPaused", String(proxySettings.generationPaused) === "true")
+                Backend.cacheManager.setProxyQueuePaused(String(proxySettings.generationPaused) === "true")
             }
 
             loadingDialog.setWorkspace("Project Bin")
@@ -2012,47 +2017,64 @@ ApplicationWindow {
                 Layout.preferredWidth: 440
                 wrapMode: Text.WordWrap
                 color: "#888888"
-                text: "Choosing Later turns proxy editing off for this project - you can turn it back on in Project Settings."
+                text: "Later queues them with proxy generation paused (untick \u201cPause proxy generation\u201d in "
+                      + "Project Settings \u203a Proxy to start). Disable Proxy Editing turns proxies off for this project."
             }
         }
 
         footer: DialogButtonBox {
-            Button { text: "Generate Now"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
-            Button { text: "Later"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { objectName: "proxyPromptNow"; text: "Generate Now"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { objectName: "proxyPromptLater"; text: "Later"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "proxyPromptDisable"
+                text: "Disable Proxy Editing"
+                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                onClicked: proxyBackfillPromptDialog.disableProxyEditing()
+            }
         }
 
-        onAccepted: {
-            var res = proxyBackfillPromptDialog.checkedResolution
+        // Shared by Generate Now and Later: queue the missing ones and point the
+        // preview at that resolution (only READY proxies are used, the rest stay
+        // on the originals until generated).
+        function queueMissing(paused) {
+            var res = checkedResolution
             var fmt = Backend.getSetting("project/proxyFormat", "h264_intra")
             var dev = Backend.getSetting("project/proxyComputeDevice", "")
+            // pause first: nothing may start between queueing and pausing
+            Backend.setSetting("project/proxyGenerationPaused", paused)
+            Backend.cacheManager.setProxyQueuePaused(paused)
             var n = root.requestProxiesFor(missingIds, res, fmt, dev)
-            // D11 (proxy_build_plan.md Part J.2.3): also point preview at
-            // what was just queued - otherwise the app would spend GPU
-            // time generating proxies and still preview from the
-            // originals, which is exactly the "enabled but silently
-            // incomplete" state this whole prompt exists to avoid. Still
-            // resolution-only (not the full "<res>@<format>" variant key)
-            // - BackendManager::refreshProxyInstallations() (Part J.4.3)
-            // pairs it with the project's current proxyFormat setting as
-            // the effective active variant; full per-variant tracking via
-            // a dedicated proxyActiveVariant setting remains deferred.
             root.beginProxySwitch("Switching proxy to " + res + "\u2026", function() {
                 Backend.setSetting("project/proxyActiveResolution", res)
                 return Backend.refreshProxyInstallations()
             })
+            // the save writes proxyActiveResolution itself (switch runs ~80 ms later)
+            Backend.setSetting("project/proxyActiveResolution", res)
             root.saveProject()
-            Backend.logOperation("proxy_backfill_prompt", {choice: "now", count: n, resolution: res, format: fmt})
+            return n
         }
-        onRejected: {
-            // Turned off BEFORE the save: the switch itself runs ~80 ms later, and
-            // saving first wrote "enabled" back into the file - the prompt came
-            // again on every open while the Proxy tab showed it unticked.
+        function disableProxyEditing() {
+            // Turned off BEFORE the save: the switch itself runs ~80 ms later
             Backend.setSetting("project/proxyEnabled", false)
             root.beginProxySwitch("Switching to original media\u2026", function() {
                 return Backend.refreshProxyInstallations()
             })
             root.saveProject()
-            Backend.logOperation("proxy_backfill_prompt", {choice: "later", count: missingIds.length})
+            Backend.logOperation("proxy_backfill_prompt", {choice: "disable", count: missingIds.length})
+            close()
+        }
+
+        // D11 (proxy_build_plan.md Part J.2.3): Generate Now also points the
+        // preview at what was queued - never "enabled but silently incomplete".
+        onAccepted: {
+            var n = queueMissing(false)
+            Backend.logOperation("proxy_backfill_prompt", {choice: "now", count: n, resolution: checkedResolution,
+                                                          format: Backend.getSetting("project/proxyFormat", "h264_intra")})
+        }
+        // Later: proxy editing stays on, the missing ones are queued but paused
+        onRejected: {
+            var n = queueMissing(true)
+            Backend.logOperation("proxy_backfill_prompt", {choice: "later_paused", count: n})
         }
     }
 

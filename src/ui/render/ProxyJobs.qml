@@ -220,7 +220,28 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: jobsModel.count > 0
+            visible: jobsModel.count > 0 || Backend.cacheManager.proxyQueuePaused
+
+            // Per-project pause (Project Settings > Proxy, or Later on the missing-proxies prompt)
+            Text {
+                objectName: "proxyPausedLabel"
+                visible: Backend.cacheManager.proxyQueuePaused
+                text: "Proxy generation paused \u2013 the queued proxies wait"
+                      + (Backend.cacheManager.generatingProxyCount > 0 ? ", the current one finishes" : "")
+                color: "#f0b030"
+                font.pixelSize: 12
+                font.bold: true
+            }
+            Button {
+                objectName: "proxyResumeButton"
+                visible: Backend.cacheManager.proxyQueuePaused
+                text: "Resume"
+                Layout.preferredHeight: 26
+                onClicked: {
+                    Backend.setSetting("project/proxyGenerationPaused", false)
+                    Backend.cacheManager.setProxyQueuePaused(false)
+                }
+            }
 
             Item { Layout.fillWidth: true }
 

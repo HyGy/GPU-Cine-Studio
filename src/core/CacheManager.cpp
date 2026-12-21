@@ -1150,6 +1150,16 @@ void CacheManager::setProxyFailed(const QString &itemId, const QString &variantK
     processNextPendingProxy();
 }
 
+void CacheManager::setProxyQueuePaused(bool paused)
+{
+    if (m_proxyQueuePaused == paused) return;
+    m_proxyQueuePaused = paused;
+    qInfo() << "CacheManager: proxy generation" << (paused ? "paused" : "resumed")
+            << "- queued:" << m_pendingProxyQueue.size();
+    emit proxyQueuePausedChanged();
+    if (!paused) processNextPendingProxy();
+}
+
 void CacheManager::processNextPendingProxy()
 {
     // Deliberately capped at 1 concurrent proxy generation, unlike
@@ -1159,6 +1169,7 @@ void CacheManager::processNextPendingProxy()
     // share a GPU sanely.
     static const int kMaxConcurrentProxyGenerations = 1;
     if (m_pendingProxyQueue.isEmpty()) return;
+    if (m_proxyQueuePaused) return;   // the running one (if any) finishes; the rest wait
     if (m_currentlyGeneratingProxy.size() >= kMaxConcurrentProxyGenerations) return;
 
     const QString entry = m_pendingProxyQueue.dequeue();

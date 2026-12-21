@@ -63,6 +63,9 @@ class CacheManager : public QObject
     // before this existed.
     Q_PROPERTY(int generatingProxyCount READ generatingProxyCount NOTIFY generatingProxyCountChanged)
     Q_PROPERTY(QString cacheDir READ cacheDir NOTIFY cacheDirChanged)
+    // Proxy generation paused (per project): the proxy being generated finishes,
+    // the queued ones wait until it is switched off again.
+    Q_PROPERTY(bool proxyQueuePaused READ proxyQueuePaused WRITE setProxyQueuePaused NOTIFY proxyQueuePausedChanged)
 
 public:
     explicit CacheManager(QObject *parent = nullptr);
@@ -189,6 +192,8 @@ public:
     // about to be superseded/kept. generatingProxyCount (below) already
     // covers the one currently running.
     Q_INVOKABLE int pendingProxyCount() const { return m_pendingProxyQueue.size(); }
+    bool proxyQueuePaused() const { return m_proxyQueuePaused; }
+    Q_INVOKABLE void setProxyQueuePaused(bool paused);
     // Cancels every in-flight AND queued proxy generation - used by
     // main.qml's shutdown sequence so closing the app doesn't leave a
     // truncated file (forceQuit()'s _exit(0) bypasses C++ destructors
@@ -243,6 +248,7 @@ signals:
     void pendingCountChanged();
     void generatingCountChanged();
     void generatingProxyCountChanged();
+    void proxyQueuePausedChanged();
     void cacheDirChanged();
     void validationCompleted(int invalidCount);
     void requestWaveformGeneration(const QString &sourcePath, const QString &outputPath, const QString &itemId);
@@ -342,6 +348,7 @@ private:
     // actual proxy generation (ProxyJob); declared now so that work
     // doesn't need to touch this header again.
     QQueue<QString> m_pendingProxyQueue;
+    bool m_proxyQueuePaused = false;
     QStringList m_currentlyGeneratingProxy;
 };
 

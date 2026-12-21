@@ -496,8 +496,14 @@ Window {
         // showing only whatever existed (usually just "Original") at the
         // moment this dialog was first ever created for the whole app
         // session, never picking up proxies generated afterward.
-        proxyActiveResolutionCombo.model = ["Original (no proxy)"].concat(
+        var activeModel = ["Original (no proxy)"].concat(
             Backend.cacheManager ? Backend.cacheManager.getAvailableProxyResolutions() : [])
+        // The active one stays offered even while its proxies are still queued
+        // (Generate Now / Later on the missing-proxies prompt) - otherwise the
+        // combo showed Original and OK wrote that back.
+        if (activeResolution && activeModel.indexOf(activeResolution) < 0)
+            activeModel.push(activeResolution)
+        proxyActiveResolutionCombo.model = activeModel
         var activeIdx = proxyActiveResolutionCombo.model.indexOf(activeResolution)
         proxyActiveResolutionCombo.currentIndex = activeIdx >= 0 ? activeIdx : 0
 
@@ -508,6 +514,9 @@ Window {
         proxyFormatCombo.currentIndex = formatIdx
 
         proxyPauseDuringPlaybackCheckBox.checked = pauseDuringPlayback
+        // live per-project state (the missing-proxies prompt's Later turns it on)
+        proxyGenerationPausedCheckBox.checked = !isNewProject
+            && String(Backend.getSetting("project/proxyGenerationPaused", false)) === "true"
 
         var deviceIdx = proxyComputeDeviceCombo.deviceTokens.indexOf(computeDevice)
         proxyComputeDeviceCombo.currentIndex = deviceIdx >= 0 ? deviceIdx : 0
@@ -1519,6 +1528,26 @@ Window {
                             contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
                         }
 
+                        Label { text: ""; Layout.alignment: Qt.AlignRight }
+                        ColumnLayout {
+                            spacing: 2
+                            CheckBox {
+                                id: proxyGenerationPausedCheckBox
+                                objectName: "proxyGenerationPausedCheckBox"
+                                text: "Pause proxy generation"
+                                checked: false
+                                contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
+                            }
+                            Text {
+                                Layout.leftMargin: 28
+                                Layout.maximumWidth: 420
+                                wrapMode: Text.WordWrap
+                                color: colorDisabled
+                                font.pixelSize: 11
+                                text: "The proxy being generated finishes; the queued ones wait. Untick to continue with the queue."
+                            }
+                        }
+
                         // Bulk, explicit, opt-in - NOT automatic background
                         // generation (that's Phase 6, still undecided/
                         // unbuilt). For the "I dumped a folder of footage
@@ -1934,6 +1963,8 @@ Window {
         Backend.setSetting("project/proxyFormat",
             proxyFormats[proxyFormatCombo.currentIndex] ? proxyFormats[proxyFormatCombo.currentIndex].id : "h264_intra")
         Backend.setSetting("project/proxyPauseDuringPlayback", proxyPauseDuringPlaybackCheckBox.checked)
+        Backend.setSetting("project/proxyGenerationPaused", proxyGenerationPausedCheckBox.checked)
+        Backend.cacheManager.setProxyQueuePaused(proxyGenerationPausedCheckBox.checked)
         Backend.setSetting("project/proxyComputeDevice", proxyComputeDeviceCombo.deviceTokens[proxyComputeDeviceCombo.currentIndex])
 
         // proxy_build_plan.md Part J.4.3: proxyEnabled/proxyActiveResolution/
