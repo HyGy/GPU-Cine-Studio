@@ -1715,6 +1715,11 @@ def main():
     t.wait(f"{CL}.clipList.count === 4", 10, "clip list")
     order = api.eval(f"(function(){{var o=[];var m={CL}.clipList.model;for(var i=0;i<m.count;i++)o.push(m.get(i).clipId);return o}})()")
     check("strip order: time, then tracks top to bottom", order == ["c1", "c4", "c2", "c3"], {"order": order})
+    # a click seeks to the clip's FIRST frame: a start between two ms (62.77104 s, a 23.976 fps cut)
+    # must round up, or the monitor shows the previous clip's last frame
+    sm = [api.eval(f"{CL}.clipList.startMs({v})") for v in (62.77104166666667, 4.0, 3.0000000001, 0)]
+    check("clip click seeks to the clip's first frame (start ms rounded up, whole ms kept)",
+          sm == [62772, 4000, 3000, 0], {"startMs": sm})
     t.wait(f"""(function(){{var o=[];{FIND.replace('function F','function F')} FA({CL}.thumbnailStrip,"thumbImage",o);
         if(o.length!==4) return false; for(var i=0;i<o.length;i++) if(o[i].status!==Image.Ready) return false; return true}})()""".replace("Image.Ready", "1"),
            30, "thumbnails ready")

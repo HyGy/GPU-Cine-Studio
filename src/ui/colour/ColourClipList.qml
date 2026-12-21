@@ -110,12 +110,18 @@ Item {
         }
     }
 
+    // The ms to seek to for a clip start: rounded UP. A start like 62.77104 s
+    // rounded to 62771 ms lands 0.04 ms before the clip, on the previous clip's
+    // last frame (the monitor showed the wrong clip). The epsilon keeps whole-ms
+    // starts (4.0 s -> 4000) where they are.
+    function startMs(start) { return Math.ceil(start * 1000 - 1e-6) }
+
     // Click on a clip: select it, playhead to its start.
     function pick(clipId) {
         var i = indexOfClip(clipId)
         if (i < 0) return
         timelinePanel.selectOnly(clipId)
-        if (timelineEngine) timelineEngine.seek(Math.round(listModel.get(i).start * 1000))
+        if (timelineEngine) timelineEngine.seek(startMs(listModel.get(i).start))
     }
 
     onActiveChanged: if (active) { rebuild(); followPlayhead() }
