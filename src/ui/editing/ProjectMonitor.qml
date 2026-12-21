@@ -231,7 +231,7 @@ Rectangle {
             }
         }
 
-        // Video display area. Dark grey, not black (as in Resolve's viewer): the GL
+        // Video display area. #1a1a1a around the picture, the canvas black (as in Resolve's viewer): the GL
         // item draws only the letterboxed picture, so the canvas edge shows even
         // on a black picture. The dashed outline below is an optional extra.
         Rectangle {
@@ -239,7 +239,7 @@ Rectangle {
             objectName: "monitorSurround"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink ? "#232326" : "black"
+            color: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink ? "#1a1a1a" : "black"
 
             Component.onCompleted: {
                 console.log("Timeline Preview Rectangle created, size:", width, "x", height)

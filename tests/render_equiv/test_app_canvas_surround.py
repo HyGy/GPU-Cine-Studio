@@ -8,7 +8,7 @@ Run through run_app.sh (GL timeline mode):
 
 A square canvas (pillarbox) and a gap at 0.5 s (black picture). Checks on a
 window screenshot:
-  1. the area around the picture is dark grey (#232326), the picture black,
+  1. the area around the picture is dark grey (#1a1a1a, as in Resolve), the picture black,
      and with the setting off there is no outline;
   2. with "Show dashed canvas frame" on, the 1 px edge just outside the
      picture is dashed in the timeline's video blue / audio green.
@@ -31,7 +31,7 @@ wait_until = R.wait_until
 WS = "editingWorkspaceLoader.item"
 E = WS + ".timelineEngine"
 SIDE = 360
-SURROUND = (0x23, 0x23, 0x26)
+SURROUND = (0x1a, 0x1a, 0x1a)
 BLUE, GREEN = (0x43, 0x76, 0x9f), (0x44, 0x8f, 0x64)
 FIND = ("function F(o,n){if(!o)return null;if(o.objectName===n)return o;var c=o.children||[];"
         "for(var i=0;i<c.length;i++){var r=F(c[i],n);if(r)return r}return null}")
