@@ -75,6 +75,11 @@ Window {
     function tlModelCount() { return tlModel.count }
     function tabBarIndex() { return tabBar.currentIndex }
     function setTab(i) { tabBar.currentIndex = i }
+    // test seam: open the proxy-set delete confirmation for row i, grab it to a file
+    function pxAskRemoveForTests(i, path) {
+        pxRemoveDialog.ask(pxRows()[i])
+        if (path) Qt.callLater(function() { pxRemoveDialog.background.parent.grabToImage(function(r) { r.saveToFile(path) }) })
+    }
     function setTrackCountsForTests(v, a) { videoTracksSpinBox.value = v; audioTracksSpinBox.value = a }
     function trackCountMaxForTests() { return [videoTracksSpinBox.to, audioTracksSpinBox.to] }
     function setTopPane(h) { tlTop.SplitView.preferredHeight = h }
@@ -578,14 +583,18 @@ Window {
     // The project's variants (resolution x format), in the order added. ES6 Map: rows
     // are removed (plain-object delete + insert crashes Qt 6.4.2's QV4).
     property var pxSample: new Map([
-        ["1280x720|h264_intra", { enabled: false, total: 21, ready: 21, generating: 0, progress: 0, failed: 0,
+        ["1280x720|h264_intra", { total: 21, ready: 21, generating: 0, progress: 0, failed: 0, queued: 0,
                                   device: "", disk: "1.6 GB" }],
-        ["960x540|h264_intra",  { enabled: true,  total: 21, ready: 8,  generating: 1, progress: 43, failed: 0,
+        ["960x540|h264_intra",  { total: 21, ready: 8,  generating: 1, progress: 43, failed: 0, queued: 12,
                                   device: "NVIDIA GeForce RTX 4070 (NVENC)", disk: "412 MB" }],
-        ["640x360|mjpeg",       { enabled: true,  total: 21, ready: 19, generating: 0, progress: 0, failed: 2,
+        ["640x360|mjpeg",       { total: 21, ready: 19, generating: 0, progress: 0, failed: 2, queued: 0,
                                   device: "", disk: "2.3 GB" }]
     ])
     property int pxRevision: 0
+    readonly property int pxColDot: 16
+    readonly property int pxColName: 230
+    readonly property int pxColDisk: 70
+    readonly property int pxColBtn: 26
     // the variant the preview plays (top bar's proxy selector); only marked here
     property string pxActiveKey: "1280x720|h264_intra"
     readonly property int pxBinVideos: 21
@@ -601,31 +610,47 @@ Window {
             var sz = pxEstimateGb(fmt, parts[0])
             rows.push({ key: key, original: false, res: parts[0], fmt: fmt.id, label: fmt.label,
                         sizeNote: "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour" + (fmt.estimated ? " (estimated)" : ""),
-                        enabled: d.enabled, total: d.total, ready: d.ready, generating: d.generating,
+                        total: d.total, ready: d.ready, generating: d.generating, queued: d.queued || 0,
                         progress: d.progress, failed: d.failed, device: d.device, disk: d.disk,
                         active: key === pxActiveKey })
         })
         return rows
     }
     function pxAddKey(res, fmt) { return (fmt.fixedResolution || res) + "|" + fmt.id }
-    function pxAddable(res, fmt) { pxRevision; return !!fmt && !pxSample.has(pxAddKey(res, fmt)) }
-    function pxAddHint(res, fmt) {
+    // formats that can still be added at this size (not in the list; DNxHR only at its fixed size)
+    function pxFreeFormats(res) {
         pxRevision
+        var out = []
+        for (var i = 0; i < proxyFormats.length; i++) {
+            var f = proxyFormats[i]
+            if (f.fixedResolution && f.fixedResolution !== res) continue
+            if (!pxSample.has(pxAddKey(res, f))) out.push(f.id)
+        }
+        return out
+    }
+    function pxAddHint(res, fmt) {
         if (!fmt) return ""
-        if (pxSample.has(pxAddKey(res, fmt))) return "already in the list"
-        if (fmt.fixedResolution && fmt.fixedResolution !== res) return fmt.label + " is always " + fmt.fixedResolution
         var sz = pxEstimateGb(fmt, res)
-        return "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour"
+        return "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour" + (fmt.estimated ? " (estimated)" : "")
     }
     function pxAdd(res, fmtId) {
         var key = pxAddKey(res, pxFormat(fmtId))
         if (pxSample.has(key)) return
-        // added = ticked: queued for every video in the bin
-        pxSample.set(key, { enabled: true, total: pxBinVideos, ready: 0, generating: 0, progress: 0, failed: 0, device: "", disk: "" })
+        // added = generated for every video in the bin (queued)
+        pxSample.set(key, { total: pxBinVideos, ready: 0, generating: 0, progress: 0, failed: 0, queued: pxBinVideos,
+                            device: "", disk: "" })
         pxRevision++
     }
     function pxRemove(key) {
         pxSample.delete(key)
+        pxRevision++
+    }
+    function pxMissing(r) { return Math.max(0, r.total - r.ready - r.generating - (r.queued || 0)) }
+    function pxGenerateMissing(key) {
+        var d = pxSample.get(key)
+        if (!d) return
+        d.queued = (d.queued || 0) + Math.max(0, d.total - d.ready - d.generating - (d.queued || 0))
+        d.failed = 0
         pxRevision++
     }
     function pxEstimateGb(fmt, res) {
@@ -634,28 +659,20 @@ Window {
         return fmt.gbPerHour * (t.width * t.height) / (proxyMeasurementBaseline.width * proxyMeasurementBaseline.height)
     }
     function pxStatusText(r) {
-        if (r.original) return ""
-        if (!r.enabled && r.ready === 0) return "\u2013"
-        var left = r.total - r.ready - r.generating - r.failed
         if (r.ready === r.total) return "Ready \u00b7 " + r.ready + " / " + r.total + " files"
         var parts = [r.ready + " / " + r.total + " ready"]
         if (r.generating > 0) parts.push("1 generating (" + r.progress + "%)")
-        if (r.enabled && left > 0) parts.push(left + " left")
-        if (!r.enabled && left > 0) parts.push(left + " not generated (not ticked)")
+        if (r.queued > 0) parts.push(r.queued + " queued")
+        var miss = pxMissing(r) - r.failed
+        if (miss > 0) parts.push(miss + " missing")
         if (r.failed > 0) parts.push(r.failed + " failed")
         return parts.join(" \u00b7 ")
     }
     function pxTotalsText() {
         pxRevision
-        var rows = pxRows(), en = 0, left = 0
-        for (var i = 0; i < rows.length; i++) if (rows[i].enabled) { en++; left += rows[i].total - rows[i].ready - rows[i].failed }
-        return en + " variant(s) ticked \u00b7 " + left + " file(s) still to generate \u00b7 4.3 GB on disk"
-    }
-    function pxSetEnabled(key, on) {
-        var d = pxSample.get(key)
-        if (!d) return
-        d.enabled = on
-        pxRevision++
+        var rows = pxRows(), q = 0, miss = 0
+        for (var i = 0; i < rows.length; i++) { q += rows[i].queued + rows[i].generating; miss += pxMissing(rows[i]) }
+        return rows.length + " proxy set(s) \u00b7 " + q + " file(s) queued \u00b7 " + miss + " missing \u00b7 4.3 GB on disk"
     }
 
     // Baseline the measured gbPerHour figures were measured at (B.4/B.5's
@@ -1475,8 +1492,8 @@ Window {
                         contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
                     }
 
-                    // ---- proxy variants (resolution x format): tick = generate (queued), Active = preview uses it.
-                    // UI-first: static sample data (pxVariants), not wired yet.
+                    // ---- proxy variants (resolution x format) of the project; per-row "generate missing".
+                    // UI-first: static sample data (pxSample), not wired yet.
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -1489,12 +1506,12 @@ Window {
                             Label { text: "Proxy variants"; color: colorText; font.bold: true }
                             Label {
                                 textFormat: Text.StyledText
-                                text: "  \u2013 ticked ones are generated for every video in the bin; <font color='#5ccf6a'>\u25cf</font> = the one the preview plays (switched in the top bar)"
+                                text: "  \u2013 <font color='#5ccf6a'>\u25cf</font> = active proxy (the one the preview plays; switched in the top bar)"
                                 color: colorDisabled; font.pixelSize: 11
                             }
                             Item { Layout.fillWidth: true }
                         }
-                        // add a variant: size + format, then Add
+                        // add a variant: size (a bounding box) + format, then Add
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
@@ -1508,12 +1525,18 @@ Window {
                                 contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8 }
                                 background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
                             }
+                            // Fits INSIDE the box, preserving the source's aspect ratio -
+                            // drone/action-cam material isn't always 16:9 (proxy_build_plan.md F.1).
+                            Label { text: "(fits inside, keeps aspect ratio)"; color: colorDisabled; font.pixelSize: 11 }
                             ComboBox {
                                 id: pxAddFmt
                                 objectName: "pxAddFmt"
                                 Layout.preferredWidth: 220
                                 Layout.preferredHeight: 30
-                                model: proxyFormats.map(function(f) { return f.label })
+                                // only the formats not in the list yet at this size
+                                property var ids: pxFreeFormats(proxyResolutionPresets[pxAddRes.currentIndex])
+                                model: ids.length ? ids.map(function(id) { return pxFormat(id).label }) : ["(all formats added)"]
+                                enabled: ids.length > 0
                                 contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8 }
                                 background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 2 }
                             }
@@ -1522,28 +1545,32 @@ Window {
                                 objectName: "pxAddBtn"
                                 text: "Add proxy format"
                                 Layout.preferredHeight: 30
-                                enabled: pxAddable(proxyResolutionPresets[pxAddRes.currentIndex], proxyFormats[pxAddFmt.currentIndex])
-                                onClicked: pxAdd(proxyResolutionPresets[pxAddRes.currentIndex], proxyFormats[pxAddFmt.currentIndex].id)
+                                enabled: pxAddFmt.ids.length > 0
+                                onClicked: pxAdd(proxyResolutionPresets[pxAddRes.currentIndex], pxAddFmt.ids[pxAddFmt.currentIndex])
                             }
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                                 font.pixelSize: 11
                                 color: colorDisabled
-                                text: pxAddHint(proxyResolutionPresets[pxAddRes.currentIndex], proxyFormats[pxAddFmt.currentIndex])
+                                text: pxAddFmt.ids.length
+                                      ? pxAddHint(proxyResolutionPresets[pxAddRes.currentIndex], pxFormat(pxAddFmt.ids[pxAddFmt.currentIndex]))
+                                      : ""
                             }
                         }
-                        // header
+                        // header (same fixed columns as the rows)
                         RowLayout {
                             Layout.fillWidth: true
                             Layout.leftMargin: 6
                             Layout.rightMargin: 6
                             spacing: 8
-                            Text { text: "Generate"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 56 }
-                            Text { text: "Resolution \u00b7 format"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 220 }
+                            Item { Layout.preferredWidth: pxColDot; Layout.minimumWidth: pxColDot; Layout.maximumWidth: pxColDot }
+                            Text { text: "Resolution \u00b7 format"; color: colorDisabled; font.pixelSize: 11
+                                   Layout.preferredWidth: pxColName; Layout.minimumWidth: pxColName; Layout.maximumWidth: pxColName }
                             Text { text: "Progress"; color: colorDisabled; font.pixelSize: 11; Layout.fillWidth: true }
-                            Text { text: "On disk"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight }
-                            Item { Layout.preferredWidth: 24 }
+                            Text { text: "On disk"; color: colorDisabled; font.pixelSize: 11; horizontalAlignment: Text.AlignRight
+                                   Layout.preferredWidth: pxColDisk; Layout.minimumWidth: pxColDisk; Layout.maximumWidth: pxColDisk }
+                            Item { Layout.preferredWidth: pxColBtn * 2 + 4; Layout.minimumWidth: pxColBtn * 2 + 4; Layout.maximumWidth: pxColBtn * 2 + 4 }
                         }
                         Rectangle {
                             Layout.fillWidth: true
@@ -1568,91 +1595,109 @@ Window {
                                         anchors.leftMargin: 6
                                         anchors.rightMargin: 6
                                         spacing: 8
+                                        // active proxy dot (marked only; switched in the top bar)
                                         Item {
-                                            Layout.preferredWidth: 56
+                                            Layout.preferredWidth: pxColDot; Layout.minimumWidth: pxColDot; Layout.maximumWidth: pxColDot
                                             Layout.fillHeight: true
-                                            CheckBox {
+                                            Rectangle {
+                                                objectName: "pxActiveDot"
                                                 anchors.centerIn: parent
-                                                visible: !modelData.original
-                                                checked: modelData.enabled
-                                                onToggled: pxSetEnabled(modelData.key, checked)
+                                                visible: modelData.active
+                                                width: 10; height: 10; radius: 5
+                                                color: "#5ccf6a"
+                                                MouseArea { id: pxDotMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true }
+                                                ToolTip.visible: pxDotMa.containsMouse
+                                                ToolTip.text: "Active proxy"
                                             }
                                         }
                                         ColumnLayout {
-                                            Layout.preferredWidth: 220
+                                            Layout.preferredWidth: pxColName; Layout.minimumWidth: pxColName; Layout.maximumWidth: pxColName
                                             spacing: 1
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 6
-                                                Rectangle {
-                                                    // the preview plays this one (switched in the top bar)
-                                                    objectName: "pxActiveDot"
-                                                    visible: modelData.active
-                                                    width: 9; height: 9; radius: 4.5
-                                                    color: "#5ccf6a"
-                                                    MouseArea { id: pxDotMa; anchors.fill: parent; hoverEnabled: true }
-                                                    ToolTip.visible: pxDotMa.containsMouse
-                                                    ToolTip.text: "The preview plays this proxy (switch it in the top bar)"
-                                                }
-                                                Text { text: modelData.res + "  \u00b7  " + modelData.label; color: colorText; font.bold: modelData.enabled; elide: Text.ElideRight; Layout.fillWidth: true }
-                                            }
+                                            Text { text: modelData.res + "  \u00b7  " + modelData.label; color: colorText; font.bold: modelData.active
+                                                   elide: Text.ElideRight; Layout.fillWidth: true }
                                             Text { text: modelData.sizeNote; color: colorDisabled; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
                                         }
-                                        ColumnLayout {
+                                        // progress: left aligned
+                                        Item {
                                             Layout.fillWidth: true
-                                            spacing: 3
-                                            Text {
-                                                Layout.fillWidth: true
-                                                elide: Text.ElideRight
-                                                font.pixelSize: 11
-                                                color: modelData.failed > 0 ? "#e07a5f"
-                                                     : (modelData.ready === modelData.total && modelData.total > 0 ? "#7bc47f" : "#c8ccd2")
-                                                text: pxStatusText(modelData)
-                                            }
-                                            Rectangle {
-                                                visible: modelData.enabled || modelData.ready > 0
-                                                Layout.fillWidth: true
-                                                height: 4
-                                                radius: 2
-                                                color: "#3a3f47"
-                                                Rectangle {
-                                                    height: parent.height; radius: 2
-                                                    width: modelData.total > 0 ? parent.width * modelData.ready / modelData.total : 0
-                                                    color: modelData.ready === modelData.total ? "#7bc47f" : colorHighlight
+                                            Layout.fillHeight: true
+                                            Column {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 3
+                                                Text {
+                                                    width: parent.width
+                                                    horizontalAlignment: Text.AlignLeft
+                                                    elide: Text.ElideRight
+                                                    font.pixelSize: 11
+                                                    color: modelData.failed > 0 ? "#e07a5f"
+                                                         : (modelData.ready === modelData.total && modelData.total > 0 ? "#7bc47f" : "#c8ccd2")
+                                                    text: pxStatusText(modelData)
                                                 }
-                                            }
-                                            Text {
-                                                visible: modelData.device !== ""
-                                                text: "\u25b6 " + modelData.device
-                                                color: colorDisabled
-                                                font.pixelSize: 10
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
+                                                Rectangle {
+                                                    width: parent.width
+                                                    height: 4
+                                                    radius: 2
+                                                    color: "#3a3f47"
+                                                    Rectangle {
+                                                        height: parent.height; radius: 2
+                                                        width: modelData.total > 0 ? parent.width * modelData.ready / modelData.total : 0
+                                                        color: modelData.ready === modelData.total ? "#7bc47f" : colorHighlight
+                                                    }
+                                                }
+                                                Text {
+                                                    visible: modelData.device !== ""
+                                                    width: parent.width
+                                                    text: "\u25b6 " + modelData.device
+                                                    color: colorDisabled
+                                                    font.pixelSize: 10
+                                                    elide: Text.ElideRight
+                                                }
                                             }
                                         }
                                         Text {
-                                            Layout.preferredWidth: 70
+                                            Layout.preferredWidth: pxColDisk; Layout.minimumWidth: pxColDisk; Layout.maximumWidth: pxColDisk
                                             horizontalAlignment: Text.AlignRight
                                             text: modelData.disk
                                             color: colorText
                                             font.pixelSize: 11
                                         }
+                                        // generate missing (fixed column; disabled when nothing is missing)
                                         Item {
-                                          // fixed column: the button may be hidden, the space stays
-                                          Layout.preferredWidth: 24
-                                          Layout.minimumWidth: 24
-                                          Layout.maximumWidth: 24
-                                          Layout.fillHeight: true
-                                          ToolButton {
-                                            anchors.fill: parent
-                                            text: "\u2715"
-                                            visible: !modelData.original
-                                            onClicked: pxRemove(modelData.key)
-                                            ToolTip.visible: hovered
-                                            ToolTip.text: modelData.ready > 0 ? "Remove this variant and delete its proxy files"
-                                                                              : "Remove this variant"
-                                            contentItem: Text { text: parent.text; color: colorDisabled; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                                          }
+                                            Layout.preferredWidth: pxColBtn; Layout.minimumWidth: pxColBtn; Layout.maximumWidth: pxColBtn
+                                            Layout.fillHeight: true
+                                            ToolButton {
+                                                objectName: "pxGenerate"
+                                                anchors.centerIn: parent
+                                                width: pxColBtn; height: pxColBtn
+                                                enabled: pxMissing(modelData) > 0
+                                                onClicked: pxGenerateMissing(modelData.key)
+                                                ToolTip.visible: hovered
+                                                ToolTip.text: pxMissing(modelData) > 0
+                                                    ? "Generate missing proxies (" + pxMissing(modelData) + ")"
+                                                    : "Nothing missing"
+                                                contentItem: Text {
+                                                    text: "\u27f3"
+                                                    font.pixelSize: 16
+                                                    color: parent.enabled ? colorHighlight : "#555a62"
+                                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                                }
+                                            }
+                                        }
+                                        // remove the set (asks first)
+                                        Item {
+                                            Layout.preferredWidth: pxColBtn; Layout.minimumWidth: pxColBtn; Layout.maximumWidth: pxColBtn
+                                            Layout.fillHeight: true
+                                            ToolButton {
+                                                objectName: "pxRemove"
+                                                anchors.centerIn: parent
+                                                width: pxColBtn; height: pxColBtn
+                                                onClicked: pxRemoveDialog.ask(modelData)
+                                                ToolTip.visible: hovered
+                                                ToolTip.text: "Delete this proxy set"
+                                                contentItem: Text { text: "\u2715"; color: colorDisabled; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                            }
                                         }
                                     }
                                 }
@@ -2041,6 +2086,36 @@ Window {
     // decides. closePolicy NoAutoClose deliberately - unlike the open-time
     // backfill prompt (where "dismiss = Later" is harmless), a stray Esc
     // here would silently pick a fate for in-flight GPU work.
+    Dialog {
+        id: pxRemoveDialog
+        objectName: "pxRemoveDialog"
+        title: "Delete Proxy Set"
+        width: 470
+        modal: true
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape
+        property var row: null
+        function ask(r) { row = r; open() }
+        Label {
+            width: pxRemoveDialog.availableWidth
+            wrapMode: Text.WordWrap
+            text: pxRemoveDialog.row
+                  ? ("Delete the " + pxRemoveDialog.row.res + " \u00b7 " + pxRemoveDialog.row.label + " proxy set?"
+                     + (pxRemoveDialog.row.ready > 0
+                        ? (" Its " + pxRemoveDialog.row.ready + " proxy file(s)" + (pxRemoveDialog.row.disk ? " (" + pxRemoveDialog.row.disk + ")" : "")
+                           + " are deleted from the cache.")
+                        : "")
+                     + (pxRemoveDialog.row.queued + pxRemoveDialog.row.generating > 0 ? " Its queued proxies are cancelled." : "")
+                     + (pxRemoveDialog.row.active ? " It is the active proxy: the preview switches to the original media." : ""))
+                  : ""
+        }
+        footer: DialogButtonBox {
+            Button { text: "Delete"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: if (row) pxRemove(row.key)
+    }
+
     Dialog {
         id: rescaleDialog
         title: "Frame Size Changes"
