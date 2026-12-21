@@ -193,6 +193,7 @@ Window {
     function tlModelCount() { return tlModel.count }
     function tabBarIndex() { return tabBar.currentIndex }
     function setTab(i) { tabBar.currentIndex = i }
+    function tabTitlesForTests() { var t = []; for (var i = 0; i < tabBar.count; ++i) t.push(tabBar.itemAt(i).text); return t.join(",") }
     // test seams: open the delete confirmation of the set with this key, accept it
     function pxAskRemoveForTests(key) {
         var rows = pxRows()
@@ -1031,8 +1032,6 @@ Window {
             StyledTabButton { text: "Timelines"; objectName: "timelinesTab" }
             StyledTabButton { text: "Proxy" }
             StyledTabButton { text: "Cache" }
-            StyledTabButton { text: "Markers" }
-            StyledTabButton { text: "Metadata" }
         }
 
         // TARTALOM
@@ -2537,9 +2536,6 @@ Window {
                     }
                 }
             }
-
-            Item { Text { text: "Markers"; color: colorText; anchors.centerIn: parent } }
-            Item { Text { text: "Metadata"; color: colorText; anchors.centerIn: parent } }
         }
 
         // 3. LÁBLÉC (GOMBOK)
