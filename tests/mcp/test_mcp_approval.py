@@ -13,7 +13,8 @@ Allow / Deny buttons call.
   2  several clients at once -> prompts queued
   3  allow -> list_changed, all tools work, notice shown
   4  same client name reconnects -> not asked again in this app run
-  5  deny -> connection_denied, relay detached for good, never reconnects
+  5  deny -> connection_denied; that instance is never asked again while it runs,
+     an unpinned relay asks the next running instance instead
      (--pid relay and unpinned relay: no re-pin to another window)
   6  no answer -> auto-deny after askTimeoutMs
   7  askBeforeConnect=false -> no prompt; read-only switch still works
@@ -166,16 +167,28 @@ def main():
     time.sleep(5)
     check(connections_from(A, r2.proc.pid) == 1, "denied --pid relay never reconnects (5 s)")
     check(A.eval("AiControl.pendingCount") == 0, "no prompt again")
-    # unpinned relay: denied on A, must not re-pin to B
+    # unpinned relay: a denial holds for that instance only - denied on A, the relay
+    # moves on to B, which asks; denied there too, nobody is asked again while both run
     A.activate()
     r4 = relay(name="unpinned")
     wait_until(lambda: A.eval("AiControl.pendingClientName") == "unpinned", 5, "prompt for the unpinned relay on A")
     A.exec("AiControl.denyPending(); return true;")
+    wait_until(lambda: B.eval("AiControl.pendingClientName") == "unpinned", 10,
+               "denied on A: the unpinned relay asks B")
+    check(connections_from(A, r4.proc.pid) == 1, "denied on A: A is not asked again")
+    B.exec("AiControl.denyPending(); return true;")
     time.sleep(5)
     data, _, _ = r4.call_tool("get_status")
-    check(data.get("reason") == "connection_denied", "unpinned relay: connection_denied")
-    check(connections_from(A, r4.proc.pid) == 1 and connections_from(B, r4.proc.pid) == 0
-          and B.eval("AiControl.pendingCount") == 0, "denied unpinned relay does not re-pin to B or reconnect")
+    check(data.get("reason") == "connection_denied", "unpinned relay denied by both: connection_denied")
+    check(connections_from(A, r4.proc.pid) == 1 and connections_from(B, r4.proc.pid) == 1
+          and A.eval("AiControl.pendingCount") == 0 and B.eval("AiControl.pendingCount") == 0,
+          "denied by A and B: neither is asked again (no ping-pong)")
+    # the user's case: the denying app quits and is started again -> the new one asks
+    B.quit()
+    C = start("C", ASK)
+    wait_until(lambda: C.eval("AiControl.pendingClientName") == "unpinned", 15,
+               "B quit, C started: the unpinned relay asks C")
+    C.exec("AiControl.denyPending(); return true;")
 
     # ---- 6 timeout
     log("== 6: auto-deny")
@@ -207,7 +220,7 @@ def main():
 
     # ---- teardown
     log("== teardown")
-    for inst in (A, B):
+    for inst in (A, C):
         inst.quit()
     for c in _relays:
         rc = c.close()

@@ -90,21 +90,30 @@ private:
 
     void armRetry()
     {
-        // Denied by the user: never reconnect (no prompt spam); a client
-        // restart asks again.
-        if (!m_live && !m_denied) m_retry.start();
+        // A denial holds for that app instance only: it is never asked again
+        // (no prompt spam), but once it has quit - or another instance runs -
+        // the relay connects to that one, which asks again.
+        if (!m_live) m_retry.start();
     }
 
     void scan()
     {
-        if (m_live || m_denied || m_sock->state() != QLocalSocket::UnconnectedState) return;
+        if (m_live || m_sock->state() != QLocalSocket::UnconnectedState) return;
         m_candidates.clear();
+        // Forget the denials of instances that have quit.
+        for (auto it = m_deniedInstances.begin(); it != m_deniedInstances.end();) {
+            if (Mcp::isLiveInstance(it.key(), it.value())) { ++it; continue; }
+            logLine(QStringLiteral("pid %1 (which denied the connection) has quit").arg(it.key()));
+            it = m_deniedInstances.erase(it);
+        }
+        if (m_deniedInstances.isEmpty()) m_denied = false;
         if (!m_socketOverride.isEmpty()) {
             connectTo(m_fixedPid, m_socketOverride, {});
             return;
         }
         if (m_dir.isEmpty()) { armRetry(); return; }
         if (m_fixedPid > 0) {
+            if (m_deniedInstances.contains(m_fixedPid)) { armRetry(); return; }   // it said no; wait for it to quit
             const QString path = socketFor(m_fixedPid);
             if (!QFileInfo::exists(path)) { armRetry(); return; }
             Mcp::InstanceInfo info;
@@ -112,7 +121,8 @@ private:
             connectTo(m_fixedPid, path, info);
             return;
         }
-        if (m_pinnedPid > 0 && Mcp::isLiveInstance(m_pinnedPid, m_pinnedStartTime)) {
+        if (m_pinnedPid > 0 && !m_deniedInstances.contains(m_pinnedPid)
+                && Mcp::isLiveInstance(m_pinnedPid, m_pinnedStartTime)) {
             // Pinned for as long as it lives (its AI control may be off now).
             const QString path = socketFor(m_pinnedPid);
             if (!QFileInfo::exists(path)) { armRetry(); return; }
@@ -129,6 +139,7 @@ private:
     {
         while (!m_candidates.isEmpty()) {
             const Mcp::InstanceInfo info = m_candidates.takeFirst();
+            if (m_deniedInstances.contains(info.pid)) continue;   // it said no
             const QString path = info.socket.isEmpty() ? socketFor(info.pid) : info.socket;
             if (!QFileInfo::exists(path)) continue;
             connectTo(info.pid, path, info);
@@ -162,6 +173,7 @@ private:
     void onConnected()
     {
         m_retry.stop();
+        m_denied = false;      // a different instance (denied ones are skipped)
         m_candidates.clear();
         m_live = true;
         m_appReader.clear();
@@ -261,10 +273,10 @@ private:
                 == QLatin1String("connection_denied")) {
                 m_denied = true;
                 m_deniedPid = m_pinnedPid;
+                m_deniedInstances.insert(m_pinnedPid, m_pinnedStartTime);
                 m_deniedMessage = e.value(QStringLiteral("message")).toString();
-                m_retry.stop();
-                logLine(QStringLiteral("the user denied the connection to pid %1: not reconnecting "
-                                       "(restart the client to ask again)").arg(m_pinnedPid));
+                logLine(QStringLiteral("the user denied the connection to pid %1: not asking it again; "
+                                       "an app started later is asked").arg(m_pinnedPid));
             }
             return;
         }
@@ -485,6 +497,7 @@ private:
     bool m_editsBlocked = false;
     bool m_denied = false;
     qint64 m_deniedPid = 0;
+    QHash<qint64, qint64> m_deniedInstances;   // pid -> start time: never asked again while it runs
     QString m_deniedMessage;
 
     QJsonObject m_clientInit;
