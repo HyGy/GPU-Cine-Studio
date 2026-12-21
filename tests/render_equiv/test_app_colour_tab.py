@@ -1817,6 +1817,15 @@ def main():
     sm = [api.eval(f"{CL}.clipList.startMs({v})") for v in (62.77104166666667, 4.0, 3.0000000001, 0)]
     check("clip click seeks to the clip's first frame (start ms rounded up, whole ms kept)",
           sm == [62772, 4000, 3000, 0], {"startMs": sm})
+    # an incoming transition (the previous clip still overlaps the start, a dissolve): the click lands after it,
+    # on the clip's first own frame, not on the mix that is still mostly the previous clip
+    cm = f"{P}.clipsModel"
+    row = api.eval(f"{P}.findClipRowById('c2')")
+    api.eval(f"{cm}.setProperty({row}, 'startTime', 3.0)"); time.sleep(0.4)
+    fo = api.eval(f"(function(){{var L={CL}.clipList, o={{}}; for(var i=0;i<L.model.count;i++) o[L.model.get(i).clipId]=L.firstOwnFrameSec(i); return o}})()")
+    api.eval(f"{cm}.setProperty({row}, 'startTime', 4.0)"); time.sleep(0.4)
+    check("clip click after an incoming transition lands on the transition's end (overlap c1 0-4 / c2 3-7 -> 4 s)",
+          fo.get("c2") == 4.0 and fo.get("c1") == 0 and fo.get("c4") == 2.0, {"firstOwn": fo})
     t.wait(f"""(function(){{var o=[];{FIND.replace('function F','function F')} FA({CL}.thumbnailStrip,"thumbImage",o);
         if(o.length!==4) return false; for(var i=0;i<o.length;i++) if(o[i].status!==Image.Ready) return false; return true}})()""".replace("Image.Ready", "1"),
            30, "thumbnails ready")

@@ -116,12 +116,25 @@ Item {
     // starts (4.0 s -> 4000) where they are.
     function startMs(start) { return Math.ceil(start * 1000 - 1e-6) }
 
-    // Click on a clip: select it, playhead to its start.
+    // Where a click puts the playhead: the clip's first frame that shows it alone - after an incoming
+    // transition (the previous clip on the same track still overlapping its start, e.g. a dissolve),
+    // the transition's end, never a frame that is still mostly the previous clip.
+    function firstOwnFrameSec(i) {
+        var c = listModel.get(i), t = c.start
+        for (var k = 0; k < listModel.count; k++) {
+            var o = listModel.get(k)
+            if (k === i || o.trackId !== c.trackId) continue
+            var e = o.start + o.dur
+            if (o.start < c.start && e > t && e < c.start + c.dur) t = e
+        }
+        return t
+    }
+    // Click on a clip: select it, playhead to its first own frame.
     function pick(clipId) {
         var i = indexOfClip(clipId)
         if (i < 0) return
         timelinePanel.selectOnly(clipId)
-        if (timelineEngine) timelineEngine.seek(startMs(listModel.get(i).start))
+        if (timelineEngine) timelineEngine.seek(startMs(firstOwnFrameSec(i)))
     }
 
     onActiveChanged: if (active) { rebuild(); followPlayhead() }

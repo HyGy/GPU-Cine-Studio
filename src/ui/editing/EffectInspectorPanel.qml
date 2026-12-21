@@ -109,6 +109,23 @@ Rectangle {
         return true
     }
 
+    // Reset Position and Zoom: the project's default fit (Project Settings), static values (any
+    // position / size keyframes dropped). One undo step.
+    function resetTransform(effectIndex) {
+        if (!timelinePanel) return false
+        var d = timelinePanel.fitDefaults()
+        fitScaling = d.scaling; fitAnchorH = d.ah; fitAnchorV = d.av
+        var cv = timelinePanel.projectCanvasSize()
+        var src = timelinePanel.clipSourceSize(root.selectedClipId)
+        if (!cv || !src) return false
+        var r = timelinePanel.computeFitRect(src.w, src.h, cv.w, cv.h, d.scaling, d.ah, d.av)
+        var effects = currentEffects()
+        var p = effects[effectIndex].params
+        p.fposx = r.fposx; p.fposy = r.fposy; p.fwidth = r.fwidth; p.fheight = r.fheight
+        writeEffects(effects, "Reset Position and Zoom")
+        return true
+    }
+
     function currentEffects() {
         if (!timelinePanel || root.selectedClipId === "") return []
         return timelinePanel.clipEffects(root.selectedClipId)
@@ -179,6 +196,13 @@ Rectangle {
             color: "#888888"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
+        }
+        // with nothing selected the list is hidden: this takes the free height so the header stays at the top
+        Item {
+            objectName: "effectStackFiller"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.selectedClipId === ""
         }
 
         ListView {
@@ -343,6 +367,15 @@ Rectangle {
                                 ToolTip.visible: hovered && fitRow.whyDisabled !== ""
                                 ToolTip.text: fitRow.whyDisabled
                                 onClicked: root.applyFit(effectDelegate.effectIndex)
+                            }
+                            Button {
+                                objectName: "transformResetBtn"
+                                text: "Reset"
+                                implicitHeight: 24
+                                enabled: !!fitRow.fitSrc && !!fitRow.fitCanvas
+                                ToolTip.visible: hovered
+                                ToolTip.text: "Reset Position and Zoom: the project's default fit, keyframes removed"
+                                onClicked: root.resetTransform(effectDelegate.effectIndex)
                             }
                         }
 

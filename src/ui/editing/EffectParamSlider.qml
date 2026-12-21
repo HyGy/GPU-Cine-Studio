@@ -33,6 +33,24 @@ Item {
     // undo scope so a canceled drag has something exact to revert to.
     property real origValue: value
     property real liveValue: value
+    // one arrow step: whole units on wide ranges (pixels), a hundredth of the range otherwise
+    readonly property real step: (to - from) >= 100 ? 1 : (to - from) / 100
+    readonly property int decimals: (to - from) >= 100 ? 0 : 2
+
+    // A value set at once (typed / an arrow step): one undo step, written like a released drag.
+    function commitValue(v) {
+        v = Math.max(from, Math.min(to, v))
+        if (Math.abs(v - value) < 1e-9) { valueField.text = root.liveValue.toFixed(root.decimals); return }
+        root.liveValue = v
+        if (!root.timelinePanel) return
+        root.timelinePanel.beginUndoableGesture()
+        var effects = root.timelinePanel.clipEffects(root.clipId)
+        for (var i = 0; i < effects.length; i++)
+            if (effects[i].id === root.effectId) { effects[i].params[root.paramName] = v; break }
+        root.timelinePanel.setClipEffects(root.clipId, effects, true)
+        root.timelinePanel.commitUndoableEdit("Adjust " + root.label)
+    }
+    onValueChanged: if (!slider.pressed) liveValue = value
 
     Row {
         anchors.left: parent.left
@@ -47,10 +65,52 @@ Item {
             font.pixelSize: 11
             elide: Text.ElideRight
         }
-        Text {
-            text: root.liveValue.toFixed(2)
-            color: "#888888"
+        // the value: type a number (Enter / leaving the field applies it), the arrows step it
+        TextField {
+            id: valueField
+            objectName: "paramValue_" + root.paramName
+            width: 64; height: 18
+            padding: 0; leftPadding: 4; rightPadding: 4
             font.pixelSize: 11
+            color: "#dddddd"
+            selectByMouse: true
+            horizontalAlignment: Text.AlignRight
+            validator: DoubleValidator { notation: DoubleValidator.StandardNotation }
+            text: root.liveValue.toFixed(root.decimals)
+            background: Rectangle { color: valueField.activeFocus ? "#2a2a2a" : "#333333"; border.color: valueField.activeFocus ? "#3daee9" : "#4a4a4a"; radius: 2 }
+            onEditingFinished: {
+                var v = parseFloat(text.replace(",", "."))
+                if (isNaN(v)) { text = root.liveValue.toFixed(root.decimals); return }
+                root.commitValue(v)
+            }
+            Keys.onUpPressed: root.commitValue(root.value + root.step)
+            Keys.onDownPressed: root.commitValue(root.value - root.step)
+            ToolTip.visible: hovered; ToolTip.delay: 600
+            ToolTip.text: "Type a value and press Enter; Up / Down step it"
+        }
+        Repeater {
+            model: [["-", -1, "Step down"], ["+", 1, "Step up"]]
+            delegate: Rectangle {
+                required property var modelData
+                objectName: "paramStep_" + root.paramName + (modelData[1] < 0 ? "_down" : "_up")
+                width: 18; height: 18; radius: 2
+                color: sma.pressed ? "#4a4a4a" : (sma.containsMouse ? "#3d3d3d" : "#333333")
+                border.color: "#4a4a4a"
+                Text { anchors.centerIn: parent; text: modelData[0]; color: "#dddddd"; font.pixelSize: 12 }
+                MouseArea {
+                    id: sma
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: root.commitValue(root.value + modelData[1] * root.step)
+                    // held: repeats
+                    onPressAndHold: stepRepeat.start()
+                    onReleased: stepRepeat.stop()
+                    onCanceled: stepRepeat.stop()
+                    Timer { id: stepRepeat; interval: 90; repeat: true; onTriggered: root.commitValue(root.value + modelData[1] * root.step) }
+                }
+                ToolTip.visible: sma.containsMouse; ToolTip.delay: 600
+                ToolTip.text: modelData[2] + " by " + root.step.toFixed(root.decimals) + " (hold to repeat)"
+            }
         }
     }
 
@@ -84,7 +144,7 @@ Item {
             // once the drag PAUSES while still held, forcing exactly one
             // redraw of the current frame - this is display-only, never
             // touches clipsModel/undo (those stay release-only, below).
-            holdRefreshTimer.restart()
+            if (!holdRefreshTimer.running) holdRefreshTimer.start()
         }
 
         // See onValueChanged above. Deliberately debounced rather than
@@ -94,7 +154,8 @@ Item {
         // visibly stutter the preview instead of smoothly following it.
         Timer {
             id: holdRefreshTimer
-            interval: 120
+            // throttled: the picture follows WHILE dragging (one refresh per interval), not only when the mouse stops
+            interval: 80
             repeat: false
             onTriggered: {
                 if (!slider.pressed) return

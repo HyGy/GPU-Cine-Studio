@@ -325,6 +325,44 @@ def run(api, path, dissolve):
     edit("transform off in dissolve", "c3", FX, with_fx("c3", "fx_t3", enabled=False), changed(1.0))
 
 
+def check_inspector_ui(api):
+    """Effect Stack panel: header at the top with nothing selected; a parameter's value field and
+    step buttons write the value (one undo step each); Reset Position and Zoom = the default fit."""
+    import subprocess
+    insp = "editingWorkspaceLoader.item.effectInspectorPanel"
+    find = (" function find(o, n) { if (o.objectName === n) return o;"
+            "   for (var i = 0; i < o.children.length; i++) { var r = find(o.children[i], n); if (r) return r; }"
+            "   return null; }")
+    api.exec('root.currentWorkspace = "Effects"; return true;')
+    api.exec(f"{P}.clearSelection ? {P}.clearSelection() : {P}.selectOnly(''); return true;"); time.sleep(0.8)
+    hdr = api.exec(f"var p={insp};{find} var f=find(p,'effectStackFiller'); var c=p.children[p.children.length-1];"
+                   " var h=c.children[0]; var q=h.mapToItem(p,0,0); return {sel: p.selectedClipId, filler: !!f && f.visible && f.height, y: q.y};")
+    T.check("Effect Stack: header at the top with no clip selected", hdr["sel"] == "" and hdr["filler"] and hdr["y"] < 12, hdr)
+    api.exec(f'{P}.selectOnly("c1"); return true;')
+    T.wait_until(lambda: api.eval(f"{insp}.selectedClipId") == "c1", 10, "inspector selection")
+    time.sleep(0.8)
+    pos = lambda: api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params.fposx")
+    u0 = api.eval(f"{P}.undoCount")
+    api.exec(f"var p={insp};{find} var f=find(p,'paramValue_fposx'); f.forceActiveFocus(); f.text='123'; f.editingFinished(); return true;")
+    time.sleep(1.0)
+    typed = pos()
+    T.check("Position and Zoom: a typed value is applied (one undo step)", typed == 123 and api.eval(f"{P}.undoCount") == u0 + 1,
+            {"fposx": typed, "undo": [u0, api.eval(f"{P}.undoCount")]})
+    b = api.exec(f"var p={insp};{find} var o=find(p,'paramStep_fposx_up'); var g=o.mapToGlobal(o.width/2,o.height/2); return [g.x,g.y];")
+    disp = os.environ.get("DISPLAY", "")
+    subprocess.run(["xdotool", "mousemove", str(int(b[0])), str(int(b[1])), "click", "1"], env=dict(os.environ, DISPLAY=disp))
+    time.sleep(1.0)
+    T.check("Position and Zoom: the step-up button adds one pixel", pos() == 124, {"fposx": pos()})
+    api.exec(f"var p={insp};{find} var o=find(p,'transformResetBtn'); o.clicked(); return true;")
+    time.sleep(1.2)
+    fx = api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params")
+    d = api.eval(f"(function(){{var d={P}.fitDefaults(), cv={P}.projectCanvasSize(), s={P}.clipSourceSize('c1');"
+                 f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,d.scaling,d.ah,d.av)}})()")
+    T.check("Reset Position and Zoom: the project's default fit", all(abs(fx[k] - d[k]) < 0.01 for k in ("fposx", "fposy", "fwidth", "fheight")),
+            {"params": fx, "fit": d})
+    api.exec('root.currentWorkspace = "Editing"; return true;')
+
+
 def main():
     projects = make_projects()
     sock = os.environ.get("GCS_TEST_API_SOCKET", "")
@@ -333,6 +371,7 @@ def main():
     api = T.GcsApi(timeout=90)
     for path, dissolve in projects:
         run(api, path, dissolve)
+    check_inspector_ui(api)
     print("SUMMARY", json.dumps(SUMMARY), flush=True)
     print("RESULT", "PASS" if not T.fails else "FAIL", json.dumps(T.fails), flush=True)
     return 0 if not T.fails else 1
