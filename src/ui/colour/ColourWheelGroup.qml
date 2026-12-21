@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 import "ColourMath.js" as CM
 
@@ -144,6 +145,16 @@ ColumnLayout {
             }
             onReleased: root.ctl.gestureEnd("Adjust " + root.title + " master")
             onDoubleClicked: root.ctl.commitParams({ [root.kind + "-master"]: root.neutral }, "Reset " + root.title + " master")
+        }
+        // wheel over the master jog: a hundredth of the range per notch; a burst = one gesture
+        WheelStep {
+            slider: null
+            onWheelStarted: { jog.startVal = root.ctl.val(root.kind + "-master", root.neutral); root.ctl.gestureBegin() }
+            onStepped: function(n) {
+                var v = root.ctl.val(root.kind + "-master", root.neutral) + n * (root.masterTo - root.masterFrom) / 100
+                root.ctl.liveParam(root.kind + "-master", Math.max(root.masterFrom, Math.min(root.masterTo, v)))
+            }
+            onWheelFinished: root.ctl.gestureEnd("Adjust " + root.title + " master")
         }
     }
 }

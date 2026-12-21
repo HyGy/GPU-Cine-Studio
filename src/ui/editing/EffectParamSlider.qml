@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
 // A single numeric effect parameter, wired with the SAME undo-gesture
 // idiom as TimelineClip.qml's trim handles: press captures an undo
@@ -38,7 +39,8 @@ Item {
     readonly property int decimals: (to - from) >= 100 ? 0 : 2
 
     // A value set at once (typed / an arrow step): one undo step, written like a released drag.
-    function commitValue(v) {
+    // `undoLabel` overrides the default "Adjust <label>" (the double-click reset says "Reset <label>")
+    function commitValue(v, undoLabel) {
         v = Math.max(from, Math.min(to, v))
         if (Math.abs(v - value) < 1e-9) { valueField.text = root.liveValue.toFixed(root.decimals); return }
         root.liveValue = v
@@ -48,8 +50,12 @@ Item {
         for (var i = 0; i < effects.length; i++)
             if (effects[i].id === root.effectId) { effects[i].params[root.paramName] = v; break }
         root.timelinePanel.setClipEffects(root.clipId, effects, true)
-        root.timelinePanel.commitUndoableEdit("Adjust " + root.label)
+        root.timelinePanel.commitUndoableEdit(undoLabel || ("Adjust " + root.label))
     }
+    // double-click on the slider = the param's default (a freshly added effect's value); the owner
+    // supplies it (hasDefault false: nothing happens)
+    property bool hasDefault: false
+    property real defaultValue: 0
     onValueChanged: if (!slider.pressed) liveValue = value
 
     Row {
@@ -116,6 +122,7 @@ Item {
 
     Slider {
         id: slider
+        objectName: "paramSlider_" + root.paramName
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -131,7 +138,7 @@ Item {
         // actively dragging - otherwise every live setClipEffectParam()
         // round-trip would fight the user's own drag.
         onValueChanged: {
-            if (!pressed) return
+            if (!pressed && !wheel.active) return
             root.liveValue = value
             if (root.timelineEngine)
                 root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, value)
@@ -158,39 +165,50 @@ Item {
             interval: 80
             repeat: false
             onTriggered: {
-                if (!slider.pressed) return
+                if (!slider.pressed && !wheel.active) return
                 if (!root.timelineEngine || root.timelineEngine.playing) return
                 root.timelineEngine.seek(root.timelineEngine.position)
             }
         }
 
-        onPressedChanged: {
-            if (pressed) {
-                root.origValue = root.value
-                if (root.timelinePanel) root.timelinePanel.beginUndoableGesture()
-            } else {
-                // onPressedChanged(false) fires on both a normal release
-                // and after a canceled grab - QQuickSlider has no
-                // separate onCanceled, so detect "did the value actually
-                // move" to decide commit vs. abort instead.
-                if (Math.abs(value - root.origValue) > 1e-6) {
-                    if (root.timelinePanel) {
-                        var effects = root.timelinePanel.clipEffects(root.clipId)
-                        for (var i = 0; i < effects.length; i++) {
-                            if (effects[i].id === root.effectId) {
-                                effects[i].params[root.paramName] = value
-                                break
-                            }
+        // a gesture is a mouse press..release OR a burst of wheel notches (committed once, after the wheel stops)
+        function gestureBegin() {
+            root.origValue = root.value
+            if (root.timelinePanel) root.timelinePanel.beginUndoableGesture()
+        }
+        function gestureEnd() {
+            // onPressedChanged(false) fires on both a normal release
+            // and after a canceled grab - QQuickSlider has no
+            // separate onCanceled, so detect "did the value actually
+            // move" to decide commit vs. abort instead.
+            if (Math.abs(value - root.origValue) > 1e-6) {
+                if (root.timelinePanel) {
+                    var effects = root.timelinePanel.clipEffects(root.clipId)
+                    for (var i = 0; i < effects.length; i++) {
+                        if (effects[i].id === root.effectId) {
+                            effects[i].params[root.paramName] = value
+                            break
                         }
-                        root.timelinePanel.setClipEffects(root.clipId, effects, true)
-                        root.timelinePanel.commitUndoableEdit("Adjust " + root.label)
                     }
-                } else {
-                    if (root.timelineEngine)
-                        root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, root.origValue)
-                    if (root.timelinePanel) root.timelinePanel.abortUndoableEdit()
+                    root.timelinePanel.setClipEffects(root.clipId, effects, true)
+                    root.timelinePanel.commitUndoableEdit("Adjust " + root.label)
                 }
+            } else {
+                if (root.timelineEngine)
+                    root.timelineEngine.setClipEffectParam(root.clipId, root.effectId, root.paramName, root.origValue)
+                if (root.timelinePanel) root.timelinePanel.abortUndoableEdit()
             }
+        }
+        onPressedChanged: pressed ? gestureBegin() : gestureEnd()
+
+        WheelStep {
+            id: wheel
+            onWheelStarted: slider.gestureBegin()
+            onWheelFinished: slider.gestureEnd()
+        }
+        TapHandler {
+            enabled: root.hasDefault
+            onDoubleTapped: Qt.callLater(function() { root.commitValue(root.defaultValue, "Reset " + root.label) })
         }
 
         // QQuickSlider derives its OWN implicitHeight from

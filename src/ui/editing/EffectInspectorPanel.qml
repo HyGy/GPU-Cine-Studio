@@ -126,6 +126,32 @@ Rectangle {
         return true
     }
 
+    // The effect presets (EffectBrowserPanel.categories): a param's DEFAULT is what a freshly
+    // added effect starts with. Double-click on a slider resets to it.
+    property var effectCatalog: null
+    // Position and Zoom: the default is the project's default fit (like Reset Position and Zoom).
+    // Returns { has, value }.
+    function paramDefault(type, name) {
+        var none = { has: false, value: 0 }
+        if (!root.effectCatalog) return none
+        if (type === "transform") {
+            if (!timelinePanel || root.selectedClipId === "") return none
+            var d = timelinePanel.fitDefaults()
+            var cv = timelinePanel.projectCanvasSize()
+            var src = timelinePanel.clipSourceSize(root.selectedClipId)
+            if (!cv || !src) return none
+            var r = timelinePanel.computeFitRect(src.w, src.h, cv.w, cv.h, d.scaling, d.ah, d.av)
+            return r && typeof r[name] === "number" ? { has: true, value: r[name] } : none
+        }
+        for (var c = 0; c < root.effectCatalog.length; c++) {
+            var items = root.effectCatalog[c].items || []
+            for (var i = 0; i < items.length; i++)
+                if (items[i].type === type && items[i].params && typeof items[i].params[name] === "number")
+                    return { has: true, value: items[i].params[name] }
+        }
+        return none
+    }
+
     function currentEffects() {
         if (!timelinePanel || root.selectedClipId === "") return []
         return timelinePanel.clipEffects(root.selectedClipId)
@@ -398,6 +424,7 @@ Rectangle {
                                 readonly property string paramName: modelData
                                 readonly property string paramKey: effectDelegate.effectData.type + "." + paramName
                                 readonly property var range: root.paramRanges[paramKey]
+                                readonly property var dflt: (root.selectedClipId, root.effectCatalog, root.paramDefault(effectDelegate.effectData.type, paramName))
                                 readonly property bool isAnimatable: paramItem.range !== undefined && !root.nonAnimatable[paramKey]
                                 readonly property string expandKey: effectDelegate.effectData.id + ":" + paramName
                                 // Forces a dependency on expandedRevision even
@@ -462,6 +489,8 @@ Rectangle {
                                         from: paramItem.range ? paramItem.range.from : 0
                                         to: paramItem.range ? paramItem.range.to : 1
                                         value: effectDelegate.effectData.params[paramItem.paramName]
+                                        hasDefault: paramItem.dflt.has
+                                        defaultValue: paramItem.dflt.value
                                     }
                                     Button {
                                         text: "◆"

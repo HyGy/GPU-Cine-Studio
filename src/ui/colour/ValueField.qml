@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
 // Resolve-style numeric field: a dark box with the number and a coloured
 // underline. Click = type a value; press and drag sideways = scrub (live, one
@@ -96,6 +97,14 @@ Item {
             onCanceled: if (begun) { begun = false; root.gestureFinished() }
             onDoubleClicked: { begun = false; input.focus = false; root.resetRequested() }
         }
+    }
+    // wheel over the field: a hundredth of the range per notch (Shift: a tenth of that); a burst = one gesture
+    WheelStep {
+        slider: null
+        enabled: root.enabled
+        onWheelStarted: root.gestureStarted()
+        onStepped: function(n) { root.moved(root.clamp(root.value + n * (root.to - root.from) / 100)) }
+        onWheelFinished: root.gestureFinished()
     }
     Rectangle {
         x: box.x + 6; y: box.y + box.height + 3

@@ -1991,6 +1991,7 @@ Item {
                                 onMoved: {
                                     videoEngine.seek(value)
                                 }
+                                WheelStep { step: 1000 }   // one second per wheel notch (the range is milliseconds)
 
                                 background: Rectangle {
                                     x: seekSlider.leftPadding

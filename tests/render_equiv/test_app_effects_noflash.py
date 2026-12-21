@@ -360,6 +360,40 @@ def check_inspector_ui(api):
                  f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,d.scaling,d.ah,d.av)}})()")
     T.check("Reset Position and Zoom: the project's default fit", all(abs(fx[k] - d[k]) < 0.01 for k in ("fposx", "fposy", "fwidth", "fheight")),
             {"params": fx, "fit": d})
+    # --- mouse wheel and double-click on the slider (real X events) ---
+    def slider_centre(name):
+        return api.exec(f"var p={insp};{find} var o=find(p,'{name}'); var g=o.mapToGlobal(o.width/2,o.height/2); return [g.x,g.y];")
+    def xd(*args):
+        subprocess.run(["xdotool"] + [str(a) for a in args], env=dict(os.environ, DISPLAY=disp))
+    def live_value():
+        return api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params.fposx")
+    c = slider_centre("paramSlider_fposx")
+    v0, u0 = live_value(), api.eval(f"{P}.undoCount")
+    xd("mousemove", int(c[0]), int(c[1])); time.sleep(0.2)
+    xd("click", "--repeat", 3, "--delay", 40, 4)       # wheel up x3
+    time.sleep(1.5)
+    v1, u1 = live_value(), api.eval(f"{P}.undoCount")
+    T.check("wheel over a slider: 3 notches up = +3 units, ONE undo step", abs(v1 - (v0 + 3)) < 0.01 and u1 == u0 + 1, {"before": v0, "after": v1, "undo": [u0, u1]})
+    xd("click", "--repeat", 2, "--delay", 40, 5)       # wheel down x2
+    time.sleep(1.5)
+    v2, u2 = live_value(), api.eval(f"{P}.undoCount")
+    T.check("wheel over a slider: 2 notches down = -2 units, ONE more undo step", abs(v2 - (v1 - 2)) < 0.01 and u2 == u1 + 1, {"after": v2, "undo": [u1, u2]})
+    ls = api.eval(f"(function(){{var p={insp};{find} var o=find(p,'paramSlider_fposx'); return o.value}})()")
+    T.check("the slider handle shows the wheel value", abs(ls - v2) < 0.01, {"slider": ls, "value": v2})
+    # double click = the default (Position and Zoom: the project's default fit), one undo step
+    api.exec(f"var p={insp};{find} var f=find(p,'paramValue_fposx'); f.forceActiveFocus(); f.text='321'; f.editingFinished(); return true;")
+    time.sleep(1.0)
+    u3 = api.eval(f"{P}.undoCount")
+    c = slider_centre("paramSlider_fposx")
+    xd("mousemove", int(c[0]), int(c[1]), "click", "--repeat", 2, "--delay", 60, 1)
+    time.sleep(1.5)
+    d = api.eval(f"(function(){{var d={P}.fitDefaults(), cv={P}.projectCanvasSize(), s={P}.clipSourceSize('c1');"
+                 f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,d.scaling,d.ah,d.av)}})()")
+    v4, u4 = live_value(), api.eval(f"{P}.undoCount")
+    T.check("double-click on the slider: the param's default (the project's default fit), ONE undo step",
+            abs(v4 - d["fposx"]) < 0.01 and u4 == u3 + 1, {"value": v4, "fit": d["fposx"], "undo": [u3, u4]})
+    api.exec(f"{P}.undo(); return true;"); time.sleep(1.0)
+    T.check("undo of the double-click reset restores the previous value", abs(live_value() - 321) < 0.01, {"value": live_value()})
     api.exec('root.currentWorkspace = "Editing"; return true;')
 
 

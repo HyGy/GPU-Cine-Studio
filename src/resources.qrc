@@ -20,6 +20,7 @@
         <file>ui/SettingsDialog.qml</file>
         <file>ui/ImportKdenliveDialog.qml</file>
         <file>ui/components/FitControls.qml</file>
+        <file>ui/components/WheelStep.qml</file>
         <file>ui/components/VideoUnavailableOverlay.qml</file>
         <file>ui/components/CodecStatusList.qml</file>
         <file>ui/components/AiStatusIndicator.qml</file>

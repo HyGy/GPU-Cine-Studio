@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 import QtQuick.Window
 import VideoEditor 1.0
@@ -365,6 +366,7 @@ Row {
         to: 1
         value: (timeline.pixelsPerSecond - timeline.minPixelsPerSecond) / (timeline.maxPixelsPerSecond - timeline.minPixelsPerSecond)
         onMoved: timeline.setZoomLevel(value)
+        WheelStep { }
         background: Rectangle {
             x: zoomSlider.leftPadding
             y: zoomSlider.topPadding + zoomSlider.availableHeight / 2 - 2

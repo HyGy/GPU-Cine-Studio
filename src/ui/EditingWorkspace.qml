@@ -834,6 +834,7 @@ Item {
 
                 EffectInspectorPanel {
                     id: effectInspectorPanel
+                    effectCatalog: effectBrowserPanel.categories
                     // Widened per explicit user request ("majdnem a
                     // duplája is elférne") - only preferredWidth, not
                     // minimumWidth: raising the minimum would raise the
