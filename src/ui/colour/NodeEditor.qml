@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import VideoEditor 1.0
@@ -616,6 +617,7 @@ Rectangle {
                     from: 0.25; to: 3
                     value: root.zoom
                     onMoved: root.setZoomAt(view.width / 2, view.height / 2, value)
+                    WheelStep { }
                 }
                 TBtn { objectName: "moreButton"; icon: "more"; tip: "More"; onClicked: moreMenu.popup() }
             }

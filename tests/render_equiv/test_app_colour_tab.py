@@ -626,6 +626,17 @@ def check_parade_settings(api, t):
         api.screenshot(SHOT.replace(".png", "_parade_menu.png"))
     saved = [api.eval('Number(Backend.getSetting("scopes/paradeMode", -1))'), api.eval('Number(Backend.getSetting("scopes/refHigh", -1))')]
     check("parade: settings are remembered (QSettings)", saved == [1, 700], {"saved": saved})
+    # --- mouse wheel over the settings sliders (real X wheel events)
+    lv0, rl0 = api.eval("Scopes.paradeLevel"), api.eval(f"{sp}.viewA.refLow")
+    lc, rc = menu_item_xy("scopeParadeLevel"), menu_item_xy("scopeRefLowSlider")
+    xd("mousemove", int(lc[0]), int(lc[1])); time.sleep(0.2)
+    xd("click", "--repeat", 5, "--delay", 40, 4); time.sleep(0.4)
+    lv1 = api.eval("Scopes.paradeLevel")
+    xd("mousemove", int(rc[0]), int(rc[1])); time.sleep(0.2)
+    xd("click", "--repeat", 4, "--delay", 40, 5); time.sleep(0.4)
+    rl1 = api.eval(f"{sp}.viewA.refLow")
+    check("wheel over the Parade slider: 5 notches up = +0.05; over Low (step 1): 4 notches down = -4",
+          abs(lv1 - (lv0 + 0.05)) < 0.002 and rl1 == rl0 - 4, {"level": [lv0, lv1], "refLow": [rl0, rl1]})
     rs = menu_item_xy("scopeParadeReset")
     if rs:
         t.click(*rs); time.sleep(0.5)
@@ -1744,6 +1755,15 @@ def check_picker_highlight(api, t, NE):
           off1 == ("", False) and on1 == ("picker", True) and off2 == ("", False), {"click": off1, "again": on1, "esc": off2})
     fx = t.js(f"var a=F({ci},'finesse_blackClip'), b=F({ci},'qual_hue_center'); var pa=a.mapToItem(null,0,0), pb=b.mapToItem(null,0,0); return [pa.x,pa.y,pb.x,pb.y]")
     check("Matte Finesse sits beside the ranges (right of them), not under", fx[0] > fx[2] + 100, {"pos": fx})
+    api.eval(f"{st}.setQualifier('c1','n1','finessePage',1)"); time.sleep(0.4)
+    t.js(f"var f=F({ci},'qualifierFlick'); f.contentX = Math.max(0, f.contentWidth - f.width); return true"); time.sleep(0.4)   # Matte Finesse scrolled into view
+    fr = t.rect("finesse_blackClip", ci)
+    b0 = api.eval(f"{st}.qualifier('c1','n1').finesse.blackClip")
+    xd("mousemove", int(fr[0] + fr[2] / 2), int(fr[1] + fr[3] / 2)); time.sleep(0.2)
+    xd("click", "--repeat", 6, "--delay", 40, 4); time.sleep(0.4)
+    b1 = api.eval(f"{st}.qualifier('c1','n1').finesse.blackClip")
+    check("wheel over a Matte Finesse slider: 6 notches up = +6 (a hundredth of 0..100 each)", abs(b1 - (b0 + 6)) < 0.01, {"before": b0, "after": b1})
+    t.js(f"F({ci},'qualifierFlick').contentX = 0; return true")
     qf = t.js(f"var f=F({ci},'qualifierFlick'); var a=F({ci},'qualTool_featherPlus'), b=F({ci},'finesse_blackClip');"
               f"var pa=a.mapToItem(f.contentItem,0,0), pb=b.mapToItem(f.contentItem,0,0); return [f.width,f.contentWidth,pa.x+a.width,pb.x]")
     check("narrow palette: scrolls sideways, the tools never run into Matte Finesse",
@@ -2188,6 +2208,20 @@ def main():
     t.idle()
     p = t.grade("c1")["nodes"][0]["params"]
     check("double-click on a slider resets it", abs(p.get("contrast", 0) - 1.0) < 1e-6, {"params": p})
+    # mouse wheel over the slider: moves it through the drag's path (live + one undo step per burst), Shift = finer
+    api.exec(f"{CL}.nodeInspector.commitParams({{'contrast': 1.0}}, 'Reset'); return true;"); t.idle()
+    sr = t.rect("slider_contrast", f"{CL}.nodeInspector")
+    u0 = t.undo_count()
+    xd("mousemove", int(sr[0] + sr[2] / 2), int(sr[1] + sr[3] - 8)); time.sleep(0.3)
+    xd("click", "--repeat", 5, "--delay", 40, 4); t.idle(); time.sleep(0.8)
+    c1 = t.grade("c1")["nodes"][0]["params"].get("contrast", 1.0)
+    u1 = t.undo_count()
+    xd("keydown", "shift"); xd("click", "--repeat", 5, "--delay", 40, 5); xd("keyup", "shift"); t.idle(); time.sleep(0.8)
+    c2 = t.grade("c1")["nodes"][0]["params"].get("contrast", 1.0)
+    u2 = t.undo_count()
+    check("wheel over a colour slider: up raises it, ONE undo step per burst; Shift + wheel down = a tenth of the step",
+          c1 > 1.0 and u1 == u0 + 1 and 0 < (c1 - c2) < (c1 - 1.0) * 0.3 and u2 == u1 + 1,
+          {"contrast": [1.0, c1, c2], "undo": [u0, u1, u2]})
     # typed number
     api.exec(f"{CL}.nodeInspector.commitParams({{'gain-r': 1.25}}, 'Set Gain R'); return true;"); t.idle()
     f = t.rect("gain_r", f"{CL}.nodeInspector")

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 
 // Transition tab of the Editing workspace's right-hand area: edits the
@@ -196,8 +197,10 @@ Item {
                     from: 0; to: 100; stepSize: 1
                     // one undoable edit per drag: committed on release (or per
                     // key step), not per mouse move
-                    onMoved: if (!pressed) panel.commitWipeParams()
+                    onMoved: if (!pressed && !softWheel.active) panel.commitWipeParams()
                     onPressedChanged: if (!pressed) panel.commitWipeParams()
+                    // a burst of wheel notches = one undoable edit, committed when the wheel stops
+                    WheelStep { id: softWheel; onWheelFinished: panel.commitWipeParams() }
                 }
                 Label { text: Math.round(softSlider.value) + " %"; color: "#cccccc"; Layout.preferredWidth: 40 }
             }

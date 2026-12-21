@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
 // One normalised 0..1 title position parameter (xpos / ypos). Same
 // press/drag/release idiom as EffectParamSlider.qml - see the comment
@@ -44,11 +45,21 @@ Item {
         value: root.value
 
         onValueChanged: {
-            if (!pressed || !root.panel) return
+            if ((!pressed && !wheel.active) || !root.panel) return
             root.panel.pushLive(root.paramName, value)
         }
 
-        onPressedChanged: {
+        // a gesture is a mouse press..release OR a burst of wheel notches (committed once, after the wheel stops)
+        function gestureBegin() {
+            if (!root.panel) return
+            if (root.panel.clipMode) {
+                root.origValue = root.value
+                root.panel.timelinePanel.beginUndoableGesture()
+            } else {
+                root.origValue = root.value
+            }
+        }
+        function gestureEnd() {
             if (!root.panel) return
             // The panel edits either a timeline CLIP or a Project Bin
             // title ITEM. Only the clip case has an undo scope (the
@@ -56,10 +67,7 @@ Item {
             // write goes through the panel's own commit(), which knows
             // where to put it.
             var clipMode = root.panel.clipMode
-            if (pressed) {
-                root.origValue = root.value
-                if (clipMode) root.panel.timelinePanel.beginUndoableGesture()
-            } else if (Math.abs(value - root.origValue) > 1e-6) {
+            if (Math.abs(value - root.origValue) > 1e-6) {
                 if (clipMode) {
                     var p = root.panel.timelinePanel.clipTitleParams(root.panel.selectedClipId) || {}
                     p[root.paramName] = value
@@ -72,6 +80,12 @@ Item {
                 root.panel.pushLive(root.paramName, root.origValue)
                 if (clipMode) root.panel.timelinePanel.abortUndoableEdit()
             }
+        }
+        onPressedChanged: pressed ? gestureBegin() : gestureEnd()
+        WheelStep {
+            id: wheel
+            onWheelStarted: slider.gestureBegin()
+            onWheelFinished: slider.gestureEnd()
         }
 
         // Same implicitWidth/implicitHeight requirement as

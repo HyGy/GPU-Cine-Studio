@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 
 // One mixer channel strip (Kdenlive-style): name box, M/S buttons, pan row,
@@ -184,11 +185,13 @@ Item {
                     color: "#d9d9d9"
                     border.color: "#8a8a8a"
                 }
-                Binding { target: panSlider; property: "value"; value: root.pan * 100; when: !panSlider.pressed; restoreMode: Binding.RestoreNone }
+                Binding { target: panSlider; property: "value"; value: root.pan * 100; when: !panSlider.pressed && !panWheel.active; restoreMode: Binding.RestoreNone }
                 onMoved: root.panLive(value / 100)
                 onPressedChanged: {
                     if (!pressed) { root.panCommitted(value / 100); root.interactionFinished() }
                 }
+                // a burst of wheel notches commits once, like a released drag
+                WheelStep { id: panWheel; onWheelFinished: { root.panCommitted(panSlider.value / 100); root.interactionFinished() } }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -268,13 +271,14 @@ Item {
                         target: fader
                         property: "value"
                         value: root.gainToDb(root.gain)
-                        when: !fader.pressed
+                        when: !fader.pressed && !faderWheel.active
                         restoreMode: Binding.RestoreNone
                     }
                     onMoved: root.gainLive(root.dbToGain(value))
                     onPressedChanged: {
                         if (!pressed) { root.gainCommitted(root.dbToGain(value)); root.interactionFinished() }
                     }
+                    WheelStep { id: faderWheel; onWheelFinished: { root.gainCommitted(root.dbToGain(fader.value)); root.interactionFinished() } }
                 }
 
                 // Scale beside the fader, aligned to the handle centre.

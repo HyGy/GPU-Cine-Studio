@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
 // Compact slider with an editable number, for the Colour tab inspector.
 // Dumb on purpose: `value` comes in (the owner folds a running drag into it),
@@ -70,6 +71,12 @@ Item {
         value: root.value
         onMoved: root.moved(value)
         onPressedChanged: pressed ? root.gestureStarted() : root.gestureFinished()
+
+        // wheel: a burst = one gesture, through the same signals as a drag (the slider moves itself and emits moved())
+        WheelStep {
+            onWheelStarted: root.gestureStarted()
+            onWheelFinished: root.gestureFinished()
+        }
 
         TapHandler {
             onDoubleTapped: Qt.callLater(root.resetRequested)   // after the 2nd release ended its gesture

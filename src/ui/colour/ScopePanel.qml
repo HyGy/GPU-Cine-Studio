@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 import VideoEditor 1.0
 
@@ -95,6 +96,7 @@ Rectangle {
                 Layout.preferredHeight: 22
                 from: 0.25; to: 3; value: Scopes.brightness
                 onMoved: Scopes.brightness = value
+                WheelStep { }
             }
             ComboBox {
                 id: kindBox
@@ -136,7 +138,7 @@ Rectangle {
                         property string title: ""
                         spacing: 6
                         Text { text: "\u263C"; color: "#8c9096"; font.pixelSize: 12 }
-                        Slider { id: sl; Layout.fillWidth: true; Layout.preferredHeight: 20; from: 0; to: 1 }
+                        Slider { id: sl; Layout.fillWidth: true; Layout.preferredHeight: 20; from: 0; to: 1; WheelStep { } }
                         Text { text: "\u2600"; color: "#8c9096"; font.pixelSize: 14 }
                     }
                     contentItem: ColumnLayout {
@@ -204,6 +206,7 @@ Rectangle {
                                 from: 0; to: 1023; stepSize: 1
                                 value: viewA.refLow
                                 onMoved: viewA.refLow = Math.round(value)
+                                WheelStep { }
                             }
                             TextField {
                                 objectName: "scopeRefLowField"
@@ -224,6 +227,7 @@ Rectangle {
                                 from: 0; to: 1023; stepSize: 1
                                 value: viewA.refHigh
                                 onMoved: viewA.refHigh = Math.round(value)
+                                WheelStep { }
                             }
                             TextField {
                                 objectName: "scopeRefHighField"

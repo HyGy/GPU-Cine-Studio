@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 
 // Qualifier palette (Resolve: Qualifier - HSL / RGB / Luminance), UI-first
@@ -52,6 +53,14 @@ Item {
             onPressed: function(m) { root.set("finesse." + fs.path, at(m.x)) }
             onPositionChanged: function(m) { if (pressed) root.set("finesse." + fs.path, at(m.x)) }
             onDoubleClicked: root.set("finesse." + fs.path, fs.def)
+        }
+        WheelStep {
+            slider: null
+            onStepped: function(n) {
+                var st = fs.to - fs.from >= 100 ? 1 : (fs.to - fs.from) / 100
+                var v = Math.max(fs.from, Math.min(fs.to, fs.value + n * st))
+                root.set("finesse." + fs.path, fs.decimals === 0 ? Math.round(v) : v)
+            }
         }
     }
 
