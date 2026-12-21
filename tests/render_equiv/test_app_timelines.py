@@ -209,6 +209,9 @@ def check_settings_timelines_tab(api):
         if api.eval(f"typeof {D}.tlModel") == "object" else None
     tab = api.eval(f"{D}.tabBarIndex()")
     shot = os.environ.get("RE_SETTINGS_SHOT", "")
+    li = api.eval(f"{D}.tlLayoutInfo()")
+    check("default divider position: the bottom pane shows everything (no scrolling needed)",
+          li["bottomContent"] <= li["bottom"] + 1, li)
     info = api.eval(f"{D}.tlModel.get(0).info")
     check("timeline row info line: tracks, clips, length, profile", isinstance(info, str)
           and "clips" in info and "V" in info and ":" in info, {"info": info})
@@ -243,7 +246,7 @@ def check_settings_timelines_tab(api):
     check("divider down: the bottom pane scrolls and stays above the OK button",
           down["bottomContent"] > down["bottom"] and down["bottomBottom"] <= down["okTop"]
           and up["top"] >= up["topContent"] - 1, lay)
-    api.exec(f"{D}.setTopPane(300); return true;")
+    api.exec(f"{D}.setTopPane(270); return true;")
     if shot:
         api.exec(f"{D}.setTab(0); return true;")
         time.sleep(0.5)

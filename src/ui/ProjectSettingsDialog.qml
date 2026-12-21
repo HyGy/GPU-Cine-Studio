@@ -938,7 +938,7 @@ Window {
                     ColumnLayout {
                         id: tlTop
                         objectName: "tlTop"
-                        SplitView.preferredHeight: 300
+                        SplitView.preferredHeight: 270
                         SplitView.minimumHeight: 262    // list (>=110) + notes (>=60) + labels: never overlapped
                         clip: true
                         spacing: 6
@@ -1021,7 +1021,7 @@ Window {
                                                     bottomPadding: 2
                                                     text: model.info
                                                     elide: Text.ElideRight
-                                                    color: colorDisabled
+                                                    color: "#aeb4bd"
                                                     font.pixelSize: 11
                                                 }
                                             }
@@ -1104,17 +1104,18 @@ Window {
                                 color: colorText
                                 font.bold: true
                                 Layout.alignment: Qt.AlignHCenter
+                                Layout.topMargin: 14
                             }
 
                             // Kis térköz
-                            Item { Layout.preferredHeight: 8 }
+                            Item { Layout.preferredHeight: 12 }
 
                             // Lista és Részletek SplitView
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                Layout.minimumHeight: 270
-                                Layout.preferredHeight: 270
+                                Layout.minimumHeight: 240
+                                Layout.preferredHeight: 240
                                 color: "transparent"
                                 border.color: colorBorder
                             
@@ -1321,6 +1322,7 @@ Window {
                                     value: 2
                                     editable: true
                                     Layout.preferredHeight: 30
+                                    Layout.preferredWidth: 96
                                     contentItem: TextInput {
                                         text: parent.value
                                         color: colorText
@@ -1339,6 +1341,7 @@ Window {
                                     value: 2
                                     editable: true
                                     Layout.preferredHeight: 30
+                                    Layout.preferredWidth: 96
                                     contentItem: TextInput {
                                         text: parent.value
                                         color: colorText
