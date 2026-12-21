@@ -153,7 +153,8 @@ Item {
         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 6
         z: 30
         spacing: 2
-        visible: root.active
+        // only with a corrector node selected: they show THAT node's qualifier / window selection
+        visible: root.active && root.matteNode !== ""
         Repeater {
             model: [["", "Off"], ["colour", "Highlight"], ["bw", "Matte B/W"]]
             delegate: Rectangle {

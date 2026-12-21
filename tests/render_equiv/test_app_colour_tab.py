@@ -1483,6 +1483,14 @@ def check_picker_highlight(api, t, NE):
     b = t.rect("highlight_off", f"{CL}.projectMonitor")
     t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.5)
     check("Highlight off hides the matte image", api.eval(f"{CL}.highlightImage.visible") is False and api.eval("Matte.mode") == "", {})
+    hb = (f"(function(){{function F(o){{if(!o)return null;if(o.objectName==='highlightButtons')return o;var c=o.children||[];"
+          f"for(var i=0;i<c.length;i++){{var r=F(c[i]);if(r)return r}}return null}} return F({CL}.projectMonitor).visible}})()")
+    shown_sel = api.eval(hb)
+    api.exec(f"{NE}.selectedNodeId = ''; return true;"); time.sleep(0.3)
+    shown_none = api.eval(hb)
+    api.exec(f"{NE}.selectedNodeId = 'n1'; return true;"); time.sleep(0.3)
+    check("Off / Highlight / Matte B/W only shown while a corrector node is selected",
+          shown_sel is True and shown_none is False and api.eval(hb) is True, {"selected": shown_sel, "none": shown_none})
     time.sleep(0.8)
     sq = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))"))
     gq = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("params", {}).get("qualifier", {})
