@@ -51,6 +51,15 @@ class ScopeEngine : public QObject
     Q_PROPERTY(double avgReadbackMs READ avgReadbackMs NOTIFY revisionChanged)
     Q_PROPERTY(double avgComputeMs READ avgComputeMs NOTIFY revisionChanged)
     Q_PROPERTY(int paradeGap READ paradeGap NOTIFY revisionChanged)
+    // parade settings (Resolve's scope menu): 0 RGB, 1 YRGB, 2 YCbCr; Colorize (off = white traces);
+    // Extents (trace envelope instead of the white baseline side segments); level 0..1 (0.5 = default look, 0 = black)
+    Q_PROPERTY(int paradeMode READ paradeMode WRITE setParadeMode NOTIFY paradeOptionsChanged)
+    Q_PROPERTY(bool paradeColorize READ paradeColorize WRITE setParadeColorize NOTIFY paradeOptionsChanged)
+    Q_PROPERTY(bool paradeExtents READ paradeExtents WRITE setParadeExtents NOTIFY paradeOptionsChanged)
+    Q_PROPERTY(double paradeLevel READ paradeLevel WRITE setParadeLevel NOTIFY paradeOptionsChanged)
+    // layout of the last parade image: panels, columns of the trace in each panel (centred)
+    Q_PROPERTY(int paradePanels READ paradePanels NOTIFY revisionChanged)
+    Q_PROPERTY(int paradeTraceWidth READ paradeTraceWidth NOTIFY revisionChanged)
     Q_PROPERTY(int sourceWidth READ sourceWidth NOTIFY revisionChanged)
 public:
     explicit ScopeEngine(QObject *parent = nullptr);
@@ -74,6 +83,16 @@ public:
     double avgComputeMs() const { return m_updates ? m_computeSum / m_updates : 0.0; }
     int sourceWidth() const { return m_srcW; }
     int paradeGap() const { return m_gap; }
+    int paradePanels() const { return m_panels; }
+    int paradeTraceWidth() const { return m_traceW; }
+    int paradeMode() const { return m_pOpt.mode; }
+    bool paradeColorize() const { return m_pOpt.colorize; }
+    bool paradeExtents() const { return m_pOpt.extents; }
+    double paradeLevel() const { return m_pOpt.level; }
+    void setParadeMode(int m);
+    void setParadeColorize(bool on);
+    void setParadeExtents(bool on);
+    void setParadeLevel(double l);
 
     // The picture may have changed without a new PTS (grade edit, effect
     // edit): read the next frame once it re-rendered.
@@ -95,12 +114,18 @@ public:
 
     // Pure computation (also used by the tests/tools): all source pixels are binned
     // at the view resolution; builds the scope images from an RGBA8888 frame.
+    struct ParadeOpts {
+        int mode = 0;               // 0 RGB, 1 YRGB, 2 YCbCr
+        bool colorize = true, extents = false;
+        double level = 0.5;         // 0..1: 0 black, 0.5 default, 1 brightest
+    };
     struct Result {
         QImage waveform, parade, vectorscope, histogram, cie;
         std::vector<float> hist;
-        int width = 0, height = 0, paradeGap = 0;
+        int width = 0, height = 0, paradeGap = 0, paradePanels = 3, paradeTrace = 0;
     };
     static Result compute(const QImage &rgba, double gain = 1.0, QSize view = QSize(512, 256), int vectorZoom = 1);
+    static Result compute(const QImage &rgba, double gain, QSize view, int vectorZoom, const ParadeOpts &po);
 
     struct Shared {
         QMutex mutex;
@@ -113,6 +138,7 @@ signals:
     void revisionChanged();
     void brightnessChanged();
     void vectorZoomChanged();
+    void paradeOptionsChanged();
 
 private:
     void poll();
@@ -133,7 +159,8 @@ private:
     int m_updates = 0;
     int m_polls = 0;
     int m_srcW = 0;
-    int m_gap = 0;
+    int m_gap = 0, m_panels = 3, m_traceW = 0;
+    ParadeOpts m_pOpt;
     double m_readbackMs = 0, m_computeMs = 0, m_readbackSum = 0, m_computeSum = 0;
 };
 

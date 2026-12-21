@@ -182,6 +182,11 @@ private:
 
 ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize view, int vectorZoom)
 {
+    return compute(src, gainD, view, vectorZoom, ParadeOpts());
+}
+
+ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize view, int vectorZoom, const ParadeOpts &po)
+{
     Result res;
     if (src.isNull() || src.format() != QImage::Format_RGBA8888) return res;
     const int SW = src.width(), SH = src.height();
@@ -189,14 +194,22 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
     const float gain = float(gainD);
     const int outW = std::clamp(view.width(), 96, kMaxOutW), outH = std::clamp(view.height(), 64, kMaxOutH);
     const int BW = std::min(outW, SW);                     // waveform columns
-    const int gap = std::max(2, outW * 3 / 100);                // black gap between parade panels
-    const int PBW = std::max(1, std::min((outW - 2 * gap) / 3, SW));   // parade columns per panel
+    // parade: RGB 3 panels, YRGB 4, YCbCr 3; each panel's trace is half its width, centred (Resolve)
+    static const int chanSets[3][4] = {{0, 1, 2, -1}, {3, 0, 1, 2}, {3, 4, 5, -1}};   // 0 R 1 G 2 B 3 Y 4 Cb 5 Cr
+    const int pmode = std::clamp(po.mode, 0, 2);
+    const int *cs = chanSets[pmode];
+    const int nP = pmode == 1 ? 4 : 3;
+    const int gap = std::max(2, outW / 100);                    // black gap between parade panels
+    const int PW = std::max(6, (outW - (nP - 1) * gap) / nP);   // parade panel width
+    const int PBW = std::max(1, std::min(PW / 2, SW));          // parade trace columns per panel
     const int S = std::clamp(std::min(view.width(), view.height()), 128, kMaxSquare);   // vectorscope / CIE bins
     res.paradeGap = gap;
+    res.paradePanels = nP;
+    res.paradeTrace = PBW;
     res.width = SW;
     res.height = SH;
 
-    std::vector<unsigned> wfc(size_t(3) * BW * 256, 0), pr(size_t(3) * PBW * 256, 0);
+    std::vector<unsigned> wfc(size_t(3) * BW * 256, 0), pr(size_t(nP) * PBW * 256, 0);
     std::vector<unsigned> vs(size_t(S) * S, 0), vr(vs), vg(vs), vb(vs);
     std::vector<unsigned> cie(vs), cr_(vs), cg_(vs), cb_(vs);
     unsigned hist[3 * 256] = {};
@@ -226,7 +239,14 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
             const int r = p[0], g = p[1], b = p[2];
             const size_t cw = size_t(colW[size_t(x)]) * 256, cp = size_t(colP[size_t(x)]) * 256;
             wfc[cw + r]++; wfc[size_t(BW) * 256 + cw + g]++; wfc[size_t(2 * BW) * 256 + cw + b]++;
-            pr[cp + r]++; pr[size_t(PBW) * 256 + cp + g]++; pr[size_t(2 * PBW) * 256 + cp + b]++;
+            if (pmode == 0) {
+                pr[cp + r]++; pr[size_t(PBW) * 256 + cp + g]++; pr[size_t(2 * PBW) * 256 + cp + b]++;
+            } else {
+                const float yy = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+                const int v6[6] = {r, g, b, clamp255(int(yy + 0.5f)), clamp255(int(127.5f + (b - yy) / 1.8556f + 0.5f)),
+                                   clamp255(int(127.5f + (r - yy) / 1.5748f + 0.5f))};
+                for (int k = 0; k < nP; ++k) pr[size_t(k) * PBW * 256 + cp + v6[cs[k]]]++;
+            }
             hist[r]++; hist[256 + g]++; hist[512 + b]++;
         }
     }
@@ -288,24 +308,54 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
         }
         res.waveform = img;
     }
-    // parade: three panels side by side, each tinted in its channel colour
+    // parade: panels side by side (RGB / YRGB / YCbCr), the trace of each centred in its panel
     {
         // tone measured against a Resolve parade of the same frame (lit share, mean, densest-core spill)
         const float ref = std::max(16.f, float(SH) * float(SW) / float(PBW) / 110.f);
-        QImage img(PBW * 3 + 2 * gap, outH, QImage::Format_RGB32);
+        const float pg = float(std::clamp(po.level, 0.0, 1.0));
+        const float pgain = gain * (pg <= 0.5f ? pg * 2.f : 1.f + (pg - 0.5f) * 4.f);   // 0 black, 0.5 = 1, 1 = 3
+        QImage img(PW * nP + (nP - 1) * gap, outH, QImage::Format_RGB32);
         img.fill(Qt::black);
-        std::vector<float> pl[3];
-        for (int c = 0; c < 3; ++c) pl[c] = tracePlane(&pr[size_t(c) * PBW * 256], PBW, outH, ref, gain, scP, 1.0f, 0.02f);
-        for (int y = 0; y < outH; ++y) {
-            auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
-            for (int c = 0; c < 3; ++c)
+        for (int k = 0; k < nP; ++k) {
+            const int ch = cs[k];
+            const std::vector<float> pl = tracePlane(&pr[size_t(k) * PBW * 256], PBW, outH, ref, pgain, scP, 1.0f, 0.02f);
+            // channel colour mask: R G B, Y white, Cb blue, Cr red; Colorize off: all white
+            const bool mr = !po.colorize || ch == 0 || ch == 3 || ch == 5, mg = !po.colorize || ch == 1 || ch == 3,
+                       mb = !po.colorize || ch == 2 || ch == 3 || ch == 4;
+            const bool white = !po.colorize || ch == 3;
+            const int px0 = k * (PW + gap), tx0 = px0 + (PW - PBW) / 2;
+            for (int y = 0; y < outH; ++y) {
+                auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
                 for (int x = 0; x < PBW; ++x) {
-                    const float s = pl[c][size_t(y) * PBW + x];
-                    const float lo = toneSpill(s, 0.17f);          // towards white only in the densest core
-                    line[c * (PBW + gap) + x] = qRgb(clamp255(int((c == 0 ? toneMain(s) : lo) * 255.f + 0.5f)),
-                                             clamp255(int((c == 1 ? toneMain(s) : lo) * 255.f + 0.5f)),
-                                             clamp255(int((c == 2 ? toneMain(s) : lo) * 255.f + 0.5f)));
+                    const float s = pl[size_t(y) * PBW + x];
+                    if (s <= 0.f) continue;
+                    const float m = toneMain(s), lo = white ? m : toneSpill(s, 0.17f);   // towards white only in the densest core
+                    line[tx0 + x] = qRgb(clamp255(int((mr ? m : lo) * 255.f + 0.5f)), clamp255(int((mg ? m : lo) * 255.f + 0.5f)),
+                                         clamp255(int((mb ? m : lo) * 255.f + 0.5f)));
                 }
+            }
+            if (po.extents) {
+                // envelope: the lowest and highest level present in each column as a dim dot
+                for (int x = 0; x < PBW; ++x) {
+                    const unsigned *c = &pr[(size_t(k) * PBW + x) * 256];
+                    int lo = -1, hi = -1;
+                    for (int v = 0; v < 256; ++v) if (c[v]) { if (lo < 0) lo = v; hi = v; }
+                    if (lo < 0) continue;
+                    for (int v : {lo, hi}) {
+                        const int y = std::clamp(int(float(255 - v) * float(outH - 1) / 255.f + 0.5f), 0, outH - 1);
+                        auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+                        const int e = clamp255(int(110.f * std::min(1.f, pgain)));
+                        const QRgb cur = line[tx0 + x];
+                        line[tx0 + x] = qRgb(std::max(qRed(cur), mr ? e : e / 3), std::max(qGreen(cur), mg ? e : e / 3),
+                                             std::max(qBlue(cur), mb ? e : e / 3));
+                    }
+                }
+            } else {
+                // baseline: white segments on both sides of the trace (Extents on: none)
+                auto *line = reinterpret_cast<QRgb *>(img.scanLine(outH - 1));
+                for (int x = 0; x < PW; ++x)
+                    if (px0 + x < tx0 || px0 + x >= tx0 + PBW) line[px0 + x] = qRgb(235, 235, 235);
+            }
         }
         res.parade = img;
     }
@@ -466,6 +516,40 @@ void ScopeEngine::setBrightness(double b)
     emit brightnessChanged();
 }
 
+void ScopeEngine::setParadeMode(int m)
+{
+    m = std::clamp(m, 0, 2);
+    if (m == m_pOpt.mode) return;
+    m_pOpt.mode = m;
+    m_lastPts = -2;
+    emit paradeOptionsChanged();
+}
+
+void ScopeEngine::setParadeColorize(bool on)
+{
+    if (on == m_pOpt.colorize) return;
+    m_pOpt.colorize = on;
+    m_lastPts = -2;
+    emit paradeOptionsChanged();
+}
+
+void ScopeEngine::setParadeExtents(bool on)
+{
+    if (on == m_pOpt.extents) return;
+    m_pOpt.extents = on;
+    m_lastPts = -2;
+    emit paradeOptionsChanged();
+}
+
+void ScopeEngine::setParadeLevel(double l)
+{
+    l = std::clamp(l, 0.0, 1.0);
+    if (qFuzzyCompare(l + 1.0, m_pOpt.level + 1.0)) return;
+    m_pOpt.level = l;
+    m_lastPts = -2;
+    emit paradeOptionsChanged();
+}
+
 void ScopeEngine::setVectorZoom(int z)
 {
     z = z == 2 ? 2 : 1;
@@ -511,23 +595,26 @@ void ScopeEngine::poll()
     const double gain = m_brightness;
     const QSize vsz(m_viewW, m_viewH);
     const int vzoom = m_vectorZoom;
-    QThreadPool::globalInstance()->start([shared, frame, rb, self, gain, vsz, vzoom]() {
+    const ParadeOpts popt = m_pOpt;
+    QThreadPool::globalInstance()->start([shared, frame, rb, self, gain, vsz, vzoom, popt]() {
         QElapsedTimer ct;
         ct.start();
-        Result r = ScopeEngine::compute(frame, gain, vsz, vzoom);
+        Result r = ScopeEngine::compute(frame, gain, vsz, vzoom, popt);
         const double cms = ct.nsecsElapsed() / 1e6;
         {
             QMutexLocker l(&shared->mutex);
             shared->result = r;
         }
-        const int w = frame.width(), pg = r.paradeGap;
+        const int w = frame.width(), pg = r.paradeGap, pn = r.paradePanels, ptw = r.paradeTrace;
         if (self) {
-            QMetaObject::invokeMethod(self.data(), [self, rb, cms, w, pg]() {
+            QMetaObject::invokeMethod(self.data(), [self, rb, cms, w, pg, pn, ptw]() {
                 if (!self) return;
                 ++self->m_revision;
                 ++self->m_updates;
                 self->m_srcW = w;
                 self->m_gap = pg;
+                self->m_panels = pn;
+                self->m_traceW = ptw;
                 self->m_readbackMs = rb;
                 self->m_computeMs = cms;
                 self->m_readbackSum += rb;
