@@ -302,6 +302,7 @@ def check_scopes(api, t):
     check("scopes: sparse image (colour bars) traces are bright in waveform, parade and vectorscope",
           all(v >= 200 for v in pk.values()), {"peaks": pk})
     check_parade_bars(api, t)
+    check_parade_settings(api, t)
     # brightness control scales the traces (dense picture)
     seek_wait(api, t, 1000)
     s1 = sstat(api, "waveform")["sum"]
@@ -466,6 +467,8 @@ def check_parade_bars(api, t):
     sw = api.eval("Scopes.sourceWidth")
     gap = api.eval("Scopes.paradeGap")
     PW = (pa.shape[1] - 2 * gap) // 3
+    TW = api.eval("Scopes.paradeTraceWidth")
+    TO = (PW - TW) // 2                     # the trace is centred in its panel
     PH = pa.shape[0]
     # bar edges from the top (colour bar) rows of the frame
     top = fr[: g["height"] // 2]
@@ -477,7 +480,7 @@ def check_parade_bars(api, t):
         lo, hi = a + 8, b - 8
         for c in range(3):
             lvl = int(np.median(top[:, lo:hi, c]))
-            cols = sorted({c * (PW + gap) + min(PW - 1, x * PW // sw) for x in range(lo, hi)})
+            cols = sorted({c * (PW + gap) + TO + min(TW - 1, x * TW // sw) for x in range(lo, hi)})
             yl = int(round((255 - lvl) / 255 * (PH - 1)))
             for col in cols:
                 win = pa[max(0, yl - 2): yl + 3, col, c]
@@ -485,6 +488,131 @@ def check_parade_bars(api, t):
                     bad.append((a, c, lvl, col))
     check("parade bars: every bar is a flat horizontal segment at its level in each channel panel",
           ok is True and len(bars) >= 7 and not bad, {"bars": bars, "bad": bad[:12], "nbad": len(bad)})
+
+
+def check_parade_settings(api, t):
+    """Resolve-like parade: trace half a panel wide and centred, white baseline side segments (none with
+    Extents), the settings menu (RGB / YRGB / YCbCr, Colorize, Extents, Parade, Graticule, reference
+    levels, Reset View)."""
+    import numpy as np
+    from PIL import Image
+    sp = f"{CL}.scopePanel"
+    api.exec(f"{sp}.viewA.kind = 'parade'; {sp}.resetParadeView(); return true;")
+    time.sleep(0.6)
+
+    def grab(tag, rev0=None):
+        if rev0 is not None:
+            R.wait_until(lambda: api.eval("Scopes.revision") > rev0, 10, f"scope revision ({tag})")
+            time.sleep(0.4)
+        pp = os.path.join(WORK, f"parade_{tag}.png")
+        assert api.eval(f"Scopes.saveImage('parade', {json.dumps(pp)})") is True
+        return np.array(Image.open(pp).convert("RGB")).astype(int)
+
+    def geom():
+        n, g, tw = api.eval("Scopes.paradePanels"), api.eval("Scopes.paradeGap"), api.eval("Scopes.paradeTraceWidth")
+        return n, g, tw
+
+    def setp(expr):
+        rev = api.eval("Scopes.revision")
+        api.exec(f"{expr}; return true;")
+        return rev
+
+    def menu_item_xy(name):
+        return t.js(f"var it=F({sp}.paradeMenu.contentItem,{json.dumps(name)}); if(!it) return null;"
+                    " var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y]")
+
+    # --- layout: trace ~ half a panel, centred; wide black gaps between the traces; white baseline segments
+    pa = grab("rgb")
+    n, g, tw = geom()
+    PW = (pa.shape[1] - (n - 1) * g) // n
+    lit = pa[:-1].sum(axis=2).max(axis=0) > 30
+    spans = []
+    for c in range(n):
+        x0 = c * (PW + g)
+        cols = np.nonzero(lit[x0:x0 + PW])[0]
+        spans.append((int(cols.min()), int(cols.max())) if len(cols) else None)
+    ok = n == 3 and all(sp_ is not None for sp_ in spans)
+    ratio = [(sp_[1] - sp_[0] + 1) / PW for sp_ in spans if sp_]
+    off = [(sp_[0], PW - 1 - sp_[1]) for sp_ in spans if sp_]
+    check("parade: each trace is about half of its panel wide and centred (wide black gaps between R, G, B)",
+          ok and all(0.35 <= r_ <= 0.52 for r_ in ratio) and all(abs(a - b) <= 4 and a > PW * 0.2 for a, b in off),
+          {"n": n, "PW": PW, "TW": tw, "spans": spans, "ratio": ratio})
+    base = pa[-1]
+    side_white = all(base[c * (PW + g) + 2: c * (PW + g) + (PW - tw) // 2 - 2].min() >= 200
+                     and base[c * (PW + g) + (PW - tw) // 2 + tw + 2: c * (PW + g) + PW - 2].min() >= 200 for c in range(3))
+    check("parade: white baseline segments on both sides of every trace, a gap between panels",
+          side_white and base[PW:PW + g].max() < 40, {"row": base[:, 0][:5].tolist()})
+    # --- Extents: the white side segments go, an envelope appears
+    rev = setp("Scopes.paradeExtents = true")
+    pe = grab("ext", rev)
+    sideE = [int(pe[-1][c * (PW + g) + 2: c * (PW + g) + (PW - tw) // 2 - 2].max()) for c in range(3)]
+    check("parade: Extents on removes the white side segments and adds the envelope dots",
+          max(sideE) < 60 and (pe[:-1].sum() > pa[:-1].sum()), {"sideMax": sideE, "sumOn": int(pe[:-1].sum()), "sumOff": int(pa[:-1].sum())})
+    setp("Scopes.paradeExtents = false")
+    # --- Colorize off: grey traces
+    rev = setp("Scopes.paradeColorize = false")
+    pc = grab("mono", rev)
+    body = pc[:-1]
+    check("parade: Colorize off draws every trace white / grey (R = G = B)",
+          body.max() > 100 and np.abs(body[..., 0] - body[..., 1]).max() <= 2 and np.abs(body[..., 1] - body[..., 2]).max() <= 2,
+          {"max": int(body.max())})
+    setp("Scopes.paradeColorize = true")
+    # --- Parade level: right brighter, 0 black
+    rev = setp("Scopes.paradeLevel = 1.0")
+    pb = grab("bright", rev)
+    rev = setp("Scopes.paradeLevel = 0.0")
+    p0 = grab("dark", rev)
+    check("parade: Parade slider right = brighter, at 0 the traces are black",
+          pb[:-1].sum() > pa[:-1].sum() * 1.03 and p0[:-1].max() <= 2, {"bright": int(pb[:-1].sum()), "mid": int(pa[:-1].sum()), "zeroMax": int(p0[:-1].max())})
+    setp("Scopes.paradeLevel = 0.5")
+    # --- YRGB / YCbCr panel counts
+    for mode, name, want in ((1, "YRGB", 4), (2, "YCbCr", 3)):
+        rev = setp(f"Scopes.paradeMode = {mode}")
+        pm = grab(name.lower(), rev)
+        n2, g2, tw2 = geom()
+        PW2 = (pm.shape[1] - (n2 - 1) * g2) // n2
+        lit2 = pm[:-1].sum(axis=2).max(axis=0) > 30
+        pan = [bool(lit2[c * (PW2 + g2): c * (PW2 + g2) + PW2].any()) for c in range(n2)]
+        yw = pm[:-1, :PW2][pm[:-1, :PW2].sum(axis=2) > 200]
+        check(f"parade: {name} shows {want} panels, the first (Y) is white / grey",
+              n2 == want and all(pan) and len(yw) > 20 and np.abs(yw[:, 0] - yw[:, 2]).max() <= 6, {"n": n2, "lit": pan})
+    setp("Scopes.paradeMode = 0")
+    # --- graticule: far left hides the numbers, otherwise only fades
+    api.exec(f"{sp}.viewA.gratLevel = 0.2; return true;"); time.sleep(0.4)
+    fade = t.js(f"return !!F({sp},'scopeLevelLabel')")
+    api.exec(f"{sp}.viewA.gratLevel = 0; return true;"); time.sleep(0.4)
+    hidden = t.js(f"return !F({sp},'scopeLevelLabel')")
+    api.exec(f"{sp}.viewA.gratLevel = 0.5; return true;"); time.sleep(0.4)
+    check("parade: Graticule 0 also hides the numbers (before that only the lines fade)",
+          fade is True and hidden is True and t.js(f"return !!F({sp},'scopeLevelLabel')") is True, {"fade": fade, "hidden": hidden})
+    # --- reference level lines at Low / High
+    api.exec(f"{sp}.viewA.showRef = true; {sp}.viewA.refLow = 300; {sp}.viewA.refHigh = 700; return true;"); time.sleep(0.4)
+    ys = t.js(f"var a=F({sp},'scopeRefLow'), b=F({sp},'scopeRefHigh'); if(!a||!b) return null;"
+              f" var h=F({sp},'scopeImage').height; return [a.y, b.y, h]")
+    want = [round((1 - v / 1023) * (ys[2] - 1)) for v in (300, 700)] if ys else None
+    check("parade: Show Reference Levels draws two lines at Low and High", ys is not None and abs(ys[0] - want[0]) <= 1 and abs(ys[1] - want[1]) <= 1,
+          {"ys": ys, "want": want})
+    # --- the real menu: open with the button, click YRGB, Show Reference Levels is on; Reset View restores the defaults
+    bt = t.rect("scopeParadeSettingsButton", sp)
+    t.click(bt[0] + bt[2] / 2, bt[1] + bt[3] / 2); time.sleep(0.5)
+    opened = api.eval(f"{sp}.paradeMenu.opened")
+    ym = menu_item_xy("scopeParadeModeYRGB")
+    if ym:
+        t.click(*ym); time.sleep(0.5)
+    check("parade: settings button opens the menu; YRGB clicked in it switches to 4 panels",
+          opened is True and ym is not None and api.eval("Scopes.paradeMode") == 1, {"opened": opened, "ym": ym})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_parade_menu.png"))
+    saved = [api.eval('Number(Backend.getSetting("scopes/paradeMode", -1))'), api.eval('Number(Backend.getSetting("scopes/refHigh", -1))')]
+    check("parade: settings are remembered (QSettings)", saved == [1, 700], {"saved": saved})
+    rs = menu_item_xy("scopeParadeReset")
+    if rs:
+        t.click(*rs); time.sleep(0.5)
+    st = api.eval(f"JSON.stringify([Scopes.paradeMode, Scopes.paradeColorize, Scopes.paradeExtents, Scopes.paradeLevel,"
+                  f" {sp}.viewA.gratLevel, {sp}.viewA.showRef, {sp}.viewA.refLow, {sp}.viewA.refHigh])")
+    check("parade: Reset View restores RGB, Colorize on, Extents off, Parade / Graticule middle, reference levels off 0..1023",
+          rs is not None and json.loads(st) == [0, True, False, 0.5, 0.5, False, 0, 1023], {"state": st})
+    api.exec(f"{sp}.paradeMenu.close(); return true;"); time.sleep(0.3)
 
 
 def menu_item(api, t, i):

@@ -14,6 +14,12 @@ Item {
     // vectorscope options (the scope panel's "..." menu)
     property bool skinTone: false          // skin tone indicator line
     property int targets: 75               // colour-bar target boxes at 75% or 100%
+    // parade menu: graticule brightness 0..1 (0.5 = default; 0 also hides the numbers), reference level lines (10-bit)
+    property real gratLevel: 0.5
+    property bool showRef: false
+    property int refLow: 0
+    property int refHigh: 1023
+    readonly property real gratAlpha: Math.min(2, gratLevel * 2)
 
     Rectangle {
         id: frame
@@ -29,14 +35,14 @@ Item {
         Item {
             id: plot
             readonly property bool square: root.kind === "vectorscope" || root.kind === "cie"
-            readonly property real m: 34              // room for the labels on the left
-            readonly property real topM: root.kind === "histogram" ? 20 : 8   // histogram labels run along the top
+            readonly property real m: 58              // room for the labels on the left
+            readonly property real topM: root.kind === "histogram" ? 24 : 14   // histogram labels run along the top
             readonly property color gold: "#a8892f"
             readonly property color goldDim: Qt.rgba(0.66, 0.54, 0.18, 0.5)
             x: square ? m + Math.max(0, (parent.width - m - Math.min(parent.width - m, parent.height - 8)) / 2) : m
             y: square ? 4 : topM
             width: square ? Math.min(parent.width - m - 14, parent.height - 8) : parent.width - m - 14
-            height: square ? width : parent.height - topM - 8 - (root.kind === "parade" || root.kind === "waveform" ? 12 : 0)
+            height: square ? width : parent.height - topM - 14 - (root.kind === "parade" || root.kind === "waveform" ? 12 : 0)
             // the engine renders the images at the on-screen pixel size
             function reportSize() {
                 if (width > 8 && height > 8) {
@@ -113,13 +119,15 @@ Item {
                     function onKindChanged() { grat.requestPaint() }
                     function onSkinToneChanged() { grat.requestPaint() }
                     function onTargetsChanged() { grat.requestPaint() }
+                    function onGratLevelChanged() { grat.requestPaint() }
                 }
                 Connections { target: Scopes; function onVectorZoomChanged() { grat.requestPaint() } }
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
                     var w = width, h = height
-                    var gold = "rgba(168,137,47,0.85)", goldDim = "rgba(168,137,47,0.45)"
+                    var ga = root.gratAlpha
+                    var gold = "rgba(168,137,47," + Math.min(1, 0.85 * ga) + ")", goldDim = "rgba(168,137,47," + Math.min(1, 0.45 * ga) + ")"
                     ctx.lineWidth = 1
                     ctx.font = "11px sans-serif"
                     if (root.kind === "cie") {
@@ -203,7 +211,7 @@ Item {
                     } else {
                         // waveform / parade: 10-bit scale, lines every 128 codes, minor ticks every 32
                         ctx.strokeStyle = goldDim
-                        for (var n = 0; n <= 8; n++) {
+                        for (var n = root.kind === "parade" ? 1 : 0; n <= 8; n++) {   // parade: the baseline is the white segments / axis
                             var yv = Math.round((1 - (n === 8 ? 1023 : n * 128) / 1023) * (h - 1)) + 0.5
                             ctx.beginPath(); ctx.moveTo(0, yv); ctx.lineTo(w, yv); ctx.stroke()
                         }
@@ -227,12 +235,14 @@ Item {
                 height: 10
                 onWidthChanged: requestPaint()
                 Connections { target: Scopes; function onRevisionChanged() { paradeAxis.requestPaint() } }
-                Connections { target: root; function onKindChanged() { paradeAxis.requestPaint() } }
+                Connections { target: root; function onKindChanged() { paradeAxis.requestPaint() }
+                                             function onGratLevelChanged() { paradeAxis.requestPaint() } }
+                Connections { target: Scopes; function onParadeOptionsChanged() { paradeAxis.requestPaint() } }
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
                     if (root.kind !== "parade" && root.kind !== "waveform") return
-                    ctx.strokeStyle = "rgba(168,137,47,0.85)"
+                    ctx.strokeStyle = "rgba(168,137,47," + Math.min(1, 0.85 * root.gratAlpha) + ")"
                     ctx.lineWidth = 1
                     ctx.beginPath()
                     if (root.kind === "waveform") {
@@ -244,9 +254,10 @@ Item {
                         ctx.stroke()
                         return
                     }
+                    var np = Scopes.paradePanels > 0 ? Scopes.paradePanels : 3
                     var iw = img.implicitWidth > 0 ? img.implicitWidth : 1, g = Scopes.paradeGap
-                    var pw = (iw - 2 * g) / 3, k = width / iw
-                    for (var c = 0; c < 3; c++) {
+                    var pw = (iw - (np - 1) * g) / np, k = width / iw
+                    for (var c = 0; c < np; c++) {
                         var x0 = c * (pw + g) * k
                         for (var i = 0; i <= 16; i++) {
                             var x = Math.round(x0 + i / 16 * pw * k) + 0.5
@@ -257,9 +268,22 @@ Item {
                 }
             }
             // 10-bit level labels: left margin (waveform, parade), top (histogram)
+            // reference level lines (parade menu)
             Repeater {
-                model: root.kind === "waveform" || root.kind === "parade" ? 9 : 0
+                model: root.kind === "parade" && root.showRef ? 2 : 0
+                delegate: Rectangle {
+                    required property int index
+                    objectName: index === 0 ? "scopeRefLow" : "scopeRefHigh"
+                    width: plot.width
+                    height: 1
+                    y: Math.round((1 - (index === 0 ? root.refLow : root.refHigh) / 1023) * (plot.height - 1))
+                    color: "#8c9096"
+                }
+            }
+            Repeater {
+                model: (root.kind === "waveform" || root.kind === "parade") && root.gratLevel > 0.01 ? 9 : 0
                 delegate: Text {
+                    objectName: "scopeLevelLabel"
                     required property int index
                     x: -plot.m
                     y: Math.round((1 - (index === 8 ? 1023 : index * 128) / 1023) * (plot.height - 1)) - height / 2
@@ -267,6 +291,7 @@ Item {
                     horizontalAlignment: Text.AlignRight
                     text: String(index === 8 ? 1023 : index * 128)
                     color: plot.gold
+                    opacity: Math.min(1, root.gratAlpha)
                     font.pixelSize: 13
                 }
             }
