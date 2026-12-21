@@ -292,9 +292,8 @@ Item {
                     width: plot.m - 8
                     horizontalAlignment: Text.AlignRight
                     text: String(index === 8 ? 1023 : index * 128)
-                    color: plot.gold
-                    opacity: Math.min(1, root.gratAlpha)
-                    font.pixelSize: 13
+                    color: plot.gold          // fixed colour: the Graticule slider dims only the lines; the numbers
+                    font.pixelSize: 13        // vanish only with the slider all the way left (Resolve)
                 }
             }
             Repeater {

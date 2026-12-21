@@ -600,11 +600,11 @@ def check_parade_settings(api, t):
           ic[0].endswith("settings-sliders.svg") and ic[1] == 0, {"icon": ic})
     # --- graticule: far left hides the numbers, otherwise only fades
     api.exec(f"{sp}.viewA.gratLevel = 0.2; return true;"); time.sleep(0.4)
-    fade = t.js(f"return !!F({sp},'scopeLevelLabel')")
+    fade = t.js(f"var l=F({sp},'scopeLevelLabel'); return !!l && l.opacity === 1 && l.visible")
     api.exec(f"{sp}.viewA.gratLevel = 0; return true;"); time.sleep(0.4)
     hidden = t.js(f"return !F({sp},'scopeLevelLabel')")
     api.exec(f"{sp}.viewA.gratLevel = 0.5; return true;"); time.sleep(0.4)
-    check("parade: Graticule 0 also hides the numbers (before that only the lines fade)",
+    check("parade: the scale numbers keep their colour while the Graticule slider dims the lines; 0 hides them",
           fade is True and hidden is True and t.js(f"return !!F({sp},'scopeLevelLabel')") is True, {"fade": fade, "hidden": hidden})
     # --- reference level lines at Low / High
     api.exec(f"{sp}.viewA.showRef = true; {sp}.viewA.refLow = 300; {sp}.viewA.refHigh = 700; return true;"); time.sleep(0.4)
