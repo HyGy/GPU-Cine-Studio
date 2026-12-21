@@ -277,7 +277,9 @@ Item {
                     width: plot.width
                     height: 1
                     y: Math.round((1 - (index === 0 ? root.refLow : root.refHigh) / 1023) * (plot.height - 1))
-                    color: "#8c9096"
+                    // light, as in Resolve (Low 0 / High 1023 = light lines on the plot's bottom / top edge)
+                    color: "#d4d6d8"
+                    z: 2
                 }
             }
             Repeater {

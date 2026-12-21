@@ -395,13 +395,6 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
                 if (lastX >= 0 && pLo >= 0) plot(lastX, pLo, pHi);
             }
         }
-        // the 0 baseline: light across the whole plot with Extents off (Resolve); Extents on leaves the
-        // plain graticule line
-        if (!po.extents) {
-            auto *line = reinterpret_cast<QRgb *>(img.scanLine(outH - 1));
-            for (int x = 0; x < img.width(); ++x)
-                line[x] = qRgb(std::max(qRed(line[x]), 225), std::max(qGreen(line[x]), 225), std::max(qBlue(line[x]), 215));
-        }
         res.parade = img;
     }
     res.vectorscope = colourScatter(vs, vr, vg, vb, S, std::max(4.f, float(N) / (float(S) * S / 16.f)), gain);

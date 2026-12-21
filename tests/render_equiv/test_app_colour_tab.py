@@ -537,11 +537,10 @@ def check_parade_settings(api, t):
     check("parade: each trace is about half of its panel wide and centred (wide black gaps between R, G, B)",
           ok and all(0.35 <= r_ <= 0.52 for r_ in ratio) and all(abs(a - b) <= 4 and a > PW * 0.2 for a, b in off),
           {"n": n, "PW": PW, "TW": tw, "spans": spans, "ratio": ratio})
-    base = pa[-1]
-    # Resolve (scope test image compare): with Extents off the 0 baseline is light across the WHOLE plot,
-    # the gaps between panels included
-    check("parade: the 0 baseline is light across the whole plot (Extents off)",
-          base.min() >= 200, {"baseMin": int(base.min())})
+    # (the light line at 0 in Resolve's screenshots is Show Reference Levels at its default Low 0 - not part
+    # of the trace image)
+    check("parade: no baseline drawn into the trace image (the gaps between panels stay black)",
+          int(pa[-1][PW + 1:PW + g - 1].max()) < 40 if g > 2 else True, {})
     # --- Extents: the baseline goes back to the graticule; a faint envelope outline (min / max per column,
     # joined, vertical edges at both ends of the trace) appears
     rev = setp("Scopes.paradeExtents = true")
