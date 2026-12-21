@@ -19,6 +19,9 @@ Rectangle {
     readonly property color colorBorder: "#5d6066"
     readonly property color colorHighlight: "#3daee9"
 
+    property alias overwriteDialog: overwriteConfirmWindow
+    property alias missingDialog: missingWarnWindow
+
     readonly property int inputHeight: 35
     property string selectedGStreamerEncoderId: ""
 
@@ -157,6 +160,13 @@ Rectangle {
         transientParent: mainWin
         x: mainWin ? mainWin.x + (mainWin.width - width) / 2 : 100
         y: mainWin ? mainWin.y + (mainWin.height - height) / 2 : 100
+
+        // Esc = the "Cancel" button
+        Shortcut {
+            sequences: [StandardKey.Cancel]
+            enabled: overwriteConfirmWindow.visible
+            onActivated: overwriteConfirmWindow.visible = false
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -716,6 +726,13 @@ Rectangle {
         transientParent: mainWin
         x: mainWin ? mainWin.x + (mainWin.width - width) / 2 : 100
         y: mainWin ? mainWin.y + (mainWin.height - height) / 2 : 100
+
+        // Esc = the "Cancel" button
+        Shortcut {
+            sequences: [StandardKey.Cancel]
+            enabled: missingWarnWindow.visible
+            onActivated: missingWarnWindow.visible = false
+        }
 
         ColumnLayout {
             anchors.fill: parent

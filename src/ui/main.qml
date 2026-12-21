@@ -407,9 +407,10 @@ ApplicationWindow {
         checkCleanupAndQuit()
     }
 
-    // While the unsaved-changes dialog is open: Enter = Save, Esc = Cancel
+    // While the unsaved-changes dialog is open: Enter = Save
     // (plan_autosave.md 5a.2 e). Window-scoped but gated on visibility, so
-    // they only ever fire for that dialog.
+    // they only ever fire for that dialog. Esc = Cancel is the dialog's own
+    // closePolicy: a Shortcut outside a modal popup does not fire.
     Shortcut {
         sequence: "Return"
         enabled: unsavedDialog.visible
@@ -419,11 +420,6 @@ ApplicationWindow {
         sequence: "Enter"
         enabled: unsavedDialog.visible
         onActivated: unsavedDialog.doAction("save")
-    }
-    Shortcut {
-        sequence: "Escape"
-        enabled: unsavedDialog.visible
-        onActivated: unsavedDialog.doAction("cancel")
     }
 
     function getTimelineClipsForRender() {
@@ -1387,7 +1383,8 @@ ApplicationWindow {
         title: "Unsaved changes found"
         modal: true
         anchors.centerIn: parent
-        closePolicy: Popup.NoAutoClose
+        // Esc = the Cancel button; a click outside still does nothing
+        closePolicy: Popup.CloseOnEscape
 
         property string projectPath: ""
         property string autosavePath: ""
@@ -1448,7 +1445,9 @@ ApplicationWindow {
         title: "Unsaved changes"
         modal: true
         anchors.centerIn: parent
-        closePolicy: Popup.NoAutoClose
+        // Esc = the Cancel button; a click outside still does nothing
+        closePolicy: Popup.CloseOnEscape
+        onRejected: doAction("cancel")
 
         property var pendingAction: null
         property string actionText: ""
@@ -1958,7 +1957,10 @@ ApplicationWindow {
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
-        onAccepted: {
+        // Esc (rejected) does the same as the Close button (accepted)
+        onAccepted: rememberChoice()
+        onRejected: rememberChoice()
+        function rememberChoice() {
             if (codecDontShowCheck.checked)
                 Backend.setSetting("warnings/codecsDismissed", Codecs.missingSignature)
         }

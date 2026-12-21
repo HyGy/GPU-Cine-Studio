@@ -31,6 +31,13 @@ Window {
 
     color: colorBackground
 
+    // Esc = the Close button
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: gpuInfoWindow.visible
+        onActivated: gpuInfoWindow.close()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0

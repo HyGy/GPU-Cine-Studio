@@ -132,6 +132,27 @@ Window {
         else keyboardPage.resetUiState()
     }
 
+    // Esc = the Close button, innermost first: an open combo list and the
+    // key capture cell get the key themselves (this shortcut is off then),
+    // an inline question is cancelled before the window closes.
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: settingsWindow.visible && keyboardPage.captureId === ""
+                 && !settingsWindow.comboPopupOpen
+        onActivated: settingsWindow.escPressed()
+    }
+    readonly property bool comboPopupOpen:
+        proxyDefaultResolutionCombo.popup.visible || proxyDefaultFormatCombo.popup.visible
+        || proxyDefaultDeviceCombo.popup.visible || thumbDeviceCombo.popup.visible
+    function escPressed() {
+        if (keyboardPage.pendingId !== "") { keyboardPage.pendingId = ""; return }
+        if (keyboardPage.confirmResetAll) { keyboardPage.confirmResetAll = false; return }
+        // as a mouse click on Close: the focus leaves a text field / spin box
+        // first, so a typed value is committed the same way
+        closeButton.forceActiveFocus()
+        closeButton.clicked()
+    }
+
     component SidebarButton: Button {
         id: sidebarButton
         property bool current: false
@@ -1225,6 +1246,7 @@ Window {
             Item { Layout.fillWidth: true }
 
             Button {
+                id: closeButton
                 text: "Close"
                 onClicked: settingsWindow.close()
             }
