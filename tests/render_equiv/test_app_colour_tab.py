@@ -538,16 +538,20 @@ def check_parade_settings(api, t):
           ok and all(0.35 <= r_ <= 0.52 for r_ in ratio) and all(abs(a - b) <= 4 and a > PW * 0.2 for a, b in off),
           {"n": n, "PW": PW, "TW": tw, "spans": spans, "ratio": ratio})
     base = pa[-1]
-    side_white = all(base[c * (PW + g) + 2: c * (PW + g) + (PW - tw) // 2 - 2].min() >= 200
-                     and base[c * (PW + g) + (PW - tw) // 2 + tw + 2: c * (PW + g) + PW - 2].min() >= 200 for c in range(3))
-    check("parade: white baseline segments on both sides of every trace, a gap between panels",
-          side_white and base[PW:PW + g].max() < 40, {"row": base[:, 0][:5].tolist()})
-    # --- Extents: the white side segments go, an envelope appears
+    # Resolve (scope test image compare): with Extents off the 0 baseline is light across the WHOLE plot,
+    # the gaps between panels included
+    check("parade: the 0 baseline is light across the whole plot (Extents off)",
+          base.min() >= 200, {"baseMin": int(base.min())})
+    # --- Extents: the baseline goes back to the graticule; a faint envelope outline (min / max per column,
+    # joined, vertical edges at both ends of the trace) appears
     rev = setp("Scopes.paradeExtents = true")
     pe = grab("ext", rev)
-    sideE = [int(pe[-1][c * (PW + g) + 2: c * (PW + g) + (PW - tw) // 2 - 2].max()) for c in range(3)]
-    check("parade: Extents on removes the white side segments and adds the envelope dots",
-          max(sideE) < 60 and (pe[:-1].sum() > pa[:-1].sum()), {"sideMax": sideE, "sumOn": int(pe[:-1].sum()), "sumOff": int(pa[:-1].sum())})
+    gapE = int(pe[-1][PW + 1:PW + g - 1].max()) if g > 2 else 0
+    x0 = (PW - tw) // 2
+    edge = pe[:-1, x0:x0 + 3].max(axis=1)
+    check("parade: Extents on - no light baseline in the gaps, a faint outline with a vertical edge at the trace's start",
+          gapE < 60 and (edge > 30).sum() > pe.shape[0] * 0.5 and pe[:-1].max() <= 255,
+          {"gapBaseMax": gapE, "edgeRows": int((edge > 30).sum()), "rows": int(pe.shape[0])})
     setp("Scopes.paradeExtents = false")
     # --- Colorize off: grey traces
     rev = setp("Scopes.paradeColorize = false")

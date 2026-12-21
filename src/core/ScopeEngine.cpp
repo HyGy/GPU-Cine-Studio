@@ -362,33 +362,45 @@ ScopeEngine::Result ScopeEngine::compute(const QImage &src, double gainD, QSize 
                                              clamp255(int(m * tb * 255.f + 0.5f)));
                         continue;
                     }
-                    const float m = toneMain(s), lo = white ? m : toneSpill(s, 0.17f);   // towards white only in the densest core
+                    const float m = toneMain(s), lo = white ? m : toneSpill(s, 0.38f);   // dense cores go white (Resolve, test-pattern compare)
                     line[tx0 + x] = qRgb(clamp255(int((mr ? m : lo) * 255.f + 0.5f)), clamp255(int((mg ? m : lo) * 255.f + 0.5f)),
                                          clamp255(int((mb ? m : lo) * 255.f + 0.5f)));
                 }
             }
             if (po.extents) {
-                // envelope: the lowest and highest level present in each column as a dim dot
+                // Extents (Resolve): the trace's envelope as a thin dim outline - each column's lowest and
+                // highest level, joined column to column, with vertical edges at the trace's both ends
+                const int e = 52;                        // faint, as in Resolve
+                auto lvlY = [&](int v) { return std::clamp(int(float(255 - v) * float(outH - 1) / 255.f + 0.5f), 0, outH - 1); };
+                auto plot = [&](int x, int y0, int y1) {
+                    if (y0 > y1) std::swap(y0, y1);
+                    for (int y = y0; y <= y1; ++y) {
+                        auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+                        const QRgb cur = line[tx0 + x];
+                        line[tx0 + x] = qRgb(std::max(qRed(cur), e), std::max(qGreen(cur), e), std::max(qBlue(cur), e));
+                    }
+                };
+                int pLo = -1, pHi = -1, firstX = -1, lastX = -1;
                 for (int x = 0; x < PBW; ++x) {
                     const unsigned *c = &pr[(size_t(k) * PBW + x) * 256];
                     int lo = -1, hi = -1;
                     for (int v = 0; v < 256; ++v) if (c[v]) { if (lo < 0) lo = v; hi = v; }
-                    if (lo < 0) continue;
-                    for (int v : {lo, hi}) {
-                        const int y = std::clamp(int(float(255 - v) * float(outH - 1) / 255.f + 0.5f), 0, outH - 1);
-                        auto *line = reinterpret_cast<QRgb *>(img.scanLine(y));
-                        const int e = clamp255(int(110.f * std::min(1.f, pgain)));
-                        const QRgb cur = line[tx0 + x];
-                        line[tx0 + x] = qRgb(std::max(qRed(cur), mr ? e : e / 3), std::max(qGreen(cur), mg ? e : e / 3),
-                                             std::max(qBlue(cur), mb ? e : e / 3));
-                    }
+                    if (lo < 0) { pLo = pHi = -1; continue; }
+                    const int yl = lvlY(lo), yh = lvlY(hi);
+                    plot(x, yl, pLo >= 0 ? pLo : yl);
+                    plot(x, yh, pHi >= 0 ? pHi : yh);
+                    if (firstX < 0) { firstX = x; plot(x, yl, yh); }
+                    lastX = x; pLo = yl; pHi = yh;
                 }
-            } else {
-                // baseline: white segments on both sides of the trace (Extents on: none)
-                auto *line = reinterpret_cast<QRgb *>(img.scanLine(outH - 1));
-                for (int x = 0; x < PW; ++x)
-                    if (px0 + x < tx0 || px0 + x >= tx0 + PBW) line[px0 + x] = qRgb(235, 235, 235);
+                if (lastX >= 0 && pLo >= 0) plot(lastX, pLo, pHi);
             }
+        }
+        // the 0 baseline: light across the whole plot with Extents off (Resolve); Extents on leaves the
+        // plain graticule line
+        if (!po.extents) {
+            auto *line = reinterpret_cast<QRgb *>(img.scanLine(outH - 1));
+            for (int x = 0; x < img.width(); ++x)
+                line[x] = qRgb(std::max(qRed(line[x]), 225), std::max(qGreen(line[x]), 225), std::max(qBlue(line[x]), 215));
         }
         res.parade = img;
     }
