@@ -1388,6 +1388,33 @@ def check_flush_on_timeline_switch(api, t):
     t.idle(); time.sleep(0.5)
 
 
+def check_window_only_matte(api, t, NE, st):
+    """A node with ONLY a window (no qualifier): Matte B/W is white inside the circle, black outside;
+    Highlight keeps the inside in colour. Measured on the matte image the monitor shows."""
+    from PIL import Image
+    api.eval(f"{st}.resetQualifier('c1','n1')")
+    api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
+    api.eval(f"{st}.addWindow('c1','n1','circle')"); t.idle(); time.sleep(0.4)
+    ws = json.loads(api.eval(f"JSON.stringify({st}.windows('c1','n1'))"))
+    qs, wsx = f"{st}.qualifier('c1','n1')", f"{st}.windows('c1','n1')"
+    mc = api.eval(f"Matte.matteAt(0.5, 0.5, {qs}, {wsx})")
+    mo = api.eval(f"Matte.matteAt(0.03, 0.05, {qs}, {wsx})")
+    b = t.rect("highlight_bw", f"{CL}.projectMonitor")
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(1.2)
+    r = api.eval(f"(function(){{var o={CL}.highlightImage; var p=o.mapToItem(null,0,0); return [p.x,p.y,o.width,o.height,o.status]}})()")
+    shot = os.path.join(WORK, "window_matte.png")
+    api.screenshot(shot); time.sleep(0.3)
+    im = Image.open(shot).convert("RGB")
+    cpx = im.getpixel((int(r[0] + r[2] / 2), int(r[1] + r[3] / 2)))
+    opx = im.getpixel((int(r[0] + r[2] * 0.03), int(r[1] + r[3] * 0.05)))
+    check("window only (circle, no qualifier): matte white inside, black outside - computed and on the monitor",
+          mc > 0.95 and mo < 0.05 and min(cpx) > 200 and max(opx) < 40,
+          {"windows": ws, "matteAt": [mc, mo], "screen": [cpx, opx], "img": r})
+    b = t.rect("highlight_off", f"{CL}.projectMonitor")
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.4)
+    api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
+
+
 def check_picker_highlight(api, t, NE):
     """The qualifier picker on the monitor picture (a click on the yellow bar switches on a hue range
     around yellow) and the Highlight view (image://matte over the picture, B/W matte white on the
@@ -1430,6 +1457,13 @@ def check_picker_highlight(api, t, NE):
     mb = api.eval(f"Matte.matteAt(0.58, 0.92, {qs}, {ws})")
     mr = api.eval(f"Matte.matteAt(0.08, 0.92, {qs}, {ws})")
     check("matte: yellow selected, blue and red not", my > 0.9 and mb < 0.05 and mr < 0.05, {"yellow": my, "blue": mb, "red": mr})
+    check("picking turns the highlight on (as in Resolve), so the selection shows at once",
+          api.eval(f"{CL}.highlightMode") == "colour", {"mode": api.eval(f"{CL}.highlightMode")})
+    zp = api.eval(f"(function(){{function F(o,n){{if(!o)return null;if(o.objectName===n)return o;var c=o.children||[];"
+                  f"for(var i=0;i<c.length;i++){{var r=F(c[i],n);if(r)return r}}return null}}"
+                  f"var z=F({CL}.projectMonitor,'zoomPanArea'), l={CL}.projectMonitor.overlayLayer; return [z.z, l.z, z.parent===l.parent]}})()")
+    check("the zoom pan area sits below the overlay layer (the picker's cross cursor wins)",
+          zp[0] < zp[1] and zp[2] is True, {"z": zp})
     # picker - on the green bar does nothing (not selected); picker + on green widens the hue range
     api.eval(f"{st}.setQualifier('c1','n1','tool','pickerPlus')")
     p = api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*0.25, o.height*0.92); return [a.x,a.y]}})()")
@@ -1496,6 +1530,7 @@ def check_picker_highlight(api, t, NE):
     gq = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("params", {}).get("qualifier", {})
     check("picker result is in the grade (the same ranges as the palette shows)",
           all(gq.get(r) == sq[r] for r in ("hue", "sat", "lum")), {"grade": {r: gq.get(r) for r in ("hue", "sat", "lum")}})
+    check_window_only_matte(api, t, NE, st)
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     cu = t.rect("paletteTab_curves", ci)
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)

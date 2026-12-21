@@ -323,8 +323,11 @@ Rectangle {
             // and plain wheel go through (overlays, the Colour tab's tools).
             MouseArea {
                 id: zoomPanArea
+                objectName: "zoomPanArea"
                 anchors.fill: parent
-                z: 30
+                // BELOW the overlay layer (z 20): the overlays' own cursors (the Colour
+                // tab's picker cross) win; middle button / Ctrl+wheel still reach here
+                z: 15
                 acceptedButtons: Qt.MiddleButton
                 property real lastX: 0
                 property real lastY: 0

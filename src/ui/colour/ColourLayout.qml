@@ -130,6 +130,8 @@ Item {
             staticStore.applyQualifier(root.clipId, root.matteNode, r)
             stroke = []; strokeCanvas.requestPaint()
             picks++
+            // as in Resolve: picking turns the highlight on, so the selection shows at once
+            if (root.highlightMode === "") root.highlightMode = "colour"
         }
         Canvas {                                   // the stroke while dragging
             id: strokeCanvas
