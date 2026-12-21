@@ -14,6 +14,8 @@ Row {
     property real mouseTimeSeconds: 0.0
     property int frameRate: 25
     property alias deleteTrackDialog: deleteTrackWindow
+    property alias addTrackPopup: addTrackDialog
+    property alias addTrackTypeCombo: trackTypeCombo
 
     // Opens the delete-track confirmation for the selected track row. The
     // deletion set (the track plus every track linked to it through clip
@@ -187,6 +189,13 @@ Row {
             }
             timeline.deleteTracks(ids, primaryTrackId)
             deleteTrackWindow.visible = false
+        }
+
+        // Esc = the "No" button
+        Shortcut {
+            sequences: [StandardKey.Cancel]
+            enabled: deleteTrackWindow.visible
+            onActivated: deleteTrackWindow.visible = false
         }
 
         ColumnLayout {

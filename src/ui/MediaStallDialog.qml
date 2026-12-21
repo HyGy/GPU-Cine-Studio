@@ -146,6 +146,14 @@ Window {
         stallWindow.close()
     }
 
+    // Esc = "Keep waiting" (as the title-bar X), never "Cancel loading" or a skip;
+    // on the cancelled notice = its Close button.
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: stallWindow.visible
+        onActivated: stallWindow.cancelledNotice ? stallWindow.closeNotice() : stallWindow.keepWaiting()
+    }
+
     component DialogButton: Button {
         id: btn
         property bool accent: false

@@ -54,6 +54,13 @@ Window {
         }
     }
 
+    // Esc = the Close button
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: aboutWindow.visible
+        onActivated: aboutWindow.close()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0

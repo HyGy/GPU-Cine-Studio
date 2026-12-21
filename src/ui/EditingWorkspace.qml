@@ -13,6 +13,7 @@ Item {
     property string timelineConfigPath: "timeline_config.json"
     property string selectedClipId: ""
     property alias timelinePanel: timelinePanel
+    property alias mediaStallDialog: mediaStallDialog
     property alias timelineEngine: timelineEngine
     // qml6glsink spike only (feature/qml6-gl-video-sink branch) - lets the
     // test API script drive clipVideoEngine.loadVideo() directly instead

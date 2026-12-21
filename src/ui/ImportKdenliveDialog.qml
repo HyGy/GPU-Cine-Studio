@@ -451,7 +451,7 @@ Window {
 
             Button {
                 text: "Cancel"
-                onClicked: { importWindow.rejected(); importWindow.close() }
+                onClicked: importWindow.cancel()
                 background: Rectangle { color: "transparent"; border.color: colorBorder; radius: 2 }
                 contentItem: Text { text: parent.text; color: colorText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 implicitHeight: 32; implicitWidth: 80
@@ -477,6 +477,15 @@ Window {
                 implicitHeight: 32; implicitWidth: 90
             }
         }
+    }
+
+    function cancel() { importWindow.rejected(); importWindow.close() }
+
+    // Esc = the Cancel button
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: importWindow.visible
+        onActivated: importWindow.cancel()
     }
 
     function showError(msg) { errorLabel.text = msg }

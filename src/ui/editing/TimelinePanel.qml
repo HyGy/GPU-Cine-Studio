@@ -54,6 +54,7 @@ Rectangle {
     // The scrolling tracks area (tests read contentX).
     property alias tracksFlickable: tracksContentFlickable
     property alias toolbar: timelineToolbar
+    property alias splitBlockedDialog: splitBlockedWindow
     property alias clipsModel: clipsModel
     property alias clipContextMenu: clipContextMenu
 
@@ -4631,6 +4632,13 @@ Rectangle {
             visible = true
             raise()
             requestActivate()
+        }
+
+        // Esc = the only button (it just closes the message)
+        Shortcut {
+            sequences: [StandardKey.Cancel]
+            enabled: splitBlockedWindow.visible
+            onActivated: splitBlockedWindow.visible = false
         }
 
         ColumnLayout {

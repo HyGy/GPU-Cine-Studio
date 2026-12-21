@@ -322,6 +322,8 @@ Rectangle {
         { name: "Yellow", hex: "#d8c13a" }, { name: "Orange", hex: "#e8913b" }, { name: "Red", hex: "#d64545" },
         { name: "Pink", hex: "#d867a8" }, { name: "Purple", hex: "#8e5bd0" } ]
 
+    property alias nodeLabelDialog: labelDialog
+
     Dialog {
         id: resetDialog
         objectName: "resetGradeDialog"

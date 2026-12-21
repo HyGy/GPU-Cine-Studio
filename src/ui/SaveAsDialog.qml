@@ -215,7 +215,7 @@ Window {
             Button {
                 text: "Cancel"
                 Accessible.name: "Cancel save as"
-                onClicked: { saveAsWindow.rejected(); saveAsWindow.close() }
+                onClicked: saveAsWindow.cancel()
                 background: Rectangle {
                     color: "transparent"; border.color: colorBorder; radius: 2
                 }
@@ -265,5 +265,14 @@ Window {
 
     // Lets the caller report a post-click failure (folder creation, write)
     // without closing the dialog, so the user can correct and retry.
+    function cancel() { saveAsWindow.rejected(); saveAsWindow.close() }
+
+    // Esc = the Cancel button
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: saveAsWindow.visible
+        onActivated: saveAsWindow.cancel()
+    }
+
     function showError(msg) { errorLabel.text = msg }
 }
