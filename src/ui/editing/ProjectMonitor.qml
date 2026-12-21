@@ -398,6 +398,26 @@ Rectangle {
                 }
             }
 
+            // The last picture, held over a full timeline rebuild
+            // (TimelineEngine.frameHeld): same geometry and fit as the video
+            // item, so the rebuild's cleared sink / re-preroll frame is never
+            // seen; released once the rebuilt timeline shows the playhead.
+            Image {
+                id: heldFrameImage
+                objectName: "heldFrameImage"
+                readonly property bool held: !!projectMonitor.timelineEngine && projectMonitor.timelineEngine.frameHeld
+                x: timelineGLVideoItem.x
+                y: timelineGLVideoItem.y
+                width: timelineGLVideoItem.width
+                height: timelineGLVideoItem.height
+                visible: held && timelineGLVideoItem.visible
+                fillMode: Image.PreserveAspectFit
+                asynchronous: false
+                cache: false
+                smooth: true
+                source: held ? "image://heldframe/" + projectMonitor.timelineEngine.heldFrameKey : ""
+            }
+
             VideoUnavailableOverlay {
                 glItem: timelineGLVideoItem
                 monitored: projectMonitor.timelineEngine && projectMonitor.timelineEngine.glVideoSink

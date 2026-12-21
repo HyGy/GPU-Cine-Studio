@@ -421,6 +421,22 @@ TimelineEngine::TimelineEngine(QObject *parent)
         }
     }
 
+    // Last-picture hold (holdFrame()): a safety timeout, and the short delay
+    // between "rebuild settled" and the release (the sink's new buffer is
+    // handed to the video item through a queued update; releasing a moment
+    // later guarantees it is drawn before the held picture goes).
+    m_holdTimeout = new QTimer(this);
+    m_holdTimeout->setSingleShot(true);
+    m_holdTimeout->setInterval(5000);
+    connect(m_holdTimeout, &QTimer::timeout, this, [this]() { releaseHeldFrame("timeout"); });
+    m_holdRelease = new QTimer(this);
+    m_holdRelease->setSingleShot(true);
+    m_holdRelease->setInterval(60);
+    connect(m_holdRelease, &QTimer::timeout, this, [this]() {
+        if (m_frameHeld && previewSettled() && m_nextSeek < 0 && !m_commitWanted)
+            releaseHeldFrame("settled");
+    });
+
     m_pendingClipsTimer = new QTimer(this);
     m_pendingClipsTimer->setSingleShot(true);
     m_pendingClipsTimer->setInterval(3000);
@@ -479,6 +495,8 @@ TimelineEngine::TimelineEngine(QObject *parent)
 
 TimelineEngine::~TimelineEngine()
 {
+    releaseHeldFrame("engine destroyed");
+    if (m_frameWatchProbe) setFrameWatch(false);
     destroyPipeline();
     m_scrub->shutdown();
 }
@@ -2219,6 +2237,11 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
         emit reloadingAssetsChanged();
     }
     startPrerollWatchdog();
+    // Keep the current picture on the monitor until the rebuilt timeline
+    // shows its frame at the playhead (the quiesce below clears the sink, and
+    // the re-preroll first shows the timeline's start). Only for an edit of
+    // the timeline already shown (same canvas, not a project load / empty list).
+    if (m_hasAppliedClips && canvasUnchanged && !clips.isEmpty()) holdFrame();
 
     // Quiesce before tearing down a timeline that has transitions, if the
     // pipeline is sitting PAUSED. Disposing a GESTransitionClip releases the
@@ -2493,6 +2516,7 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
 
 void TimelineEngine::play() {
     if (!m_pipeline) return;
+    releaseHeldFrame("play");
     if (!videoOutputReady()) {
         // Remember the request - onCommitCompleted() and setGLVideoItem()
         // both honour this flag once video output actually becomes
@@ -3024,6 +3048,8 @@ void TimelineEngine::clearGLVideoItem() {
     if (!m_glSinkInstalled) return;
 
     qDebug() << "clearGLVideoItem: GL video item destroyed, tearing down the pipeline's video output";
+    releaseHeldFrame("video item destroyed");
+    if (m_frameWatchProbe) setFrameWatch(false);   // the probe sits on this sink's pad
     m_glSinkInstalled = false;
     m_glSinkElement = nullptr;
     // The pipeline is forced to NULL below behind play()/pause()'s back:
@@ -3195,6 +3221,180 @@ QString TimelineEngine::grabCanvasFrame(const QString &outputPath)
         if (j.open(QIODevice::WriteOnly)) j.write(json.toUtf8());
     }
     return json;
+}
+
+namespace {
+// image://heldframe/<engine key>/<serial>: one held picture per engine.
+QMutex g_heldMutex;
+QHash<QString, QImage> g_heldFrames;
+
+class HeldFrameProvider : public QQuickImageProvider
+{
+public:
+    HeldFrameProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QImage requestImage(const QString &id, QSize *size, const QSize &) override
+    {
+        QImage img;
+        {
+            QMutexLocker lock(&g_heldMutex);
+            img = g_heldFrames.value(id.section(QLatin1Char('/'), 0, 0));
+        }
+        if (size) *size = img.size();
+        return img;
+    }
+};
+
+// Largest RGB value on an 8 px grid (frame watch / hold logging).
+int sampledMax(const QImage &img)
+{
+    int mx = 0;
+    for (int y = 4; y < img.height(); y += 8) {
+        const uchar *row = img.constScanLine(y);
+        for (int x = 4; x < img.width(); x += 8)
+            mx = std::max({mx, int(row[x * 4]), int(row[x * 4 + 1]), int(row[x * 4 + 2])});
+    }
+    return mx;
+}
+} // namespace
+
+QQuickImageProvider *TimelineEngine::createHeldFrameProvider()
+{
+    return new HeldFrameProvider();
+}
+
+QString TimelineEngine::heldFrameKey() const
+{
+    return QString::number(quintptr(this), 16) + QLatin1Char('/') + QString::number(m_heldFrameSerial);
+}
+
+void TimelineEngine::frameWatchNote(const QVariantMap &entry)
+{
+    if (!m_frameWatchProbe) return;
+    QVariantMap m = entry;
+    QMutexLocker lock(&m_frameWatchMutex);
+    m["ms"] = m_frameWatchClock.elapsed();
+    m_frameWatchLog.append(m);
+}
+
+void TimelineEngine::holdFrame()
+{
+    if (m_frameHeld) {
+        // Still holding the picture from before an earlier rebuild that has
+        // not settled yet: keep it (the sink may show a cleared / re-preroll
+        // frame by now), only extend the safety timeout.
+        m_holdTimeout->start();
+        return;
+    }
+    if (!isGLVideoSink() || !m_glSinkInstalled || m_playing) return;
+    QImage img;
+    QString err;
+    qint64 mapUs = 0;
+    if (!copyLastCanvasFrame(&img, nullptr, &err, nullptr, &mapUs) || img.isNull()) {
+        qDebug() << "holdFrame: no picture to hold (" << err << ")";
+        return;
+    }
+    {
+        QMutexLocker lock(&g_heldMutex);
+        g_heldFrames.insert(QString::number(quintptr(this), 16), img);
+    }
+    ++m_heldFrameSerial;
+    m_frameHeld = true;
+    m_holdRelease->stop();
+    m_holdTimeout->start();
+    qDebug() << "holdFrame: holding the monitor picture over the rebuild (" << img.width() << "x"
+             << img.height() << ", copy" << mapUs << "us)";
+    frameWatchNote({{"hold", true}, {"max", sampledMax(img)}, {"copyUs", mapUs}});
+    emit frameHeldChanged();
+}
+
+void TimelineEngine::maybeReleaseHeldFrame()
+{
+    if (m_frameHeld && previewSettled() && m_nextSeek < 0 && !m_commitWanted) m_holdRelease->start();
+}
+
+void TimelineEngine::releaseHeldFrame(const char *why)
+{
+    if (!m_frameHeld) return;
+    m_frameHeld = false;
+    m_holdRelease->stop();
+    m_holdTimeout->stop();
+    {
+        QMutexLocker lock(&g_heldMutex);
+        g_heldFrames.remove(QString::number(quintptr(this), 16));
+    }
+    qDebug() << "holdFrame: released (" << why << ")";
+    frameWatchNote({{"hold", false}, {"why", QString::fromLatin1(why)}});
+    emit frameHeldChanged();
+}
+
+GstPadProbeReturn TimelineEngine::frameWatchProbe(GstPad *pad, GstPadProbeInfo *info, gpointer data)
+{
+    auto *self = static_cast<TimelineEngine *>(data);
+    GstBuffer *buf = GST_PAD_PROBE_INFO_BUFFER(info);   // transfer none
+    GstCaps *caps = gst_pad_get_current_caps(pad);       // transfer full
+    QVariantMap m;
+    GstVideoInfo vi;
+    GstVideoFrame frame;
+    if (buf && caps && gst_video_info_from_caps(&vi, caps) && GST_VIDEO_INFO_FORMAT(&vi) == GST_VIDEO_FORMAT_RGBA
+            && gst_video_frame_map(&frame, &vi, buf, GST_MAP_READ)) {
+        const int w = GST_VIDEO_FRAME_WIDTH(&frame), h = GST_VIDEO_FRAME_HEIGHT(&frame);
+        const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
+        const auto *px = static_cast<const uchar *>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
+        int mx = 0, lit = 0, n = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 4; y < h; y += 8) {
+            const uchar *row = px + qint64(y) * stride;
+            for (int x = 4; x < w; x += 8) {
+                const uchar *p = row + x * 4;
+                const int v = std::max({int(p[0]), int(p[1]), int(p[2])});
+                mx = std::max(mx, v);
+                ++n;
+                if (v > 24) {
+                    ++lit;
+                    x0 = std::min(x0, x); y0 = std::min(y0, y);
+                    x1 = std::max(x1, x); y1 = std::max(y1, y);
+                }
+            }
+        }
+        gst_video_frame_unmap(&frame);
+        m["max"] = mx;
+        m["lit"] = n ? double(lit) / n : 0.0;
+        m["bbox"] = x1 >= 0 ? QVariant(QVariantList{x0, y0, x1, y1}) : QVariant();
+    } else {
+        m["max"] = -1;
+    }
+    if (caps) gst_caps_unref(caps);
+    m["pts"] = (buf && GST_BUFFER_PTS_IS_VALID(buf)) ? qint64(GST_BUFFER_PTS(buf)) : qint64(-1);
+    QMutexLocker lock(&self->m_frameWatchMutex);
+    m["ms"] = self->m_frameWatchClock.elapsed();
+    self->m_frameWatchLog.append(m);
+    return GST_PAD_PROBE_OK;
+}
+
+bool TimelineEngine::setFrameWatch(bool on)
+{
+    if (qEnvironmentVariableIsEmpty("GCS_TEST_API") || !m_glSinkElement) return false;
+    GstPad *pad = gst_element_get_static_pad(m_glSinkElement, "sink");   // transfer full
+    if (!pad) return false;
+    if (m_frameWatchProbe) {
+        gst_pad_remove_probe(pad, m_frameWatchProbe);
+        m_frameWatchProbe = 0;
+    }
+    if (on) {
+        {
+            QMutexLocker lock(&m_frameWatchMutex);
+            m_frameWatchLog.clear();
+            m_frameWatchClock.start();
+        }
+        m_frameWatchProbe = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, frameWatchProbe, this, nullptr);
+    }
+    gst_object_unref(pad);
+    return !on || m_frameWatchProbe != 0;
+}
+
+QVariantList TimelineEngine::frameWatchLog()
+{
+    QMutexLocker lock(&m_frameWatchMutex);
+    return m_frameWatchLog;
 }
 
 void TimelineEngine::applyDecoderRanks(const QString &decoder) {
@@ -3547,6 +3747,19 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
     case GST_MESSAGE_EOS:
         engine->pause();
         break;
+
+    case GST_MESSAGE_STATE_CHANGED:
+        // setFrameWatch() test seam: qml6glsink drops its picture on PAUSED -> READY.
+        if (engine->m_frameWatchProbe && GST_MESSAGE_SRC(msg) == GST_OBJECT(engine->m_glSinkElement)) {
+            GstState oldS, newS;
+            gst_message_parse_state_changed(msg, &oldS, &newS, nullptr);
+            if (oldS == GST_STATE_PAUSED && newS == GST_STATE_READY) {
+                QMutexLocker lock(&engine->m_frameWatchMutex);
+                engine->m_frameWatchLog.append(QVariantMap{{"ms", engine->m_frameWatchClock.elapsed()},
+                                                           {"cleared", true}});
+            }
+        }
+        break;
     
     case GST_MESSAGE_ASYNC_DONE:
         qDebug() << "ASYNC_DONE received, m_nextSeek:" << engine->m_nextSeek
@@ -3656,6 +3869,7 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
                     engine->applyPendingClips();
             }, Qt::QueuedConnection);
         }
+        engine->maybeReleaseHeldFrame();
         break;
 
     case GST_MESSAGE_ERROR: {

@@ -466,6 +466,28 @@ bool isFadeParam(const QString &name)
 // video track background is black; stacked on another visible layer it
 // would cross-dissolve into that layer instead (not fixed here - no
 // such case exists in anything imported/built by this app yet).
+// The fade ramp's control points (see applyFade()): media time, from the
+// clip's current inpoint/duration. Shared with the live update, which refills
+// the existing "alpha" control source in place.
+void fillFadePoints(GstTimedValueControlSource *tv, GESClip *clip, double fadeInSec, double fadeOutSec)
+{
+    GstClockTime inPoint = ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip));
+    GstClockTime duration = ges_timeline_element_get_duration(GES_TIMELINE_ELEMENT(clip));
+
+    if (fadeInSec > 0.0) {
+        GstClockTime n = TimeConv::secToNs(fadeInSec);
+        if (n > duration) n = duration;
+        gst_timed_value_control_source_set(tv, inPoint, 0.0);
+        gst_timed_value_control_source_set(tv, inPoint + n, 1.0);
+    }
+    if (fadeOutSec > 0.0) {
+        GstClockTime n = TimeConv::secToNs(fadeOutSec);
+        if (n > duration) n = duration;
+        gst_timed_value_control_source_set(tv, inPoint + duration - n, 1.0);
+        gst_timed_value_control_source_set(tv, inPoint + duration, 0.0);
+    }
+}
+
 void applyFade(GESClip *clip, const QJsonObject &params)
 {
     double fadeInSec = params.value("in").toDouble(0.0);
@@ -489,22 +511,7 @@ void applyFade(GESClip *clip, const QJsonObject &params)
         return;
     }
 
-    GstTimedValueControlSource *tv = GST_TIMED_VALUE_CONTROL_SOURCE(cs);
-    GstClockTime inPoint = ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip));
-    GstClockTime duration = ges_timeline_element_get_duration(GES_TIMELINE_ELEMENT(clip));
-
-    if (fadeInSec > 0.0) {
-        GstClockTime n = TimeConv::secToNs(fadeInSec);
-        if (n > duration) n = duration;
-        gst_timed_value_control_source_set(tv, inPoint, 0.0);
-        gst_timed_value_control_source_set(tv, inPoint + n, 1.0);
-    }
-    if (fadeOutSec > 0.0) {
-        GstClockTime n = TimeConv::secToNs(fadeOutSec);
-        if (n > duration) n = duration;
-        gst_timed_value_control_source_set(tv, inPoint + duration - n, 1.0);
-        gst_timed_value_control_source_set(tv, inPoint + duration, 0.0);
-    }
+    fillFadePoints(GST_TIMED_VALUE_CONTROL_SOURCE(cs), clip, fadeInSec, fadeOutSec);
 
     // set_control_source() took its own ref on cs (verified: refcount
     // 1->2); the binding itself is what GES/the pipeline keeps alive
@@ -1091,6 +1098,169 @@ bool liveKeyframesValid(const QJsonValue &v)
     return true;
 }
 
+// "transform" (Position and Zoom) and "fade" live on the clip's own video
+// source (GstFramePositioner child properties), not on a top effect.
+constexpr const char *kTransformProps[] = { "fposx", "fposy", "fwidth", "fheight" };
+
+bool isSourceEntryType(const QString &type)
+{
+    return type == QLatin1String("transform") || type == QLatin1String("fade");
+}
+
+// A transform / fade entry's params the live path can apply exactly like
+// applyToClip(): transform = only the four positioner keys, each a number or
+// a valid keyframe list; fade = only "in" / "out", numbers.
+bool sourceEntryLiveValid(const QString &type, const QJsonObject &params)
+{
+    for (auto it = params.begin(); it != params.end(); ++it) {
+        if (type == QLatin1String("transform")) {
+            if (!isTransformParam(it.key())) return false;
+            if (!it.value().isDouble() && !liveKeyframesValid(it.value())) return false;
+        } else {
+            if (!isFadeParam(it.key()) || !it.value().isDouble()) return false;
+        }
+    }
+    return true;
+}
+
+// The clip's video source track element (transfer full) or nullptr.
+GESTrackElement *videoSourceOf(GESClip *clip)
+{
+    return ges_clip_find_track_element(clip, NULL, GES_TYPE_VIDEO_SOURCE);
+}
+
+// What GES's own auto positioning (gstframepositioner.c auto_position(), GES
+// 1.28.8) gives a positioner that was never set: the source's natural size
+// fitted into the track's restriction size keeping its aspect, centred; all
+// zero (= unscaled at 0,0) when the natural size equals the track size or a
+// size is unknown. Once any position/size property has been set on a
+// positioner GES never auto-positions it again (user_positioned), so a
+// transform switched off in place must write these values itself - exactly
+// what a rebuild without the transform leaves. Same inputs as GES uses:
+// ges_video_source_get_natural_size() and the track's restriction caps.
+void freshPositionerValues(GESTrackElement *te, double out[4])
+{
+    out[0] = out[1] = out[2] = out[3] = 0.0;
+    gint nw = 0, nh = 0;
+    if (!GES_IS_VIDEO_SOURCE(te) || !ges_video_source_get_natural_size(GES_VIDEO_SOURCE(te), &nw, &nh))
+        return;
+    GESTrack *track = ges_track_element_get_track(te);   // transfer none
+    if (!track) return;
+    GstCaps *caps = nullptr;
+    g_object_get(track, "restriction-caps", &caps, NULL);   // transfer full
+    gint tw = 0, th = 0;
+    if (caps && gst_caps_get_size(caps) > 0) {
+        const GstStructure *st = gst_caps_get_structure(caps, 0);
+        if (!gst_structure_get_int(st, "width", &tw)) tw = 0;
+        if (!gst_structure_get_int(st, "height", &th)) th = 0;
+    }
+    if (caps) gst_caps_unref(caps);
+    if (!tw || !th || !nw || !nh) return;
+    if (tw == nw && th == nh) return;
+    double sh = gst_util_uint64_scale_int(nh, tw, nw);
+    double sw = tw;
+    if (sh > th) {
+        sh = th;
+        sw = gst_util_uint64_scale_int(nw, th, nh);
+    }
+    out[0] = MAX(0, (tw - sw) / 2.f);
+    out[1] = MAX(0, (th - sh) / 2.f);
+    out[2] = sw;
+    out[3] = sh;
+}
+
+// Replaces the points of an existing control binding's timed-value source in
+// place (the binding and its control source stay; the source locks itself
+// for set/unset). False when `te` has no such binding.
+bool refillBinding(GESTrackElement *te, const char *prop, const QVector<Keyframe> &kfs, double offsetSec,
+                   bool &ok)
+{
+    GstControlBinding *binding = ges_track_element_get_control_binding(te, prop);   // transfer none
+    if (!binding) return false;
+    GstControlSource *cs = nullptr;
+    g_object_get(binding, "control-source", &cs, NULL);   // transfer full
+    if (cs && GST_IS_TIMED_VALUE_CONTROL_SOURCE(cs)) {
+        GstTimedValueControlSource *tv = GST_TIMED_VALUE_CONTROL_SOURCE(cs);
+        gst_timed_value_control_source_unset_all(tv);
+        fillControlSource(tv, kfs, offsetSec);
+    } else {
+        ok = false;
+    }
+    if (cs) gst_object_unref(cs);
+    return true;
+}
+
+// A static value on a positioner property: any keyframe binding on it goes
+// first (it would override the value on every sync, see applyAnimation()).
+bool setSourceStatic(GESTrackElement *te, const char *prop, double value)
+{
+    if (ges_track_element_get_control_binding(te, prop))   // transfer none
+        ges_track_element_remove_control_binding(te, prop);
+    return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(te), QString::fromLatin1(prop), value);
+}
+
+// The transform entry's state on the live positioner, as a rebuild leaves it:
+// enabled with params -> each property its number / keyframes (media-time
+// base 0, as applyToClip()), a missing one 0 (the positioner's initial value;
+// GES does not auto-position a positioner that has any value set); disabled
+// or no params -> freshPositionerValues().
+bool applyTransformLive(GESClip *clip, bool enabled, const QJsonObject &params)
+{
+    GESTrackElement *te = videoSourceOf(clip);
+    if (!te) return false;
+    bool ok = true;
+    const bool active = enabled && !params.isEmpty();
+    double fresh[4];
+    if (!active) freshPositionerValues(te, fresh);
+    for (int i = 0; i < 4; ++i) {
+        const char *prop = kTransformProps[i];
+        const QJsonValue v = active ? params.value(QLatin1String(prop)) : QJsonValue();
+        if (active && isAnimatedParam(v)) {
+            const QVector<Keyframe> kfs = parseKeyframes(v);
+            if (!refillBinding(te, prop, kfs, 0.0, ok) && !applyAnimation(te, QString::fromLatin1(prop), kfs, 0.0))
+                ok = false;
+        } else if (!setSourceStatic(te, prop, active ? v.toDouble(0.0) : fresh[i])) {
+            ok = false;
+        }
+    }
+    gst_object_unref(te);
+    return ok;
+}
+
+// The fade entry's state on the live positioner's "alpha": active -> the
+// existing ramp's points replaced (else a new one, applyFade()); inactive ->
+// no binding and alpha 1.0 (the positioner's initial value).
+bool applyFadeLive(GESClip *clip, bool enabled, const QJsonObject &params)
+{
+    GESTrackElement *te = videoSourceOf(clip);
+    if (!te) return false;
+    bool ok = true;
+    const double in = params.value(QLatin1String("in")).toDouble(0.0);
+    const double out = params.value(QLatin1String("out")).toDouble(0.0);
+    if (enabled && (in > 0.0 || out > 0.0)) {
+        GstControlBinding *binding = ges_track_element_get_control_binding(te, "alpha");   // transfer none
+        if (binding) {
+            GstControlSource *cs = nullptr;
+            g_object_get(binding, "control-source", &cs, NULL);   // transfer full
+            if (cs && GST_IS_TIMED_VALUE_CONTROL_SOURCE(cs)) {
+                GstTimedValueControlSource *tv = GST_TIMED_VALUE_CONTROL_SOURCE(cs);
+                gst_timed_value_control_source_unset_all(tv);
+                fillFadePoints(tv, clip, in, out);
+            } else {
+                ok = false;
+            }
+            if (cs) gst_object_unref(cs);
+        } else {
+            applyFade(clip, params);
+            ok = ges_track_element_get_control_binding(te, "alpha") != nullptr;
+        }
+    } else if (!setSourceStatic(te, "alpha", 1.0)) {
+        ok = false;
+    }
+    gst_object_unref(te);
+    return ok;
+}
+
 // Param ops for one effect whose params changed (other fields equal).
 bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa, const QJsonObject &pb,
                   QVector<LiveOp> &ops)
@@ -1126,6 +1296,11 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
         } else if (vb.isString() && type == QLatin1String("imageoverlay")
                    && k == QLatin1String("positioning-mode")) {
             op.kind = LiveOp::SetParam;     // enum nick, handled by setChildPropertyFromVariant
+            op.value = vb.toVariant();
+        } else if (vb.isString() && type == QLatin1String("curves") && k == QLatin1String("curve-points")) {
+            // gcccurves takes a new point string in place (rebuilds its
+            // table on the next frame; the curve editor sets it live too).
+            op.kind = LiveOp::SetParam;
             op.value = vb.toVariant();
         } else if (vb.isString() && type == QLatin1String(kGradeGraphType)
                    && k == QLatin1String(kGradeGraphParam)) {
@@ -1165,6 +1340,15 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
     // Nothing that applyToClip() uses changed (e.g. only a grade node's
     // label or x/y - not part of the graph string): no op, no rebuild.
     if (a == b) return true;
+    // At most one transform / fade per clip (a second would fight the first
+    // over the same positioner properties; applyToClip() applies both).
+    int nTransform = 0, nFade = 0;
+    for (const QJsonValue &v : std::as_const(b)) {
+        const QString t = v.toObject().value("type").toString();
+        if (t == QLatin1String("transform")) ++nTransform;
+        if (t == QLatin1String("fade")) ++nFade;
+    }
+    if (nTransform > 1 || nFade > 1) return false;
     QSet<QString> seen;
     QVector<LiveOp> planned;
     for (int i = 0; i < a.size(); ++i) {
@@ -1180,6 +1364,17 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
         const QJsonObject pa = oa.take("params").toObject();
         const QJsonObject pb = ob.take("params").toObject();
         if (oa != ob) return false;
+        if (isSourceEntryType(type)) {
+            // Re-applied as a whole on the clip's positioner (applyLive()).
+            if (pa == pb && ea == eb) continue;
+            if (!sourceEntryLiveValid(type, pb)) return false;
+            LiveOp op;
+            op.kind = LiveOp::ApplySourceEntry;
+            op.effectId = id; op.type = type; op.enabled = eb;
+            op.paramsJson = QString::fromUtf8(QJsonDocument(pb).toJson(QJsonDocument::Compact));
+            planned.append(op);
+            continue;
+        }
         if (pa != pb && !planParamOps(id, type, pa, pb, planned)) return false;
         if (ea != eb) {
             if (!registry().contains(type)) return false; // transform, fade, unknown
@@ -1197,6 +1392,18 @@ bool canApplyLive(GESClip *clip, const QVector<LiveOp> &ops)
 {
     if (!clip) return false;
     for (const LiveOp &op : ops) {
+        if (op.kind == LiveOp::ApplySourceEntry) {
+            // The clip's video source must expose the positioner property.
+            GESTrackElement *te = videoSourceOf(clip);
+            if (!te) return false;
+            GObject *child = nullptr;
+            const bool found = ges_timeline_element_lookup_child(
+                GES_TIMELINE_ELEMENT(te), op.type == QLatin1String("fade") ? "alpha" : "fposx", &child, nullptr);
+            if (child) g_object_unref(child);
+            gst_object_unref(te);
+            if (!found) return false;
+            continue;
+        }
         GESBaseEffect *eff = findEffectById(clip, op.effectId);
         if (!eff) return false;
         if (op.kind == LiveOp::SetEnabled) continue;
@@ -1224,6 +1431,17 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
 {
     bool ok = true;
     for (const LiveOp &op : ops) {
+        if (op.kind == LiveOp::ApplySourceEntry) {
+            const QJsonObject params = QJsonDocument::fromJson(op.paramsJson.toUtf8()).object();
+            const bool done = op.type == QLatin1String("transform") ? applyTransformLive(clip, op.enabled, params)
+                                                                     : applyFadeLive(clip, op.enabled, params);
+            if (!done) {
+                qWarning() << "ClipEffects::applyLive:" << op.type << "update failed for" << op.effectId;
+                ok = false;
+            }
+            needsRefresh = true;
+            continue;
+        }
         GESBaseEffect *eff = findEffectById(clip, op.effectId);
         if (!eff) { ok = false; continue; }
         GESTrackElement *te = GES_TRACK_ELEMENT(eff);
@@ -1260,22 +1478,9 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
             // is clip-start relative, i.e. media time minus the inpoint.
             const double inPointSec =
                 (double)ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip)) / GST_SECOND;
-            GstControlBinding *binding = ges_track_element_get_control_binding(te, prop.constData());   // transfer none
-            if (binding) {
-                // Re-point the existing curve: the binding and its control
-                // source stay; only the timed values change (the control
-                // source locks itself for set/unset).
-                GstControlSource *cs = nullptr;
-                g_object_get(binding, "control-source", &cs, NULL);   // transfer full
-                if (cs && GST_IS_TIMED_VALUE_CONTROL_SOURCE(cs)) {
-                    GstTimedValueControlSource *tv = GST_TIMED_VALUE_CONTROL_SOURCE(cs);
-                    gst_timed_value_control_source_unset_all(tv);
-                    fillControlSource(tv, kfs, inPointSec);
-                } else {
-                    ok = false;
-                }
-                if (cs) gst_object_unref(cs);
-            } else if (!applyAnimation(te, op.param, kfs, inPointSec)) {
+            // Re-point an existing curve in place, else attach a new one.
+            if (!refillBinding(te, prop.constData(), kfs, inPointSec, ok)
+                && !applyAnimation(te, op.param, kfs, inPointSec)) {
                 ok = false;
             }
             needsRefresh = true;
@@ -1292,13 +1497,20 @@ QVariantMap paramDebug(GESClip *clip, const QString &effectId, const QString &pa
     QVariantMap m;
     m["found"] = false;
     if (!clip) return m;
-    GESBaseEffect *eff = findEffectById(clip, effectId);
-    if (!eff) return m;
-    GESTrackElement *te = GES_TRACK_ELEMENT(eff);
+    // A top effect by id; transform / fade params (no top effect) are read on
+    // the clip's own video source (positioner).
+    GESTrackElement *te = nullptr;
+    if (GESBaseEffect *eff = findEffectById(clip, effectId)) {
+        te = GES_TRACK_ELEMENT(gst_object_ref(eff));
+    } else if (isTransformParam(param) || param == QLatin1String("alpha")) {
+        te = videoSourceOf(clip);
+    }
+    if (!te) return m;
+    struct Unref { GESTrackElement *t; ~Unref() { gst_object_unref(t); } } unrefTe{te};
     const QByteArray prop = param.toUtf8();
     GObject *child = nullptr;
     GParamSpec *pspec = nullptr;
-    if (!ges_timeline_element_lookup_child(GES_TIMELINE_ELEMENT(eff), prop.constData(), &child, &pspec)) return m;
+    if (!ges_timeline_element_lookup_child(GES_TIMELINE_ELEMENT(te), prop.constData(), &child, &pspec)) return m;
     m["found"] = true;
     GValue cur = G_VALUE_INIT;
     g_value_init(&cur, pspec->value_type);

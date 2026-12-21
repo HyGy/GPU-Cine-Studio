@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QImage>
 #include <QQuickItem>
+#include <QQuickImageProvider>
 #include <QQuickWindow>
 #include <QPointer>
 #include <QString>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <atomic>
 #include <QElapsedTimer>
+#include <QMutex>
 #include "ScrubAudio.h"
 #include <gst/video/videooverlay.h>
 
@@ -58,6 +60,12 @@ class TimelineEngine : public QObject {
     // and the GstGLQt6VideoItem declaratively, instead of QML reading
     // GCS_VIDEO_SINK itself.
     Q_PROPERTY(bool glVideoSink READ isGLVideoSink CONSTANT)
+    // Held picture during a full rebuild (holdFrame()): while frameHeld,
+    // ProjectMonitor shows image://heldframe/<heldFrameKey> exactly over the
+    // video item, so the rebuild's cleared sink (READY quiesce) and its
+    // re-preroll frame are never seen.
+    Q_PROPERTY(bool frameHeld READ frameHeld NOTIFY frameHeldChanged)
+    Q_PROPERTY(QString heldFrameKey READ heldFrameKey NOTIFY frameHeldChanged)
     // Project canvas size of the currently built timeline (0 until built);
     // the Project Monitor uses it to outline the canvas.
     Q_PROPERTY(int canvasWidth READ canvasWidth NOTIFY canvasSizeChanged)
@@ -198,6 +206,21 @@ public:
     QString previewSinkProblem() const;
     // PTS (ns) of the sink's last sample without mapping it; -1 = none.
     Q_INVOKABLE qint64 lastCanvasPtsNs() const;
+    // Test seam (tests/render_equiv/test_app_effects_noflash.py), only with
+    // GCS_TEST_API set: a buffer probe on the preview sink's input records
+    // every frame the monitor is handed - {ms (since the watch started),
+    // pts, max (largest RGB value on an 8 px sample grid), lit (fraction of
+    // samples above 24), bbox [x0,y0,x1,y1] of those samples or null} - and
+    // a {ms, cleared: true} entry when the sink drops its picture (PAUSED ->
+    // READY, qml6glsink setBuffer(NULL)). setFrameWatch(true) clears the
+    // log; frameWatchLog() returns it so far.
+    Q_INVOKABLE bool setFrameWatch(bool on);
+    bool frameHeld() const { return m_frameHeld; }
+    QString heldFrameKey() const;
+    // The image provider behind image://heldframe/ (process-wide store,
+    // keyed per engine; registered in main.cpp).
+    static QQuickImageProvider *createHeldFrameProvider();
+    Q_INVOKABLE QVariantList frameWatchLog();
     // No commit / rebuild / seek / asset reload in flight: the preview shows
     // the settled state of the timeline.
     Q_INVOKABLE bool previewSettled() const;
@@ -412,6 +435,7 @@ signals:
     // reloadingAssetsChanged() fire BEFORE the preroll, so UI that must wait
     // for a playable preview (the proxy-switch overlay) uses this instead.
     void previewReady();
+    void frameHeldChanged();
     // Emitted after a decoder-preference change rebuilt the pipeline from
     // scratch (destroyPipeline()+createPipeline() wipes the GES layers/
     // clips). The QML side owns the actual clip list, so it must respond
@@ -462,6 +486,7 @@ private:
     void createPipeline();
     void destroyPipeline();
     static gboolean busCallback(GstBus *bus, GstMessage *msg, gpointer data);
+    static GstPadProbeReturn frameWatchProbe(GstPad *pad, GstPadProbeInfo *info, gpointer data);
     static void onTimelineCommited(GESTimeline *timeline, gpointer user_data);
 
     // Borrowed pointer to the single video / single audio GESTrack the
@@ -520,6 +545,20 @@ private:
     GstElement *m_glSinkBin = nullptr;
     GstElement *m_glSinkElement = nullptr;
     bool m_glSinkInstalled = false;
+    // Last-picture hold over a full rebuild (holdFrame()/releaseHeldFrame()).
+    void holdFrame();
+    void releaseHeldFrame(const char *why);
+    void maybeReleaseHeldFrame();
+    void frameWatchNote(const QVariantMap &entry);
+    bool m_frameHeld = false;
+    int m_heldFrameSerial = 0;
+    QTimer *m_holdTimeout = nullptr;
+    QTimer *m_holdRelease = nullptr;
+    // setFrameWatch() test seam (probe on m_glSinkElement's sink pad).
+    gulong m_frameWatchProbe = 0;
+    QMutex m_frameWatchMutex;
+    QVariantList m_frameWatchLog;
+    QElapsedTimer m_frameWatchClock;
     bool m_playing;
     qint64 m_position;
     qint64 m_totalDuration;

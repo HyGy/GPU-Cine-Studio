@@ -123,16 +123,25 @@ QString resolveAssetPath(const QString &projectDir, const QString &path);
 //                  time) of a top effect: the existing control source's
 //                  points are replaced in place, or a new binding is
 //                  attached exactly as applyToClip() does (applyAnimation()).
-// transform/fade (no top effect), file-path params, strings, a removed
-// param or any other change still need the full rebuild.
+//   ApplySourceEntry - a "transform" (Position and Zoom) or "fade" entry
+//                  changed (params or enabled): it has no top effect, it is
+//                  re-applied as a whole on the clip's video source
+//                  positioner (fposx/fposy/fwidth/fheight, keyframes
+//                  included; "alpha" ramp), leaving exactly the state a
+//                  rebuild would build. A disabled transform gets GES's own
+//                  fresh-clip auto fit, a disabled fade alpha 1.0.
+// SetParam also covers the curves effect's "curve-points" string.
+// File-path params, other strings, a removed param, add/remove/reorder, a
+// second transform/fade entry or any other change still need the full rebuild.
 struct LiveOp {
-    enum Kind { SetEnabled, SetParam, SetKeyframes } kind = SetEnabled;
+    enum Kind { SetEnabled, SetParam, SetKeyframes, ApplySourceEntry } kind = SetEnabled;
     QString effectId;
     QString type;
-    bool enabled = true;
+    bool enabled = true;     // SetEnabled, ApplySourceEntry
     QString param;
-    QVariant value;          // SetParam: the number/bool
+    QVariant value;          // SetParam: the number/bool/string
     QString keyframesJson;   // SetKeyframes: the param's JSON value {"kf":[...]}
+    QString paramsJson;      // ApplySourceEntry: the entry's whole params object
 };
 // Compares old/new effects JSON; returns true and fills `ops` only if the
 // whole difference is expressible as LiveOps. False => caller must rebuild.
@@ -147,7 +156,9 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
 // Test read-back: [{id, type, path (gpu|cpu-wrapped|cpu), active, nleActive,
 // gldownloadCount}] per top effect.
 QVariantList effectsDebug(GESClip *clip);
-// Test read-back of one top-effect parameter as the pipeline sees it:
+// Test read-back of one top-effect parameter as the pipeline sees it (a
+// transform param or "alpha" without such a top effect: the clip's own video
+// source positioner):
 // {found, animated, value (the child property now), values: [control
 // binding value at each timeline time in `timelineSec`, null when the
 // binding has no value there], points: [{t (control-source seconds), v}]}.
