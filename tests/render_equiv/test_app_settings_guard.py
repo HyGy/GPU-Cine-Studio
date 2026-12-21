@@ -114,6 +114,13 @@ def main():
 
     # 1. no change -> Cancel closes at once
     open_dialog(api)
+    titles = api.eval(f"{D}.tabTitlesForTests()")
+    check("the tab bar has exactly Settings, Timelines, Proxy, Cache",
+          titles == "Settings,Timelines,Proxy,Cache", {"tabs": titles})
+    if shot:
+        time.sleep(0.5)
+        subprocess.run(["import", "-display", os.environ.get("GCS_TEST_DISPLAY", ":98"), "-window", "root",
+                        shot + "_tabs.png"], check=False)
     check("fresh dialog: no unsaved changes", api.eval(f"{D}.hasUnsavedChangesForTests()") is False, {})
     api.exec(f"{D}.setTab(1); {D}.setTab(2); {D}.setTab(0); return true;")
     check("switching tabs is not a change", api.eval(f"{D}.hasUnsavedChangesForTests()") is False, {})
