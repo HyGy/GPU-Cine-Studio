@@ -1,7 +1,7 @@
 {
   "name": "create_timeline",
   "title": "Create timeline",
-  "description": "Creates a new empty timeline (tracks V2 V1 A1 A2) and makes it active. With `duplicateOf`, instead duplicates that timeline (deep copy with fresh clip ids; the clip links, transitions and colour grades are preserved and re-pointed to the new clips; its settings are copied). A new empty timeline gets the profile last picked in Project Settings > Timelines (else Automatic) and the active timeline's clip fitting.",
+  "description": "Creates a new empty timeline and makes it active, or with `duplicateOf` duplicates that timeline (deep copy with fresh clip ids; the clip links, transitions and colour grades are preserved and re-pointed to the new clips; its settings, tracks and notes are copied). Optional settings: a profile (auto, or width + height + fps), clip fitting, notes; for an EMPTY timeline also the track counts (default 2 video + 2 audio). Not given: a new empty timeline gets the profile last picked in Project Settings > Timelines (else Automatic) and the active timeline's clip fitting; a duplicate keeps its source's. A duplicate given another canvas size needs `rescale` when it has transformed clips. Not undoable (like Project Settings).",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -18,6 +18,83 @@
         "type": "integer",
         "minimum": 0,
         "description": "Optional; accepted for parity with the other edit tools."
+      },
+      "auto": {
+        "type": "boolean",
+        "description": "true: Automatic profile (the first video clip's size and frame rate). Only for a timeline without clips; not with width / height / fps."
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 8192,
+        "description": "Canvas width in pixels (even). Give together with height."
+      },
+      "height": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 8192,
+        "description": "Canvas height in pixels (even). Give together with width."
+      },
+      "fps": {
+        "type": [
+          "string",
+          "number"
+        ],
+        "description": "Frame rate: one of 23.98, 24, 25, 29.97, 30, 50, 59.94, 60."
+      },
+      "fit": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Clip fitting: how newly added clips are scaled into the canvas.",
+        "properties": {
+          "scaling": {
+            "type": "string",
+            "enum": [
+              "fill",
+              "fit",
+              "width",
+              "height",
+              "none",
+              "stretch"
+            ]
+          },
+          "anchorH": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "anchorV": {
+            "type": "string",
+            "enum": [
+              "top",
+              "center",
+              "bottom"
+            ]
+          }
+        }
+      },
+      "notes": {
+        "type": "string",
+        "description": "The timeline's notes (shown as the timeline combo's tooltip)."
+      },
+      "videoTracks": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Video tracks of a new EMPTY timeline (not with duplicateOf)."
+      },
+      "audioTracks": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 99,
+        "description": "Audio tracks of a new EMPTY timeline (not with duplicateOf)."
+      },
+      "rescale": {
+        "type": "boolean",
+        "description": "Required when the canvas SIZE changes and clips carry a transform (else the call fails with rescale_required naming the count): true scales positions / sizes with the canvas, false keeps the pixel values."
       }
     }
   },
@@ -35,6 +112,20 @@
       "name": {
         "type": "string",
         "description": "The new timeline name."
+      },
+      "settings": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "trackCounts": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "notes": {
+        "type": "string"
+      },
+      "active": {
+        "type": "boolean"
       }
     },
     "required": [

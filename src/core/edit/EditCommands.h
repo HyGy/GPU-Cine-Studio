@@ -238,7 +238,12 @@ public:
     QJsonObject listTimelines() const;
     // switch/create/rename/delete: {ok:true, ...} or {ok:false, error:{code,message}}.
     QJsonObject switchTimeline(const QString &timelineId);
-    QJsonObject createTimeline(const QString &name, const QString &duplicateOf);
+    // options: profile (auto | width + height, fps), fit, videoTracks / audioTracks
+    // (empty timeline only), notes, rescale (duplicate with another size).
+    QJsonObject createTimeline(const QString &name, const QString &duplicateOf,
+                               const QJsonObject &options = QJsonObject());
+    // set_timeline_settings: profile / fit / notes of any timeline (args as the tool's).
+    QJsonObject setTimelineSettings(const QString &timelineId, const QJsonObject &args);
     QJsonObject renameTimeline(const QString &timelineId, const QString &name);
     QJsonObject deleteTimeline(const QString &timelineId);
 

@@ -1,0 +1,132 @@
+{
+  "name": "set_timeline_settings",
+  "title": "Set timeline settings",
+  "description": "Changes a timeline's profile (canvas size + frame rate), clip fitting and/or notes - the active one or any other. The active timeline is rebuilt with the new canvas at once (the Render tab's resolution / frame rate follow it); another timeline keeps the change until it is switched to. When the canvas SIZE changes and clips carry a transform, `rescale` must be given. Track counts are not set here (add_track / delete_tracks act on the active timeline). Not undoable (like Project Settings).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "timelineId"
+    ],
+    "properties": {
+      "timelineId": {
+        "type": "string",
+        "description": "The timeline to change (list_timelines)."
+      },
+      "auto": {
+        "type": "boolean",
+        "description": "true: Automatic profile (the first video clip's size and frame rate). Only for a timeline without clips; not with width / height / fps."
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 8192,
+        "description": "Canvas width in pixels (even). Give together with height."
+      },
+      "height": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 8192,
+        "description": "Canvas height in pixels (even). Give together with width."
+      },
+      "fps": {
+        "type": [
+          "string",
+          "number"
+        ],
+        "description": "Frame rate: one of 23.98, 24, 25, 29.97, 30, 50, 59.94, 60."
+      },
+      "fit": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Clip fitting: how newly added clips are scaled into the canvas.",
+        "properties": {
+          "scaling": {
+            "type": "string",
+            "enum": [
+              "fill",
+              "fit",
+              "width",
+              "height",
+              "none",
+              "stretch"
+            ]
+          },
+          "anchorH": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "anchorV": {
+            "type": "string",
+            "enum": [
+              "top",
+              "center",
+              "bottom"
+            ]
+          }
+        }
+      },
+      "notes": {
+        "type": "string",
+        "description": "The timeline's notes (shown as the timeline combo's tooltip)."
+      },
+      "rescale": {
+        "type": "boolean",
+        "description": "Required when the canvas SIZE changes and clips carry a transform (else the call fails with rescale_required naming the count): true scales positions / sizes with the canvas, false keeps the pixel values."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; accepted for parity with the other edit tools."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "active": {
+        "type": "boolean"
+      },
+      "settings": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "trackCounts": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "notes": {
+        "type": "string"
+      },
+      "profileChanged": {
+        "type": "boolean"
+      },
+      "rescaledClips": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

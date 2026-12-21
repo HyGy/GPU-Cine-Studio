@@ -15,6 +15,7 @@
         <file>schemas/switch_timeline.json</file>
         <file>schemas/create_timeline.json</file>
         <file>schemas/rename_timeline.json</file>
+        <file>schemas/set_timeline_settings.json</file>
         <file>schemas/delete_timeline.json</file>
         <file>schemas/get_undo_history.json</file>
         <file>schemas/import_media.json</file>

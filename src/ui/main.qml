@@ -684,6 +684,7 @@ ApplicationWindow {
             var rw = renderWorkspaceLoader.item
             if (rw && rw.settingsPanel && rw.settingsPanel.resetToProjectProfile) rw.settingsPanel.resetToProjectProfile()
         }
+        function onActiveProfileChanged() { onSwitched("") }
     }
 
     // ---- Keyboard shortcuts (plan_shortcuts.md) -------------------------

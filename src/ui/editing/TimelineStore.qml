@@ -42,6 +42,9 @@ QtObject {
     // (its profile is already live in project/*). main.qml refreshes the
     // Render tab's resolution / frame-rate defaults from it.
     signal switched(string id)
+    // The ACTIVE timeline's profile changed in place (MCP set_timeline_settings):
+    // the Render tab's resolution / frame-rate defaults follow it like on a switch.
+    signal activeProfileChanged()
 
     function timelinePanel() { return workspace ? workspace.timelinePanel : null }
     function timelineEngine() { return workspace ? workspace.timelineEngine : null }
@@ -754,8 +757,218 @@ QtObject {
         return JSON.stringify(switchTo(id, null))
     }
 
-    function createTimelineJson(name, duplicateOf) {
-        return JSON.stringify(create(name, duplicateOf))
+    function createTimelineJson(name, duplicateOf, optsJson) {
+        var opts = {}
+        if (optsJson) { try { opts = JSON.parse(String(optsJson)) } catch (e) { opts = {} } }
+        return JSON.stringify(createWithOptions(name, duplicateOf, opts))
+    }
+
+    function setTimelineSettingsJson(id, argsJson) {
+        var a = {}
+        if (argsJson) { try { a = JSON.parse(String(argsJson)) } catch (e) { a = {} } }
+        return JSON.stringify(setSettings(id, a))
+    }
+
+    // ---- per-timeline settings from MCP ---------------------------------------
+
+    function bad(msg) { return { ok: false, code: "invalid_argument", message: msg } }
+
+    // {ok, settings} | {ok:false,...}: `base` (a normalized settings object)
+    // with the profile / fit arguments of create_timeline / set_timeline_settings
+    // applied: auto (Automatic: the first clip's size + rate), width + height
+    // (both, even, 16..8192), fps (one of the profile rates), fit {scaling,
+    // anchorH, anchorV}.
+    function settingsFromArgs(base, a) {
+        var out = JSON.parse(JSON.stringify(base))
+        var hasW = a.width !== undefined, hasH = a.height !== undefined
+        if (a.auto === true) {
+            if (hasW || hasH || a.fps !== undefined)
+                return bad("auto: true cannot be combined with width / height / fps.")
+            out.width = "auto"; out.height = "auto"; out.fps = "auto"
+        } else {
+            if (hasW !== hasH) return bad("width and height go together: give both.")
+            if (hasW) {
+                var w = Number(a.width), h = Number(a.height)
+                if (!(Number.isInteger(w) && Number.isInteger(h)) || w < 16 || h < 16 || w > 8192 || h > 8192)
+                    return bad("width and height must be whole numbers between 16 and 8192.")
+                if (w % 2 || h % 2) return bad("width and height must be even (4:2:0 video needs even dimensions).")
+                out.width = w; out.height = h
+            }
+            if (a.fps !== undefined) {
+                var rates = Backend.profileStore ? Backend.profileStore.supportedFps() : ["23.98", "24", "25", "29.97", "30", "50", "59.94", "60"]
+                var v = Number(a.fps), hit = ""
+                for (var i = 0; i < rates.length; i++)
+                    if (String(a.fps).trim() === rates[i] || (!isNaN(v) && Math.abs(Number(rates[i]) - v) < 0.01)) { hit = rates[i]; break }
+                if (hit === "") return bad("fps must be one of " + rates.join(", ") + ".")
+                out.fps = hit
+            }
+            if ((hasW || a.fps !== undefined) && (String(out.width) === "auto" || String(out.fps) === "auto"))
+                return bad("an Automatic profile cannot be changed in part: give width, height and fps together.")
+        }
+        if (a.fit !== undefined) {
+            var f = a.fit || {}
+            var modes = ["fill", "fit", "width", "height", "none", "stretch"]
+            if (f.scaling !== undefined) {
+                if (modes.indexOf(String(f.scaling)) < 0) return bad("fit.scaling must be one of " + modes.join(", ") + ".")
+                out.fit.scaling = String(f.scaling)
+            }
+            if (f.anchorH !== undefined) {
+                if (["left", "center", "right"].indexOf(String(f.anchorH)) < 0) return bad("fit.anchorH must be left, center or right.")
+                out.fit.anchorH = String(f.anchorH)
+            }
+            if (f.anchorV !== undefined) {
+                if (["top", "center", "bottom"].indexOf(String(f.anchorV)) < 0) return bad("fit.anchorV must be top, center or bottom.")
+                out.fit.anchorV = String(f.anchorV)
+            }
+        }
+        return { ok: true, settings: out }
+    }
+
+    // {oldW, oldH, newW, newH} when the canvas SIZE changes between two
+    // settings objects with known sizes, else null.
+    function sizeChange(from, to) {
+        var ow = Number(from.width), oh = Number(from.height), nw = Number(to.width), nh = Number(to.height)
+        if (!(ow > 0 && oh > 0 && nw > 0 && nh > 0)) return null
+        if (ow === nw && oh === nh) return null
+        return { oldW: ow, oldH: oh, newW: nw, newH: nh }
+    }
+
+    function rescaleNeeded(transforms, sc, a) {
+        if (sc && transforms > 0 && typeof a.rescale !== "boolean")
+            return { ok: false, code: "rescale_required",
+                     message: transforms + " clip(s) carry a transform and the canvas changes " + sc.oldW + "x" + sc.oldH
+                              + " -> " + sc.newW + "x" + sc.newH + ": pass rescale: true (positions / sizes follow the"
+                              + " canvas) or rescale: false (keep the pixel values)." }
+        return null
+    }
+
+    // create_timeline with its optional settings (create() / duplicate() +
+    // profile, fit, track counts for an EMPTY timeline, notes). Everything is
+    // checked before anything is created.
+    function createWithOptions(name, duplicateOf, o) {
+        o = o || {}
+        var dup = duplicateOf !== undefined && duplicateOf !== null && duplicateOf !== ""
+        var hasTracks = o.videoTracks !== undefined || o.audioTracks !== undefined
+        if (dup && hasTracks)
+            return bad("videoTracks / audioTracks are only for a new empty timeline; a duplicate keeps its source's tracks.")
+        if (dup && !items.has(duplicateOf))
+            return { ok: false, code: "not_found", message: "unknown timelineId " + duplicateOf + " (known: " + order.join(", ") + ")" }
+        var nv = o.videoTracks !== undefined ? Number(o.videoTracks) : 2
+        var na = o.audioTracks !== undefined ? Number(o.audioTracks) : 2
+        if (!Number.isInteger(nv) || nv < 1 || nv > 99) return bad("videoTracks must be 1..99.")
+        if (!Number.isInteger(na) || na < 0 || na > 99) return bad("audioTracks must be 0..99.")
+        var hasSettings = o.auto !== undefined || o.width !== undefined || o.height !== undefined
+                          || o.fps !== undefined || o.fit !== undefined
+        if (busy()) return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
+
+        if (dup) {
+            if (duplicateOf === activeId) { flushPending(); captureActive() }
+            var src = items.get(duplicateOf)
+            if (hasSettings && o.auto === true && src.state && src.state.clips && src.state.clips.length > 0)
+                return bad("auto: true is only for a timeline without clips.")
+            var srcSt = normalizeSettings(src.settings)
+            var dr = hasSettings ? settingsFromArgs(srcSt, o) : { ok: true, settings: srcSt }
+            if (!dr.ok) return dr
+            var dsc = sizeChange(srcSt, dr.settings)
+            var need = rescaleNeeded(countStateTransforms(src.state), dsc, o)
+            if (need) return need
+            // the copy gets its settings (and rescaled transforms) BEFORE it is
+            // loaded: one switch, one rebuild
+            var newState = remapClipIds(src.state)
+            if (dsc && o.rescale === true) newState = rescaleStateTransforms(newState, dsc)
+            var dalloc = allocTimeline()
+            var dnm = (name !== undefined && name !== null && String(name).trim() !== "") ? String(name).trim() : ("Timeline " + dalloc.n)
+            items.set(dalloc.id, { id: dalloc.id, name: dnm,
+                                   comment: o.notes !== undefined ? String(o.notes) : (src.comment || ""),
+                                   settings: dr.settings, view: defaultView(), state: newState })
+            order.push(dalloc.id)
+            revision++
+            var ds = switchTo(dalloc.id, null)
+            if (!ds.ok) return ds
+            return describe(dalloc.id)
+        }
+
+        var base = newTimelineSettings()
+        var cr = hasSettings ? settingsFromArgs(normalizeSettings(base), o) : { ok: true, settings: base }
+        if (!cr.ok) return cr
+        flushPending()
+        captureActive()
+        var alloc = allocTimeline()
+        var nm = (name !== undefined && name !== null && String(name).trim() !== "") ? String(name).trim() : ("Timeline " + alloc.n)
+        items.set(alloc.id, { id: alloc.id, name: nm, comment: o.notes !== undefined ? String(o.notes) : "",
+                              settings: cr.settings, view: defaultView(),
+                              state: withTrackCounts(emptyState(), nv, na) })
+        order.push(alloc.id)
+        revision++
+        var s = switchTo(alloc.id, null)
+        if (!s.ok) return s
+        return describe(alloc.id)
+    }
+
+    // {ok, id, name, active, settings, trackCounts, notes} of one timeline.
+    function describe(id) {
+        var it = items.get(id)
+        return { ok: true, id: id, name: it.name, active: id === activeId,
+                 settings: normalizeSettings(it.settings), trackCounts: trackCounts(it.state), notes: it.comment || "" }
+    }
+
+    // set_timeline_settings: profile / fit / notes of ANY timeline. The active
+    // one is changed live (project/* + rescale + rebuild, as Project
+    // Settings' OK does); another one in the store (its stored clip
+    // transforms rescaled when asked). Not undoable (like the dialog).
+    function setSettings(id, a) {
+        a = a || {}
+        if (!items.has(id))
+            return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
+        var isActive = id === activeId
+        if (isActive) {
+            if (busy()) return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
+            flushPending()
+            captureActive()
+        }
+        var it = items.get(id)
+        var cur = isActive ? liveSettings() : normalizeSettings(it.settings)
+        var hasClips = !!(it.state && it.state.clips && it.state.clips.length > 0)
+        if (a.auto === true && hasClips)
+            return bad("auto: true is only for a timeline without clips (Automatic takes the first clip's size and rate).")
+        var r = settingsFromArgs(normalizeSettings(cur), a)
+        if (!r.ok) return r
+        var next = r.settings
+        var sc = sizeChange(cur, next)
+        var p = timelinePanel()
+        var transforms = isActive ? (p && p.countTransformClips ? p.countTransformClips() : 0) : countStateTransforms(it.state)
+        var need = rescaleNeeded(transforms, sc, a)
+        if (need) return need
+        var doRescale = !!(sc && a.rescale === true && transforms > 0)
+        var profileChanged = String(cur.width) !== String(next.width) || String(cur.height) !== String(next.height)
+                             || String(cur.fps) !== String(next.fps)
+        var rescaled = 0
+
+        if (a.notes !== undefined) it.comment = String(a.notes)
+        if (!isActive) {
+            if (doRescale) { it.state = rescaleStateTransforms(it.state, sc); rescaled = transforms }
+            it.settings = next
+            items.set(id, it)
+            revision++
+        } else {
+            items.set(id, it)
+            applySettingsToProject(next)
+            syncActiveSettings()
+            if (profileChanged) {
+                if (doRescale && p && p.rescaleClipTransforms)
+                    rescaled = p.rescaleClipTransforms(sc.oldW, sc.oldH, sc.newW, sc.newH)
+                // as main.qml after Project Settings' OK: changed effects make
+                // setClips() rebuild with the new canvas caps; otherwise force it
+                if (rescaled > 0 && workspace && workspace.updateTimelineEngine) workspace.updateTimelineEngine()
+                else if (timelineEngine()) timelineEngine().reloadAssets()
+                activeProfileChanged()
+            }
+            revision++
+        }
+        var d = describe(id)
+        d.rescaledClips = rescaled
+        d.profileChanged = profileChanged
+        return d
     }
 
     function renameTimelineJson(id, name) {

@@ -14,6 +14,11 @@ JSON arguments:
   5  rename_timeline (and empty-name refusal)
   6  delete_timeline; the last timeline cannot be deleted
   7  unknown timelineId -> not_found naming the known ids
+  8  create_timeline with settings (profile, fit, tracks, notes) + refusals
+  9  set_timeline_settings on a stored and on the active timeline: profile,
+     fit, notes; rescale_required / rescale true / false; Automatic refused
+     on a timeline with clips; the Render tab follows the active profile
+ 10  create_timeline duplicate with another canvas size (rescale)
 """
 import json
 import os
@@ -70,6 +75,119 @@ def engine_idle(inst):
 
 def clip_ids(inst):
     return inst.eval(f"(function(){{var m={P}.clipsModel;var r=[];for(var i=0;i<m.count;i++)r.push(m.get(i).clipId);return r;}})()")
+
+
+def live_canvas(E):
+    return E.eval(f"[{ENG}.canvasWidth, {ENG}.canvasHeight, String(Backend.getSetting('project/fps',''))]")
+
+
+def v1_transform(E):
+    return E.eval(f"(function(){{var fx={P}.clipEffects('v1');for(var i=0;i<fx.length;i++)"
+                  "if(fx[i].type==='transform')return fx[i].params;return null})()")
+
+
+def check_settings_tools(c, E):
+    """8-10: create_timeline settings, set_timeline_settings."""
+    # 8. create with settings
+    data, is_err = call(c, "create_timeline", {"name": "Vertical", "width": 1080, "height": 1920, "fps": 30,
+                                               "fit": {"scaling": "fill", "anchorV": "top"},
+                                               "videoTracks": 3, "audioTracks": 1, "notes": "for the phone"})
+    tid = data.get("id") if not is_err else None
+    check(not is_err and data["active"] and data["settings"]["width"] == 1080 and data["settings"]["height"] == 1920
+          and data["settings"]["fps"] == "30" and data["settings"]["fit"]["scaling"] == "fill"
+          and data["settings"]["fit"]["anchorV"] == "top" and data["trackCounts"] == {"video": 3, "audio": 1}
+          and data["notes"] == "for the phone",
+          f"create_timeline with profile, fit, tracks, notes ({data})")
+    engine_idle(E)
+    wait_until(lambda: E.eval(f"{ENG}.canvasWidth === 1080 && {ENG}.canvasHeight === 1920"), 30, "1080x1920 canvas")
+    check(live_canvas(E) == [1080, 1920, "30"] and E.eval("String(Backend.getSetting('project/fitScaling',''))") == "fill",
+          f"the new timeline is live with its profile + fit ({live_canvas(E)})")
+    check(E.eval(f"(function(){{var m={P}.tracksModel,v=0,a=0;for(var i=0;i<m.count;i++)"
+                 "if(m.get(i).type==='audio')a++;else v++;return [v,a]})()") == [3, 1],
+          "the panel shows the new timeline's 3 video + 1 audio tracks")
+    rw = "renderWorkspaceLoader.item && renderWorkspaceLoader.item.settingsPanel"
+    for args, code, what in [
+        ({"width": 1081, "height": 1920, "fps": 30}, "invalid_argument", "odd width"),
+        ({"width": 1920}, "invalid_argument", "width without height"),
+        ({"width": 1920, "height": 1080, "fps": 26}, "invalid_argument", "unsupported fps"),
+        ({"auto": True, "fps": 25}, "invalid_argument", "auto with fps"),
+        ({"videoTracks": 0}, "invalid_argument", "0 video tracks"),
+        ({"duplicateOf": "tl1", "videoTracks": 2}, "invalid_argument", "track counts with duplicateOf"),
+        ({"fit": {"scaling": "zoom"}}, "invalid_argument", "unknown fit"),
+    ]:
+        n_before = len(tl(c)[0]["timelines"])
+        d, e = call(c, "create_timeline", args)
+        check(e and err_code(d) == code and len(tl(c)[0]["timelines"]) == n_before,
+              f"create_timeline refuses {what}, nothing created ({err_code(d)}: {err_msg(d)})")
+    d, e = call(c, "create_timeline", {"name": "Auto one", "auto": True})
+    check(not e and d["settings"]["width"] == "auto" and d["settings"]["fps"] == "auto" and d["trackCounts"] == {"video": 2, "audio": 2},
+          f"create_timeline auto: Automatic profile, default 2+2 tracks ({d})")
+    auto_id = d.get("id")
+    engine_idle(E)
+
+    # 9. set_timeline_settings - a stored (not active) timeline first: tl1 gets a transform on v1
+    data, is_err = call(c, "switch_timeline", {"timelineId": "tl1"})
+    engine_idle(E)
+    d, e = call(c, "add_effect", {"clipIds": ["v1"], "effect": {"type": "transform",
+                                  "params": {"fposx": 100, "fposy": 50, "fwidth": 640, "fheight": 360}}})
+    check(not e, f"transform added on v1 ({d if e else 'ok'})")
+    cw, ch, _ = live_canvas(E)
+    d, e = call(c, "switch_timeline", {"timelineId": tid})
+    engine_idle(E)
+    half = {"width": cw // 2 // 2 * 2, "height": ch // 2 // 2 * 2}
+    d, e = call(c, "set_timeline_settings", dict({"timelineId": "tl1"}, **half))
+    check(e and err_code(d) == "rescale_required" and "1 clip" in err_msg(d),
+          f"stored timeline, size change, a transformed clip, no rescale -> rescale_required ({err_code(d)}: {err_msg(d)})")
+    d, e = call(c, "set_timeline_settings", dict({"timelineId": "tl1", "rescale": True, "notes": "half size",
+                                                  "fit": {"scaling": "fit"}}, **half))
+    check(not e and d["active"] is False and d["rescaledClips"] == 1 and d["settings"]["width"] == half["width"]
+          and d["notes"] == "half size" and live_canvas(E)[:2] == [1080, 1920],
+          f"stored timeline changed (rescaled 1), the live canvas untouched ({d}, live {live_canvas(E)})")
+    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "auto": True})
+    check(e and err_code(d) == "invalid_argument" and "without clips" in err_msg(d),
+          f"Automatic refused on a timeline with clips ({err_msg(d)})")
+    d, e = call(c, "switch_timeline", {"timelineId": "tl1"})
+    engine_idle(E)
+    wait_until(lambda: E.eval(f"{ENG}.canvasWidth === {half['width']}"), 30, "tl1 at half size")
+    tr = v1_transform(E) or {}
+    s = max(half["width"] / cw, half["height"] / ch)
+    check(abs(tr.get("fwidth", 0) - 640 * s) < 1.5 and abs(tr.get("fheight", 0) - 360 * s) < 1.5,
+          f"switched to tl1: its own half-size canvas and the rescaled transform ({tr}, scale {s:.3f})")
+
+    # the ACTIVE timeline: rescale false keeps the pixel values, the Render tab follows
+    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "width": cw, "height": ch, "fps": 25, "rescale": False})
+    check(not e and d["active"] and d["profileChanged"] and d["rescaledClips"] == 0,
+          f"active timeline: profile back to {cw}x{ch} with rescale false ({d})")
+    engine_idle(E)
+    wait_until(lambda: E.eval(f"{ENG}.canvasWidth === {cw} && {ENG}.canvasHeight === {ch}"), 30, "active canvas rebuilt")
+    tr2 = v1_transform(E) or {}
+    check(abs(tr2.get("fwidth", 0) - tr.get("fwidth", -9)) < 0.01, f"rescale false: transform unchanged ({tr2})")
+    E.exec('root.currentWorkspace = "Render"; return true;')
+    wait_until(lambda: E.eval(f"!!({rw})"), 30, "render tab")
+    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "width": 640, "height": 360, "fps": 25, "rescale": True})
+    engine_idle(E)
+    wait_until(lambda: E.eval(f"{ENG}.canvasWidth === 640"), 30, "active canvas 640")
+    res = E.eval(f"renderWorkspaceLoader.item.settingsPanel.resolutionTextForTests()")
+    check(not e and d["rescaledClips"] == 1 and "640" in str(res) and "360" in str(res),
+          f"active + rescale true: 1 clip rescaled, the Render tab resolution follows ({d.get('rescaledClips')}, '{res}')")
+    E.exec('root.currentWorkspace = "Editing"; return true;')
+    d, e = call(c, "set_timeline_settings", {"timelineId": auto_id, "fit": {"scaling": "stretch"}})
+    check(not e and d["settings"]["width"] == "auto" and d["settings"]["fit"]["scaling"] == "stretch" and not d["profileChanged"],
+          f"fit only: the Automatic profile stays ({d})")
+    d, e = call(c, "set_timeline_settings", {"timelineId": "nope", "fps": 25})
+    check(e and err_code(d) == "not_found", f"set_timeline_settings unknown id -> not_found ({err_code(d)})")
+
+    # 10. duplicate with another size
+    d, e = call(c, "create_timeline", {"duplicateOf": "tl1", "name": "Big", "width": 1280, "height": 720, "fps": 25})
+    check(e and err_code(d) == "rescale_required", f"duplicate to another size without rescale -> rescale_required ({err_code(d)})")
+    d, e = call(c, "create_timeline", {"duplicateOf": "tl1", "name": "Big", "width": 1280, "height": 720, "fps": 25, "rescale": True})
+    engine_idle(E)
+    wait_until(lambda: E.eval(f"{ENG}.canvasWidth === 1280"), 30, "duplicate canvas 1280")
+    clips = clip_ids(E)
+    tr3 = E.eval(f"(function(){{var ids={json.dumps(clips)};for(var k=0;k<ids.length;k++){{var fx={P}.clipEffects(ids[k]);"
+                 "for(var i=0;i<fx.length;i++)if(fx[i].type==='transform'&&fx[i].params.fwidth>0)return fx[i].params}return null})()") or {}
+    check(not e and d["settings"]["width"] == 1280 and d["notes"] == "half size" and abs(tr3.get("fwidth", 0) - 1280) < 1.5,
+          f"duplicate at 1280x720 with rescale: notes copied, transform 640 -> 1280 ({d}, {tr3})")
 
 
 def main():
@@ -151,6 +269,8 @@ def main():
         data, is_err = call(c, "switch_timeline", {"timelineId": "nope"})
         check(is_err and err_code(data) == "not_found" and "nope" in err_msg(data) and "tl1" in err_msg(data),
               f"unknown timelineId -> not_found naming known ids ({err_msg(data)})")
+
+        check_settings_tools(c, E)
 
     finally:
         c.close()

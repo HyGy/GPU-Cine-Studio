@@ -207,6 +207,11 @@ QJsonObject storeResult(const QObject *store, const char *fn, const QVariantList
                                       Q_ARG(QVariant, args[0]), Q_ARG(QVariant, args[1])))
             return storeResult(r);
         break;
+    case 3:
+        if (QMetaObject::invokeMethod(const_cast<QObject *>(store), fn, Qt::DirectConnection, Q_RETURN_ARG(QVariant, r),
+                                      Q_ARG(QVariant, args[0]), Q_ARG(QVariant, args[1]), Q_ARG(QVariant, args[2])))
+            return storeResult(r);
+        break;
     default:
         break;
     }
@@ -229,11 +234,20 @@ QJsonObject EditCommands::switchTimeline(const QString &timelineId)
     return storeResult(store, "switchTimelineJson", {timelineId});
 }
 
-QJsonObject EditCommands::createTimeline(const QString &name, const QString &duplicateOf)
+QJsonObject EditCommands::createTimeline(const QString &name, const QString &duplicateOf, const QJsonObject &options)
 {
     QObject *store = timelineStore();
     if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
-    return storeResult(store, "createTimelineJson", {name, duplicateOf});
+    const QString opts = QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact));
+    return storeResult(store, "createTimelineJson", {name, duplicateOf, opts});
+}
+
+QJsonObject EditCommands::setTimelineSettings(const QString &timelineId, const QJsonObject &args)
+{
+    QObject *store = timelineStore();
+    if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    const QString a = QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
+    return storeResult(store, "setTimelineSettingsJson", {timelineId, a});
 }
 
 QJsonObject EditCommands::renameTimeline(const QString &timelineId, const QString &name)
