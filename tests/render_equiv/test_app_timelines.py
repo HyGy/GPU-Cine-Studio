@@ -19,6 +19,7 @@ Checks (one JSON line each):
 """
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -34,6 +35,9 @@ W, H, FPS = R.W, R.H, R.FPS
 check = R.check
 wait_until = R.wait_until
 
+# a real transform on tl2's first clip (the per-timeline Rescale check)
+XFORM = json.dumps([{"id": "fx_t", "type": "transform", "name": "transform", "enabled": True,
+                     "params": {"fposx": 10, "fposy": 20, "fwidth": 320, "fheight": 180}}])
 GRADE = json.dumps([{"id": "grade", "type": "grade", "enabled": True, "nodes": [
     {"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {"saturation": 0.5}}]}])
 
@@ -74,7 +78,7 @@ def make_project(d):
         clip("c4", "A1", "pic_a.mp4", 7.0, 4.0, link="c3", group="g1", hasA=True, vid=False),
     ]
     tl2_clips = [
-        clip("s1", "V1", "full.mp4", 0.0, 4.0),
+        clip("s1", "V1", "full.mp4", 0.0, 4.0, effects=XFORM),
         clip("s2", "V1", "rot.mp4", 4.0, 4.0),
     ]
     src = [{"audioChannels": 0, "duration": "00:00:04.00", "id": "item_" + n,
@@ -258,8 +262,246 @@ def check_settings_timelines_tab(api):
           json.dumps(store_json(api), sort_keys=True) == before, {})
 
 
+D = "newProjectWindow"
+RS = "renderWorkspaceLoader.item.settingsPanel"
+TINY = "Tiny 320x180"
+
+
+def item(api, tid):
+    for it in store_json(api)["items"]:
+        if it["id"] == tid:
+            return it
+    return None
+
+
+def tracks_of(it):
+    return [t["trackId"] for t in it["state"]["tracks"]]
+
+
+def open_dialog(api):
+    api.exec("root.openTimelineSettings(); return true;")
+    wait_until(lambda: api.eval(f"{D}.visible") is True, 20, "settings dialog")
+    time.sleep(0.5)
+
+
+def press_ok(api, answers=()):
+    """OK; answers the Rescale questions in order; returns the question texts seen."""
+    api.exec(f"{D}.pressOkForTests(); return true;")
+    seen = []
+    for a in answers:
+        wait_until(lambda: api.eval(f"{D}.rescaleQuestionForTests().open") is True, 10, "rescale question")
+        seen.append(api.eval(f"{D}.rescaleQuestionForTests()"))
+        api.exec(f"{D}.answerRescaleForTests({json.dumps(a)}); return true;")
+        wait_until(lambda: api.eval(f"{D}.rescaleQuestionForTests().open") is False, 10, "rescale question closes")
+        time.sleep(0.4)
+    wait_until(lambda: api.eval(f"{D}.visible") is False, 20, "dialog closes on OK")
+    return seen
+
+
+def canvas(api):
+    return api.eval(f"[{E}.canvasWidth, {E}.canvasHeight, String(Backend.getSetting('project/width','')),"
+                    f" String(Backend.getSetting('project/fitScaling',''))]")
+
+
+def wait_canvas(api, w, h, timeout=30):
+    """The engine may still hold the new clip list back (an async seek in flight - it replays it
+    when the pipeline is idle again): wait for the canvas it actually built."""
+    try:
+        wait_until(lambda: api.eval(f"{E}.canvasWidth === {w} && {E}.canvasHeight === {h}"
+                                    f" && {E}.commitStats().inFlight === false") is True, timeout, "canvas %dx%d" % (w, h))
+    except TimeoutError:
+        pass
+    return canvas(api)
+
+
+def switch(api, tid, nclips):
+    api.exec(f"root.timelineStoreRef.switchTo({json.dumps(tid)}, null); return true;")
+    wait_until(lambda: api.eval(f"root.timelineStoreRef.activeId === {json.dumps(tid)} && {P}.clipsModel.count === {nclips}"),
+               60, "switch to " + tid)
+    wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle after switch")
+    time.sleep(0.8)
+
+
+def render_res(api):
+    wait_until(lambda: api.eval(f"!!{RS}") is True, 60, "render workspace")
+    return [api.eval(f"{RS}.resolutionTextForTests()"), api.eval(f"{RS}.framerateTextForTests()")]
+
+
+def probe(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height:format=duration", "-of", "json", path],
+                         capture_output=True, text=True).stdout
+    d = json.loads(out or "{}")
+    st = (d.get("streams") or [{}])[0]
+    return st.get("width"), st.get("height"), float((d.get("format") or {}).get("duration", 0) or 0)
+
+
+def check_timelines_wiring(api):
+    """Project Settings > Timelines wired to the store (plan_timelines_wiring.md tests 1-6) on a
+    fresh copy of the fixture: tl1 640x360 fit (active), tl2 "Short" with a transformed clip."""
+    path, n1, n2 = make_project(os.path.join(WORK, "proj2"))
+    api.exec(f"root.loadProject({json.dumps(path)}); return true;")
+    wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
+                                f" && root.timelineStoreRef.order.length === 2 && {P}.clipsModel.count === {n1})") is True,
+               90, "proj2 load")
+    api.exec('root.currentWorkspace = "Editing"; root.autosaveEnabled = false; return true;')
+    time.sleep(1.0)
+    api.exec(f"Backend.profileStore.removeCustom({json.dumps(TINY)}); "
+             f"return Backend.profileStore.addCustom({{name: {json.dumps(TINY)}, w: 320, h: 180, fps: '25', description: ''}});")
+
+    # ---- 1. dialog edits, applied on OK
+    open_dialog(api)
+    api.exec(f"{D}.tlModel.setProperty(1, 'name', 'Short cut'); {D}.tlModel.setProperty(1, 'comment', 'festival notes'); "
+             f"{D}.tlSelect(1); return true;")
+    sp_existing = api.eval(f"{D}.trackSpinInfoForTests()")
+    check("existing timeline: track spin boxes disabled, showing its real counts (V1 A1)",
+          sp_existing["enabled"] is False and sp_existing["v"] == 1 and sp_existing["a"] == 1
+          and "Editing workspace" in sp_existing["tip"], sp_existing)
+    picked = api.eval(f"{D}.pickProfileForTests({json.dumps(TINY)})")
+    api.exec(f"{D}.setFitForTests('fill', 'center', 'center'); return true;")
+    api.exec(f"{D}.tlNew(); return true;")
+    new_row = api.eval(f"(function(){{var r={D}.tlModel.get({D}.tlModel.count-1); return [r.pw, r.ph, r.fitS, {D}.selectedProfileNameForTests()]}})()")
+    sp_new = api.eval(f"{D}.trackSpinInfoForTests()")
+    api.exec(f"{D}.setTrackCountsForTests(3, 1); return true;")
+    api.exec(f"{D}.tlSelect(0); {D}.tlDuplicate(); return true;")
+    sp_dup = api.eval(f"{D}.trackSpinInfoForTests()")
+    check("New: profile = the last picked (Tiny), fit = the active timeline's; New rows' track counts editable",
+          picked and new_row[:2] == ["320", "180"] and new_row[3] == TINY and new_row[2] == "fit"
+          and sp_new["enabled"] is True, {"new_row": new_row, "spin": sp_new})
+    check("Duplicate row: track spin boxes disabled, showing the source's counts",
+          sp_dup["enabled"] is False and sp_dup["v"] == 1 and sp_dup["a"] == 1, sp_dup)
+    seen = press_ok(api, ["rescale"])
+    check("profile change of a NON-active timeline asks Rescale/Keep naming the timeline",
+          len(seen) == 1 and "Short cut" in seen[0]["text"] and "640x360" in seen[0]["text"]
+          and "320x180" in seen[0]["text"], {"seen": seen})
+    time.sleep(1.0)
+    tl = store_json(api)
+    ids = [it["id"] for it in tl["items"]]
+    t2, t3, t4 = item(api, "tl2"), item(api, "tl3"), item(api, "tl4")
+    check("OK applies: order kept (tl1, tl2, New, Duplicate), rename + notes, active unchanged",
+          ids == ["tl1", "tl2", "tl3", "tl4"] and t2["name"] == "Short cut" and t2["comment"] == "festival notes"
+          and t3["name"] == "Timeline 3" and t4["name"] == "Timeline 1 copy" and tl["active"] == "tl1",
+          {"ids": ids, "names": [it["name"] for it in tl["items"]], "active": tl["active"]})
+    combo = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.comboModel())"))
+    check("timeline combo shows the new names", [c["label"] for c in combo] == ["Timeline 1", "Short cut", "Timeline 3", "Timeline 1 copy"],
+          {"combo": combo})
+    check("New timeline: Tiny profile, fit of the active, created with exactly V3 A1",
+          t3["settings"]["width"] == 320 and t3["settings"]["height"] == 180 and t3["settings"]["fit"]["scaling"] == "fit"
+          and tracks_of(t3) == ["V3", "V2", "V1", "A1"] and not t3["state"]["clips"],
+          {"settings": t3["settings"], "tracks": tracks_of(t3)})
+    dclips = t4["state"]["clips"]
+    check("Duplicate: clips copied with fresh ids, the source's tracks and settings",
+          len(dclips) == n1 and not ({c["clipId"] for c in dclips} & {"c1", "c2", "c3", "c4"})
+          and tracks_of(t4) == ["V1", "A1"] and t4["settings"]["width"] == W,
+          {"ids": [c["clipId"] for c in dclips], "tracks": tracks_of(t4), "settings": t4["settings"]})
+    s1 = next(c for c in t2["state"]["clips"] if c["clipId"] == "s1")
+    xp = json.loads(s1["effects"])[0]["params"]
+    check("Rescale on a stored timeline: 640x360 -> 320x180 halves the transform",
+          t2["settings"]["width"] == 320 and abs(xp["fposx"] - 5) < 0.01 and abs(xp["fposy"] - 10) < 0.01
+          and abs(xp["fwidth"] - 160) < 0.01 and abs(xp["fheight"] - 90) < 0.01
+          and t2["settings"]["fit"]["scaling"] == "fill", {"params": xp, "settings": t2["settings"]})
+    check("the active timeline keeps its canvas (640x360, fit)", canvas(api)[:4] == [W, H, str(W), "fit"],
+          {"canvas": canvas(api)})
+
+    # ---- 2/4. per-timeline profile + fit on switch; Render tab defaults follow
+    switch(api, "tl2", n2)
+    c2 = wait_canvas(api, 320, 180)
+    tip = api.eval("timelineCombo.ToolTip.text")
+    rr2 = render_res(api)
+    check("switch to tl2: canvas 320x180, project/width 320, fit 'fill', combo tooltip = notes",
+          c2 == [320, 180, "320", "fill"] and tip == "festival notes", {"canvas": c2, "tooltip": tip})
+    check("Render tab resolution / frame rate follow the active timeline (tl2)",
+          rr2[0].startswith("320x180") and rr2[1].startswith("25"), {"render": rr2})
+    switch(api, "tl1", n1)
+    c1 = wait_canvas(api, W, H)
+    rr1 = render_res(api)
+    check("back on tl1: canvas 640x360, fit 'fit', Render tab 640x360",
+          c1 == [W, H, str(W), "fit"] and rr1[0].startswith("640x360"), {"canvas": c1, "render": rr1})
+
+    # ---- 5. render of tl2; switching while it renders does not change the job
+    switch(api, "tl2", n2)
+    out_dir = os.path.join(WORK, "render")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, "short.mp4")
+    if os.path.exists(out):
+        os.remove(out)
+    backend = api.eval(f"{RS}.selectCpuEncoderForTests()")
+    api.exec(f"{RS}.resetToProjectProfile(); {RS}.setOutputForTests({json.dumps(out_dir)}, 'short.mp4'); return true;")
+    api.exec(f"{RS}.doStartRender({json.dumps(out)}); return true;")
+    time.sleep(0.3)
+    row = api.eval("(function(){var m=renderWorkspaceLoader.item.jobsPanel.jobsModel; "
+                   "return m.count ? {name: m.get(0).timelineName, res: m.get(0).resolution} : null})()")
+    switch(api, "tl1", n1)
+    wait_until(lambda: R.jobs_idle(api) is True, 600, "render finished")
+    st = api.eval("renderWorkspaceLoader.item.jobsPanel.jobsModel.get(0).status")
+    w, h, dur = probe(out) if os.path.exists(out) else (None, None, 0)
+    check("render job row names the timeline; output = tl2 (320x180, 8 s) although tl1 became active",
+          row and row["name"] == "Short cut" and st == "Finished" and (w, h) == (320, 180) and abs(dur - 8.0) < 0.3,
+          {"row": row, "status": st, "size": [w, h], "duration": dur, "backend": backend})
+
+    # ---- 1. delete the ACTIVE timeline in the dialog -> the next row becomes active
+    open_dialog(api)
+    api.exec(f"{D}.tlDelete(0); return true;")
+    press_ok(api)
+    wait_until(lambda: api.eval(f"root.timelineStoreRef.activeId === 'tl2' && {P}.clipsModel.count === {n2}"), 60,
+               "active deleted -> tl2")
+    wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle")
+    time.sleep(0.8)
+    ids = [it["id"] for it in store_json(api)["items"]]
+    cd = wait_canvas(api, 320, 180)
+    check("deleting the active timeline in the dialog: tl1 gone, tl2 active with its own canvas",
+          ids == ["tl2", "tl3", "tl4"] and cd == [320, 180, "320", "fill"],
+          {"ids": ids, "canvas": cd})
+
+    # ---- 6. save + reopen
+    api.exec("root.saveProject(); return true;")
+    time.sleep(0.5)
+    check_saved_json(path)
+    with open(path) as f:
+        saved = json.load(f)
+    ps = saved["projectSettings"]
+    check("saved projectSettings profile/fit = the active timeline's",
+          str(ps["profile"]["width"]) == "320" and ps["clipFitting"]["scaling"] == "fill", {"ps": ps["profile"], "fit": ps["clipFitting"]})
+    # load something else first, so the reload really restores the profile
+    switch(api, "tl4", n1)
+    api.exec("root.saveProject(); return true;")
+    time.sleep(0.5)
+    switch(api, "tl2", n2)          # 320x180 live; the reload must bring tl4's 640x360 back
+    api.exec(f"root.loadProject({json.dumps(path)}); return true;")
+    wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
+                                f" && root.timelineStoreRef.order.length === 3 && {P}.clipsModel.count === {n1})") is True,
+               90, "reload")
+    wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle")
+    time.sleep(0.8)
+    tl = store_json(api)
+    t2, t3 = item(api, "tl2"), item(api, "tl3")
+    check("save + reopen: names, notes, per-timeline settings and tracks persist",
+          [it["name"] for it in tl["items"]] == ["Short cut", "Timeline 3", "Timeline 1 copy"]
+          and t2["comment"] == "festival notes" and t2["settings"]["width"] == 320
+          and t2["settings"]["fit"]["scaling"] == "fill" and t3["settings"]["width"] == 320
+          and tracks_of(t3) == ["V3", "V2", "V1", "A1"], {"items": [(it["name"], it["settings"]) for it in tl["items"]]})
+    cl = wait_canvas(api, W, H)
+    check("after load the active timeline's profile is live (tl4: 640x360, fit)",
+          tl["active"] == "tl4" and cl == [W, H, str(W), "fit"], {"active": tl["active"], "canvas": cl})
+    if os.environ.get("RE_SETTINGS_SHOT", ""):
+        open_dialog(api)
+        api.exec(f"{D}.tlSelect(1); return true;")
+        time.sleep(0.5)
+        api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{os.environ['RE_SETTINGS_SHOT']}_wired.png') }})")
+        time.sleep(0.8)
+        api.exec(f"{D}.close(); return true;")
+
+
 def main():
-    api = GcsApi(timeout=90)
+    # the app may need more than run_ui_test.sh's 4 s to open its API socket
+    api, t_end = None, time.time() + 90
+    while api is None:
+        try:
+            api = GcsApi(timeout=90)
+        except (FileNotFoundError, ConnectionRefusedError):
+            if time.time() > t_end:
+                raise
+            time.sleep(0.5)
     path, n1, n2 = make_project(os.path.join(WORK, "proj"))
     wait_until(lambda: api.eval(f"!!(editingWorkspaceLoader.item && {P})") is True, 60, "workspace")
     api.exec(f"root.loadProject({json.dumps(path)}); return true;")
@@ -356,6 +598,8 @@ def main():
     rr = json.loads(api.eval('JSON.stringify(root.timelineStoreRef.rename("tl3", "Final"))'))
     check("rename works", rr.get("ok") is True and rr.get("name") == "Final", rr)
     check("renamed in the combo", api.eval("root.timelineStoreRef.comboModel()[0].label") == "Final", {})
+
+    check_timelines_wiring(api)
 
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0

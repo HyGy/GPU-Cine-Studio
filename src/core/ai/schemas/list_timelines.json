@@ -1,7 +1,7 @@
 {
   "name": "list_timelines",
   "title": "List timelines",
-  "description": "Every timeline in the project, in display order: id, name, whether it is the active timeline, its clip count and its settings (resolution/fps). The active timeline is the one the other tools (list_clips, get_timeline, edits, ...) act on.",
+  "description": "Every timeline in the project, in display order: id, name, whether it is the active timeline, its clip count, its track counts and its settings (profile: width/height/fps, \"auto\" = Automatic; clip fitting of newly added clips). Each timeline has its own profile; the active timeline's is the live one (get_project). The active timeline is the one the other tools (list_clips, get_timeline, edits, ...) act on.",
   "inputSchema": {
     "type": "object",
     "properties": {},
@@ -50,6 +50,34 @@
                     "string",
                     "number"
                   ]
+                },
+                "fit": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "Clip fitting of newly added clips",
+                  "properties": {
+                    "scaling": {
+                      "type": "string"
+                    },
+                    "anchorH": {
+                      "type": "string"
+                    },
+                    "anchorV": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "trackCounts": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "video": {
+                  "type": "integer"
+                },
+                "audio": {
+                  "type": "integer"
                 }
               }
             }

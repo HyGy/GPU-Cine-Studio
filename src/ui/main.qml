@@ -674,6 +674,17 @@ ApplicationWindow {
         ignoreUnknownSignals: true
         function onTimelineReady() { timelineSwitchNotice.visible = false }
     }
+    // Render always renders the active timeline: after a switch the Render
+    // tab's resolution / frame-rate defaults follow its profile (codec,
+    // format, bitrate stay the user's).
+    Connections {
+        target: root.timelineStoreRef
+        ignoreUnknownSignals: true
+        function onSwitched(id) {
+            var rw = renderWorkspaceLoader.item
+            if (rw && rw.settingsPanel && rw.settingsPanel.resetToProjectProfile) rw.settingsPanel.resetToProjectProfile()
+        }
+    }
 
     // ---- Keyboard shortcuts (plan_shortcuts.md) -------------------------
     // Every application shortcut comes from ONE registry, Backend.shortcuts
@@ -1190,6 +1201,19 @@ ApplicationWindow {
             // tweak - this body is the "create a brand new project" flow,
             // not "I changed a setting".
             if (!newProjectWindow.isNewProject) {
+                // Timelines tab: new / duplicated / renamed / deleted
+                // timelines, notes and per-timeline settings go to the store
+                // first. When the live timeline was deleted the store
+                // switches to the new active one - that switch loads it with
+                // its own profile, so the rebuild below is not needed.
+                var tplan = newProjectWindow.timelinesPlan
+                newProjectWindow.timelinesPlan = null
+                var tres = (tplan && root.isProjectOpen && root.timelineStoreRef)
+                           ? root.timelineStoreRef.applyDialogPlan(tplan) : null
+                if (tres && tres.switched) {
+                    newProjectWindow.rescaleRequest = null
+                    return
+                }
                 // The video track's restriction caps (canvas size / fps) are
                 // only applied inside TimelineEngine::setClips(), and an
                 // unchanged clip list is skipped there - so a profile change
@@ -1225,9 +1249,15 @@ ApplicationWindow {
 
             if (editingWorkspaceLoader.item) {
                 editingWorkspaceLoader.item.resetTimeline()
-                // A new project starts with ONE empty timeline ("Timeline 1").
-                editingWorkspaceLoader.item.timelineStore.initSingle(null, null)
-                editingWorkspaceLoader.item.timelineStore.suppressCapture = false
+                // A new project starts with ONE empty timeline ("Timeline 1")
+                // with the track counts picked in the dialog's Timelines tab
+                // and the profile / fit commitSettings() wrote to project/*.
+                var nst = editingWorkspaceLoader.item.timelineStore
+                var nrow = newProjectWindow.tlModel.count > 0 ? newProjectWindow.tlModel.get(0) : null
+                var nstate = nst.withTrackCounts(nst.emptyState(), nrow ? nrow.vTracks : 2, nrow ? nrow.aTracks : 2)
+                nst.initSingle(nstate, null)
+                editingWorkspaceLoader.item.loadProjectJSON(JSON.stringify(nstate), null)
+                nst.suppressCapture = false
             }
 
             root.isProjectOpen = true
@@ -1827,6 +1857,10 @@ ApplicationWindow {
                 // existing single-timeline loadProjectJSON() path (unchanged).
                 editingWorkspaceLoader.item.timelineStore.initFromProject(projectData.timelines)
                 var activeItem = editingWorkspaceLoader.item.timelineStore.activeItem()
+                // The live profile + fit are the ACTIVE timeline's (the saved
+                // projectSettings carry the same values; the timeline's own
+                // settings win).
+                if (activeItem) editingWorkspaceLoader.item.timelineStore.applySettingsToProject(activeItem.settings)
                 if (activeItem && activeItem.state) {
                     var activeJson = JSON.stringify(activeItem.state)
                     var activeClipCount = activeItem.state.clips ? activeItem.state.clips.length : 0

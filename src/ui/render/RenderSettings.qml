@@ -122,13 +122,19 @@ Rectangle {
         // request and told us the job's id - creating it blindly is
         // exactly what used to make a rejected render steal the
         // running render's progress updates.
+        // Render always renders the ACTIVE timeline (the clips above); its
+        // name goes on the job row. The engine snapshots the clips, so a
+        // timeline switch while the job runs / waits does not change it.
+        var store = mainWindow.timelineStoreRef
+        var timelineName = store ? store.activeName() : ""
         var jobId = Backend.renderEngine.startRender(outputPath, clips, totalDuration, settings)
         if (jobId < 0) return
 
         var queued = pendingQueuedIds.indexOf(jobId) !== -1
         jobStarted(jobId, queued, filenameField.text, locationField.text, resolutionCombo.currentText, framerateCombo.currentText,
                    codecCombo.currentText, formatCombo.currentText,
-                   bitrateField.text + " Mbps" + (selectedQualityShort() !== "" ? " \u00b7 " + selectedQualityShort() : ""), "Export", encoderCombo.currentText)
+                   bitrateField.text + " Mbps" + (selectedQualityShort() !== "" ? " \u00b7 " + selectedQualityShort() : ""), "Export", encoderCombo.currentText,
+                   timelineName)
         pendingQueuedIds = []
     }
 
@@ -193,7 +199,7 @@ Rectangle {
     // engine could not start it immediately (a render on the same encoder
     // backend, or to the same output file, is still running) and parked it in
     // the FIFO queue instead. A request is never rejected any more.
-    signal jobStarted(int jobId, bool queued, string filename, string path, string resolution, string fps, string codec, string format, string bitrate, string type, string deviceName)
+    signal jobStarted(int jobId, bool queued, string filename, string path, string resolution, string fps, string codec, string format, string bitrate, string type, string deviceName, string timelineName)
 
     Component.onCompleted: { initTimer.start() }
     Timer { id: initTimer; interval: 50; repeat: false; onTriggered: initData() }
@@ -339,6 +345,28 @@ Rectangle {
     }
 
     property string framerateSignature: ""
+
+    // A timeline switch (main.qml): the resolution and frame-rate lists are
+    // rebuilt from the new active timeline's profile and their "(Project)"
+    // entries selected. Codec / format / bitrate / quality stay as they are.
+    function resetToProjectProfile() {
+        rebuildResolutionList(true)
+        resolutionCombo.currentIndex = 0
+        rebuildFramerateList(true)
+        framerateCombo.currentIndex = 0
+    }
+    // test seams
+    function selectCpuEncoderForTests() {
+        var devices = Backend.gpuDevices || []
+        for (var i = 0; i < devices.length; i++) {
+            var id = String(devices[i].id)
+            if (id.indexOf("nvidia") < 0 && id.indexOf("vaapi") < 0) { encoderCombo.currentIndex = i; return backendKey() }
+        }
+        return backendKey()
+    }
+    function setOutputForTests(dir, name) { locationField.text = dir; filenameField.text = name }
+    function resolutionTextForTests() { return resolutionCombo.currentText }
+    function framerateTextForTests() { return framerateCombo.currentText }
     function rebuildFramerateList(force) {
         var f = currentFpsString()
         if (!force && f === framerateSignature) return
