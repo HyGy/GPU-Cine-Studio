@@ -443,6 +443,8 @@ Item {
 
     TimelineEngine {
         id: timelineEngine
+        // "Pause proxy generation during playback" (CacheManager holds/suspends)
+        onPlayingChanged: Backend.cacheManager.setPlaybackActive(timelineEngine.playing)
         onError: function(message) { console.error("Timeline error:", message) }
         // Safety net for a preview proxy the pipeline cannot play (or a
         // rebuild that never prerolls): the Backend reverts to the original

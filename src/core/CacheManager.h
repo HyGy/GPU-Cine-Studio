@@ -65,6 +65,7 @@ class CacheManager : public QObject
     Q_PROPERTY(QString cacheDir READ cacheDir NOTIFY cacheDirChanged)
     // Proxy generation paused (per project): the proxy being generated finishes,
     // the queued ones wait until it is switched off again.
+    Q_PROPERTY(bool proxyPlaybackHold READ proxyPlaybackHold NOTIFY proxyPlaybackHoldChanged)
     Q_PROPERTY(bool proxyQueuePaused READ proxyQueuePaused WRITE setProxyQueuePaused NOTIFY proxyQueuePausedChanged)
 
 public:
@@ -194,6 +195,13 @@ public:
     Q_INVOKABLE int pendingProxyCount() const { return m_pendingProxyQueue.size(); }
     bool proxyQueuePaused() const { return m_proxyQueuePaused; }
     Q_INVOKABLE void setProxyQueuePaused(bool paused);
+    // "Pause proxy generation during playback" (per project). Independent of
+    // the manual pause above: the playback hold SUSPENDS the running encode
+    // (resumes from where it was) and starts nothing new while it is on.
+    // Hold = setting on AND timeline playing.
+    Q_INVOKABLE void setProxyPauseDuringPlayback(bool on);
+    Q_INVOKABLE void setPlaybackActive(bool playing);
+    bool proxyPlaybackHold() const { return m_proxyPauseDuringPlayback && m_playbackActive; }
     // Cancels every in-flight AND queued proxy generation - used by
     // main.qml's shutdown sequence so closing the app doesn't leave a
     // truncated file (forceQuit()'s _exit(0) bypasses C++ destructors
@@ -249,6 +257,8 @@ signals:
     void generatingCountChanged();
     void generatingProxyCountChanged();
     void proxyQueuePausedChanged();
+    void proxyPlaybackHoldChanged();
+    void requestProxySuspend(bool suspend);
     void cacheDirChanged();
     void validationCompleted(int invalidCount);
     void requestWaveformGeneration(const QString &sourcePath, const QString &outputPath, const QString &itemId);
@@ -349,6 +359,10 @@ private:
     // doesn't need to touch this header again.
     QQueue<QString> m_pendingProxyQueue;
     bool m_proxyQueuePaused = false;
+    bool m_proxyPauseDuringPlayback = false;
+    bool m_playbackActive = false;
+    bool m_proxyHeld = false;   // last applied hold state
+    void applyProxyPlaybackHold();
     QStringList m_currentlyGeneratingProxy;
 };
 
