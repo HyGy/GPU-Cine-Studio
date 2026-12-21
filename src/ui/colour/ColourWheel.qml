@@ -49,11 +49,12 @@ Item {
             ctx.closePath()
             ctx.save()
             ctx.clip()
-            // Hue ring: conical gradient, one stop per 20 degrees (angle 0 =
-            // right = +Cb; the canvas angle runs clockwise, screen y is down).
+            // Hue ring: conical gradient, one stop per 20 degrees (angle 0 = right = +Cb). Qt's conical
+            // gradient runs counter-clockwise on screen, so stop t lies at t*360 deg upwards from the right:
+            // up = +Cr (red / magenta), as the puck maps it and as in Resolve.
             var g = ctx.createConicalGradient(cx, cy, 0)
             for (var i = 0; i <= 18; i++)
-                g.addColorStop(i / 18, CM.ringColor(-i / 18 * Math.PI * 2, 1.0))
+                g.addColorStop(i / 18, CM.ringColor(i / 18 * Math.PI * 2, 1.0))
             ctx.fillStyle = g
             ctx.fillRect(0, 0, width, height)
             // Washed out towards the centre.

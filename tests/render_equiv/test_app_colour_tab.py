@@ -1323,6 +1323,19 @@ def check_new_primaries(api, t, NE):
           for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix", "midDetail")}
     check("new primaries fields enabled, Mid/Detail still disabled",
           all(en[k] is True for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix")) and en["midDetail"] is False, {"enabled": en})
+    # wheel hue ring as in Resolve (and as the puck maps it): up = +Cr red / magenta, down = green / cyan,
+    # right = +Cb blue, left = yellow
+    from PIL import Image
+    wr = t.js(f"var w=F({ni},'gammaWheel'); var p=w.mapToItem(null,w.width/2,w.height/2);"
+              " return [p.x,p.y,Math.min(w.width,w.height)/2]")
+    shot = os.path.join(WORK, "wheel_check.png"); api.screenshot(shot)
+    im = Image.open(shot).convert("RGB")
+    cx, cy, rr = wr[0], wr[1], wr[2] * 0.62
+    up, dn = im.getpixel((int(cx), int(cy - rr))), im.getpixel((int(cx), int(cy + rr)))
+    rt, lf = im.getpixel((int(cx + rr), int(cy))), im.getpixel((int(cx - rr), int(cy)))
+    check("colour wheel ring: up red/magenta, down green/cyan, right blue, left yellow (Resolve)",
+          up[0] > up[1] + 20 and dn[1] > dn[0] + 20 and rt[2] > rt[1] + 20 and lf[1] > lf[2] + 20,
+          {"up": up, "down": dn, "right": rt, "left": lf})
     lm = t.js(f"var f=F({ni},'slider_lum-mix'); return f.value")
     check("Lum Mix shows its default 100", lm is not None and abs(lm - 100) < 1e-6, {"lumMix": lm})
     s0 = G.stats(api)
