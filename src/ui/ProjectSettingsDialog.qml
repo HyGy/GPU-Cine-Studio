@@ -573,6 +573,78 @@ Window {
         { id: "dnxhr_lb", label: "DNxHR LB", gbPerHour: 16.3, estimated: false, fixedResolution: "1920x1080", ignoresComputeDevice: "fixed CPU encoder" }
     ]
     readonly property var proxyResolutionPresets: ["1920x1080", "1280x720", "960x540", "640x360"]
+
+    // ---- Proxy variant list (UI-first: static sample data) ----
+    // one row per resolution x format; DNxHR only at its fixed 1920x1080
+    property var pxSample: ({
+        "960x540|h264_intra":  { enabled: true,  total: 21, ready: 8,  generating: 1, progress: 43, failed: 0,
+                                 device: "NVIDIA GeForce RTX 4070 (NVENC)", disk: "412 MB" },
+        "1280x720|h264_intra": { enabled: false, total: 21, ready: 21, generating: 0, progress: 0, failed: 0,
+                                 device: "", disk: "1.6 GB" },
+        "640x360|mjpeg":       { enabled: true,  total: 21, ready: 19, generating: 0, progress: 0, failed: 2,
+                                 device: "", disk: "2.3 GB" }
+    })
+    property string pxActiveKey: "1280x720|h264_intra"
+    property int pxRevision: 0
+    readonly property int pxBinVideos: 21
+    function pxRows() {
+        pxRevision
+        var rows = []
+        for (var r = 0; r < proxyResolutionPresets.length; r++) {
+            for (var f = 0; f < proxyFormats.length; f++) {
+                var fmt = proxyFormats[f], res = proxyResolutionPresets[r]
+                if (fmt.fixedResolution && fmt.fixedResolution !== res) continue
+                var key = res + "|" + fmt.id
+                var d = pxSample[key] || { enabled: false, total: pxBinVideos, ready: 0, generating: 0, progress: 0, failed: 0, device: "", disk: "" }
+                var sz = pxEstimateGb(fmt, res)
+                rows.push({ key: key, res: res, fmt: fmt.id, label: fmt.label,
+                            sizeNote: "\u2248 " + sz.toFixed(sz < 10 ? 1 : 0) + " GB/hour" + (fmt.estimated ? " (estimated)" : ""),
+                            enabled: d.enabled, total: d.total, ready: d.ready, generating: d.generating,
+                            progress: d.progress, failed: d.failed, device: d.device, disk: d.disk,
+                            active: key === pxActiveKey })
+            }
+        }
+        return rows
+    }
+    // default view: every variant that is ticked, has files or is active, plus H.264 all-intra at each size
+    property var pxVisibleRows: pxRows().filter(function(r) {
+        return pxShowAll.checked || r.enabled || r.ready > 0 || r.active || r.fmt === "h264_intra" })
+    function pxEstimateGb(fmt, res) {
+        if (fmt.fixedResolution) return fmt.gbPerHour
+        var t = parseResolution(res)
+        return fmt.gbPerHour * (t.width * t.height) / (proxyMeasurementBaseline.width * proxyMeasurementBaseline.height)
+    }
+    function pxStatusText(r) {
+        if (!r.enabled && r.ready === 0) return "\u2013"
+        var left = r.total - r.ready - r.generating - r.failed
+        if (r.ready === r.total) return "Ready \u00b7 " + r.ready + " / " + r.total + " files"
+        var parts = [r.ready + " / " + r.total + " ready"]
+        if (r.generating > 0) parts.push("1 generating (" + r.progress + "%)")
+        if (r.enabled && left > 0) parts.push(left + " left")
+        if (!r.enabled && left > 0) parts.push(left + " not generated (not ticked)")
+        if (r.failed > 0) parts.push(r.failed + " failed")
+        return parts.join(" \u00b7 ")
+    }
+    function pxTotalsText() {
+        pxRevision
+        var rows = pxRows(), en = 0, left = 0
+        for (var i = 0; i < rows.length; i++) if (rows[i].enabled) { en++; left += rows[i].total - rows[i].ready - rows[i].failed }
+        return en + " variant(s) ticked \u00b7 " + left + " file(s) still to generate \u00b7 4.3 GB on disk"
+    }
+    function pxSetEnabled(key, on) {
+        var d = pxSample[key] || { enabled: false, total: pxBinVideos, ready: 0, generating: 0, progress: 0, failed: 0, device: "", disk: "" }
+        d.enabled = on
+        pxSample[key] = d
+        pxRevision++
+    }
+    function pxSetActive(key) { pxActiveKey = key; pxRevision++ }
+    function pxDeleteFiles(key) {
+        var d = pxSample[key]
+        if (!d) return
+        d.ready = 0; d.disk = ""; d.failed = 0
+        if (pxActiveKey === key) pxActiveKey = ""
+        pxRevision++
+    }
     // Baseline the measured gbPerHour figures were measured at (B.4/B.5's
     // source proxy resolution) - used to scale the estimate to whatever
     // targetResolution the user actually picks.
@@ -1390,6 +1462,160 @@ Window {
                         contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 4 }
                     }
 
+                    // ---- proxy variants (resolution x format): tick = generate (queued), Active = preview uses it.
+                    // UI-first: static sample data (pxVariants), not wired yet.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 4
+                        enabled: proxyEnabledCheckBox.checked
+                        opacity: enabled ? 1.0 : 0.5
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "Proxy variants"; color: colorText; font.bold: true }
+                            Label {
+                                text: "  \u2013 ticked ones are generated for every video in the bin; Active is what the preview uses"
+                                color: colorDisabled; font.pixelSize: 11
+                            }
+                            Item { Layout.fillWidth: true }
+                            CheckBox {
+                                id: pxShowAll
+                                objectName: "pxShowAll"
+                                text: "Show all formats"
+                                checked: false
+                                contentItem: Text { text: parent.text; color: colorText; font.pixelSize: 11; leftPadding: parent.indicator.width + 4; verticalAlignment: Text.AlignVCenter }
+                            }
+                        }
+                        // header
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 6
+                            Layout.rightMargin: 6
+                            spacing: 8
+                            Text { text: "Generate"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 56 }
+                            Text { text: "Resolution \u00b7 format"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 220 }
+                            Text { text: "Progress"; color: colorDisabled; font.pixelSize: 11; Layout.fillWidth: true }
+                            Text { text: "On disk"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight }
+                            Text { text: "Active"; color: colorDisabled; font.pixelSize: 11; Layout.preferredWidth: 44; horizontalAlignment: Text.AlignHCenter }
+                            Item { Layout.preferredWidth: 24 }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 150
+                            color: colorPanel
+                            border.color: colorBorder
+                            ListView {
+                                id: pxList
+                                objectName: "pxList"
+                                anchors.fill: parent
+                                anchors.margins: 1
+                                clip: true
+                                model: pxVisibleRows
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                delegate: Rectangle {
+                                    width: pxList.width
+                                    height: 46
+                                    color: modelData.active ? "#22405a" : (index % 2 ? "#262a30" : "transparent")
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 6
+                                        anchors.rightMargin: 6
+                                        spacing: 8
+                                        Item {
+                                            Layout.preferredWidth: 56
+                                            Layout.fillHeight: true
+                                            CheckBox {
+                                                anchors.centerIn: parent
+                                                checked: modelData.enabled
+                                                onToggled: pxSetEnabled(modelData.key, checked)
+                                            }
+                                        }
+                                        ColumnLayout {
+                                            Layout.preferredWidth: 220
+                                            spacing: 1
+                                            Text { text: modelData.res + "  \u00b7  " + modelData.label; color: colorText; font.bold: modelData.enabled; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: modelData.sizeNote; color: colorDisabled; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 3
+                                            Text {
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 11
+                                                color: modelData.failed > 0 ? "#e07a5f"
+                                                     : (modelData.ready === modelData.total && modelData.total > 0 ? "#7bc47f" : "#c8ccd2")
+                                                text: pxStatusText(modelData)
+                                            }
+                                            Rectangle {
+                                                visible: modelData.enabled || modelData.ready > 0
+                                                Layout.fillWidth: true
+                                                height: 4
+                                                radius: 2
+                                                color: "#3a3f47"
+                                                Rectangle {
+                                                    height: parent.height; radius: 2
+                                                    width: modelData.total > 0 ? parent.width * modelData.ready / modelData.total : 0
+                                                    color: modelData.ready === modelData.total ? "#7bc47f" : colorHighlight
+                                                }
+                                            }
+                                            Text {
+                                                visible: modelData.device !== ""
+                                                text: "\u25b6 " + modelData.device
+                                                color: colorDisabled
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+                                        Text {
+                                            Layout.preferredWidth: 70
+                                            horizontalAlignment: Text.AlignRight
+                                            text: modelData.disk
+                                            color: colorText
+                                            font.pixelSize: 11
+                                        }
+                                        Item {
+                                            Layout.preferredWidth: 44
+                                            Layout.fillHeight: true
+                                            RadioButton {
+                                                anchors.centerIn: parent
+                                                checked: modelData.active
+                                                enabled: modelData.ready > 0 || modelData.enabled
+                                                onClicked: pxSetActive(modelData.key)
+                                                ToolTip.visible: hovered
+                                                ToolTip.text: "Preview with this variant (clips without a ready proxy stay on the original)"
+                                            }
+                                        }
+                                        ToolButton {
+                                            Layout.preferredWidth: 24
+                                            text: "\u2715"
+                                            visible: modelData.ready > 0
+                                            onClicked: pxDeleteFiles(modelData.key)
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: "Delete this variant's proxy files"
+                                            contentItem: Text { text: parent.text; color: colorDisabled; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            RadioButton {
+                                id: pxOriginalRadio
+                                checked: pxActiveKey === ""
+                                text: "Preview with the original media (no proxy)"
+                                onClicked: pxSetActive("")
+                                contentItem: Text { text: parent.text; color: colorText; font.pixelSize: 12; leftPadding: parent.indicator.width + 4; verticalAlignment: Text.AlignVCenter }
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text { text: pxTotalsText(); color: colorDisabled; font.pixelSize: 11 }
+                        }
+                    }
+
                     GridLayout {
                         columns: 2
                         rowSpacing: 10
@@ -1399,8 +1625,9 @@ Window {
                         opacity: enabled ? 1.0 : 0.5
 
                         // Target resolution
-                        Label { text: "Proxy resolution:"; color: colorText; Layout.alignment: Qt.AlignRight }
+                        Label { visible: false; text: "Proxy resolution:"; color: colorText; Layout.alignment: Qt.AlignRight }
                         RowLayout {
+                            visible: false      // replaced by the variant list (UI-first: still what is saved)
                             Layout.fillWidth: true
                             spacing: 8
                             ComboBox {
@@ -1439,9 +1666,10 @@ Window {
                         }
 
                         // Active resolution - which already-generated set preview uses
-                        Label { text: "Active resolution:"; color: colorText; Layout.alignment: Qt.AlignRight }
+                        Label { visible: false; text: "Active resolution:"; color: colorText; Layout.alignment: Qt.AlignRight }
                         ComboBox {
                             id: proxyActiveResolutionCombo
+                            visible: false      // the list's Active column
                             Layout.preferredWidth: 220
                             Layout.preferredHeight: 30
                             // Populated with "Original (no proxy)" plus
@@ -1456,8 +1684,9 @@ Window {
                         }
 
                         // Format
-                        Label { text: "Format:"; color: colorText; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
+                        Label { visible: false; text: "Format:"; color: colorText; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
                         ColumnLayout {
+                            visible: false      // the list's rows
                             spacing: 4
                             ComboBox {
                                 id: proxyFormatCombo
@@ -1555,8 +1784,9 @@ Window {
                         // case the user explicitly asked for, on top of
                         // (not instead of) the timeline-driven default
                         // being considered for Phase 6.
-                        Label { text: ""; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
+                        Label { visible: false; text: ""; Layout.alignment: Qt.AlignRight | Qt.AlignTop }
                         ColumnLayout {
+                            visible: false      // ticking a row queues it
                             spacing: 4
                             Button {
                                 text: "Generate Proxy for All Bin Items"
