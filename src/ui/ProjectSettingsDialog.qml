@@ -473,7 +473,7 @@ Window {
     // Shared by both the new-project (global defaults) and existing-project
     // (per-project, falling back to global) branches above.
     function loadProxySettings(enabled, targetResolution, activeResolution, formatId, pauseDuringPlayback, computeDevice) {
-        proxyEnabledCheckBox.checked = enabled
+        proxyEnabledCheckBox.checked = (String(enabled) === "true")   // bool or "true"/"false"
 
         var presetIdx = proxyResolutionPresets.indexOf(targetResolution)
         if (presetIdx >= 0) {
@@ -1846,7 +1846,7 @@ Window {
         // it. Does NOT touch an in-flight job for the same reason the
         // Part J.3 conflict dialog doesn't: only the generator itself
         // knows when it has actually stopped.
-        var wasProxyEnabled = Backend.getSetting("project/proxyEnabled", false)
+        var wasProxyEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
         if (wasProxyEnabled && !proxyEnabledCheckBox.checked) {
             Backend.cacheManager.cancelPendingProxyGeneration("proxy-disabled")
         }
@@ -1914,7 +1914,7 @@ Window {
         Backend.setSetting("project/audioThumbnails", audioThumbnailsCheckBox.checked)
 
         // Save proxy settings
-        var oldProxyEnabled = Backend.getSetting("project/proxyEnabled", false)
+        var oldProxyEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
         var oldProxyActive = Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")
         var oldProxyFormat = Backend.getSetting("project/proxyFormat", "h264_intra")
         Backend.setSetting("project/proxyEnabled", proxyEnabledCheckBox.checked)
@@ -1934,11 +1934,11 @@ Window {
         // so every QML site that writes these must explicitly ask it to
         // re-derive which proxies should be GES-installed.
         var newProxyActive = Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)")
-        var proxyStateChanged = (oldProxyEnabled !== Backend.getSetting("project/proxyEnabled", false))
+        var proxyStateChanged = (oldProxyEnabled !== (String(Backend.getSetting("project/proxyEnabled", false)) === "true"))
             || (oldProxyActive !== newProxyActive)
             || (oldProxyFormat !== Backend.getSetting("project/proxyFormat", "h264_intra"))
         if (proxyStateChanged && !isNewProject) {
-            var effectiveActive = Backend.getSetting("project/proxyEnabled", false) ? newProxyActive : "Original (no proxy)"
+            var effectiveActive = (String(Backend.getSetting("project/proxyEnabled", false)) === "true") ? newProxyActive : "Original (no proxy)"
             projectSettingsWindow.proxySwitchRequested(effectiveActive === "Original (no proxy)" || effectiveActive === ""
                 ? "Switching to original media…"
                 : "Switching proxy to " + effectiveActive + "…")
@@ -1961,7 +1961,7 @@ Window {
     function computeProxyQueueConflict(effectiveLocation) {
         if (projectSettingsWindow.isNewProject) return null // nothing could be queued yet
         if (!proxyEnabledCheckBox.checked) return null // disabling has its own unconditional cancel
-        var wasEnabled = Backend.getSetting("project/proxyEnabled", false)
+        var wasEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
         if (!wasEnabled) return null // newly enabling - nothing queued yet to conflict with
 
         var oldRes = Backend.getSetting("project/proxyTargetResolution", "960x540")

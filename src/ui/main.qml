@@ -506,8 +506,13 @@ ApplicationWindow {
     // genuinely missing from disk, not just lacking a proxy) is reported
     // separately rather than silently folded into "missing", since
     // requestProxyGeneration() would just no-op on those anyway.
+    // project/proxyEnabled may come back as a bool or as the string "true"/"false"
+    // (older saves, QSettings round trips): "false" must not count as enabled
+    function proxyEnabledSetting() {
+        return String(Backend.getSetting("project/proxyEnabled", false)) === "true"
+    }
     function missingTimelineProxyItemIds() {
-        if (!Backend.getSetting("project/proxyEnabled", false)) return {missingIds: [], offlineCount: 0, resolution: ""}
+        if (!root.proxyEnabledSetting()) return {missingIds: [], offlineCount: 0, resolution: ""}
 
         // Prefer the resolution this project is actually PREVIEWING
         // (proxyActiveResolution) over the separate "what a future bulk-
@@ -1091,7 +1096,7 @@ ApplicationWindow {
                 },
                 decoder: Backend.getSetting("project/decoder", "nvdec_h264"),
                 proxy: {
-                    enabled: Backend.getSetting("project/proxyEnabled", false),
+                    enabled: root.proxyEnabledSetting(),
                     targetResolution: Backend.getSetting("project/proxyTargetResolution", "960x540"),
                     activeResolution: Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)"),
                     format: Backend.getSetting("project/proxyFormat", "h264_intra"),
@@ -1406,12 +1411,21 @@ ApplicationWindow {
                 text: unsavedDialog.errorText
             }
         }
-        footer: RowLayout {
-            spacing: 10
-            Item { Layout.fillWidth: true }
-            Button { text: "Save"; onClicked: unsavedDialog.doAction("save") }
-            Button { text: "Don't save"; onClicked: unsavedDialog.doAction("discard") }
-            Button { text: "Cancel"; onClicked: unsavedDialog.doAction("cancel") }
+        footer: Item {
+            implicitHeight: unsavedButtons.implicitHeight + 24
+            RowLayout {
+                id: unsavedButtons
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.topMargin: 4
+                anchors.bottomMargin: 20
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                Button { objectName: "unsavedSave"; text: "Save"; onClicked: unsavedDialog.doAction("save") }
+                Button { text: "Don't save"; onClicked: unsavedDialog.doAction("discard") }
+                Button { objectName: "unsavedCancel"; text: "Cancel"; onClicked: unsavedDialog.doAction("cancel") }
+            }
         }
 
         function doAction(kind) {
@@ -1711,7 +1725,8 @@ ApplicationWindow {
 
                 var proxySettings = settings.proxy || {}
                 Backend.setSetting("project/proxyEnabled",
-                    proxySettings.enabled !== undefined ? proxySettings.enabled : Backend.getSetting("proxy/defaultEnabled", false))
+                    String(proxySettings.enabled !== undefined ? proxySettings.enabled
+                                                               : Backend.getSetting("proxy/defaultEnabled", false)) === "true")
                 Backend.setSetting("project/proxyTargetResolution",
                     proxySettings.targetResolution || Backend.getSetting("proxy/defaultTargetResolution", "960x540"))
                 Backend.setSetting("project/proxyActiveResolution",
