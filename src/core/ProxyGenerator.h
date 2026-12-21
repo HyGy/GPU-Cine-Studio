@@ -6,6 +6,7 @@
 #include <QThread>
 #include <QMutex>
 #include <QStringList>
+#include <atomic>
 #include <gst/gst.h>
 
 // Generates one proxy file for one (item, resolution) pair, on a worker
@@ -32,6 +33,9 @@ public slots:
                         int targetHeight,
                         const QString &device);
     void cancelGeneration(const QString &itemId, const QString &resolution);
+    // Direct (thread-safe, atomic) call: the running encode's pipeline is set
+    // to PAUSED by the worker loop, and back to PLAYING on resume.
+    void setSuspended(bool suspended) { m_suspended.store(suspended); }
 
 signals:
     void proxyGenerated(const QString &itemId, const QString &resolution, const QString &proxyPath);
@@ -52,6 +56,7 @@ private:
     bool isCancelled(const QString &key);
 
     QStringList m_cancelledKeys;
+    std::atomic<bool> m_suspended{false};
     QMutex m_mutex;
 };
 
@@ -86,6 +91,8 @@ public:
                                    int targetHeight,
                                    const QString &device);
     Q_INVOKABLE void cancelGeneration(const QString &itemId, const QString &resolution);
+    // Playback hold: suspend/resume the running encode (see worker).
+    Q_INVOKABLE void setSuspended(bool suspended);
 
 signals:
     void proxyReady(const QString &itemId, const QString &resolution, const QString &proxyPath);

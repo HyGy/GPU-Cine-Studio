@@ -1253,6 +1253,8 @@ void BackendManager::connectCacheAndWaveform()
     });
     connect(&m_cacheManager, &CacheManager::requestProxyCancel,
             &m_proxyGenerator, &ProxyGenerator::cancelGeneration);
+    connect(&m_cacheManager, &CacheManager::requestProxySuspend,
+            &m_proxyGenerator, &ProxyGenerator::setSuspended);
 
     // ProxyGenerator progress/kesz/hiba -> CacheManager frissites
     connect(&m_proxyGenerator, &ProxyGenerator::proxyProgress,

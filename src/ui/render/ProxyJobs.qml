@@ -220,7 +220,7 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: jobsModel.count > 0 || Backend.cacheManager.proxyQueuePaused
+            visible: jobsModel.count > 0 || Backend.cacheManager.proxyQueuePaused || Backend.cacheManager.proxyPlaybackHold
 
             // Per-project pause (Project Settings > Proxy, or Later on the missing-proxies prompt)
             Text {
@@ -228,6 +228,14 @@ Rectangle {
                 visible: Backend.cacheManager.proxyQueuePaused
                 text: "Proxy generation paused \u2013 the queued proxies wait"
                       + (Backend.cacheManager.generatingProxyCount > 0 ? ", the current one finishes" : "")
+                color: "#f0b030"
+                font.pixelSize: 12
+                font.bold: true
+            }
+            Text {
+                objectName: "proxyPlaybackHoldLabel"
+                visible: Backend.cacheManager.proxyPlaybackHold
+                text: "Proxy generation waits while the timeline plays"
                 color: "#f0b030"
                 font.pixelSize: 12
                 font.bold: true

@@ -1160,6 +1160,33 @@ void CacheManager::setProxyQueuePaused(bool paused)
     if (!paused) processNextPendingProxy();
 }
 
+void CacheManager::setProxyPauseDuringPlayback(bool on)
+{
+    if (m_proxyPauseDuringPlayback == on) return;
+    m_proxyPauseDuringPlayback = on;
+    applyProxyPlaybackHold();
+}
+
+void CacheManager::setPlaybackActive(bool playing)
+{
+    if (m_playbackActive == playing) return;
+    m_playbackActive = playing;
+    applyProxyPlaybackHold();
+}
+
+void CacheManager::applyProxyPlaybackHold()
+{
+    const bool hold = proxyPlaybackHold();
+    if (hold == m_proxyHeld) return;
+    m_proxyHeld = hold;
+    qInfo() << "CacheManager: proxy generation" << (hold ? "held for playback (running encode suspended)"
+                                                         : "released after playback (encode continues)")
+            << "- queued:" << m_pendingProxyQueue.size();
+    emit requestProxySuspend(hold);
+    emit proxyPlaybackHoldChanged();
+    if (!hold) processNextPendingProxy();
+}
+
 void CacheManager::processNextPendingProxy()
 {
     // Deliberately capped at 1 concurrent proxy generation, unlike
@@ -1169,6 +1196,7 @@ void CacheManager::processNextPendingProxy()
     // share a GPU sanely.
     static const int kMaxConcurrentProxyGenerations = 1;
     if (m_pendingProxyQueue.isEmpty()) return;
+    if (m_proxyHeld) return;          // playback hold: nothing new starts
     if (m_proxyQueuePaused) return;   // the running one (if any) finishes; the rest wait
     if (m_currentlyGeneratingProxy.size() >= kMaxConcurrentProxyGenerations) return;
 

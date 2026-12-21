@@ -650,10 +650,21 @@ void ProxyGeneratorWorker::generateProxy(const QString &sourceFilePath,
     QString errorMsg;
     gint64 duration = -1;
 
+    bool pipelinePaused = false;
     while (true) {
         if (isCancelled(key)) {
             cancelled = true;
             break;
+        }
+
+        // Playback hold: PAUSED keeps the position, PLAYING continues from it.
+        // The bus is still polled (errors/EOS/cancel); there is no stall
+        // watchdog in this loop, so a paused pipeline is never failed.
+        const bool wantPaused = m_suspended.load();
+        if (wantPaused != pipelinePaused) {
+            pipelinePaused = wantPaused;
+            gst_element_set_state(pipeline, pipelinePaused ? GST_STATE_PAUSED : GST_STATE_PLAYING);
+            qInfo() << "ProxyGenerator: encode" << (pipelinePaused ? "suspended" : "resumed") << itemId;
         }
 
         GstMessage *msg = gst_bus_timed_pop_filtered(
@@ -804,6 +815,14 @@ void ProxyGenerator::generateProxy(const QString &sourceFilePath,
     m_currentItemId = itemId;
     m_currentResolution = resolution;
     emit startGeneration(sourceFilePath, outputPath, itemId, resolution, format, targetWidth, targetHeight, device);
+}
+
+void ProxyGenerator::setSuspended(bool suspended)
+{
+    // Atomic flag read by the worker's poll loop (<=300 ms latency); a
+    // plain call, like cancelGeneration(), since the worker thread is busy
+    // inside generateProxy() and cannot service queued invocations.
+    m_worker->setSuspended(suspended);
 }
 
 void ProxyGenerator::cancelGeneration(const QString &itemId, const QString &resolution)

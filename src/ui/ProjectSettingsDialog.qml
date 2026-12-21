@@ -1963,6 +1963,7 @@ Window {
         Backend.setSetting("project/proxyFormat",
             proxyFormats[proxyFormatCombo.currentIndex] ? proxyFormats[proxyFormatCombo.currentIndex].id : "h264_intra")
         Backend.setSetting("project/proxyPauseDuringPlayback", proxyPauseDuringPlaybackCheckBox.checked)
+        Backend.cacheManager.setProxyPauseDuringPlayback(proxyPauseDuringPlaybackCheckBox.checked)
         Backend.setSetting("project/proxyGenerationPaused", proxyGenerationPausedCheckBox.checked)
         Backend.cacheManager.setProxyQueuePaused(proxyGenerationPausedCheckBox.checked)
         Backend.setSetting("project/proxyComputeDevice", proxyComputeDeviceCombo.deviceTokens[proxyComputeDeviceCombo.currentIndex])

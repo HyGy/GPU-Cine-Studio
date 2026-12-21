@@ -1542,6 +1542,7 @@ ApplicationWindow {
         Backend.setSetting("project/proxyActiveResolution", "Original (no proxy)")
         Backend.setSetting("project/proxyFormat", Backend.getSetting("proxy/defaultFormat", "h264_intra"))
         Backend.setSetting("project/proxyPauseDuringPlayback", Backend.getSetting("proxy/defaultPauseDuringPlayback", false))
+        Backend.cacheManager.setProxyPauseDuringPlayback(String(Backend.getSetting("project/proxyPauseDuringPlayback", false)) === "true")
         Backend.setSetting("project/proxyGenerationPaused", false)
         Backend.cacheManager.setProxyQueuePaused(false)
         Backend.setSetting("project/proxyComputeDevice", Backend.getSetting("proxy/defaultComputeDevice", ""))
@@ -1742,6 +1743,7 @@ ApplicationWindow {
                     proxySettings.computeDevice !== undefined ? proxySettings.computeDevice : Backend.getSetting("proxy/defaultComputeDevice", ""))
                 Backend.setSetting("project/proxyGenerationPaused", String(proxySettings.generationPaused) === "true")
                 Backend.cacheManager.setProxyQueuePaused(String(proxySettings.generationPaused) === "true")
+                Backend.cacheManager.setProxyPauseDuringPlayback(String(Backend.getSetting("project/proxyPauseDuringPlayback", false)) === "true")
             }
 
             loadingDialog.setWorkspace("Project Bin")
