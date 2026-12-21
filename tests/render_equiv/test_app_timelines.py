@@ -222,14 +222,17 @@ def main():
                      "return [d.mapToItem(null,0,0).x, t.mapToItem(null,0,0).x, m.mapToItem(null,0,0).x] })()")
     check("top bar: decoder combo, then the timeline combo, then the Manage button",
           order[0] < order[1] < order[2], {"x": order})
-    # a switch from the combo opens no "loading" popup
-    seen = []
+    # a switch from the combo: the small centred notice (not the project Loading dialog), closed when ready
+    seen_notice, seen_loading = [], []
     api.exec('root.switchTimeline("tl2"); return true;')
-    for _ in range(20):
-        seen.append(api.eval("loadingDialog.visible"))
-        time.sleep(0.05)
+    for _ in range(12):
+        seen_notice.append(api.eval("timelineSwitchNotice.visible"))
+        seen_loading.append(api.eval("loadingDialog.visible"))
+        time.sleep(0.03)
     wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n2}"), 60, "switch to tl2")
-    check("switching opens no loading popup", not any(seen), {"seen": seen})
+    wait_until(lambda: api.eval("timelineSwitchNotice.visible") is False, 30, "switch notice closes")
+    check("switch shows the small notice, never the Loading dialog, and the notice closes",
+          any(seen_notice) and not any(seen_loading), {"notice": seen_notice, "loading": seen_loading})
     check("switched: tl2 clips on the timeline", api.eval("root.timelineStoreRef.activeId") == "tl2", {})
     api.exec('root.timelineStoreRef.switchTo("tl1", null); return true;')
     wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n1}"), 60, "switch back to tl1")
@@ -268,6 +271,19 @@ def main():
           api.eval("root.timelineStoreRef.activeId") == "tl3", {})
     items2 = store_json(api)["items"]
     check("all three timelines preserved", [it["id"] for it in items2] == ["tl1", "tl2", "tl3"], {})
+
+    # switching to an EMPTY timeline: the engine has nothing to build; the notice must still close
+    ce = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.create('Empty', ''))"))
+    api.exec('root.timelineStoreRef.switchTo("tl1", null); return true;')
+    wait_until(lambda: api.eval(f"{P}.clipsModel.count > 0"), 60, "back on tl1")
+    t0 = time.monotonic()
+    api.exec(f'root.switchTimeline({json.dumps(ce.get("id", ""))}); return true;')
+    wait_until(lambda: api.eval(f"{P}.clipsModel.count === 0"), 60, "on the empty timeline")
+    wait_until(lambda: api.eval("timelineSwitchNotice.visible") is False, 10, "notice closes on an empty timeline")
+    check("switch notice closes on an empty timeline too", ce.get("ok") and time.monotonic() - t0 < 5,
+          {"create": ce, "s": round(time.monotonic() - t0, 2)})
+    api.exec(f'root.timelineStoreRef.remove({json.dumps(ce.get("id", ""))}); return true;')
+    wait_until(lambda: api.eval("root.timelineStoreRef.order.length === 3"), 60, "empty one removed")
 
     # 5. delete refuses the last; rename works
     api.exec('root.timelineStoreRef.remove("tl2"); root.timelineStoreRef.remove("tl1"); return true;')

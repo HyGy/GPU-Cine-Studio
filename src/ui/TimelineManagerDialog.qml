@@ -86,7 +86,9 @@ Window {
 
     function doNew() { if (store) { var r = store.create("", ""); if (r.ok) selectedId = r.id } refresh(); renaming = false }
     function doDuplicate() { if (store && selectedId !== "") { var r = store.duplicate(selectedId, ""); if (r.ok) selectedId = r.id } refresh(); renaming = false }
-    function doSwitch(id) { if (store) { store.switchTo(id, null); selectedId = id } refresh(); renaming = false }
+    // The main window does the switch (with its small "Switching to..." notice).
+    signal switchRequested(string id)
+    function doSwitch(id) { if (store) { switchRequested(id); selectedId = id } refresh(); renaming = false }
     function doDelete() {
         if (!store || pendingDeleteId === "") return
         store.remove(pendingDeleteId)

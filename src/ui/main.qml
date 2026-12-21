@@ -617,9 +617,33 @@ ApplicationWindow {
     readonly property var timelineStoreRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineStore : null
 
+    // A switch from the combo / Manage window: a small notice in the middle
+    // (not the project Loading dialog), shown first and painted, then the
+    // switch; it closes when the engine reports the timeline ready, at once
+    // for an empty timeline, and after 20 s at the latest.
     function switchTimeline(id) {
         var s = timelineStoreRef
-        if (s) s.switchTo(id, null)   // no "loading" popup on a switch
+        if (!s || id === s.activeId || !s.items.has(id)) return
+        timelineSwitchNotice.name = s.items.get(id).name
+        timelineSwitchNotice.visible = true
+        timelineSwitchDefer.target = id
+        timelineSwitchDefer.restart()
+    }
+    Timer {
+        id: timelineSwitchDefer
+        property string target: ""
+        interval: 40          // let the notice paint before the (blocking) rebuild
+        onTriggered: {
+            var s = root.timelineStoreRef
+            var r = s ? s.switchTo(target, null) : null
+            var p = root.timelinePanelRef
+            if (!r || !r.ok || !p || p.clipsModel.count === 0) timelineSwitchNotice.visible = false
+        }
+    }
+    Connections {
+        target: root.timelineEngineRef
+        ignoreUnknownSignals: true
+        function onTimelineReady() { timelineSwitchNotice.visible = false }
     }
 
     // ---- Keyboard shortcuts (plan_shortcuts.md) -------------------------
@@ -1215,8 +1239,39 @@ ApplicationWindow {
 
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
+    Rectangle {
+        id: timelineSwitchNotice
+        objectName: "timelineSwitchNotice"
+        property string name: ""
+        visible: false
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        z: 1000
+        width: switchNoticeRow.implicitWidth + 40
+        height: 48
+        radius: 8
+        color: "#e6202326"
+        border.color: "#4a9eff"
+        onVisibleChanged: if (visible) switchNoticeSafety.restart(); else switchNoticeSafety.stop()
+        Timer { id: switchNoticeSafety; interval: 20000; onTriggered: timelineSwitchNotice.visible = false }
+        Row {
+            id: switchNoticeRow
+            anchors.centerIn: parent
+            spacing: 10
+            BusyIndicator { width: 24; height: 24; running: timelineSwitchNotice.visible; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                objectName: "timelineSwitchNoticeText"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Switching to " + timelineSwitchNotice.name + "\u2026"
+                color: "white"
+                font.pixelSize: 14
+            }
+        }
+    }
+
     TimelineManagerDialog {
         id: timelineManagerDialog
+        onSwitchRequested: function(id) { root.switchTimeline(id) }
         store: root.timelineStoreRef
         loadingDialog: loadingDialog
     }
