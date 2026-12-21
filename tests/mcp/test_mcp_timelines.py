@@ -92,6 +92,12 @@ def main():
               and data["timelines"][0]["active"] is True
               and data["timelines"][0]["clipCount"] == 4,
               f"list_timelines: single active timeline, 4 clips ({data})")
+        t0 = data["timelines"][0] if not is_err else {}
+        live = E.eval("[String(Backend.getSetting('project/width','')), String(Backend.getSetting('project/fitScaling',''))]")
+        check(isinstance(t0.get("trackCounts", {}).get("video"), int) and isinstance(t0.get("trackCounts", {}).get("audio"), int)
+              and str(t0.get("settings", {}).get("width")) == live[0]
+              and t0.get("settings", {}).get("fit", {}).get("scaling") == live[1],
+              f"list_timelines: per-timeline settings (profile + fit) and trackCounts ({t0}, live {live})")
 
         # 2. create empty
         data, is_err = call(c, "create_timeline", {})
