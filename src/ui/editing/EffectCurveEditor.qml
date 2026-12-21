@@ -60,6 +60,11 @@ Item {
     // this very instance - a locally-owned activeChannel would silently
     // reset to "m" after every single add/move/delete.
     property string activeChannel: "m"
+    // Resolve look (Colour tab): the picture's histogram behind the curves (3 x 256 lanes, each 0..1, as
+    // Scopes.histogramData() gives it; empty = none), a fine grid, no dashed identity line, taller plot
+    property var histogram: []
+    property bool resolveLook: false
+    property int plotHeight: 160
     signal channelSelected(string channel)
 
     // Parsed working copy: {m:[{i,o},...], r:[...], g:[...], b:[...]}.
@@ -362,7 +367,7 @@ Item {
             id: plot
             objectName: "curvePlot"
             Layout.fillWidth: true
-            Layout.preferredHeight: 160
+            Layout.preferredHeight: root.plotHeight
             color: "#1d1d1d"
             border.color: "#3a3a3a"
             border.width: 1
@@ -374,6 +379,8 @@ Item {
                 readonly property var liveCurves: root.curves
                 readonly property var live: root.dragLive
                 readonly property string active: root.activeChannel
+                readonly property var hist: root.histogram
+                onHistChanged: requestPaint()
                 onLiveCurvesChanged: requestPaint()
                 onLiveChanged: requestPaint()
                 onActiveChanged: requestPaint()
@@ -401,6 +408,31 @@ Item {
                     var ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
 
+                    if (root.resolveLook) {
+                        // Resolve: fine grid (5 major divisions, 4 minor steps each)
+                        ctx.lineWidth = 1
+                        for (var f = 1; f < 20; f++) {
+                            ctx.strokeStyle = f % 4 === 0 ? "#3d3f42" : "#28292b"
+                            var fx = Math.round(width * f / 20) + 0.5, fy = Math.round(height * f / 20) + 0.5
+                            ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx, height); ctx.stroke()
+                            ctx.beginPath(); ctx.moveTo(0, fy); ctx.lineTo(width, fy); ctx.stroke()
+                        }
+                        // the picture's histogram along the bottom: R, G, B lanes, overlaps lighten to grey
+                        var hd = hist
+                        if (hd && hd.length === 768) {
+                            var hh = height * 0.22
+                            var cols = ["rgba(200,80,70,0.55)", "rgba(80,190,90,0.55)", "rgba(80,120,220,0.55)"]
+                            ctx.globalCompositeOperation = "lighter"
+                            for (var ch = 0; ch < 3; ch++) {
+                                ctx.fillStyle = cols[ch]
+                                ctx.beginPath(); ctx.moveTo(0, height)
+                                for (var v = 0; v < 256; v++)
+                                    ctx.lineTo(width * (v + 0.5) / 256, height - Math.min(1, hd[ch * 256 + v]) * hh)
+                                ctx.lineTo(width, height); ctx.closePath(); ctx.fill()
+                            }
+                            ctx.globalCompositeOperation = "source-over"
+                        }
+                    } else {
                     // Quarter grid.
                     ctx.strokeStyle = "#333333"
                     ctx.lineWidth = 1
@@ -418,6 +450,7 @@ Item {
                     ctx.lineTo(width, 0)
                     ctx.stroke()
                     ctx.setLineDash([])
+                    }
 
                     // Ghost curves for the three inactive channels.
                     var letters = ["m", "r", "g", "b"]
@@ -450,8 +483,9 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: 6
-                        color: root.selectedIndex === index ? "#ffffff" : root.channelMeta[root.activeChannel].color
-                        border.color: "#1d1d1d"
+                        color: root.resolveLook ? (root.selectedIndex === index ? "#ffffff" : "#d8d8d8")
+                                                : root.selectedIndex === index ? "#ffffff" : root.channelMeta[root.activeChannel].color
+                        border.color: root.resolveLook ? "#4a4c50" : "#1d1d1d"
                         border.width: 1
                     }
 

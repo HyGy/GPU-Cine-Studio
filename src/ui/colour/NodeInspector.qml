@@ -161,6 +161,7 @@ Rectangle {
         scale: modelData.scale !== undefined ? modelData.scale : 1
         shift: modelData.shift !== undefined ? modelData.shift : 0
         underline: modelData.ul
+        underlineStops: modelData.grad !== undefined ? modelData.grad : []
         boxWidth: 62
         enabled: !modelData.off
         tip: modelData.off ? modelData.label + ": coming" : ""
@@ -310,11 +311,11 @@ Rectangle {
                     spacing: 6
                     Repeater {
                         model: [
-                            { p: "temperature", label: "Temp", from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#e08a2e" },
-                            { p: "tint", label: "Tint", from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#c24fb0" },
-                            { p: "contrast", label: "Contrast", from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
-                            { p: "pivot", label: "Pivot", from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" },
-                            { p: "midDetail", label: "Mid/Detail", from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6", off: true }
+                            { p: "temperature", label: "Temp", grad: ["#2f6fd6", "#e0a030"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#e08a2e" },
+                            { p: "tint", label: "Tint", grad: ["#3fbf5a", "#d03fc0"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#c24fb0" },
+                            { p: "contrast", label: "Contrast", grad: ["#000000", "#ffffff"], from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
+                            { p: "pivot", label: "Pivot", grad: ["#26282b", "#5a5e63", "#26282b"], from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" },
+                            { p: "midDetail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6", off: true }
                         ]
                         delegate: PField {}
                     }
@@ -332,12 +333,12 @@ Rectangle {
                     spacing: 6
                     Repeater {
                         model: [
-                            { p: "color-boost", label: "Color Boost", from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a" },
-                            { p: "shadows", label: "Shadows", from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56" },
-                            { p: "highlights", label: "Highlights", from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8" },
-                            { p: "saturation", label: "Saturation", from: 0, to: 2, def: 1, dec: 2, ul: "#c24fb0", scale: 50 },
-                            { p: "hue", label: "Hue", from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50 },
-                            { p: "lum-mix", label: "Lum Mix", from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6" }
+                            { p: "color-boost", label: "Color Boost", grad: ["#e04040", "#e0d040", "#40c060", "#40b0e0", "#6050e0", "#d040c0"], from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a" },
+                            { p: "shadows", label: "Shadows", grad: ["#000000", "#55595e"], from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56" },
+                            { p: "highlights", label: "Highlights", grad: ["#8a8e93", "#ffffff"], from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8" },
+                            { p: "saturation", label: "Saturation", grad: ["#808080", "#e04040", "#e0d040", "#40c060", "#40b0e0", "#d040c0"], from: 0, to: 2, def: 1, dec: 2, ul: "#c24fb0", scale: 50 },
+                            { p: "hue", label: "Hue", grad: ["#e04040", "#e0d040", "#40c060", "#40b0e0", "#6050e0", "#d040c0", "#e04040"], from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50 },
+                            { p: "lum-mix", label: "Lum Mix", grad: ["#e04040", "#40c060", "#4060e0", "#ffffff"], from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6" }
                         ]
                         delegate: PField {}
                     }
@@ -373,6 +374,7 @@ Rectangle {
 
         // ---- Curves ----
         Flickable {
+            id: curveFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.nodeType === "corrector" && root.page === 1
@@ -389,6 +391,9 @@ Rectangle {
                 clipId: root.clipId
                 effectId: root.gradeId + "/" + root.nodeId
                 paramName: "curve-points"
+                resolveLook: true
+                plotHeight: Math.max(160, curveFlick.height - 64)
+                histogram: curveFlick.visible ? (Scopes.revision, Scopes.histogramData()) : []
                 value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
                 activeChannel: root.curveChannel
                 onChannelSelected: function(channel) { root.curveChannel = channel }

@@ -1327,15 +1327,19 @@ def check_new_primaries(api, t, NE):
     # right = +Cb blue, left = yellow
     from PIL import Image
     wr = t.js(f"var w=F({ni},'gammaWheel'); var p=w.mapToItem(null,w.width/2,w.height/2);"
-              " return [p.x,p.y,Math.min(w.width,w.height)/2]")
+              " return [p.x,p.y,w.radius]")
     shot = os.path.join(WORK, "wheel_check.png"); api.screenshot(shot)
     im = Image.open(shot).convert("RGB")
-    cx, cy, rr = wr[0], wr[1], wr[2] * 0.62
+    cx, cy, rr = wr[0], wr[1], wr[2] * 0.93
+    inner = im.getpixel((int(wr[0] + wr[2] * 0.4), int(wr[1] - wr[2] * 0.4)))
     up, dn = im.getpixel((int(cx), int(cy - rr))), im.getpixel((int(cx), int(cy + rr)))
     rt, lf = im.getpixel((int(cx + rr), int(cy))), im.getpixel((int(cx - rr), int(cy)))
     check("colour wheel ring: up red/magenta, down green/cyan, right blue, left yellow (Resolve)",
           up[0] > up[1] + 20 and dn[1] > dn[0] + 20 and rt[2] > rt[1] + 20 and lf[1] > lf[2] + 20,
           {"up": up, "down": dn, "right": rt, "left": lf})
+    check("colour wheel: only a thin hue band at the rim, the inside dark (Resolve)", max(inner) < 60, {"inner": inner})
+    ul = t.js(f"var f=F({ni},'slider_temperature'); var u=F(f,'valueUnderline'); return [f.underlineStops.length, u.width]")
+    check("Temp field: patterned (blue to orange) underline", ul[0] >= 2 and ul[1] > 10, {"ul": ul})
     lm = t.js(f"var f=F({ni},'slider_lum-mix'); return f.value")
     check("Lum Mix shows its default 100", lm is not None and abs(lm - 100) < 1e-6, {"lumMix": lm})
     s0 = G.stats(api)
@@ -1756,6 +1760,9 @@ def check_live_curve(api, t, NE):
     G.set_grade(api, "c1", serial1({"curve-points": pts}), "live curve"); t.idle(); time.sleep(0.5)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.8)
     pr = t.rect("curvePlot", f"{CL}.curvesInspector")
+    look = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.resolveLook, ce.histogram.length, ce.plotHeight]")
+    check("Colour curves: Resolve look - picture histogram behind the curve, fine grid, plot fills the palette",
+          look[0] is True and look[1] == 768 and look[2] >= 160, {"look": look})
     st = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.value, ce.dragging, JSON.stringify(ce.curves.m), {CL}.curvesInspector.nodeId, {P}.selectedClipId]")
     check("curve editor shows the stored curve after earlier curve edits (value binding intact)", pr is not None and st and st[0] == pts and "0.5" in st[2], {"editor": st})
     if pr is None:

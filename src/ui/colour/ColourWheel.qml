@@ -57,13 +57,9 @@ Item {
                 g.addColorStop(i / 18, CM.ringColor(i / 18 * Math.PI * 2, 1.0))
             ctx.fillStyle = g
             ctx.fillRect(0, 0, width, height)
-            // Washed out towards the centre.
-            var rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
-            rg.addColorStop(0, "rgba(110,110,110,1)")
-            rg.addColorStop(0.15, "rgba(110,110,110,0.92)")
-            rg.addColorStop(1, "rgba(110,110,110,0.30)")
-            ctx.fillStyle = rg
-            ctx.fillRect(0, 0, width, height)
+            // Resolve look: only a thin vivid hue band at the rim, the inside dark
+            ctx.fillStyle = "#1c1d20"
+            ctx.beginPath(); ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2); ctx.fill()
             ctx.restore()
             ctx.strokeStyle = "#202326"
             ctx.lineWidth = 1.5
@@ -71,7 +67,7 @@ Item {
             ctx.arc(cx, cy, r, 0, Math.PI * 2)
             ctx.stroke()
             // Cross hair
-            ctx.strokeStyle = "rgba(255,255,255,0.18)"
+            ctx.strokeStyle = "rgba(255,255,255,0.28)"
             ctx.lineWidth = 1
             ctx.beginPath()
             ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy)

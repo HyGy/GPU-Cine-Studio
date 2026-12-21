@@ -21,6 +21,8 @@ Item {
     property real shift: 0
     property real scrubRange: 120       // pixels for the whole range
     property color underline: "#cfd3d8"
+    // Resolve-like patterned underline: colours spread evenly left to right (empty = plain `underline`)
+    property var underlineStops: []
     property string tip: ""             // tooltip (disabled fields: "coming")
     property alias field: input
     property int boxWidth: 62
@@ -101,6 +103,26 @@ Item {
         x: box.x + 6; y: box.y + box.height + 3
         width: box.width - 12; height: 3; radius: 1.5
         color: root.underline
+        objectName: "valueUnderline"
+        clip: true
+        // segments between consecutive colours, each a two-stop horizontal gradient
+        Row {
+            anchors.fill: parent
+            visible: root.underlineStops.length > 1
+            Repeater {
+                model: Math.max(0, root.underlineStops.length - 1)
+                delegate: Rectangle {
+                    required property int index
+                    width: parent.width / Math.max(1, root.underlineStops.length - 1)
+                    height: parent.height
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: root.underlineStops[index] }
+                        GradientStop { position: 1; color: root.underlineStops[index + 1] }
+                    }
+                }
+            }
+        }
     }
     // hover hint for disabled ("coming") fields: the wrapper still sees the mouse
     MouseArea {
