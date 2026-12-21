@@ -43,7 +43,7 @@ Item {
     // the caller from effectData.params["curve-points"].
     property string value: "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
 
-    implicitHeight: headerRow.implicitHeight + channelRow.implicitHeight + 8 + plot.height
+    implicitHeight: (resolveLook ? 0 : headerRow.implicitHeight + channelRow.implicitHeight + 8) + plot.height
     height: implicitHeight
 
     readonly property var channelMeta: ({
@@ -197,10 +197,14 @@ Item {
         return out
     }
 
-    function xForI(v) { return v * plot.width }
-    function iForX(x) { return Math.max(0, Math.min(1, plot.width > 0 ? x / plot.width : 0)) }
-    function yForO(v) { return plot.height - v * plot.height }
-    function oForY(y) { return Math.max(0, Math.min(1, plot.height > 0 ? 1 - y / plot.height : 0)) }
+    // Resolve look: the curve area is inset so the end points show whole
+    readonly property real inset: resolveLook ? 9 : 0
+    readonly property real areaW: Math.max(1, plot.width - 2 * inset)
+    readonly property real areaH: Math.max(1, plot.height - 2 * inset)
+    function xForI(v) { return inset + v * areaW }
+    function iForX(x) { return Math.max(0, Math.min(1, (x - inset) / areaW)) }
+    function yForO(v) { return inset + areaH - v * areaH }
+    function oForY(y) { return Math.max(0, Math.min(1, 1 - (y - inset) / areaH)) }
 
     function pointAt(i) {
         if (i === root.dragIndex && root.dragLive) return root.dragLive
@@ -305,6 +309,7 @@ Item {
 
         RowLayout {
             id: headerRow
+            visible: !root.resolveLook      // Colour tab: the Edit panel beside the plot has these
             Layout.fillWidth: true
             spacing: 4
 
@@ -334,6 +339,7 @@ Item {
         // Channel selector - segmented control, Photoshop-style.
         RowLayout {
             id: channelRow
+            visible: !root.resolveLook
             Layout.fillWidth: true
             spacing: 2
 
@@ -368,8 +374,8 @@ Item {
             objectName: "curvePlot"
             Layout.fillWidth: true
             Layout.preferredHeight: root.plotHeight
-            color: "#1d1d1d"
-            border.color: "#3a3a3a"
+            color: root.resolveLook ? "#232427" : "#1d1d1d"
+            border.color: root.resolveLook ? "transparent" : "#3a3a3a"
             border.width: 1
             clip: true
 
@@ -411,24 +417,27 @@ Item {
                     if (root.resolveLook) {
                         // Resolve: fine grid (5 major divisions, 4 minor steps each)
                         ctx.lineWidth = 1
-                        for (var f = 1; f < 20; f++) {
-                            ctx.strokeStyle = f % 4 === 0 ? "#3d3f42" : "#28292b"
-                            var fx = Math.round(width * f / 20) + 0.5, fy = Math.round(height * f / 20) + 0.5
-                            ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx, height); ctx.stroke()
-                            ctx.beginPath(); ctx.moveTo(0, fy); ctx.lineTo(width, fy); ctx.stroke()
+                        ctx.fillStyle = "#18191b"
+                        ctx.fillRect(root.xForI(0), root.yForO(1), root.areaW, root.areaH)
+                        for (var f = 0; f <= 20; f++) {
+                            ctx.strokeStyle = f === 0 || f === 20 ? "#55585c" : f % 4 === 0 ? "#3d3f42" : "#28292b"
+                            var fx = Math.round(root.xForI(f / 20)) + 0.5, fy = Math.round(root.yForO(f / 20)) + 0.5
+                            var x0 = root.xForI(0), x1 = root.xForI(1), y0 = root.yForO(1), y1 = root.yForO(0)
+                            ctx.beginPath(); ctx.moveTo(fx, y0); ctx.lineTo(fx, y1); ctx.stroke()
+                            ctx.beginPath(); ctx.moveTo(x0, fy); ctx.lineTo(x1, fy); ctx.stroke()
                         }
                         // the picture's histogram along the bottom: R, G, B lanes, overlaps lighten to grey
                         var hd = hist
                         if (hd && hd.length === 768) {
-                            var hh = height * 0.22
+                            var hh = root.areaH * 0.22, hb = root.yForO(0)
                             var cols = ["rgba(200,80,70,0.55)", "rgba(80,190,90,0.55)", "rgba(80,120,220,0.55)"]
                             ctx.globalCompositeOperation = "lighter"
                             for (var ch = 0; ch < 3; ch++) {
                                 ctx.fillStyle = cols[ch]
-                                ctx.beginPath(); ctx.moveTo(0, height)
+                                ctx.beginPath(); ctx.moveTo(root.xForI(0), hb)
                                 for (var v = 0; v < 256; v++)
-                                    ctx.lineTo(width * (v + 0.5) / 256, height - Math.min(1, hd[ch * 256 + v]) * hh)
-                                ctx.lineTo(width, height); ctx.closePath(); ctx.fill()
+                                    ctx.lineTo(root.xForI((v + 0.5) / 256), hb - Math.min(1, hd[ch * 256 + v]) * hh)
+                                ctx.lineTo(root.xForI(1), hb); ctx.closePath(); ctx.fill()
                             }
                             ctx.globalCompositeOperation = "source-over"
                         }
@@ -476,13 +485,14 @@ Item {
                     id: dot
                     readonly property var pt: root.pointAt(index)
                     readonly property bool isEndpoint: index === 0 || index === root.curves[root.activeChannel].length - 1
-                    x: root.xForI(pt.i) - 6
-                    y: root.yForO(pt.o) - 6
-                    width: 12; height: 12
+                    readonly property int dsz: root.resolveLook ? 14 : 12
+                    x: root.xForI(pt.i) - dsz / 2
+                    y: root.yForO(pt.o) - dsz / 2
+                    width: dsz; height: dsz
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 6
+                        radius: width / 2
                         color: root.resolveLook ? (root.selectedIndex === index ? "#ffffff" : "#d8d8d8")
                                                 : root.selectedIndex === index ? "#ffffff" : root.channelMeta[root.activeChannel].color
                         border.color: root.resolveLook ? "#4a4c50" : "#1d1d1d"

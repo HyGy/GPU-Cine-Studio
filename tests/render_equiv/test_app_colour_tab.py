@@ -1783,6 +1783,14 @@ def check_live_curve(api, t, NE):
     look = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.resolveLook, ce.histogram.length, ce.plotHeight]")
     check("Colour curves: Resolve look - picture histogram behind the curve, fine grid, plot fills the palette",
           look[0] is True and look[1] == 768 and look[2] >= 160, {"look": look})
+    side = t.js(f"var p=F({CL}.curvesInspector,'curveEditPanel'), ce=F({CL}.curvesInspector,'gradeCurveEditor');"
+                f" var q=p.mapToItem(null,0,0), c=ce.mapToItem(null,0,0); return [p.visible, q.x > c.x + ce.width - 2, ce.width]")
+    rb = t.js(f"var b=F({CL}.curvesInspector,'curveChan_r'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
+    t.click(rb[0], rb[1]); time.sleep(0.3)
+    chan = t.js(f"return F({CL}.curvesInspector,'gradeCurveEditor').activeChannel")
+    t.js(f"var b=F({CL}.curvesInspector,'curveChan_m'); b.children[1].clicked(null); return true")
+    check("Colour curves: Edit panel (Y R G B, intensity, Soft Clip) right of the plot like Resolve; R picks the red curve",
+          side[0] is True and side[1] is True and side[2] > 150 and chan == "r", {"side": side, "chan": chan})
     st = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.value, ce.dragging, JSON.stringify(ce.curves.m), {CL}.curvesInspector.nodeId, {P}.selectedClipId]")
     check("curve editor shows the stored curve after earlier curve edits (value binding intact)", pr is not None and st and st[0] == pts and "0.5" in st[2], {"editor": st})
     if pr is None:

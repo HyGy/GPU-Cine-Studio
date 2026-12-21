@@ -380,25 +380,150 @@ Rectangle {
             visible: root.nodeType === "corrector" && root.page === 1
             clip: true
             contentWidth: width
-            contentHeight: curveEditor.implicitHeight
+            contentHeight: curveGrid.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            EffectCurveEditor {
-                id: curveEditor
-                objectName: "gradeCurveEditor"
+            // Resolve's Curves - Custom: the plot on the left, the Edit / Soft Clip panel on its right
+            // (compact - value boxes only - when the palette is narrow)
+            readonly property bool wide: width >= 620
+            GridLayout {
+                id: curveGrid
                 width: parent.width
-                timelinePanel: root.timelinePanel
-                timelineEngine: root.timelineEngine
-                clipId: root.clipId
-                effectId: root.gradeId + "/" + root.nodeId
-                paramName: "curve-points"
-                resolveLook: true
-                plotHeight: Math.max(160, curveFlick.height - 64)
-                histogram: curveFlick.visible ? (Scopes.revision, Scopes.histogramData()) : []
-                value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
-                activeChannel: root.curveChannel
-                onChannelSelected: function(channel) { root.curveChannel = channel }
-                commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve"); liveRefresh.flush() }
-                liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }); liveRefresh.request() }
+                columns: 2
+                columnSpacing: 10
+                rowSpacing: 8
+                EffectCurveEditor {
+                    id: curveEditor
+                    objectName: "gradeCurveEditor"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                    timelinePanel: root.timelinePanel
+                    timelineEngine: root.timelineEngine
+                    clipId: root.clipId
+                    effectId: root.gradeId + "/" + root.nodeId
+                    paramName: "curve-points"
+                    resolveLook: true
+                    plotHeight: Math.max(160, curveFlick.height - 4)
+                    histogram: curveFlick.visible ? (Scopes.revision, Scopes.histogramData()) : []
+                    value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
+                    activeChannel: root.curveChannel
+                    onChannelSelected: function(channel) { root.curveChannel = channel }
+                    commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve"); liveRefresh.flush() }
+                    liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }); liveRefresh.request() }
+                }
+                ColumnLayout {
+                    id: curveSide
+                    objectName: "curveEditPanel"
+                    Layout.preferredWidth: curveFlick.wide ? 300 : 150
+                    Layout.fillWidth: false          // a nested layout fills by default
+                    Layout.alignment: Qt.AlignTop
+                    spacing: curveFlick.wide ? 6 : 1
+                    readonly property var chans: [["m", "Y", "#d9d9d9", "#1d1d1d"], ["r", "R", "#e0201c", "#ffffff"],
+                                                  ["g", "G", "#1fae2a", "#ffffff"], ["b", "B", "#1f5fe0", "#ffffff"]]
+                    // Edit: link + Y R G B (which curve the plot edits) + reset of all curves
+                    RowLayout {
+                        spacing: 6
+                        Text { text: "Edit"; color: "#e4e6e8"; font.pixelSize: 14; Layout.preferredWidth: curveFlick.wide ? 70 : 0; visible: curveFlick.wide }
+                        Repeater {
+                            model: curveSide.chans
+                            delegate: Rectangle {
+                                required property var modelData
+                                objectName: "curveChan_" + modelData[0]
+                                readonly property bool on: root.curveChannel === modelData[0]
+                                width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4
+                                color: modelData[0] === "m" ? (on ? "#d9d9d9" : "#4a4c50") : modelData[2]
+                                border.width: on ? 2 : 0
+                                border.color: "#f0f0f0"
+                                opacity: on || modelData[0] === "m" ? 1 : 0.75
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData[1]
+                                    color: modelData[0] === "m" ? (parent.on ? "#1d1d1d" : "#e4e6e8") : "#1d1d1d"
+                                    font.pixelSize: 13; font.bold: true
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: { curveEditor.selectedIndex = -1; root.curveChannel = parent.modelData[0] }
+                                }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        ToolButton {
+                            objectName: "curveResetAll"
+                            icon.source: "qrc:/icons/edit-reset.svg"; icon.color: "#c4c8ce"; icon.width: 18; icon.height: 18
+                            display: AbstractButton.IconOnly
+                            implicitWidth: 28; implicitHeight: 28
+                            onClicked: curveEditor.resetAll()
+                            ToolTip.visible: hovered; ToolTip.text: "Reset all curves"; ToolTip.delay: 500
+                        }
+                    }
+                    // per-channel intensity (Resolve): laid out, not in the engine yet
+                    Repeater {
+                        model: curveSide.chans
+                        delegate: RowLayout {
+                            required property var modelData
+                            spacing: 8
+                            enabled: false
+                            Item {
+                                Layout.fillWidth: true
+                                visible: curveFlick.wide
+                                implicitHeight: 20
+                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: "#141516" }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: parent.width - width; width: 14; height: 14; radius: 7
+                                    color: modelData[0] === "m" ? "#d9d9d9" : modelData[2]
+                                    opacity: 0.6
+                                }
+                            }
+                            ValueField {
+                                enabled: false
+                                from: 0; to: 100; value: 100; defaultValue: 100; decimals: 0
+                                boxWidth: curveFlick.wide ? 62 : 46
+                                underline: modelData[0] === "m" ? "#d9d9d9" : modelData[2]
+                                tip: "Intensity: coming"
+                            }
+                            ToolButton {
+                                enabled: false
+                                icon.source: "qrc:/icons/edit-reset.svg"; icon.color: "#6d7177"; icon.width: 16; icon.height: 16
+                                display: AbstractButton.IconOnly
+                                implicitWidth: 26; implicitHeight: 26
+                            }
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: "#4a4c50"; Layout.topMargin: 3; Layout.bottomMargin: 3 }
+                    // Soft Clip (Resolve): laid out, not in the engine yet
+                    RowLayout {
+                        spacing: 6
+                        enabled: false
+                        opacity: 0.55
+                        Text { text: curveFlick.wide ? "Soft Clip" : "Clip"; color: "#e4e6e8"; font.pixelSize: curveFlick.wide ? 14 : 12; Layout.preferredWidth: curveFlick.wide ? 104 : 30 }
+                        Repeater {
+                            model: curveSide.chans.slice(1)
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4; color: modelData[2]
+                                Text { anchors.centerIn: parent; text: modelData[1]; color: "#1d1d1d"; font.pixelSize: 13; font.bold: true }
+                            }
+                        }
+                    }
+                    GridLayout {
+                        columns: 2
+                        columnSpacing: curveFlick.wide ? 18 : 4
+                        rowSpacing: curveFlick.wide ? 4 : 0
+                        Repeater {
+                            model: [["Low", 50, 1], ["High", 50, 1], ["L.S.", 0, 1], ["H.S.", 0, 1]]
+                            delegate: ValueField {
+                                required property var modelData
+                                label: modelData[0]
+                                enabled: false
+                                from: 0; to: 100; value: modelData[1]; decimals: modelData[2]
+                                boxWidth: curveFlick.wide ? 62 : 40
+                                underline: "transparent"
+                                tip: "Soft Clip: coming"
+                            }
+                        }
+                    }
+                }
             }
         }
 
