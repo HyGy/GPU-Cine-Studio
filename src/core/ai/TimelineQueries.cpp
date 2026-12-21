@@ -442,6 +442,13 @@ QJsonObject TimelineQueries::getProject(const QJsonObject &) const
         QMetaObject::invokeMethod(m_root, "hasUnsavedChanges", Qt::DirectConnection, Q_RETURN_ARG(QVariant, unsaved));
     if (unsaved.userType() == qMetaTypeId<QJSValue>()) unsaved = unsaved.value<QJSValue>().toVariant();
 
+    QJsonArray proxySets;
+    if (const BackendManager *b = backend()) {
+        const QVariantList sets = b->proxyVariants();
+        for (const QVariant &v : sets)
+            proxySets.append(QJsonObject{{QStringLiteral("resolution"), v.toMap().value(QStringLiteral("resolution")).toString()},
+                                         {QStringLiteral("format"), v.toMap().value(QStringLiteral("format")).toString()}});
+    }
     return QJsonObject{
         {QStringLiteral("ok"), true},
         {QStringLiteral("revision"), double(m.revision)},
@@ -464,7 +471,7 @@ QJsonObject TimelineQueries::getProject(const QJsonObject &) const
              {QStringLiteral("activeResolution"), ps("project/proxyActiveResolution", QStringLiteral("Original (no proxy)")).toString()},
              {QStringLiteral("targetResolution"), ps("project/proxyTargetResolution", QStringLiteral("960x540")).toString()},
              {QStringLiteral("format"), ps("project/proxyFormat", QStringLiteral("h264_intra")).toString()},
-             {QStringLiteral("variants"), QJsonDocument::fromJson(ps("project/proxyVariants", QStringLiteral("[]")).toString().toUtf8()).array()},
+             {QStringLiteral("variants"), proxySets},
              {QStringLiteral("activeVariant"), ps("project/proxyActiveVariant", QString()).toString()}}},
         {QStringLiteral("decoder"), ps("project/decoder").toString()},
         {QStringLiteral("glTimeline"), eng ? eng->property("glMode").toBool() : false},

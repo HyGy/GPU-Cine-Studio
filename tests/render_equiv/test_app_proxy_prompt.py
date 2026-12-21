@@ -31,12 +31,20 @@ wait_until = R.wait_until
 NAMES = ("pic.mp4", "bars.mp4")
 
 
+def write_set_list(d):
+    """The list of proxy sets lives in the cache registry."""
+    os.makedirs(os.path.join(d, ".cache"), exist_ok=True)
+    with open(os.path.join(d, ".cache", "cache_registry.json"), "w") as f:
+        json.dump({"version": 3, "items": {}, "proxySets": ["320x180@h264_intra"]}, f)
+
+
 def make_project(d):
     os.makedirs(d, exist_ok=True)
     for f in os.listdir(d):
         p = os.path.join(d, f)
         if os.path.isfile(p):
             os.remove(p)
+    write_set_list(d)
     clips = [clip("p1", "V1", NAMES[0], 0.0, 4.0), clip("p2", "V1", NAMES[1], 4.0, 4.0)]
     src = [{"audioChannels": 0, "duration": "00:00:04.00", "id": "item_" + n,
             "metadata": {"duration": "00:00:04.00", "hasAudioStream": False, "frameRate": "25.00 fps",
@@ -50,7 +58,6 @@ def make_project(d):
                             "thumbnails": {"video": False, "audio": False}, "decoder": "auto",
                             "proxy": {"enabled": True, "targetResolution": "320x180",
                                       "activeResolution": "Original (no proxy)", "format": "h264_intra",
-                                      "variants": [{"resolution": "320x180", "format": "h264_intra"}],
                                       "activeVariant": "", "pauseDuringPlayback": False, "computeDevice": ""},
                             "clipFitting": {"scaling": "fit", "anchorH": "center", "anchorV": "center"},
                             "renderQuality": {}, "currentWorkspace": "Editing"},
@@ -116,8 +123,10 @@ def main():
     check("Later: the saved file keeps proxy editing on and generation paused; the active proxy is not changed",
           f["enabled"] is True and f.get("generationPaused") is True
           and f["activeResolution"] == "Original (no proxy)" and f.get("activeVariant") == "", f)
-    check("Later: the saved file lists the set",
-          f.get("variants") == [{"resolution": "320x180", "format": "h264_intra"}], f)
+    with open(os.path.join(os.path.dirname(path), ".cache", "cache_registry.json")) as rf:
+        sets = json.load(rf).get("proxySets")
+    check("Later: the cache registry lists the set, the project file has no list",
+          sets == ["320x180@h264_intra"] and "variants" not in f, {"sets": sets, "file": f})
 
     # 3. Proxy tab: the pause is ticked
     api.exec("newProjectWindow.isNewProject = false; newProjectWindow.show(); return true;")
@@ -153,6 +162,7 @@ def main():
     # 6. Disable Proxy Editing: off, saved, no prompt next time
     # proxies finished in step 5 would no longer be "missing": start from an empty cache
     shutil.rmtree(os.path.join(os.path.dirname(path), ".cache"), ignore_errors=True)
+    write_set_list(os.path.dirname(path))
     load(api, path, True)
     api.exec("proxyBackfillPromptDialog.disableProxyEditing(); return true;")
     time.sleep(2)

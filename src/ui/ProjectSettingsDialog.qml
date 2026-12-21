@@ -2142,6 +2142,7 @@ Window {
                         var f = projectSettingsWindow.pxFormat(c.fmt)
                         return c.res + " \u00b7 " + (f ? f.label : c.fmt)
                     }
+                    if (kind === "thumbs" && /^w\d+$/.test(c.key)) return c.key.slice(1) + " px wide"
                     return c.label
                 }
                 function subActive(kind, c) {
@@ -2194,8 +2195,9 @@ Window {
                         width: parent.width - 12
                         spacing: 10
 
-                        // ---- header card ----
+                        // ---- the whole cache: total on top, the kinds below ----
                         Rectangle {
+                            objectName: "cacheCard"
                             Layout.fillWidth: true
                             implicitHeight: headerCol.implicitHeight + 28
                             radius: 8
@@ -2308,176 +2310,175 @@ Window {
                                         Label { text: "Other  " + cacheTab.bytesText(cacheTab.otherBytes); color: colorDisabled; font.pixelSize: 11 }
                                     }
                                 }
-                            }
-                        }
-
-                        // ---- one card per kind ----
-                        Repeater {
-                            model: cacheTab.usage
-                            Rectangle {
-                                id: kindCard
-                                required property var modelData
-                                readonly property string kind: modelData.kind
-                                readonly property var kids: modelData.children
-                                readonly property bool open: kids.length > 0 && cacheTab.expanded[kind] === true
-                                objectName: "cacheKind_" + kind
-                                Layout.fillWidth: true
-                                implicitHeight: kindCol.implicitHeight + 20
-                                radius: 6
-                                color: colorPanel
-                                border.color: colorBorder
-                                border.width: 1
-                                property double bytes: modelData.bytes
-                                property double files: modelData.files
-
-                                ColumnLayout {
-                                    id: kindCol
-                                    anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 6
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
-                                        Rectangle { width: 10; height: 10; radius: 5; color: cacheTab.kindColor(kindCard.kind) }
-                                        Label {
-                                            text: kindCard.kids.length > 0 ? (kindCard.open ? "\u25be" : "\u25b8") : ""
-                                            color: colorDisabled
-                                            Layout.preferredWidth: 12
-                                        }
-                                        Label {
-                                            text: modelData.label
-                                            color: colorText
-                                            font.pixelSize: 14
-                                            font.bold: true
-                                        }
-                                        BusyIndicator {
-                                            visible: modelData.busy
-                                            running: visible
-                                            implicitWidth: 16; implicitHeight: 16
-                                        }
-                                        Label { visible: modelData.busy; text: "generating\u2026"; color: colorDisabled; font.pixelSize: 11 }
-                                        Item { Layout.fillWidth: true }
-                                        Label { text: cacheTab.countText(modelData.files); color: colorDisabled; font.pixelSize: 11 }
-                                        Label {
-                                            text: cacheTab.bytesText(modelData.bytes)
-                                            color: colorText
-                                            font.pixelSize: 14
-                                            Layout.preferredWidth: 80
-                                            horizontalAlignment: Text.AlignRight
-                                        }
-                                        Button {
-                                            objectName: "cacheKindEmpty_" + kindCard.kind
-                                            text: "\ud83d\uddd1 Empty"
-                                            enabled: modelData.bytes > 0 || modelData.files > 0
-                                            Accessible.name: "Empty " + modelData.label
-                                            onClicked: {
-                                                var act = false
-                                                for (var i = 0; i < kindCard.kids.length; i++) if (cacheTab.subActive(kindCard.kind, kindCard.kids[i])) act = true
-                                                cacheTab.ask(kindCard.kind, "", modelData.label, modelData.bytes, act)
-                                            }
-                                            contentItem: Text {
-                                                text: parent.text
-                                                color: parent.enabled ? (parent.hovered ? "#ff7b72" : colorText) : colorDisabled
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
-                                            }
-                                            background: Rectangle {
-                                                radius: 4
-                                                color: parent.hovered && parent.enabled ? "#3d2528" : "transparent"
-                                                border.color: parent.hovered && parent.enabled ? "#ff7b72" : colorBorder
-                                            }
-                                        }
-                                    }
-                                    // share bar
+                                // ---- the kinds: parts of the total above, so inside its card ----
+                                Repeater {
+                                    model: cacheTab.usage
                                     Rectangle {
+                                        id: kindCard
+                                        required property var modelData
+                                        readonly property string kind: modelData.kind
+                                        readonly property var kids: modelData.children
+                                        readonly property bool open: kids.length > 0 && cacheTab.expanded[kind] === true
+                                        objectName: "cacheKind_" + kind
                                         Layout.fillWidth: true
-                                        height: 3
-                                        radius: 1.5
-                                        color: "#3a3f47"
-                                        Rectangle {
-                                            height: parent.height
-                                            radius: 1.5
-                                            width: cacheTab.totalBytes > 0 ? parent.width * modelData.bytes / cacheTab.totalBytes : 0
-                                            color: cacheTab.kindColor(kindCard.kind)
-                                        }
-                                    }
-                                    // sub rows
-                                    Repeater {
-                                        model: kindCard.open ? kindCard.kids : []
-                                        RowLayout {
-                                            id: subRow
-                                            required property var modelData
-                                            objectName: "cacheSub_" + kindCard.kind + "_" + modelData.key
-                                            Layout.fillWidth: true
-                                            Layout.leftMargin: 24
-                                            spacing: 8
-                                            Label {
-                                                text: cacheTab.subLabel(kindCard.kind, modelData)
-                                                color: colorText
-                                                font.pixelSize: 12
-                                            }
-                                            Label {
-                                                text: modelData.detail
-                                                visible: text !== ""
-                                                color: colorDisabled
-                                                font.pixelSize: 11
-                                            }
-                                            Label {
-                                                visible: cacheTab.subActive(kindCard.kind, modelData)
-                                                text: "active"
-                                                color: colorHighlight
-                                                font.pixelSize: 11
-                                            }
-                                            BusyIndicator {
-                                                visible: !!modelData.busy
-                                                running: visible
-                                                implicitWidth: 14; implicitHeight: 14
-                                            }
-                                            Item { Layout.fillWidth: true }
-                                            Label { text: cacheTab.countText(modelData.files); color: colorDisabled; font.pixelSize: 11 }
-                                            Label {
-                                                text: cacheTab.bytesText(modelData.bytes)
-                                                color: colorText
-                                                font.pixelSize: 12
-                                                Layout.preferredWidth: 80
-                                                horizontalAlignment: Text.AlignRight
-                                            }
-                                            Button {
-                                                objectName: "cacheSubEmpty_" + kindCard.kind + "_" + subRow.modelData.key
-                                                text: "\ud83d\uddd1 Empty"
-                                                enabled: subRow.modelData.bytes > 0 || subRow.modelData.files > 0
-                                                Accessible.name: "Empty " + cacheTab.subLabel(kindCard.kind, subRow.modelData)
-                                                onClicked: cacheTab.ask(kindCard.kind, subRow.modelData.key,
-                                                                        kindCard.modelData.label + " \u00b7 " + cacheTab.subLabel(kindCard.kind, subRow.modelData),
-                                                                        subRow.modelData.bytes, cacheTab.subActive(kindCard.kind, subRow.modelData))
-                                                contentItem: Text {
-                                                    text: parent.text
-                                                    color: parent.enabled ? (parent.hovered ? "#ff7b72" : colorText) : colorDisabled
-                                                    font.pixelSize: 11
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    verticalAlignment: Text.AlignVCenter
+                                        implicitHeight: kindCol.implicitHeight + 20
+                                        radius: 6
+                                        color: colorBackground
+                                        border.color: colorBorder
+                                        border.width: 1
+                                        property double bytes: modelData.bytes
+                                        property double files: modelData.files
+
+                                        ColumnLayout {
+                                            id: kindCol
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            spacing: 6
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 8
+                                                Rectangle { width: 10; height: 10; radius: 5; color: cacheTab.kindColor(kindCard.kind) }
+                                                Label {
+                                                    text: kindCard.kids.length > 0 ? (kindCard.open ? "\u25be" : "\u25b8") : ""
+                                                    color: colorDisabled
+                                                    Layout.preferredWidth: 12
                                                 }
-                                                background: Rectangle {
-                                                    radius: 4
-                                                    color: parent.hovered && parent.enabled ? "#3d2528" : "transparent"
-                                                    border.color: parent.hovered && parent.enabled ? "#ff7b72" : colorBorder
+                                                Label {
+                                                    text: modelData.label
+                                                    color: colorText
+                                                    font.pixelSize: 14
+                                                    font.bold: true
+                                                }
+                                                BusyIndicator {
+                                                    visible: modelData.busy
+                                                    running: visible
+                                                    implicitWidth: 16; implicitHeight: 16
+                                                }
+                                                Label { visible: modelData.busy; text: "generating\u2026"; color: colorDisabled; font.pixelSize: 11 }
+                                                Item { Layout.fillWidth: true }
+                                                Label { text: cacheTab.countText(modelData.files); color: colorDisabled; font.pixelSize: 11 }
+                                                Label {
+                                                    text: cacheTab.bytesText(modelData.bytes)
+                                                    color: colorText
+                                                    font.pixelSize: 14
+                                                    Layout.preferredWidth: 80
+                                                    horizontalAlignment: Text.AlignRight
+                                                }
+                                                Button {
+                                                    objectName: "cacheKindEmpty_" + kindCard.kind
+                                                    text: "\ud83d\uddd1 Empty"
+                                                    enabled: modelData.bytes > 0 || modelData.files > 0
+                                                    Accessible.name: "Empty " + modelData.label
+                                                    onClicked: {
+                                                        var act = false
+                                                        for (var i = 0; i < kindCard.kids.length; i++) if (cacheTab.subActive(kindCard.kind, kindCard.kids[i])) act = true
+                                                        cacheTab.ask(kindCard.kind, "", modelData.label, modelData.bytes, act)
+                                                    }
+                                                    contentItem: Text {
+                                                        text: parent.text
+                                                        color: parent.enabled ? (parent.hovered ? "#ff7b72" : colorText) : colorDisabled
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                    }
+                                                    background: Rectangle {
+                                                        radius: 4
+                                                        color: parent.hovered && parent.enabled ? "#3d2528" : "transparent"
+                                                        border.color: parent.hovered && parent.enabled ? "#ff7b72" : colorBorder
+                                                    }
                                                 }
                                             }
+                                            // share bar
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                height: 3
+                                                radius: 1.5
+                                                color: "#3a3f47"
+                                                Rectangle {
+                                                    height: parent.height
+                                                    radius: 1.5
+                                                    width: cacheTab.totalBytes > 0 ? parent.width * modelData.bytes / cacheTab.totalBytes : 0
+                                                    color: cacheTab.kindColor(kindCard.kind)
+                                                }
+                                            }
+                                            // sub rows
+                                            Repeater {
+                                                model: kindCard.open ? kindCard.kids : []
+                                                RowLayout {
+                                                    id: subRow
+                                                    required property var modelData
+                                                    objectName: "cacheSub_" + kindCard.kind + "_" + modelData.key
+                                                    Layout.fillWidth: true
+                                                    Layout.leftMargin: 24
+                                                    spacing: 8
+                                                    Label {
+                                                        text: cacheTab.subLabel(kindCard.kind, modelData)
+                                                        color: colorText
+                                                        font.pixelSize: 12
+                                                    }
+                                                    Label {
+                                                        text: modelData.detail
+                                                        visible: text !== ""
+                                                        color: colorDisabled
+                                                        font.pixelSize: 11
+                                                    }
+                                                    Label {
+                                                        visible: cacheTab.subActive(kindCard.kind, modelData)
+                                                        text: "active"
+                                                        color: colorHighlight
+                                                        font.pixelSize: 11
+                                                    }
+                                                    BusyIndicator {
+                                                        visible: !!modelData.busy
+                                                        running: visible
+                                                        implicitWidth: 14; implicitHeight: 14
+                                                    }
+                                                    Item { Layout.fillWidth: true }
+                                                    Label { text: cacheTab.countText(modelData.files); color: colorDisabled; font.pixelSize: 11 }
+                                                    Label {
+                                                        text: cacheTab.bytesText(modelData.bytes)
+                                                        color: colorText
+                                                        font.pixelSize: 12
+                                                        Layout.preferredWidth: 80
+                                                        horizontalAlignment: Text.AlignRight
+                                                    }
+                                                    Button {
+                                                        objectName: "cacheSubEmpty_" + kindCard.kind + "_" + subRow.modelData.key
+                                                        text: "\ud83d\uddd1 Empty"
+                                                        enabled: subRow.modelData.bytes > 0 || subRow.modelData.files > 0
+                                                        Accessible.name: "Empty " + cacheTab.subLabel(kindCard.kind, subRow.modelData)
+                                                        onClicked: cacheTab.ask(kindCard.kind, subRow.modelData.key,
+                                                                                kindCard.modelData.label + " \u00b7 " + cacheTab.subLabel(kindCard.kind, subRow.modelData),
+                                                                                subRow.modelData.bytes, cacheTab.subActive(kindCard.kind, subRow.modelData))
+                                                        contentItem: Text {
+                                                            text: parent.text
+                                                            color: parent.enabled ? (parent.hovered ? "#ff7b72" : colorText) : colorDisabled
+                                                            font.pixelSize: 11
+                                                            horizontalAlignment: Text.AlignHCenter
+                                                            verticalAlignment: Text.AlignVCenter
+                                                        }
+                                                        background: Rectangle {
+                                                            radius: 4
+                                                            color: parent.hovered && parent.enabled ? "#3d2528" : "transparent"
+                                                            border.color: parent.hovered && parent.enabled ? "#ff7b72" : colorBorder
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                    }
-                                }
-                                // click on the card header toggles the sub rows
-                                MouseArea {
-                                    objectName: "cacheToggle_" + kindCard.kind
-                                    x: 0; y: 0
-                                    width: kindCard.width - 190
-                                    height: 36
-                                    enabled: kindCard.kids.length > 0
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        var e = Object.assign({}, cacheTab.expanded)
-                                        e[kindCard.kind] = !(e[kindCard.kind] === true)
-                                        cacheTab.expanded = e
+                                        // click on the card header toggles the sub rows
+                                        MouseArea {
+                                            objectName: "cacheToggle_" + kindCard.kind
+                                            x: 0; y: 0
+                                            width: kindCard.width - 190
+                                            height: 36
+                                            enabled: kindCard.kids.length > 0
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                var e = Object.assign({}, cacheTab.expanded)
+                                                e[kindCard.kind] = !(e[kindCard.kind] === true)
+                                                cacheTab.expanded = e
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2821,7 +2822,7 @@ Window {
         var oldProxyEnabled = String(Backend.getSetting("project/proxyEnabled", false)) === "true"
         Backend.setSetting("project/proxyEnabled", proxyEnabledCheckBox.checked)
         if (isNewProject) {
-            Backend.setProxyVariants(pxNewList)
+            Backend.setProxyVariantsForNewProject(pxNewList)   // stored once the project's cache exists
             Backend.setProxyActiveVariant("")
         }
         Backend.setSetting("project/proxyPauseDuringPlayback", proxyPauseDuringPlaybackCheckBox.checked)

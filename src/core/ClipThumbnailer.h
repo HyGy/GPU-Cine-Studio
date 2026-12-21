@@ -2,6 +2,7 @@
 #define CLIPTHUMBNAILER_H
 
 #include <QObject>
+#include <QHash>
 #include <QImage>
 #include <QMutex>
 #include <QPointer>
@@ -111,7 +112,9 @@ private:
     void workLoop();
     QImage produce(const Job &job, bool *fromDisk, QString *error);
     QImage decode(const QString &path, qint64 ms, int width, QString *error, const QStringList &hwElements);
-    QString cachePathFor(const QString &path, qint64 ms, int width) const;
+    QString cachePathFor(const QString &path, qint64 ms, int width);
+    QString m_indexRoot;                          // the cache folder m_index describes (worker thread only)
+    QHash<int, QHash<QString, int>> m_index;      // width -> file name -> numbered folder
 
     Worker m_worker{this};
     mutable QMutex m_mutex;

@@ -1,4 +1,5 @@
 #include <QThread>
+#include <QRegularExpression>
 #include "ClipThumbnailer.h"
 #include "GstElementDiscovery.h"
 
@@ -244,7 +245,10 @@ ClipThumbResponse *ClipThumbnailer::request(const QString &id)
     return resp;
 }
 
-QString ClipThumbnailer::cachePathFor(const QString &path, qint64 ms, int width) const
+// thumbs/w<width>/<n>/<sha1>.jpg: one folder per picture size, in it numbered
+// folders of 1000 files (0 = the first 1000, 1 = the next, ...). Which one a file
+// is in comes from an index read from the disk once per size. Worker thread only.
+QString ClipThumbnailer::cachePathFor(const QString &path, qint64 ms, int width)
 {
     QString dir;
     {
@@ -256,8 +260,34 @@ QString ClipThumbnailer::cachePathFor(const QString &path, qint64 ms, int width)
     if (!fi.exists()) return QString();
     const QByteArray key = QStringLiteral("%1|%2|%3|%4")
         .arg(fi.absoluteFilePath()).arg(fi.lastModified().toMSecsSinceEpoch()).arg(ms).arg(width).toUtf8();
-    return dir + QLatin1Char('/') + QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex())
-           + QLatin1String(".jpg");
+    const QString name = QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex())
+                         + QLatin1String(".jpg");
+    if (m_indexRoot != dir) {
+        m_indexRoot = dir;
+        m_index.clear();
+        // Files of the former flat layout: nothing would ever read them again.
+        static const QRegularExpression flat(QStringLiteral("^[0-9a-f]{40}\\.jpg$"));
+        const QStringList loose = QDir(dir).entryList(QStringList{QStringLiteral("*.jpg")}, QDir::Files | QDir::NoSymLinks);
+        for (const QString &f : loose)
+            if (flat.match(f).hasMatch()) QFile::remove(dir + QLatin1Char('/') + f);
+    }
+    const QString sizeDir = dir + QStringLiteral("/w%1").arg(width);
+    auto it = m_index.find(width);
+    if (it == m_index.end()) {
+        it = m_index.insert(width, {});
+        const QStringList buckets = QDir(sizeDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        for (const QString &b : buckets) {
+            bool num = false;
+            const int n = b.toInt(&num);
+            if (!num) continue;
+            const QStringList files = QDir(sizeDir + QLatin1Char('/') + b).entryList(QStringList{QStringLiteral("*.jpg")}, QDir::Files);
+            for (const QString &f : files) it->insert(f, n);
+        }
+    }
+    auto f = it->constFind(name);
+    const int bucket = f != it->constEnd() ? *f : int(it->size() / 1000);
+    if (f == it->constEnd()) it->insert(name, bucket);
+    return sizeDir + QStringLiteral("/%1/").arg(bucket) + name;
 }
 
 void ClipThumbnailer::workLoop()

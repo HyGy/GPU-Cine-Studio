@@ -162,9 +162,9 @@ public:
     Q_INVOKABLE bool refreshProxyInstallations();
 
     // ---- Proxy variants of the open project ----
-    // The project's list of proxy sets (resolution x format) lives in
-    // project/proxyVariants (JSON text), the one the preview plays in
-    // project/proxyActiveVariant ("<WxH>@<format>", "" = original media).
+    // The project's list of proxy sets (resolution x format) lives in the cache
+    // registry (CacheManager::proxySetList(): saved at once, no project save
+    // needed), the one the preview plays in project/proxyActiveVariant ("<WxH>@<format>", "" = original media).
     // activeResolution/format are kept in step for older readers.
     Q_INVOKABLE QVariantList proxyVariants() const;                       // [{resolution, format, key}]
     Q_INVOKABLE bool addProxyVariant(const QString &resolution, const QString &format);   // false = already in the list
@@ -172,10 +172,14 @@ public:
     Q_INVOKABLE void setProxyVariants(const QVariantList &variants);
     Q_INVOKABLE QString proxyActiveVariant() const;
     Q_INVOKABLE void setProxyActiveVariant(const QString &variant);
-    // A project file's "proxy" object -> the settings above (no variants key =
-    // empty list, original media).
+    // A project file's "proxy" object -> the active set (none = original media);
+    // the list came with the cache registry. Call after initializeCacheForProject().
     Q_INVOKABLE void restoreProxyVariants(const QVariantMap &proxySettings);
-    // New project: the list starts with the global default size + format.
+    // A new project's list. Called BEFORE its cache exists (the cache manager still
+    // belongs to the previous project), so it is kept until
+    // initializeCacheForProject(path, true) stores it.
+    Q_INVOKABLE void setProxyVariantsForNewProject(const QVariantList &variants);
+    // The same with one set: the global default size + format.
     Q_INVOKABLE void seedProxyVariantsForNewProject();
     // The proxy file currently installed for a source (path or file:// URL),
     // "" when the source plays from the original. For thumbnails, which decode
@@ -479,6 +483,7 @@ private:
     ProjectBinModel m_projectBinModel;
     RenderEngine m_renderEngine;
     CacheManager m_cacheManager;
+    QVariantList m_newProjectVariants;   // see setProxyVariantsForNewProject()
     MediaAvailability m_mediaAvailability;
     ProfileStore m_profileStore;
     WaveformGenerator m_waveformGenerator;

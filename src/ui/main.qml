@@ -1129,8 +1129,8 @@ ApplicationWindow {
                     targetResolution: Backend.getSetting("project/proxyTargetResolution", "960x540"),
                     activeResolution: Backend.getSetting("project/proxyActiveResolution", "Original (no proxy)"),
                     format: Backend.getSetting("project/proxyFormat", "h264_intra"),
-                    // additive keys (the three above stay for older readers)
-                    variants: Backend.proxyVariants().map(function(v) { return {resolution: v.resolution, format: v.format} }),
+                    // (the three above stay for older readers; the LIST of proxy sets is not
+                    // here: it lives in .cache/cache_registry.json, saved at once)
                     activeVariant: Backend.proxyActiveVariant(),
                     pauseDuringPlayback: Backend.getSetting("project/proxyPauseDuringPlayback", false),
                     generationPaused: String(Backend.getSetting("project/proxyGenerationPaused", false)) === "true",
@@ -1793,14 +1793,12 @@ ApplicationWindow {
                     proxySettings.targetResolution || Backend.getSetting("proxy/defaultTargetResolution", "960x540"))
                 Backend.setSetting("project/proxyFormat",
                     proxySettings.format || Backend.getSetting("proxy/defaultFormat", "h264_intra"))
-                // The sets list and the active one (older files: derived from the cache;
-                // the cache registry was loaded above).
+                // The active proxy set; the list came with the cache registry, loaded above.
                 var restoreArg = {
                     activeResolution: proxySettings.activeResolution || "Original (no proxy)",
                     format: proxySettings.format || Backend.getSetting("proxy/defaultFormat", "h264_intra"),
                     targetResolution: proxySettings.targetResolution || Backend.getSetting("proxy/defaultTargetResolution", "960x540")
                 }
-                if (proxySettings.variants !== undefined) restoreArg.variants = proxySettings.variants
                 if (proxySettings.activeVariant !== undefined) restoreArg.activeVariant = proxySettings.activeVariant
                 Backend.restoreProxyVariants(restoreArg)
                 Backend.setSetting("project/proxyPauseDuringPlayback",

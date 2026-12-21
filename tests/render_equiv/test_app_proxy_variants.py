@@ -127,6 +127,15 @@ def registry_keys(path):
     return keys
 
 
+def registry_file(path):
+    return os.path.join(os.path.dirname(path), ".cache", "cache_registry.json")
+
+
+def registry_sets(path):
+    with open(registry_file(path)) as f:
+        return json.load(f).get("proxySets")
+
+
 def saved_proxy(path):
     with open(path) as f:
         return json.load(f)["projectSettings"]["proxy"]
@@ -249,13 +258,14 @@ def main():
           {"keys": sorted(keys), "list": lst})
     api.exec("newProjectWindow.close(); return true;")
 
-    # 6. save + reopen; a file without "variants" derives the list from the cache
+    # 6. the list lives in the cache registry: on disk without any project save
+    check("the list is in the cache registry although the project was never saved",
+          sorted(registry_sets(path)) == ["640x360@h264_longgop", "960x540@h264_intra"], {"sets": registry_sets(path)})
     api.exec("root.saveProject(); return true;")
     time.sleep(1)
     f = saved_proxy(path)
-    keys_list = [v["resolution"] + "@" + v["format"] for v in f.get("variants", [])]
-    check("saved file has the variants list and the active set (older keys kept)",
-          sorted(keys_list) == ["640x360@h264_longgop", "960x540@h264_intra"] and f["activeVariant"] == ""
+    check("saved file has the active set but no list (older keys kept)",
+          "variants" not in f and f["activeVariant"] == ""
           and f["activeResolution"] == "Original (no proxy)" and "targetResolution" in f and "format" in f, f)
     api.exec(f"{WS}.projectMonitor.switchActiveProxy('640x360@h264_longgop'); return true;")
     wait_switch(api, "switch to h264_longgop for save")
@@ -266,6 +276,32 @@ def main():
     check("reopen: list and active set persist",
           lst == ["640x360@h264_longgop", "960x540@h264_intra"] and api.eval("Backend.proxyActiveVariant()") == "640x360@h264_longgop",
           {"list": lst})
+    # 6b. a set added and never saved is still there after reopening
+    api.eval("Backend.addProxyVariant('320x180', 'h264_longgop')")
+    load(api, path, len(NAMES))
+    lst2 = sorted(v["key"] for v in api.eval("Backend.proxyVariants()"))
+    check("a set added without a project save survives the reopen (even with no file yet)",
+          "320x180@h264_longgop" in lst2 and len(lst2) == 3, {"list": lst2})
+    api.eval("Backend.removeProxyVariantFromList('320x180', 'h264_longgop')")
+    # 6c. another project's registry is untouched while a new project is being set up,
+    # and a registry with ready files but no list starts with the sets that have files
+    other = make_project(os.path.join(WORK, "pvother"), NAMES, MEDIA, "pvo.gpucs")
+    before = registry_sets(path)
+    api.eval("Backend.setProxyVariantsForNewProject([{resolution: '128x72', format: 'h264_intra'}])")
+    check("a new project's list does not go into the open project's registry",
+          registry_sets(path) == before and "128x72@h264_intra" not in [v["key"] for v in api.eval("Backend.proxyVariants()")],
+          {"sets": registry_sets(path)})
+    load(api, other, len(NAMES))
+    check("another project has its own (empty) list", api.eval("Backend.proxyVariants().length") == 0, {})
+    with open(registry_file(path)) as rf:
+        reg = json.load(rf)
+    del reg["proxySets"]
+    with open(registry_file(path), "w") as rf:
+        json.dump(reg, rf)
+    load(api, path, len(NAMES))
+    lst3 = [v["key"] for v in api.eval("Backend.proxyVariants()")]
+    check("a registry without a list: the sets with ready files are listed",
+          "640x360@h264_longgop" in lst3 and all(k in registry_keys(path) for k in lst3), {"list": lst3})
     # 7. cancelAllProxyGeneration, then generate missing queues again
     api.exec(f"{CM}.setProxyQueuePaused(true); return true;")
     api.eval("Backend.addProxyVariant('320x180', 'h264_intra')")

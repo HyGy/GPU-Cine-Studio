@@ -1379,10 +1379,10 @@ static QString variantToken(const QString &res, const QString &fmt) { return res
 QVariantList BackendManager::proxyVariants() const
 {
     QVariantList out;
-    const QJsonArray arr = QJsonDocument::fromJson(getSetting("project/proxyVariants", "[]").toString().toUtf8()).array();
-    for (const QJsonValue &v : arr) {
-        const QJsonObject o = v.toObject();
-        const QString res = o["resolution"].toString(), fmt = o["format"].toString();
+    const QStringList keys = m_cacheManager.proxySetList();
+    for (const QString &key : keys) {
+        QString res, fmt;
+        CacheManager::splitVariant(key, &res, &fmt);
         if (res.isEmpty() || fmt.isEmpty()) continue;
         out << QVariantMap{{"resolution", res}, {"format", fmt}, {"key", variantToken(res, fmt)}};
     }
@@ -1391,24 +1391,28 @@ QVariantList BackendManager::proxyVariants() const
 
 void BackendManager::setProxyVariants(const QVariantList &variants)
 {
-    QJsonArray arr;
-    QSet<QString> seen;
+    QStringList keys;
     for (const QVariant &v : variants) {
         const QVariantMap m = v.toMap();
         const QString res = m.value("resolution").toString(), fmt = m.value("format").toString();
-        if (res.isEmpty() || fmt.isEmpty() || seen.contains(variantToken(res, fmt))) continue;
-        seen.insert(variantToken(res, fmt));
-        arr.append(QJsonObject{{"resolution", res}, {"format", fmt}});
+        if (res.isEmpty() || fmt.isEmpty() || keys.contains(variantToken(res, fmt))) continue;
+        keys << variantToken(res, fmt);
     }
-    setSetting("project/proxyVariants", QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    m_cacheManager.setProxySetList(keys);
     emit proxyVariantsChanged();   // e.g. the Active proxy combo: a set added whose files are all already ready
-    if (!arr.isEmpty()) {
+    if (!keys.isEmpty()) {
         // For older readers: the first set stands in for "the target" (the active one,
         // when there is one, overrides the format in setProxyActiveVariant()).
-        setSetting("project/proxyTargetResolution", arr.first().toObject()["resolution"].toString());
-        if (proxyActiveVariant().isEmpty())
-            setSetting("project/proxyFormat", arr.first().toObject()["format"].toString());
+        QString res, fmt;
+        CacheManager::splitVariant(keys.first(), &res, &fmt);
+        setSetting("project/proxyTargetResolution", res);
+        if (proxyActiveVariant().isEmpty()) setSetting("project/proxyFormat", fmt);
     }
+}
+
+void BackendManager::setProxyVariantsForNewProject(const QVariantList &variants)
+{
+    m_newProjectVariants = variants;
 }
 
 bool BackendManager::addProxyVariant(const QString &resolution, const QString &format)
@@ -1453,9 +1457,7 @@ void BackendManager::setProxyActiveVariant(const QString &variant)
 
 void BackendManager::restoreProxyVariants(const QVariantMap &p)
 {
-    // variants + activeVariant are the source of truth; a file without them has
-    // an empty list and the original media active.
-    QVariantList list = p.value("variants").toList();
+    QVariantList list = proxyVariants();
     QString active = p.value("activeVariant").toString();
     // The active set is always one of the list.
     if (!active.isEmpty()) {
@@ -1474,7 +1476,7 @@ void BackendManager::seedProxyVariantsForNewProject()
 {
     const QString res = getSetting("proxy/defaultTargetResolution", "960x540").toString();
     const QString fmt = getSetting("proxy/defaultFormat", "h264_intra").toString();
-    setProxyVariants(QVariantList{QVariantMap{{"resolution", res}, {"format", fmt}}});
+    setProxyVariantsForNewProject(QVariantList{QVariantMap{{"resolution", res}, {"format", fmt}}});
     setProxyActiveVariant(QString());
 }
 
@@ -1710,6 +1712,9 @@ void BackendManager::initializeCacheForProject(const QString &projectFilePath, b
 
     setCurrentProjectDir(projectDir);
     m_cacheManager.initialize(projectDir, isNewProject);
+    if (isNewProject) setProxyVariants(m_newProjectVariants);
+    else emit proxyVariantsChanged();
+    m_newProjectVariants.clear();
 
     qDebug() << "BackendManager: Cache initialized for project dir:" << projectDir << "isNewProject:" << isNewProject;
 

@@ -1,6 +1,7 @@
 #include "CacheManager.h"
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -47,6 +48,7 @@ void CacheManager::initialize(const QString &projectDir, bool isNewProject)
         // regisztralasakor) felul fogja irni a regi cache_registry.json-t
         // ezzel az ures/uj allapottal.
         m_items.clear();
+        m_proxySets.clear();
         m_pendingQueue.clear();
         m_currentlyGenerating.clear();
         m_pendingProxyQueue.clear();
@@ -671,6 +673,13 @@ int CacheManager::generatingCount() const
     return m_currentlyGenerating.size();
 }
 
+void CacheManager::setProxySetList(const QStringList &keys)
+{
+    if (m_proxySets == keys) return;
+    m_proxySets = keys;
+    saveRegistry();
+}
+
 void CacheManager::saveRegistry()
 {
     if (m_registryPath.isEmpty()) return;
@@ -723,12 +732,12 @@ void CacheManager::saveRegistry()
     }
 
     root["items"] = items;
+    root["proxySets"] = QJsonArray::fromStringList(m_proxySets);
 
-    QFile file(m_registryPath);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-        file.close();
-    } else {
+    // Written through a temporary file: a crash half way must not lose the list.
+    QSaveFile file(m_registryPath);
+    if (!file.open(QIODevice::WriteOnly)
+        || file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0 || !file.commit()) {
         qWarning() << "CacheManager: Failed to save registry:" << m_registryPath;
     }
 }
@@ -736,6 +745,7 @@ void CacheManager::saveRegistry()
 void CacheManager::loadRegistry()
 {
     m_items.clear();
+    m_proxySets.clear();
     m_pendingQueue.clear();
     m_currentlyGenerating.clear();
     m_pendingProxyQueue.clear();
@@ -879,6 +889,18 @@ void CacheManager::loadRegistry()
     }
 
     emit pendingCountChanged();
+
+    if (root.contains("proxySets")) {
+        for (const QJsonValue &v : root["proxySets"].toArray()) {
+            const QString key = v.toString();
+            if (key.contains('@') && !m_proxySets.contains(key)) m_proxySets << key;
+        }
+    } else {
+        for (const CacheItemInfo &info : std::as_const(m_items))
+            for (auto pit = info.proxies.constBegin(); pit != info.proxies.constEnd(); ++pit)
+                if (pit->status == "ready" && !m_proxySets.contains(pit.key())) m_proxySets << pit.key();
+        m_proxySets.sort();
+    }
 }
 
 bool CacheManager::isSourceValid(const CacheItemInfo &info) const

@@ -97,6 +97,29 @@ def main():
         with open(os.path.join(th, f"dummy{i}.jpg"), "wb") as f:
             f.write(os.urandom(2000 + i * 100))
 
+    # thumbnails: thumbs/w<width>/<n>/, 1000 files per numbered folder; files of the old flat layout go
+    tt = os.path.join(d, "thumbtest")   # a folder of its own: the app has not read it yet
+    shutil.rmtree(tt, ignore_errors=True)
+    os.makedirs(tt)
+    flat = os.path.join(tt, "0" * 40 + ".jpg")
+    open(flat, "wb").write(b"x")
+    full = os.path.join(tt, "w96", "0")
+    os.makedirs(full, exist_ok=True)
+    for i in range(1000):
+        open(os.path.join(full, f"{i:040x}.jpg"), "wb").write(b"x")
+    api.exec(f"ClipThumbs.cacheDir = {json.dumps(tt)}; return true;")
+    src = json.dumps(os.path.join(MEDIA, "pic_a.mp4"))
+    for w in (96, 80):
+        api.exec("var im = Qt.createQmlObject('import QtQuick; Image { asynchronous: true; cache: false }', root.contentItem);"
+                 f" im.source = ClipThumbs.url({src}, 1000, {w}); return true;")
+    b1, b0 = os.path.join(tt, "w96", "1"), os.path.join(tt, "w80", "0")
+    wait_until(lambda: os.path.isdir(b1) and os.path.isdir(b0) and os.listdir(b1) and os.listdir(b0), 30, "thumbnails written")
+    time.sleep(0.3)
+    check("thumbnails go into thumbs/w<width>/<n>: 1000 per folder, the next one opens folder 1; old flat files removed",
+          len(os.listdir(full)) == 1000 and len(os.listdir(b1)) == 1 and len(os.listdir(b0)) == 1 and not os.path.exists(flat),
+          {"w96/0": len(os.listdir(full)), "w96/1": os.listdir(b1), "w80/0": os.listdir(b0)})
+    api.exec(f"ClipThumbs.cacheDir = {json.dumps(th)}; return true;")
+
     # 1. the tab
     PV.open_tab(api)
     api.exec(f"{D}.setTab(3); return true;")
@@ -118,6 +141,10 @@ def main():
                "cacheSub_proxies_640x360|h264_intra", "cacheKindEmpty_proxies", "cacheSubEmpty_proxies_640x360|h264_longgop"):
         found = api.eval("(function(){" + FIND + f" return !!F({D}.contentItem,'{nm}')}})()")
         check(f"object {nm} exists", found is True, {})
+    inside = api.eval("(function(){" + FIND + f" var c=F({D}.contentItem,'cacheCard'); return ['proxies','waveforms','thumbs'].map("
+                      "function(k){return !!F(c,'cacheKind_'+k)})})()")
+    check("the kinds are inside the project cache card", inside == [True] * 3, {"inside": inside})
+
     def snap(name):
         subprocess.run(["import", "-window", "root", os.path.join(R.WORK, name)],
                        env=dict(os.environ, DISPLAY=os.environ.get("GCS_TEST_DISPLAY", ":98")), check=False)

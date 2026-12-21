@@ -100,6 +100,14 @@ public:
     // Cache konyvtar lekerese
     QString cacheDir() const { return m_cacheDir; }
 
+    // The project's list of proxy sets ("<WxH>@<format>", in list order). Part of
+    // the registry, so it is on disk at once and lives with the files it names -
+    // the project file does not have it. A registry without the list (its files
+    // were made in a session that never stored one) starts with the sets that
+    // have a ready file.
+    QStringList proxySetList() const { return m_proxySets; }
+    void setProxySetList(const QStringList &keys);
+
     // Item regisztracio (amikor file hozzaadodik a project bin-hez)
     Q_INVOKABLE void registerItem(const QString &itemId, const QString &sourcePath);
 
@@ -410,6 +418,7 @@ private:
 
     QString m_projectDir;
     QString m_cacheDir;
+    QStringList m_proxySets;   // see proxySetList()
     QString m_registryPath;
     QMap<QString, CacheItemInfo> m_items;
     QQueue<QString> m_pendingQueue;
