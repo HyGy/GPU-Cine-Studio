@@ -1401,6 +1401,7 @@ void BackendManager::setProxyVariants(const QVariantList &variants)
         arr.append(QJsonObject{{"resolution", res}, {"format", fmt}});
     }
     setSetting("project/proxyVariants", QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    emit proxyVariantsChanged();   // e.g. the Active proxy combo: a set added whose files are all already ready
     if (!arr.isEmpty()) {
         // For older readers: the first set stands in for "the target" (the active one,
         // when there is one, overrides the format in setProxyActiveVariant()).

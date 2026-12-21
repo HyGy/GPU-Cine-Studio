@@ -393,6 +393,8 @@ signals:
     // rebuild per individually-finished proxy during a large batch would
     // be unusable; one rebuild at the end of a burst is not.
     void proxyInstallationChanged();
+    // the project's list of proxy sets changed (added / removed / reordered)
+    void proxyVariantsChanged();
     // Install pass progress: `done` of `total` sources prepared; fileName is the
     // source currently being prepared (empty when finished).
     void proxyInstallProgress(int done, int total, const QString &fileName);

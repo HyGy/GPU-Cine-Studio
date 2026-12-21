@@ -1785,10 +1785,30 @@ def check_live_curve(api, t, NE):
           look[0] is True and look[1] == 768 and look[2] >= 160, {"look": look})
     side = t.js(f"var p=F({CL}.curvesInspector,'curveEditPanel'), ce=F({CL}.curvesInspector,'gradeCurveEditor');"
                 f" var q=p.mapToItem(null,0,0), c=ce.mapToItem(null,0,0); return [p.visible, q.x > c.x + ce.width - 2, ce.width]")
-    rb = t.js(f"var b=F({CL}.curvesInspector,'curveChan_r'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
+    # gang (Resolve's chain before Y R G B): on by default - a Y edit lands on all four curves
+    ci_ = f"{CL}.curvesInspector"
+    gang0 = t.js(f"return {ci_}.curveGang")
+    u0 = t.undo_count()
+    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.25), ce.yForO(0.4)); return true"); t.idle(); time.sleep(0.4)
+    cp = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
+    segs = dict(p.split(":", 1) for p in cp.split("|"))
+    ganged = len(set(segs.values())) == 1 and "0.25" in segs.get("m", "")
+    rb = t.js(f"var b=F({ci_},'curveChan_r'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
     t.click(rb[0], rb[1]); time.sleep(0.3)
-    chan = t.js(f"return F({CL}.curvesInspector,'gradeCurveEditor').activeChannel")
-    t.js(f"var b=F({CL}.curvesInspector,'curveChan_m'); b.children[1].clicked(null); return true")
+    chan = t.js(f"return F({ci_},'gradeCurveEditor').activeChannel")
+    gang1 = t.js(f"return {ci_}.curveGang")
+    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.75), ce.yForO(0.9)); return true"); t.idle(); time.sleep(0.4)
+    cp2 = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
+    segs2 = dict(p.split(":", 1) for p in cp2.split("|"))
+    check("curve gang: on by default, a Y edit moves Y R G B together; clicking R ungangs and edits R alone",
+          gang0 is True and ganged and gang1 is False and chan == "r" and "0.75" in segs2["r"]
+          and all("0.75" not in segs2[c] for c in "mgb"), {"cp": cp, "cp2": cp2, "gang": [gang0, gang1]})
+    gb = t.js(f"var b=F({ci_},'curveGang'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
+    t.click(gb[0], gb[1]); time.sleep(0.3)
+    check("curve gang: the chain button gangs again (Y edited)", t.js(f"return {ci_}.curveGang") is True
+          and t.js(f"return F({ci_},'gradeCurveEditor').activeChannel") == "m", {})
+    G.set_grade(api, "c1", serial1({"curve-points": pts}), "curves back"); t.idle(); time.sleep(0.4)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
     check("Colour curves: Edit panel (Y R G B, intensity, Soft Clip) right of the plot like Resolve; R picks the red curve",
           side[0] is True and side[1] is True and side[2] > 150 and chan == "r", {"side": side, "chan": chan})
     st = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.value, ce.dragging, JSON.stringify(ce.curves.m), {CL}.curvesInspector.nodeId, {P}.selectedClipId]")

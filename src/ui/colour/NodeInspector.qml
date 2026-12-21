@@ -127,6 +127,16 @@ Rectangle {
     onClipIdChanged: if (gesturing) gestureEnd("Adjust grade")
 
     property string curveChannel: "m"
+    // Resolve's curve gang (the chain before Y R G B): on = an edit of the Y curve moves Y, R, G and B
+    // together (default); clicking a channel button ungangs and edits that one curve alone
+    property bool curveGang: true
+    function gangCurves(str) {
+        if (!curveGang) return str
+        var seg = {}
+        str.split("|").forEach(function(p) { var i = p.indexOf(":"); if (i > 0) seg[p.slice(0, i)] = p.slice(i + 1) })
+        var pts = seg[curveChannel] !== undefined ? seg[curveChannel] : seg["m"]
+        return ["m", "r", "g", "b"].map(function(c) { return c + ":" + pts }).join("|")
+    }
     // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
     // or "curves" (the corrector's curve editor): the Colour tab shows one of
     // each side by side, like Resolve's palettes.
@@ -407,13 +417,13 @@ Rectangle {
                     value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
                     activeChannel: root.curveChannel
                     onChannelSelected: function(channel) { root.curveChannel = channel }
-                    commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve"); liveRefresh.flush() }
-                    liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }); liveRefresh.request() }
+                    commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", root.gangCurves(str), "Adjust curve"); liveRefresh.flush() }
+                    liveHandler: function(str) { root.pushLiveGrade({ "curve-points": root.gangCurves(str) }); liveRefresh.request() }
                 }
                 ColumnLayout {
                     id: curveSide
                     objectName: "curveEditPanel"
-                    Layout.preferredWidth: curveFlick.wide ? 300 : 150
+                    Layout.preferredWidth: curveFlick.wide ? 300 : 180
                     Layout.fillWidth: false          // a nested layout fills by default
                     Layout.alignment: Qt.AlignTop
                     spacing: curveFlick.wide ? 6 : 1
@@ -423,6 +433,20 @@ Rectangle {
                     RowLayout {
                         spacing: 6
                         Text { text: "Edit"; color: "#e4e6e8"; font.pixelSize: 14; Layout.preferredWidth: curveFlick.wide ? 70 : 0; visible: curveFlick.wide }
+                        ToolButton {
+                            objectName: "curveGang"
+                            icon.source: "qrc:/icons/link.svg"
+                            icon.color: root.curveGang ? "#e4e6e8" : "#7d8187"
+                            icon.width: 16; icon.height: 16
+                            display: AbstractButton.IconOnly
+                            implicitWidth: 24; implicitHeight: 26
+                            checkable: true
+                            checked: root.curveGang
+                            onClicked: { root.curveGang = true; curveEditor.selectedIndex = -1; root.curveChannel = "m" }
+                            background: Item {}
+                            ToolTip.visible: hovered; ToolTip.delay: 500
+                            ToolTip.text: root.curveGang ? "Y, R, G and B curves ganged" : "Gang Y, R, G and B curves"
+                        }
                         Repeater {
                             model: curveSide.chans
                             delegate: Rectangle {
@@ -430,19 +454,21 @@ Rectangle {
                                 objectName: "curveChan_" + modelData[0]
                                 readonly property bool on: root.curveChannel === modelData[0]
                                 width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4
-                                color: modelData[0] === "m" ? (on ? "#d9d9d9" : "#4a4c50") : modelData[2]
-                                border.width: on ? 2 : 0
-                                border.color: "#f0f0f0"
-                                opacity: on || modelData[0] === "m" ? 1 : 0.75
+                                // Resolve: ganged = all four lit (Y light, R G B in their colours); ungrouped =
+                                // only the edited curve's button lit, the others outlined
+                                readonly property bool lit: root.curveGang || on
+                                color: lit ? (modelData[0] === "m" ? "#d9d9d9" : modelData[2]) : "transparent"
+                                border.width: lit ? 0 : 1
+                                border.color: "#6d7177"
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData[1]
-                                    color: modelData[0] === "m" ? (parent.on ? "#1d1d1d" : "#e4e6e8") : "#1d1d1d"
-                                    font.pixelSize: 13; font.bold: true
+                                    color: parent.lit ? (modelData[0] === "m" ? "#1d1d1d" : "#ffffff") : "#b8bcc2"
+                                    font.pixelSize: 13; font.bold: modelData[0] === "m" && parent.lit
                                 }
                                 MouseArea {
                                     anchors.fill: parent
-                                    onClicked: { curveEditor.selectedIndex = -1; root.curveChannel = parent.modelData[0] }
+                                    onClicked: { curveEditor.selectedIndex = -1; root.curveGang = false; root.curveChannel = parent.modelData[0] }
                                 }
                             }
                         }
@@ -496,13 +522,19 @@ Rectangle {
                         spacing: 6
                         enabled: false
                         opacity: 0.55
-                        Text { text: curveFlick.wide ? "Soft Clip" : "Clip"; color: "#e4e6e8"; font.pixelSize: curveFlick.wide ? 14 : 12; Layout.preferredWidth: curveFlick.wide ? 104 : 30 }
+                        Text { text: curveFlick.wide ? "Soft Clip" : "Clip"; color: "#e4e6e8"; font.pixelSize: curveFlick.wide ? 14 : 12; Layout.preferredWidth: curveFlick.wide ? 76 : 30 }
+                        ToolButton {
+                            icon.source: "qrc:/icons/link.svg"; icon.color: "#e4e6e8"; icon.width: 16; icon.height: 16
+                            display: AbstractButton.IconOnly
+                            implicitWidth: 24; implicitHeight: 26
+                            background: Item {}
+                        }
                         Repeater {
                             model: curveSide.chans.slice(1)
                             delegate: Rectangle {
                                 required property var modelData
                                 width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4; color: modelData[2]
-                                Text { anchors.centerIn: parent; text: modelData[1]; color: "#1d1d1d"; font.pixelSize: 13; font.bold: true }
+                                Text { anchors.centerIn: parent; text: modelData[1]; color: "#ffffff"; font.pixelSize: 13 }
                             }
                         }
                     }

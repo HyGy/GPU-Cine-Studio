@@ -795,6 +795,7 @@ Rectangle {
             // controls' own Row, just anchored to the opposite edge.
             Row {
                 id: activeProxyRow
+                objectName: "activeProxyRow"
                 anchors.right: parent.right
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
@@ -829,6 +830,7 @@ Rectangle {
                 Connections {
                     target: Backend
                     function onProxyInstallationChanged() { activeProxyRow.refreshModel() }
+                    function onProxyVariantsChanged() { activeProxyRow.refreshModel() }
                 }
                 Component.onCompleted: refreshModel()
 

@@ -195,6 +195,15 @@ def main():
     check("monitor switch: the preview plays the set's proxy",
           api.eval("Backend.proxyActiveVariant()") == "640x360@h264_intra" and "/640x360-h264_intra/" in inst,
           {"installed": inst})
+    # a set whose files are all ready already (e.g. re-added after an unsaved session) shows in the
+    # Active proxy combo at once - no proxyReady comes for it
+    vk = f"(function(){{function F(o,n){{if(!o)return null;if(o.objectName===n)return o;var c=o.children||[];for(var i=0;i<c.length;i++){{var r=F(c[i],n);if(r)return r}}return null}} var r=F({WS}.projectMonitor,'activeProxyRow'); return r ? r.variantKeys : null}})()"
+    api.eval("Backend.removeProxyVariantFromList('640x360', 'h264_longgop')"); time.sleep(0.3)
+    k0 = api.eval(vk)
+    api.eval("Backend.addProxyVariant('640x360', 'h264_longgop')"); time.sleep(0.3)
+    k1 = api.eval(vk)
+    check("Active proxy combo: a re-added set with all files ready is listed at once",
+          k0 is not None and "640x360@h264_longgop" not in k0 and "640x360@h264_longgop" in k1, {"before": k0, "after": k1})
     api.exec(f"{CM}.setProxyQueuePaused(true); return true;")
     api.eval("Backend.addProxyVariant('960x540', 'h264_intra')")
     q = api.eval(f"{CM}.generateMissingProxies('960x540', 'h264_intra', 'cpu')")
