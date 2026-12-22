@@ -50,7 +50,10 @@ def _default_socket_path():
 
 
 class GcsApi:
+    last = None          # the last opened connection, for settle()
+
     def __init__(self, socket_path=None, timeout=10.0):
+        GcsApi.last = self
         self.socket_path = socket_path or _default_socket_path()
         # The app opens the socket late in its start-up (after the decoder
         # detection), which takes longer on a loaded machine: wait for it.
@@ -145,6 +148,15 @@ class GcsApi:
         Use this after an action instead of time.sleep(); for a result that
         is made in the background wait for that result with wait_for()."""
         return self._long(timeout, "settle", expr=quiet, restMs=int(rest * 1000), delayed=delayed)
+
+
+def settle(quiet="", timeout=3.0):
+    """GcsApi.settle() on the last opened connection, the app's own delayed
+    steps included: the replacement of a time.sleep() after an action."""
+    r = GcsApi.last.settle(quiet, timeout=timeout, delayed=True)
+    if not r.get("rest"):       # not a failure, but this is what makes a test slow
+        print(f"  (still busy after {timeout:g} s: {r.get('busy')}, line {sys._getframe(1).f_lineno})", flush=True)
+    return r
 
 
 def _main(argv):

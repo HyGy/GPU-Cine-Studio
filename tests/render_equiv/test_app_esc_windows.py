@@ -27,7 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))   # tests/ui has an inspect.py: append, never insert
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 from test_app_settings_guard import make_project  # noqa: E402
 
@@ -56,7 +56,7 @@ def xdo(*args):
 
 def key(name):
     xdo("key", name)
-    time.sleep(0.7)
+    settle()
 
 
 def esc():
@@ -82,7 +82,7 @@ def click(win, pred):
         raise RuntimeError(f"item not found in {win}: {pred}")
     x, y = pos.split()
     xdo("mousemove", int(float(x)), int(float(y)), "click", "1")
-    time.sleep(0.6)
+    settle()
 
 
 def visible(w):
@@ -92,7 +92,7 @@ def visible(w):
 def show(w, how=None):
     run((how or f"{w}.show()") + "; return true;")
     wait_until(lambda: visible(w), 10, f"{w} shown")
-    time.sleep(0.8)
+    settle()
 
 
 def esc_closes(name, w, how=None, extra=None):
@@ -111,7 +111,7 @@ def opened(d):
 def open_popup(d):
     run(f"{d}.open(); return true;")
     wait_until(lambda: opened(d), 10, f"{d} opened")
-    time.sleep(0.5)
+    settle()
 
 
 def setting(k):
@@ -129,7 +129,7 @@ def test_plain_windows():
     before = project_identity()
     show("saveAsWindow")
     xdo("type", "x")
-    time.sleep(0.3)
+    settle()
     esc()
     check("Save As: Esc closes", not visible("saveAsWindow"), {})
     check("Save As: nothing applied", project_identity() == before, {"now": project_identity()})
@@ -154,7 +154,7 @@ def test_settings():
     click(w, field)
     xdo("key", "ctrl+a")
     xdo("type", "3")
-    time.sleep(0.3)
+    settle()
     esc()
     got = setting("editing/defaultTransitionDuration")
     check("Settings: Esc commits a typed value like the Close button", not visible(w) and float(got) == 3.0,
@@ -218,7 +218,7 @@ def test_timeline_windows():
     open_popup(d)
     run(f"{combo}.forceActiveFocus(); {combo}.popup.open(); return true;")
     wait_until(lambda: ev(f"{combo}.popup.visible") is True, 5, "combo list")
-    time.sleep(0.4)
+    settle()
     esc()
     check("Add track: Esc closes the combo list only",
           ev(f"{combo}.popup.visible") is False and opened(d), {"dialog": opened(d)})
@@ -231,7 +231,7 @@ def test_timeline_windows():
 def test_render():
     run('root.currentWorkspace = "Render"; return true;')
     wait_until(lambda: ev("!!renderWorkspaceLoader.item") is True, 30, "render workspace")
-    time.sleep(1.5)
+    settle()
     idle = lambda: (R.jobs_idle(api) is True, {})
     for name, alias in (("Overwrite confirm", "overwriteDialog"), ("Missing sources warning", "missingDialog")):
         w = f"renderWorkspaceLoader.item.settingsPanel.{alias}"
@@ -240,14 +240,14 @@ def test_render():
 
 def test_colour():
     run('root.currentWorkspace = "Colour"; return true;')
-    time.sleep(2)
+    settle()
     for name, alias in (("Reset grade", "resetDialog"), ("Node label", "nodeLabelDialog")):
         d = f"{EW}.colourLayout.nodeEditor.{alias}"
         open_popup(d)
         esc()
         check(f"{name}: Esc closes", not opened(d), {})
     run('root.currentWorkspace = "Editing"; return true;')
-    time.sleep(1.5)
+    settle()
 
 
 def test_main_dialogs():
@@ -275,7 +275,7 @@ def test_main_dialogs():
     identity = project_identity()
     open_popup("recoveryDialog")
     xdo("mousemove", 5, 450, "click", "1")
-    time.sleep(0.6)
+    settle()
     check("Recovery: a click outside still does nothing", opened("recoveryDialog"), {})
     esc()
     check("Recovery: Esc = Cancel, nothing loaded",
@@ -290,10 +290,10 @@ def test_main_dialogs():
     # the app's own way to the question, with a really modified project
     n = ev(f"{P}.tracksModel.count")
     run(f"{P}.addTrack('Video', ''); return true;")
-    time.sleep(0.8)
+    settle()
     run("root.guardUnsaved('testing', function() { root.title = 'ESC-RAN-ACTION' }); return true;")
     wait_until(lambda: opened("unsavedDialog"), 10, "unsaved question")
-    time.sleep(0.5)
+    settle()
     esc()
     check("Unsaved changes: Esc = Cancel, action not run",
           not opened("unsavedDialog") and ev("root.title") != "ESC-RAN-ACTION"
@@ -302,9 +302,9 @@ def test_main_dialogs():
     old = ev("root.title")
     run("root.guardUnsaved('testing', function() { root.title = 'ENTER-RAN-ACTION' }); return true;")
     wait_until(lambda: opened("unsavedDialog"), 10, "unsaved question again")
-    time.sleep(0.4)
+    settle()
     xdo("key", "Return")
-    time.sleep(1.5)
+    settle()
     check("Unsaved changes: Enter = Save, then the action runs",
           not opened("unsavedDialog") and ev("root.title") == "ENTER-RAN-ACTION" and ev("root.hasUnsavedChanges()") is False, {})
     run(f"root.title = {json.dumps(old)}; return true;")
@@ -323,7 +323,7 @@ def test_ignored():
     esc()
     check("Loading dialog has no Cancel: Esc ignored", visible("loadingDialog"), {})
     run("loadingDialog.close(); return true;")
-    time.sleep(0.6)
+    settle()
     open_popup("proxySwitchPopup")
     esc()
     check("Proxy switch popup has no Cancel: Esc ignored", opened("proxySwitchPopup"), {})
@@ -343,7 +343,7 @@ def main():
     run("root.autosaveEnabled = false; return true;")
     run(f"root.loadProject({json.dumps(path)}); return true;")
     wait_until(lambda: ev("root.isProjectOpen && !loadingDialog.visible") is True, 90, "project load")
-    time.sleep(2)
+    settle()
 
     for t in (test_plain_windows, test_settings, test_timeline_windows, test_render, test_colour,
               test_main_dialogs, test_media_stall, test_ignored):

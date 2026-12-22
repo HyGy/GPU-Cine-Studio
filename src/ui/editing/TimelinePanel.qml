@@ -4518,6 +4518,11 @@ Rectangle {
                         ListView {
                             id: tracksContentList
                             width: pixelsPerSecond * totalSeconds
+                            // The invisible default highlight item follows the row's width at
+                            // 400 px/s: after a zoom the window was redrawn at full rate for
+                            // up to minutes. Jump instead.
+                            highlightResizeDuration: 0
+                            highlightMoveDuration: 0
                             height: parent.height
                             model: tracksModel
                             clip: false

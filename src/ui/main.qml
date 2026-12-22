@@ -272,12 +272,13 @@ ApplicationWindow {
 
         contentItem: Row {
             spacing: 16
-            BusyIndicator {
-                id: proxySwitchSpinner
-                running: proxySwitchPopup.visible
+            // Loader: destroyed when closed, see LoadingDialog.qml
+            Loader {
+                active: proxySwitchPopup.visible
                 width: 44
                 height: 44
                 anchors.verticalCenter: parent.verticalCenter
+                sourceComponent: BusyIndicator {}
             }
             Text {
                 text: root.proxySwitchLabel
@@ -1325,7 +1326,12 @@ ApplicationWindow {
             id: switchNoticeRow
             anchors.centerIn: parent
             spacing: 10
-            BusyIndicator { width: 24; height: 24; running: timelineSwitchNotice.visible; anchors.verticalCenter: parent.verticalCenter }
+            Loader {   // destroyed when hidden, see LoadingDialog.qml
+                active: timelineSwitchNotice.visible
+                width: 24; height: 24
+                anchors.verticalCenter: parent.verticalCenter
+                sourceComponent: BusyIndicator {}
+            }
             Text {
                 objectName: "timelineSwitchNoticeText"
                 anchors.verticalCenter: parent.verticalCenter

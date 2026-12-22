@@ -2348,10 +2348,10 @@ Window {
                                                     font.pixelSize: 14
                                                     font.bold: true
                                                 }
-                                                BusyIndicator {
-                                                    visible: modelData.busy
-                                                    running: visible
-                                                    implicitWidth: 16; implicitHeight: 16
+                                                Loader {   // destroyed when idle, see LoadingDialog.qml
+                                                    active: modelData.busy
+                                                    visible: active
+                                                    sourceComponent: BusyIndicator { implicitWidth: 16; implicitHeight: 16 }
                                                 }
                                                 Label { visible: modelData.busy; text: "generating\u2026"; color: colorDisabled; font.pixelSize: 11 }
                                                 Item { Layout.fillWidth: true }
@@ -2426,10 +2426,10 @@ Window {
                                                         color: colorHighlight
                                                         font.pixelSize: 11
                                                     }
-                                                    BusyIndicator {
-                                                        visible: !!modelData.busy
-                                                        running: visible
-                                                        implicitWidth: 14; implicitHeight: 14
+                                                    Loader {   // destroyed when idle, see LoadingDialog.qml
+                                                        active: !!modelData.busy
+                                                        visible: active
+                                                        sourceComponent: BusyIndicator { implicitWidth: 14; implicitHeight: 14 }
                                                     }
                                                     Item { Layout.fillWidth: true }
                                                     Label { text: cacheTab.countText(modelData.files); color: colorDisabled; font.pixelSize: 11 }

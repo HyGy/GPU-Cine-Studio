@@ -26,7 +26,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 
 WORK, MEDIA = R.WORK, R.MEDIA
@@ -208,7 +208,7 @@ def check_settings_timelines_tab(api):
     before = json.dumps(store_json(api), sort_keys=True)
     api.exec("root.openTimelineSettings(); return true;")
     wait_until(lambda: api.eval(f"{D}.visible") is True, 20, "settings dialog")
-    time.sleep(0.6)
+    settle()
     names = api.eval(f"(function(){{var m={D}.tlModel, a=[]; for (var i=0;i<m.count;i++) a.push(m.get(i).name); return a}})()") \
         if api.eval(f"typeof {D}.tlModel") == "object" else None
     tab = api.eval(f"{D}.tabBarIndex()")
@@ -239,7 +239,7 @@ def check_settings_timelines_tab(api):
     # "down" = as far as a drag can go: the bottom pane at its minimum (120) + the handle (7)
     for name, h in (("up", 50), ("down", split_h - 127)):
         api.exec(f"{D}.setTopPane({h}); return true;")
-        time.sleep(0.4)
+        settle()
         lay[name] = api.eval(f"{D}.tlLayoutInfo()")
         if shot:
             api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_split_{name}.png') }})")
@@ -257,7 +257,7 @@ def check_settings_timelines_tab(api):
         api.eval(f"{D}.contentItem.grabToImage(function(r){{ r.saveToFile('{shot}_settings.png') }})")
         time.sleep(0.8)
     api.exec(f"{D}.guardBypass = true; {D}.close(); return true;")   # the rows were edited: discard without the question
-    time.sleep(0.3)
+    settle()
     check("the dialog (UI-first) leaves the project's timelines unchanged",
           json.dumps(store_json(api), sort_keys=True) == before, {})
 
@@ -281,7 +281,7 @@ def tracks_of(it):
 def open_dialog(api):
     api.exec("root.openTimelineSettings(); return true;")
     wait_until(lambda: api.eval(f"{D}.visible") is True, 20, "settings dialog")
-    time.sleep(0.5)
+    settle()
 
 
 def press_ok(api, answers=()):
@@ -293,7 +293,7 @@ def press_ok(api, answers=()):
         seen.append(api.eval(f"{D}.rescaleQuestionForTests()"))
         api.exec(f"{D}.answerRescaleForTests({json.dumps(a)}); return true;")
         wait_until(lambda: api.eval(f"{D}.rescaleQuestionForTests().open") is False, 10, "rescale question closes")
-        time.sleep(0.4)
+        settle()
     wait_until(lambda: api.eval(f"{D}.visible") is False, 20, "dialog closes on OK")
     return seen
 
@@ -319,7 +319,7 @@ def switch(api, tid, nclips):
     wait_until(lambda: api.eval(f"root.timelineStoreRef.activeId === {json.dumps(tid)} && {P}.clipsModel.count === {nclips}"),
                60, "switch to " + tid)
     wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle after switch")
-    time.sleep(0.8)
+    settle()
 
 
 def render_res(api):
@@ -345,7 +345,7 @@ def check_timelines_wiring(api):
                                 f" && root.timelineStoreRef.order.length === 2 && {P}.clipsModel.count === {n1})") is True,
                90, "proj2 load")
     api.exec('root.currentWorkspace = "Editing"; root.autosaveEnabled = false; return true;')
-    time.sleep(1.0)
+    settle()
     api.exec(f"Backend.profileStore.removeCustom({json.dumps(TINY)}); "
              f"return Backend.profileStore.addCustom({{name: {json.dumps(TINY)}, w: 320, h: 180, fps: '25', description: ''}});")
 
@@ -374,7 +374,7 @@ def check_timelines_wiring(api):
     check("profile change of a NON-active timeline asks Rescale/Keep naming the timeline",
           len(seen) == 1 and "Short cut" in seen[0]["text"] and "640x360" in seen[0]["text"]
           and "320x180" in seen[0]["text"], {"seen": seen})
-    time.sleep(1.0)
+    settle()
     tl = store_json(api)
     ids = [it["id"] for it in tl["items"]]
     t2, t3, t4 = item(api, "tl2"), item(api, "tl3"), item(api, "tl4")
@@ -428,7 +428,7 @@ def check_timelines_wiring(api):
     backend = api.eval(f"{RS}.selectCpuEncoderForTests()")
     api.exec(f"{RS}.resetToProjectProfile(); {RS}.setOutputForTests({json.dumps(out_dir)}, 'short.mp4'); return true;")
     api.exec(f"{RS}.doStartRender({json.dumps(out)}); return true;")
-    time.sleep(0.3)
+    settle()
     row = api.eval("(function(){var m=renderWorkspaceLoader.item.jobsPanel.jobsModel; "
                    "return m.count ? {name: m.get(0).timelineName, res: m.get(0).resolution} : null})()")
     switch(api, "tl1", n1)
@@ -446,7 +446,7 @@ def check_timelines_wiring(api):
     wait_until(lambda: api.eval(f"root.timelineStoreRef.activeId === 'tl2' && {P}.clipsModel.count === {n2}"), 60,
                "active deleted -> tl2")
     wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle")
-    time.sleep(0.8)
+    settle()
     ids = [it["id"] for it in store_json(api)["items"]]
     cd = wait_canvas(api, 320, 180)
     check("deleting the active timeline in the dialog: tl1 gone, tl2 active with its own canvas",
@@ -455,7 +455,7 @@ def check_timelines_wiring(api):
 
     # ---- 6. save + reopen
     api.exec("root.saveProject(); return true;")
-    time.sleep(0.5)
+    settle()
     check_saved_json(path)
     with open(path) as f:
         saved = json.load(f)
@@ -465,14 +465,14 @@ def check_timelines_wiring(api):
     # load something else first, so the reload really restores the profile
     switch(api, "tl4", n1)
     api.exec("root.saveProject(); return true;")
-    time.sleep(0.5)
+    settle()
     switch(api, "tl2", n2)          # 320x180 live; the reload must bring tl4's 640x360 back
     api.exec(f"root.loadProject({json.dumps(path)}); return true;")
     wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
                                 f" && root.timelineStoreRef.order.length === 3 && {P}.clipsModel.count === {n1})") is True,
                90, "reload")
     wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle")
-    time.sleep(0.8)
+    settle()
     tl = store_json(api)
     t2, t3 = item(api, "tl2"), item(api, "tl3")
     check("save + reopen: names, notes, per-timeline settings and tracks persist",
@@ -521,7 +521,7 @@ def main():
 
     # 2. switch + playhead restore
     api.exec(f"{E}.seek(1500); return true;")
-    time.sleep(0.5)
+    api.wait_for(f"Math.abs({E}.position - 1500) < 100")
     # top bar, left -> right: decoder combo, timeline combo, Manage Timelines button
     order = api.eval("(function(){ var t = timelineCombo, m = manageTimelinesButton, d = decoderComboBox; "
                      "return [d.mapToItem(null,0,0).x, t.mapToItem(null,0,0).x, m.mapToItem(null,0,0).x] })()")
@@ -541,7 +541,7 @@ def main():
     check("switched: tl2 clips on the timeline", api.eval("root.timelineStoreRef.activeId") == "tl2", {})
     api.exec('root.timelineStoreRef.switchTo("tl1", null); return true;')
     wait_until(lambda: api.eval(f"{P}.clipsModel.count === {n1}"), 60, "switch back to tl1")
-    time.sleep(0.5)
+    settle()
     pos = api.eval(f"{E}.position")
     check("playhead restored per timeline", 1400 <= pos <= 1600, {"pos": pos})
 
@@ -567,7 +567,7 @@ def main():
 
     # 4. save -> load -> all timelines + active preserved
     api.exec("root.saveProject(); return true;")
-    time.sleep(0.5)
+    settle()
     check_saved_json(path)
     api.exec(f"root.loadProject({json.dumps(path)}); return true;")
     wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"

@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 import common_project  # noqa: E402
 
@@ -101,7 +101,7 @@ def main():
     R.wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
                                   f" && {P}.clipsModel.count === {n})") is True, 90, "project load")
     api.exec('root.currentWorkspace = "Editing"; root.autosaveEnabled = false; return true;')
-    time.sleep(2)
+    settle()
     api.exec("Backend.timelineThumbnails = true; return true;")
     js(f"{P}.pixelsPerSecond = 80; return 1")
 
@@ -147,31 +147,36 @@ def main():
     s1 = stats()
     during = sum(s1[:3]) - sum(s0[:3])
     check("no thumbnail requests during a fast zoom", during <= 6, f"{during} in {time.time() - t0:.1f}s")
-    time.sleep(1.5)
+    settle()
     js(f"{P}.pixelsPerSecond = 120; return 1")
-    time.sleep(1.5)
+    settle()
     R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles after zoom")
     s2 = stats()
     check("requests after the zoom settled are bounded", sum(s2[:3]) - sum(s1[:3]) <= 60, sum(s2[:3]) - sum(s1[:3]))
 
+    # 3b. nothing keeps redrawing the window after a zoom
+    js(f"{P}.pixelsPerSecond = 300; return 1")
+    r = api.settle(timeout=10, rest=0.3, delayed=True)
+    check("the window stops drawing after a zoom", r["rest"], r)
+
     # 4. fast scroll over a long timeline
     js(f"{P}.pixelsPerSecond = 400; return 1")
-    time.sleep(1.5)
+    settle()
     s3 = stats()
     for i in range(40):
         js(f"var f=FL({P}); f.contentX = {(i * 91) % 1500}; return 1")
         time.sleep(0.03)
     s4 = stats()
     check("few thumbnail requests during a fast scroll", sum(s4[:3]) - sum(s3[:3]) <= 12, sum(s4[:3]) - sum(s3[:3]))
-    time.sleep(1.5)
+    settle()
     R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles after scroll")
     check("tiles exist only near the viewport", counts()[0] < 120, counts()[0])
 
     # 4b. playback page-follow: a jump of one view width shows loaded pictures right away
     js(f"{P}.pixelsPerSecond = 400; var f=FL({P}); f.contentX = 0; return 1")
-    time.sleep(1.5)
+    settle()
     R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles before the page jump")
-    time.sleep(0.5)
+    settle()
     bad = json.loads(js(f"var f=FL({P}); f.contentX = f.width; var t=IM({P},[]); var n=0, v=0;"
                         f" for (var i=0;i<t.length;i++) {{ var p=t[i].mapToItem(f, 0, 0); if (t[i].visible && p.x + t[i].width > 0 && p.x < f.width && t[i].parent.parent.parent.visible) {{ v++; if (t[i].status !== Image.Ready || String(t[i].source) !== t[i].want) n++ }} }}"
                         f" return JSON.stringify([v, n])"))
@@ -180,14 +185,14 @@ def main():
 
     # 5. screenshot at a readable zoom
     js(f"{P}.pixelsPerSecond = 90; var f=FL({P}); f.contentX = 0; return 1")
-    time.sleep(1.5)
+    settle()
     R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles for screenshot")
-    time.sleep(0.5)
+    settle()
     if SHOT:
         env = dict(os.environ)
         subprocess.run(["import", "-window", "root", SHOT], check=False, env=env)
         js(f"var f=FL({P}); f.contentY = Math.max(0, f.contentHeight - f.height); return 1")
-        time.sleep(1.0)
+        settle()
         subprocess.run(["import", "-window", "root", SHOT.replace(".png", "_audio.png")], check=False, env=env)
         js(f"var f=FL({P}); f.contentY = 0; return 1")
     # Resolve-style labels: the length right after the name (not at the right edge), clip counts in the headers
@@ -203,30 +208,30 @@ def main():
         subprocess.run(["xdotool", *[str(x) for x in args]], check=False, env=dict(os.environ))
     h0 = int(js(f"return {P}.trackHeight"))
     pt = json.loads(js(f"var f=FL({P}); var p=f.mapToGlobal(f.width*0.6, 20); return JSON.stringify([Math.round(p.x), Math.round(p.y)])"))
-    xdo("mousemove", pt[0], pt[1]); time.sleep(0.2)
-    xdo("keydown", "shift"); xdo("click", "5"); xdo("keyup", "shift"); time.sleep(0.4)
+    xdo("mousemove", pt[0], pt[1]); settle()
+    xdo("keydown", "shift"); xdo("click", "5"); xdo("keyup", "shift"); settle()
     h1 = int(js(f"return {P}.trackHeight"))
     check("Shift + wheel down over the tracks makes them lower", h1 < h0, [h0, h1])
-    xdo("keydown", "shift"); xdo("click", "4"); xdo("click", "4"); xdo("keyup", "shift"); time.sleep(0.4)
+    xdo("keydown", "shift"); xdo("click", "4"); xdo("click", "4"); xdo("keyup", "shift"); settle()
     h2 = int(js(f"return {P}.trackHeight"))
     check("Shift + wheel up makes them taller", h2 > h1, [h1, h2])
-    js(f"{P}.setTrackHeight(0); return 1"); time.sleep(1.0)
+    js(f"{P}.setTrackHeight(0); return 1"); settle()
     st = json.loads(js(f"var a=FA({P},'clipFilmstrip',[]); var n=FA({P},'clipNameText',[]); var f=FA({P},'trackNameField_V1',[]);"
                        f" return JSON.stringify([{P}.trackHeight, {P}.clipHeight, a.length?a[0].tileCount:-1, n.length?n[0].visible:null, f.length?f[0].parent.visible:null])"))
     check("smallest: clip = 2 x name row, no pictures, the name shown, header keeps only the label row",
           st[1] == 48 and st[2] == 0 and st[3] is True and st[4] is False, st)
-    js(f"{P}.setTrackHeight(1000); return 1"); time.sleep(1.5)
+    js(f"{P}.setTrackHeight(1000); return 1"); settle()
     R.wait_until(lambda: counts()[1] == counts()[0], 40, "tiles at the largest height")
     st = json.loads(js(f"var a=FA({P},'clipFilmstrip',[]); var t=IM({P},[]); return JSON.stringify([{P}.clipHeight, a[0].tileCount, t.length ? t[0].height : 0, a[0].decodeW])"))
     check("largest: pictures 112 px high", st[1] > 0 and st[2] == 112, st)
     if SHOT:
         subprocess.run(["import", "-window", "root", SHOT.replace(".png", "_max.png")], check=False, env=dict(os.environ))
     hp = json.loads(js(f"var f=FL({P}); var p=f.mapToGlobal(-60, f.height/2); return JSON.stringify([Math.round(p.x), Math.round(p.y)])"))
-    xdo("mousemove", hp[0], hp[1]); time.sleep(0.2)
-    xdo("click", "5"); xdo("click", "5"); time.sleep(0.4)
+    xdo("mousemove", hp[0], hp[1]); settle()
+    xdo("click", "5"); xdo("click", "5"); settle()
     cy = float(js(f"return FL({P}).contentY"))
     check("the wheel over the track headers scrolls the tracks down", cy > 0, cy)
-    js(f"var f=FL({P}); f.contentY = 0; {P}.setTrackHeight({h0}); return 1"); time.sleep(0.8)
+    js(f"var f=FL({P}); f.contentY = 0; {P}.setTrackHeight({h0}); return 1"); settle()
 
     # 5c. the Audio Mixer / Transition panel collapses to the right and opens again
     def xdo2(*args):
@@ -234,11 +239,11 @@ def main():
     RP = f"FA({P}.Window.window.contentItem,'rightPanel',[])[0]"
     w0 = float(js(f"return {RP}.width"))
     tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelBarToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
-    xdo2("mousemove", tg[0], tg[1]); time.sleep(0.2); xdo2("click", "1"); time.sleep(0.6)
+    xdo2("mousemove", tg[0], tg[1]); settle(); xdo2("click", "1"); settle()
     w1 = float(js(f"return {RP}.width"))
     tl1 = float(js(f"return {P}.width"))
     tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelBarToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
-    xdo2("mousemove", tg[0], tg[1]); time.sleep(0.2); xdo2("click", "1"); time.sleep(0.6)
+    xdo2("mousemove", tg[0], tg[1]); settle(); xdo2("click", "1"); settle()
     w2 = float(js(f"return {RP}.width"))
     check("Audio Mixer / Transition panel collapses to a thin bar and opens to its old width",
           w1 <= 12 and abs(w2 - w0) <= 2 and w0 > 100, [w0, w1, w2, tl1])
@@ -247,7 +252,7 @@ def main():
     ROOT = f"{P}.Window.window.contentItem"
     def tog(name):
         g = json.loads(js(f"var m=FA({ROOT},'{name}',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
-        xdo2("mousemove", g[0], g[1]); time.sleep(0.2); xdo2("click", "1"); time.sleep(0.7)
+        xdo2("mousemove", g[0], g[1]); settle(); xdo2("click", "1"); settle()
     def widths():
         return json.loads(js(f"var b=FA({ROOT},'binCollapse',[])[0].parent; var c=FA({ROOT},'clipMonitorCollapse',[])[0].parent;"
                              f" var pm=FA({ROOT},'clipMonitorCollapse',[])[0].parent.parent; return JSON.stringify([b.width, c.width, pm.width])"))
@@ -264,11 +269,9 @@ def main():
     t0 = js(f"return {cm}.text")
     js(f"var e={cm}; while(e && e.videoEngine===undefined) e=e.parent; e=e.videoEngine; e.loadVideo('file://{os.path.join(MEDIA, 'pic.mp4')}'); return ''")
     ENG = f"var e={cm}; while(e && e.videoEngine===undefined) e=e.parent; e=e.videoEngine;"
-    for _ in range(40):
-        if float(js(f"{ENG} return e.duration")) > 0: break
-        time.sleep(0.25)
+    R.wait_until(lambda: float(js(f"{ENG} return e.duration")) > 0, 10, "clip monitor duration")
     js(f"{ENG} e.pause(); e.seek(2000); return ''")
-    time.sleep(1.5)
+    R.wait_until(lambda: "02" in js(f"return {cm}.text"), 10, "clip monitor at 2 s")
     t1 = js(f"return {cm}.text")
     d1 = js(f"return FA({ROOT},'clipMonitorDuration',[])[0].text")
     check("Clip Monitor shows the position and length of the loaded clip",
@@ -276,10 +279,10 @@ def main():
 
     # 6. switch off
     api.exec("Backend.timelineThumbnails = false; return true;")
-    time.sleep(1)
+    settle()
     check("switch off: no tiles", counts()[0] == 0, counts())
     api.exec("Backend.timelineThumbnails = true; return true;")
-    time.sleep(1.5)
+    settle()
     R.wait_until(lambda: counts()[0] > 0 and counts()[1] == counts()[0], 40, "tiles back on")
     check("switch on again: tiles are back", True)
 

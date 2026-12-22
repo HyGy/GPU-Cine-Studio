@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
 import test_app_overlay as T  # noqa: E402
+from gcs_api import settle  # noqa: E402
 import common_project  # noqa: E402
 
 P, E = T.P, T.E
@@ -46,7 +47,7 @@ def main():
     clips = lambda: api.exec(f"var r=[]; var m={P}.clipsModel; for(var i=0;i<m.count;i++){{var c=m.get(i);"
                              " r.push([c.startTime,c.durationSeconds])} return JSON.stringify(r)")
     js(f"{P}.pixelsPerSecond = 40; f.contentX = 0; return 1")
-    time.sleep(1)
+    settle()
     g = json.loads(js("var a=f.mapToGlobal(0,0); return JSON.stringify([a.x,a.y,f.width,f.height])"))
     start = json.loads(clips())
     end_x = max(s + d for s, d in start) * 40
@@ -54,33 +55,33 @@ def main():
     pt = lambda x, y: (int(g[0] + x), int(g[1] + y))
 
     def drag(x0, y0, dx, button=1, hold=0.3, steps=12, delay=0.02, dy=0):
-        xd("mousemove", *pt(x0, y0)); time.sleep(0.2)
+        xd("mousemove", *pt(x0, y0)); settle()
         xd("mousedown", button)
         for i in range(1, steps + 1):
             xd("mousemove", *pt(x0 + dx * i / steps, y0 + dy * i / steps)); time.sleep(delay)
         time.sleep(hold)
         xd("mouseup", button)
-        time.sleep(0.4)
+        settle()
 
     w = g[2]
     # empty space: right of the clips on V1, or below the tracks
-    js("f.contentX = 300; return 1"); time.sleep(0.5)
+    js("f.contentX = 300; return 1"); settle()
     drag(w * 0.7, 122 + 20 if g[3] > 150 else 70, -200)
     T.check("empty space: left drag scrolls 1:1", abs(cx() - 500) <= 2, {"contentX": cx()})
     drag(w * 0.4, 90, 2000)
     T.check("stops at the start", cx() == 0, {"contentX": cx()})
-    js("f.contentX = 300; return 1"); time.sleep(0.3)
+    js("f.contentX = 300; return 1"); settle()
     drag(w * 0.8, 90, -200, hold=0, steps=6, delay=0.01)
-    a = cx(); time.sleep(1.5); b = cx()
+    a = cx(); settle(); b = cx()
     T.check("quick release throws the view on", b > 520, {"after": a, "later": b})
     T.check("no clip changed", json.loads(clips()) == start)
 
     # over a clip
-    js("f.contentX = 0; return 1"); time.sleep(0.5)
+    js("f.contentX = 0; return 1"); settle()
     drag(60, 30, -40, button=2)
     T.check("middle drag over a clip scrolls", abs(cx() - 40) <= 2, {"contentX": cx()})
     T.check("middle drag leaves the clips", json.loads(clips()) == start)
-    js("f.contentX = 0; return 1"); time.sleep(0.5)
+    js("f.contentX = 0; return 1"); settle()
     last = start[-1]
     mid = (last[0] + last[1] / 2) * 40
     T.check("last clip is on screen", mid + 80 < w, {"x": mid})
@@ -101,36 +102,36 @@ def main():
     T.check("edge scroll keeps the clip under the pointer", cx() > 200 and abs(view_x - (w - 20)) < 60,
             {"contentX": cx(), "clip in view": view_x, "pointer": w - 20})
     # a clip wider than the view: no scrolling while the pointer is inside
-    js(f"{P}.pixelsPerSecond = 400; return 1"); time.sleep(0.5)
-    js("f.contentX = %d; return 1" % int(end[0] * 400 - 600)); time.sleep(0.5)
+    js(f"{P}.pixelsPerSecond = 400; return 1"); settle()
+    js("f.contentX = %d; return 1" % int(end[0] * 400 - 600)); settle()
     v = cx()
     drag(700, 30, 100, hold=1.0)
     moved = json.loads(clips())[-1]
     T.check("wide clip: moved by the drag only", cx() == v and abs(moved[0] - end[0] - 0.25) < 0.05,
             {"moved_s": moved[0] - end[0], "scrolled": cx() - v})
-    js(f"{P}.pixelsPerSecond = 40; return 1"); time.sleep(0.5)
+    js(f"{P}.pixelsPerSecond = 40; return 1"); settle()
 
     # playback: the view stays where the user dragged it
     js("f.contentX = 0; return 1")
     api.exec(f"{E}.seek(1000); return true;"); T.idle(api)
-    api.exec(f"{E}.play(); return true;"); time.sleep(1)
+    api.exec(f"{E}.play(); return true;"); api.wait_for(f"{E}.position > 1300")
     drag(w * 0.8, 90, -500)
-    a = cx(); time.sleep(1.5); b = cx()
+    a = cx(); api.wait_for(f"{E}.position > {api.eval(E + '.position') + 1500}"); b = cx()
     T.check("playing: view not pulled back", a > 400 and abs(a - b) <= 2, {"after": a, "later": b,
             "playing": api.eval(f"{E}.playing")})
     api.exec(f"{E}.pause(); return true;"); T.idle(api)
-    api.exec(f"{E}.seek(2000); return true;"); T.idle(api); time.sleep(0.5)
+    api.exec(f"{E}.seek(2000); return true;"); T.idle(api); settle()
     T.check("a seek brings the playhead back into view", cx() < 80, {"contentX": cx()})
 
     # vertical: the headers go along with their tracks
-    js("f.contentX = 0; f.contentY = 0; return 1"); time.sleep(0.3)
+    js("f.contentX = 0; f.contentY = 0; return 1"); settle()
     drag(w * 0.8, 140, 0, dy=-60)
     hdr = ("function hl(it){ for(var i=0;i<it.children.length;i++){var c=it.children[i];"
            " if(c!==f && c.width===150 && c.contentY!==undefined) return c; var r=hl(c); if(r) return r} return null }"
            f" return hl({P}).contentY")
     cy = js("return f.contentY")
     T.check("vertical drag scrolls tracks and headers", abs(cy - 60) <= 2 and js(hdr) == cy, {"tracks": cy, "headers": js(hdr)})
-    js("f.contentX = 300; f.contentY = 0; return 1"); time.sleep(0.3)
+    js("f.contentX = 300; f.contentY = 0; return 1"); settle()
     drag(w * 0.8, 140, -25, dy=-60)
     T.check("diagonal, mostly vertical: vertical only", cx() == 300 and abs(js("return f.contentY") - 60) <= 2, {"x": cx()})
     js("f.contentY = 0; return 1")

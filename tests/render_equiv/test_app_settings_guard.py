@@ -27,7 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))   # tests/ui has an inspect.py: append, never insert
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 from test_app_timelines import clip, tr  # noqa: E402
 
@@ -81,7 +81,7 @@ def make_project(d):
 def open_dialog(api, tab=0):
     api.exec("root.openTimelineSettings(); return true;")
     wait_until(lambda: api.eval(f"{D}.visible") is True, 20, "settings dialog")
-    time.sleep(0.6)
+    settle()
     api.exec(f"{D}.setTab({tab}); return true;")
 
 
@@ -109,7 +109,7 @@ def main():
     api.exec("root.autosaveEnabled = false; return true;")
     api.exec(f"root.loadProject({json.dumps(path)}); return true;")
     wait_until(lambda: api.eval("root.isProjectOpen && !loadingDialog.visible") is True, 90, "project load")
-    time.sleep(2)
+    settle()
     shot = os.environ.get("RE_GUARD_SHOT", "")
 
     # 1. no change -> Cancel closes at once
@@ -125,7 +125,7 @@ def main():
     api.exec(f"{D}.setTab(1); {D}.setTab(2); {D}.setTab(0); return true;")
     check("switching tabs is not a change", api.eval(f"{D}.hasUnsavedChangesForTests()") is False, {})
     api.exec(f"{D}.pressCancelForTests(); return true;")
-    time.sleep(0.6)
+    settle()
     check("no change: Cancel closes at once, no question", not is_open(api) and not asking(api), {"open": is_open(api)})
 
     # 2. Settings change -> Cancel -> question
@@ -142,7 +142,7 @@ def main():
         subprocess.run(["import", "-display", os.environ.get("GCS_TEST_DISPLAY", ":98"), "-window", "root",
                         shot + "_question.png"], check=False)
     api.exec(f"{D}.unsavedKeepForTests(); return true;")
-    time.sleep(0.5)
+    settle()
     check("Keep editing: the dialog stays open with the edit",
           is_open(api) and not asking(api) and api.eval(f"{D}.descriptionForTests()") == "changed text", {})
     api.exec(f"{D}.pressCancelForTests(); return true;")
@@ -156,7 +156,7 @@ def main():
     api.exec(f"{D}.setDescriptionForTests('x'); {D}.setDescriptionForTests('orig'); return true;")
     check("changing a value back is not a change", api.eval(f"{D}.hasUnsavedChangesForTests()") is False, {})
     api.exec(f"{D}.pressCancelForTests(); return true;")
-    time.sleep(0.5)
+    settle()
     check("changed back: Cancel closes at once", not is_open(api) and not asking(api), {})
 
     # 4. Timelines tab rename
@@ -172,11 +172,11 @@ def main():
     # 5. immediate proxy action only
     open_dialog(api, 2)
     added = api.eval(f"{D}.pxAddForTests('320x180', 'h264_intra')")
-    time.sleep(0.5)
+    settle()
     check("Add proxy format alone is not an unsaved change (it acted at once)",
           added is True and api.eval(f"{D}.hasUnsavedChangesForTests()") is False, {"added": added})
     api.exec(f"{D}.pressCancelForTests(); return true;")
-    time.sleep(0.6)
+    settle()
     check("no question; the proxy set exists",
           not is_open(api) and not asking(api) and api.eval("Backend.proxyVariants().length") == 1, {})
     api.exec("Backend.cacheManager.cancelAllProxyGeneration(); return true;")
@@ -184,10 +184,10 @@ def main():
     # 6. the window's X
     open_dialog(api)
     api.exec(f"{D}.setDescriptionForTests('via X'); {D}.close(); return true;")
-    time.sleep(0.8)
+    settle()
     check("window close (X) with a change stays open and asks", is_open(api) and asking(api), {"open": is_open(api)})
     api.exec(f"{D}.unsavedKeepForTests(); return true;")
-    time.sleep(0.4)
+    settle()
     api.exec(f"{D}.close(); return true;")
     wait_until(lambda: asking(api), 10, "question on second X")
     api.exec(f"{D}.unsavedDiscardForTests(); return true;")
@@ -197,28 +197,28 @@ def main():
     # Esc: asks; Esc inside the question = Keep editing (needs the window to have the keyboard focus)
     open_dialog(api)
     api.exec(f"{D}.setDescriptionForTests('via Esc'); {D}.requestActivate(); return true;")
-    time.sleep(0.6)
+    settle()
     disp = os.environ.get("GCS_TEST_DISPLAY", ":98")
     subprocess.run(["xdotool", "key", "Escape"], env=dict(os.environ, DISPLAY=disp), check=False)
-    time.sleep(0.8)
+    settle()
     check("Esc with a change asks", is_open(api) and asking(api), {"open": is_open(api), "asking": asking(api)})
     subprocess.run(["xdotool", "key", "Escape"], env=dict(os.environ, DISPLAY=disp), check=False)
-    time.sleep(0.8)
+    settle()
     check("Esc inside the question = Keep editing (dialog and edit stay)",
           is_open(api) and not asking(api) and api.eval(f"{D}.descriptionForTests()") == "via Esc", {})
     api.exec(f"{D}.setDescriptionForTests('orig'); {D}.pressCancelForTests(); return true;")
-    time.sleep(0.6)
+    settle()
 
     # 7. OK with changes
     open_dialog(api)
     api.exec(f"{D}.setDescriptionForTests('saved text'); {D}.pressOkForTests(); return true;")
-    time.sleep(1.0)
+    settle()
     check("OK with changes: closes without a question, applied",
           not is_open(api) and not asking(api) and desc(api) == "saved text", {"desc": desc(api)})
     open_dialog(api)
     check("reopened after OK: clean again", api.eval(f"{D}.hasUnsavedChangesForTests()") is False, {})
     api.exec(f"{D}.pressCancelForTests(); return true;")
-    time.sleep(0.5)
+    settle()
 
     if R.fails:
         print("RESULT: FAIL " + "; ".join(R.fails))
