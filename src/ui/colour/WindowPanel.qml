@@ -116,7 +116,7 @@ Item {
                         ToolGlyph { width: 18; height: 18; kind: rowItem.w ? ({ linear: "winLinear", circle: "winCircle", polygon: "winPolygon",
                                     curve: "winCurve", gradient: "winGradient" })[rowItem.w.type] : "winLinear"
                                     tint: rowItem.w && rowItem.w.on ? "#ffffff" : "#6d7177" }
-                        Text { text: rowItem.w ? rowItem.w.name : ""; color: rowItem.w && rowItem.w.on ? "#e8eaed" : "#80848a"; font.pixelSize: 12; Layout.fillWidth: true }
+                        Text { text: rowItem.w ? rowItem.w.name || ({ linear: "Linear", circle: "Circle", polygon: "Polygon", curve: "Curve", gradient: "Gradient" })[rowItem.w.type] || "" : ""; color: rowItem.w && rowItem.w.on ? "#e8eaed" : "#80848a"; font.pixelSize: 12; Layout.fillWidth: true }
                         // invert / on: small toggles like Resolve's list buttons
                         Rectangle {
                             objectName: "winInvert_" + rowItem.index

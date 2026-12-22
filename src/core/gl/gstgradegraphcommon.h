@@ -104,9 +104,10 @@
  *    f = blend_mode (x, r) ;  y = x + (f - x) * matte
  * so a node set to e.g. overlay with neutral params is NOT a passthrough. A
  * node LUT belongs to the node: ClipEffects::gradeGraphJson () marks the
- * generated lut3d node with "composite-of": "<corrector id>"; the corrector
- * then writes its plain result and GG_OP_COMPOSITE does the two steps above
- * after the LUT.
+ * generated lut3d node with "composite-of": "<corrector id>". When that
+ * corrector has a matte or a mode other than normal, it writes its plain
+ * result and GG_OP_COMPOSITE does the two steps above after the LUT, so the
+ * qualifier / windows limit the LUT too. Without both there is no extra op.
  *
  * Evaluation plan: a list of ops in dependency order. Every op reads up to
  * GG_MAX_IN "slots" and writes a new one (slot 0 = src). A mixer with more
@@ -1359,6 +1360,15 @@ gg_graph_new (const gchar * json)
     if (g->valid) {
       for (gint i = 0; i < g->n_nodes; i++)
         gg_node_params (g, &g->nodes[i], gj_get (nodes->items[i], "params"));
+      /* no matte, normal mode: nothing to do after the node's LUT */
+      for (gint i = 0; i < g->n_nodes; i++) {
+        GgNode *l = &g->nodes[i];
+        GgNode *c = l->composite_of >= 0 ? &g->nodes[l->composite_of] : NULL;
+        if (c && c->mode == GG_BLEND_NORMAL && !gg_matte_active (&c->matte)) {
+          c->deferred = FALSE;
+          l->composite_of = -1;
+        }
+      }
       b.ops = g_array_new (FALSE, TRUE, sizeof (GgOp));
       g->n_slots = 1;
       g->final_slot = gg_defined (&b, g->out_from) ? gg_emit (&b, g->out_from)

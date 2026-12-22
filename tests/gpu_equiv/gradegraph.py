@@ -222,7 +222,14 @@ def qual(mode="hsl", invert=False, black=0, white=100, **rows):
     return q
 
 
-def matte_graphs():
+def node_lut(path, intensity=1.0, nid="n1"):
+    """The LUT of corrector `nid`, as ClipEffects::gradeGraphJson writes it."""
+    n = lut(nid + "~lut", path, intensity)
+    n["params"]["composite-of"] = nid
+    return n
+
+
+def matte_graphs(cube=None):
     """(name, graph): corrector mattes (qualifier x windows), GPU vs CPU."""
     G = dict(C1, **{"gain-master": 1.6, "saturation": 0.3})
     m = []
@@ -253,10 +260,15 @@ def matte_graphs():
     par = branches(2, "layer", {"mode": "normal", "opacity": 1.0})
     par["nodes"][1]["params"] = dict(par["nodes"][1]["params"], windows=[win("polygon", points=SQUARE, rotate=30, soft1=5)])
     m.append(("layer over a windowed branch", par))
+    if cube:
+        w = [win("circle", size=55, soft1=12)]
+        lumq = qual(lum={"low": 40, "high": 100, "lsoft": 20, "hsoft": 0})
+        m.append(("node LUT in a soft window", {"nodes": [corr("n1", dict(G, windows=w)), node_lut(cube, 0.8), corr("n2", C2)]}))
+        m.append(("LUT only, qualifier x window", {"nodes": [corr("n1", {"qualifier": lumq, "windows": w}), node_lut(cube)]}))
     return m
 
 
-def run_matte(backend):
+def run_matte(backend, cube=None):
     """Soft edges: max <= 2 of 255. A hard edge (no softness) is a step: a
     pixel sitting exactly on it flips with a last-bit difference of the GPU's
     float maths, so those graphs (name contains "hard") take p99.9 <= 1. A
@@ -269,7 +281,7 @@ def run_matte(backend):
                 "--input", "pattern:640x360:alpha", "--input", "pattern:333x517",
                 "--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"]
         args += ["--bar-p999", "1"] if (hard or gles) else ["--bar-max", "2"]
-        for name, g in matte_graphs():
+        for name, g in matte_graphs(None if gles else cube):
             if ("hard" in name) != hard:
                 continue
             print(f"# {name}: {point(g)[:160]}", flush=True)
@@ -278,7 +290,7 @@ def run_matte(backend):
     return rc
 
 
-def run_matte_where(backend):
+def run_matte_where(backend, cube=None):
     """The matte selects the documented part: a window at pan 25 / tilt 75 is
     in the upper left (WindowOverlay geometry, v = 0 at the top), a luma
     qualifier changes only dark pixels; on the GPU (B) and the CPU (A)."""
@@ -289,6 +301,13 @@ def run_matte_where(backend):
            point({"nodes": [corr("n1", dict(G, windows=[win("circle", pan=25, tilt=75, size=20, soft1=0,
                                                                 invert=True)]))]}),
            point({"nodes": [corr("n1", dict(G, qualifier=qual("lum", lum={"low": 0, "high": 30})))]})]
+    gles = "gles" in backend            # no 3D textures there
+    if not gles:
+        w = [win("circle", pan=25, tilt=75, size=20, soft1=0)]
+        plain = lut("n1~lut", cube)
+        pts += [point({"nodes": [corr("n1", {"windows": w}), node_lut(cube)]}),
+                point({"nodes": [corr("n1", G), node_lut(cube)]}), point({"nodes": [corr("n1", G), plain]}),
+                point({"nodes": [corr("n1", dict(G, windows=w)), node_lut(cube)]})]
     W, H = 640, 360
     with tempfile.TemporaryDirectory(prefix="gg-where-") as d:
         if dump_run(backend, pts, f"pattern:{W}x{H}", d):
@@ -315,6 +334,15 @@ def run_matte_where(backend):
                    ("window inverted: outside changed", d2[outside].mean() > 0.05),
                    ("qualifier: dark pixels changed", d3[dark].mean() > 0.05),
                    ("qualifier: light pixels unchanged", d3[light].max() == 0)]
+            if not gles:
+                d4 = np.abs(img(path, 4) - inp).mean(axis=2)
+                d7 = np.abs(img(path, 7) - inp).mean(axis=2)
+                res += [("node LUT: inside the window changed", d4[inside].mean() > 0.01),
+                        ("node LUT: outside the window unchanged", d4[outside].max() == 0),
+                        ("no matte: node LUT == plain LUT node", bool((img(path, 5) == img(path, 6)).all())),
+                        ("corrections + LUT: inside == without the window",
+                         np.abs(img(path, 7) - img(path, 5))[inside].max() <= 1.01 / 255),
+                        ("corrections + LUT: outside unchanged", d7[outside].max() == 0)]
             for name, ok in res:
                 print(f"matte-where [{'GPU' if path == 'B' else 'CPU'}] {name} | {'PASS' if ok else 'FAIL'}", flush=True)
                 bad += 0 if ok else 1
@@ -693,8 +721,8 @@ def main():
             rc |= run_graphs(backend, cube)
             rc |= run_detail_sizes(backend)
         if what in ("matte", "all"):
-            rc |= run_matte(backend)
-            rc |= run_matte_where(backend)
+            rc |= run_matte(backend, cube)
+            rc |= run_matte_where(backend, cube)
         if what in ("compat", "all"):
             rc |= run_compat(backend, cube)
         if what in ("defaults", "all"):

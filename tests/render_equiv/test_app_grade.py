@@ -119,8 +119,10 @@ def grades(lut):
             # a corrector with its own LUT (params.lut): corrector -> lut3d in the engine graph only
             corrector("n1", {"lift-master": 0.04, "gain-r": 1.15, "saturation": 1.3, "contrast": 1.2,
                              "lut": lut, "lutIntensity": 0.7, "composite-mode": "multiply"}),
-            # + a matte (E1): soft luminance qualifier x soft circle window - only that part is corrected
+            # + a matte (E1): soft luminance qualifier x soft circle window - only that part is corrected,
+            # by the node's LUT too
             corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95", "saturation": 0.4,
+                             "lut": lut, "lutIntensity": 0.6,
                              "qualifier": MATTE_Q, "windows": [MATTE_CIRCLE]}),
             {"id": "m1", "type": "layer", "enabled": True, "label": "", "params": {"mode": "softlight", "opacity": 0.7}}],
             "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "n2", "port": 0},
@@ -439,7 +441,7 @@ def check_live(api, g, grabs):
     links = (graph(api, "c1") or {}).get("links", [])
     check("live: link change, no rebuild", s4b["fullRebuilds"] == s4["fullRebuilds"]
           and s4b["liveEffectUpdates"] == s4["liveEffectUpdates"] + 1
-          and {"from": "n2", "to": "out", "port": 0} in links, {"stats": s4b, "links": links})
+          and {"from": "n2~lut", "to": "out", "port": 0} in links, {"stats": s4b, "links": links})
     img4b = grab(api, fr, "live_link.rgba")
     check("live: link change changed the picture", mean_diff(img4b, on) > 0.5, {"mean": mean_diff(img4b, on)})
     set_grade(api, "c1", g4)
@@ -528,7 +530,7 @@ def check_thumbs(api, g, grabs, gl):
     first_s = time.time() - t0
     info = thumbs_info(api, "c1")
     check("thumbs: switched on (live, element found), first atlas while paused",
-          found is True and info.get("ids") == ["src", "n1", "n1~lut", "n2", "m1"]
+          found is True and info.get("ids") == ["src", "n1", "n1~lut", "n2", "n2~lut", "m1"]
           and info.get("cellW") == 128 and info.get("cellH") == 72,
           {"found": found, "ids": info.get("ids"), "cell": [info.get("cellW"), info.get("cellH")], "seconds": first_s})
     cells = info.get("cells", {})
@@ -704,7 +706,7 @@ def check_mcp(api, g):
     built = graph(api, "c1") or {}
     check("MCP set_clip_grade accepts a graph (parallel mixer, x/y), get_clip shows the links",
           r.get("ok") is True and len(cg.get("links", [])) == 7 and any(n.get("x") == 300 for n in cg.get("nodes", []))
-          and len(built.get("links", [])) == 8, {"result": r, "get_clip_grade": cg})
+          and len(built.get("links", [])) == 9, {"result": r, "get_clip_grade": cg})
     tl = api.tool("get_timeline", {"include": ["effects"]})
     gl_ = (tl.get("grades") or {}).get("c1") or {}
     check("MCP get_timeline grades carry the links", ["p1", "out", 0] in gl_.get("links", []), {"grade": gl_})
@@ -727,7 +729,7 @@ def check_save_load(api, g, path, n):
           and lg["c4"] is None, {"loaded": lg})
     ids = [d["id"] for d in reversed(debug(api, "c1"))]
     built = graph(api, "c1") or {}
-    check("reloaded c1 chain (graph with links)", ids[-1:] == ["grade"] and len(built.get("links", [])) == 6,
+    check("reloaded c1 chain (graph with links)", ids[-1:] == ["grade"] and len(built.get("links", [])) == 7,
           {"ids": ids, "graph": built})
 
 
@@ -746,7 +748,7 @@ def check_split(api, g):
           {"rows": rows, "count": clips})
     for cid in rows:
         ids = [d["id"] for d in reversed(debug(api, cid))]
-        check(f"split half {cid} chain", ids[-1:] == ["grade"] and len((graph(api, cid) or {}).get("links", [])) == 6,
+        check(f"split half {cid} chain", ids[-1:] == ["grade"] and len((graph(api, cid) or {}).get("links", [])) == 7,
               {"ids": ids})
 
 

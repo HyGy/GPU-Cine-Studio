@@ -744,11 +744,10 @@ QString gradeGraphJson(const QJsonObject &grade)
         while (used.contains(lid)) lid += QLatin1Char('_');
         used.insert(lid);
         lutOf.insert(id, lid);
-        QJsonObject lp{{QStringLiteral("lut-file"), lut}, {QStringLiteral("intensity"), li.isDouble() ? li.toDouble() : 1.0}};
-        // The composite mode works on the whole node, its LUT included: the
-        // engine applies it (and the matte) after the LUT.
-        const QString comp = params.value(QLatin1String("composite-mode")).toString();
-        if (!comp.isEmpty() && comp != QLatin1String("normal")) lp.insert(QStringLiteral("composite-of"), id);
+        // composite-of: the LUT is part of the node, so the engine applies the
+        // node's composite mode and matte (qualifier / windows) after the LUT.
+        const QJsonObject lp{{QStringLiteral("lut-file"), lut}, {QStringLiteral("intensity"), li.isDouble() ? li.toDouble() : 1.0},
+                             {QStringLiteral("composite-of"), id}};
         nodes.append(QJsonObject{{QStringLiteral("id"), lid},
                                  {QStringLiteral("type"), QStringLiteral("lut3d")},
                                  {QStringLiteral("enabled"), enabled},

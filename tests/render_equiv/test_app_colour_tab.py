@@ -1361,6 +1361,22 @@ def check_composite(api, t, NE, fr, lut):
     p = t.grade("c1")["nodes"][0]["params"]
     d = G.max_diff(G.grab(api, fr, "comp_5.rgba"), g0)
     check("Composite Mode > Normal: the parameter is gone, the old picture is back", "composite-mode" not in p and d <= 1, {"params": p, "max": d})
+    # a window / qualifier limits the node's LUT as well as its corrections
+    G.set_grade(api, "c1", serial1({}), "no grade"); t.idle()
+    m0 = G.grab(api, fr, "lutmask_0.rgba").astype(int)
+    G.set_grade(api, "c1", serial1({"lut": lut, "lutIntensity": 1.0}), "lut, no window"); t.idle()
+    m1 = G.grab(api, fr, "lutmask_1.rgba").astype(int)
+    circle = {"type": "circle", "on": True, "invert": False, "size": 30, "aspect": 50, "pan": 50, "tilt": 50,
+              "rotate": 0, "opacity": 100, "soft1": 2}
+    G.set_grade(api, "c1", serial1({"lut": lut, "lutIntensity": 1.0, "windows": [circle]}), "lut in a window"); t.idle()
+    m2 = G.grab(api, fr, "lutmask_2.rgba").astype(int)
+    h, w = m0.shape[:2]
+    mid = (slice(h * 45 // 100, h * 55 // 100), slice(w * 45 // 100, w * 55 // 100), slice(0, 3))
+    edge = (slice(0, h // 10), slice(None), slice(0, 3))
+    full = [float(abs(m1[r] - m0[r]).mean()) for r in (mid, edge)]
+    inn, out = int(abs(m2[mid] - m1[mid]).max()), int(abs(m2[edge] - m0[edge]).max())
+    check("a node's LUT works only inside its window: full LUT inside, untouched outside",
+          min(full) > 0.5 and inn <= 1 and out <= 1, {"lut_effect_mid_edge": full, "inside_vs_lut": inn, "outside_vs_src": out})
 
 
 def shots(api, t, NE, lut):
@@ -1655,6 +1671,10 @@ def check_window_only_matte(api, t, NE, st):
     api.eval(f"{st}.resetQualifier('c1','n1')")
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
     api.eval(f"{st}.addWindow('c1','n1','circle')"); t.idle(True)
+    # the thumbnail's selection follows on a timer: wait for this one (only the circle, no qualifier)
+    t.wait(f"(function(){{var k=JSON.parse({NE}.thumbKeySig || '[]')[0]; return !!k && k.windows.length === 1 && k.windows[0].type === 'circle'"
+           f" && !{st}.qualifierActive('c1','n1')}})()", 20)
+    settle()
     th = t.js(f"var i=F({NE},'nodeThumb_n1'); var p=i.mapToItem(null,0,0); return [p.x,p.y,i.width,i.height,i.source.toString(),i.paintedWidth,i.paintedHeight]")
     tshot = os.path.join(WORK, "keyed_thumb.png")
     api.screenshot(tshot); settle()
