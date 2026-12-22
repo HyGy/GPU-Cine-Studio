@@ -120,6 +120,7 @@ set(SOURCES
     src/core/cpu/gstcsgrade.c
     src/core/gl/gstglgradegraph.c
     src/core/cpu/gstcsgradegraph.c
+    src/core/cpu/gstcsrgbtoyuv.c
     src/core/gl/gstglbrightcontrast.c
     src/core/gl/gstglbalance.c
     src/core/gl/gstglgamma.c
@@ -162,6 +163,7 @@ set(HEADERS
     src/core/GesTransitions.h
     src/core/ProfileStore.h
     src/core/ProjectSettings.h
+    src/core/GlWorkload.h
     src/core/TestApiServer.h
     src/core/edit/UndoStack.h
     src/core/edit/EditCommands.h
@@ -183,6 +185,7 @@ set(HEADERS
     src/core/cpu/gstcsgrade.h
     src/core/gl/gstglgradegraph.h
     src/core/cpu/gstcsgradegraph.h
+    src/core/cpu/gstcsrgbtoyuv.h
     src/core/gl/gstgradegraphcommon.h
     src/core/gl/gstlut3dcommon.h
     src/core/gl/gstglbrightcontrast.h

@@ -20,4 +20,5 @@ export GCS_TEST_MCP=1
 export GCS_TEST_NO_APP=1
 export GCS_TEST_NO_ATSPI=1
 export GCS_TEST_DISPLAY="${GCS_TEST_DISPLAY:-:96}"
+export GCS_TEST_SCREEN="${GCS_TEST_SCREEN:-1920x1080}"   # on 900 lines the audio tracks are below the screen
 exec "$HERE/../ui/run_ui_test.sh" --virtual "$TEST" "$@"

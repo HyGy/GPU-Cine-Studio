@@ -1,4 +1,5 @@
 #include "RenderEngine.h"
+#include "GlWorkload.h"
 #include "FrameRate.h"
 #include "ClipEffects.h"
 #include "GlTimeline.h"
@@ -583,9 +584,40 @@ GstElement *makeGlRenderFilter(const QString &format, QString *error)
     return bin;
 }
 
+// The CPU timeline's counterpart: gcsrgbtoyuv ! <format>,bt709. videoconvert
+// (encodebin's) would do the same step with a bias of up to 3 levels, see
+// cpu/gstcsrgbtoyuv.c. nullptr = not possible for this format, encodebin's
+// videoconvert does it.
+GstElement *makeCpuRenderFilter(const QString &format)
+{
+    static const QStringList formats{ "I420", "NV12", "Y444", "I420_10LE", "P010_10LE" };
+    if (!formats.contains(format)) return nullptr;
+    GstElement *conv = gst_element_factory_make("gcsrgbtoyuv", nullptr);
+    GstElement *capsf = gst_element_factory_make("capsfilter", nullptr);
+    if (!conv || !capsf) {
+        for (GstElement *e : { conv, capsf })
+            if (e) { gst_object_ref_sink(e); gst_object_unref(e); }
+        return nullptr;
+    }
+    GstCaps *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, format.toUtf8().constData(),
+                                        "colorimetry", G_TYPE_STRING, "bt709", nullptr);
+    g_object_set(capsf, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    GstElement *bin = gst_bin_new(kRenderFilterName);
+    gst_bin_add_many(GST_BIN(bin), conv, capsf, nullptr);
+    gst_element_link(conv, capsf);
+    GstPad *pad = gst_element_get_static_pad(conv, "sink");
+    gst_element_add_pad(bin, gst_ghost_pad_new("sink", pad));
+    gst_object_unref(pad);
+    pad = gst_element_get_static_pad(capsf, "src");
+    gst_element_add_pad(bin, gst_ghost_pad_new("src", pad));
+    gst_object_unref(pad);
+    return bin;
+}
+
 // Test seam (GCS_RENDER_TAP=<dir>, GCS_RENDER_TAP_FRAMES=<i,j,...>): dumps
 // the listed output frames as they enter the render filter - i.e. the exact
-// GLMemory RGBA canvas the GL timeline produced, before the YUV conversion -
+// RGBA canvas (GL timeline: GLMemory) the timeline produced, before the YUV conversion -
 // as <dir>/render_<i>.rgba (raw) + render_<i>.json (caps). Off unless set.
 struct RenderTap {
     QString dir;
@@ -1150,6 +1182,7 @@ bool RenderJob::start()
 
     // --- pipeline -----------------------------------------------------------
     m_pipeline = (GstElement*)ges_pipeline_new();
+    ++GlWorkload::renderPipelines();
     if (glRender) {
         // Must be in place before the tracks get linked (set_timeline /
         // set_mode below); the pipeline keeps its own ref.
@@ -1175,6 +1208,12 @@ bool RenderJob::start()
         installRenderTap(filter, fpsNum, fpsDen);
         g_object_set(m_pipeline, "render-video-filter", filter, nullptr);   // sinks the floating ref
         qDebug() << "Render job" << m_id << "GL output conversion: RGBA ->" << glFormat << "bt709";
+    } else if (g_object_class_find_property(G_OBJECT_GET_CLASS(m_pipeline), "render-video-filter")) {
+        if (GstElement *filter = makeCpuRenderFilter(pixelFormat)) {
+            installRenderTap(filter, fpsNum, fpsDen);
+            g_object_set(m_pipeline, "render-video-filter", filter, nullptr);   // sinks the floating ref
+            qDebug() << "Render job" << m_id << "CPU output conversion: RGBA ->" << pixelFormat << "bt709";
+        }
     }
     // Connected this early so a scaler created while the render settings /
     // timeline are attached is caught too; installOutputScalerTuner() below
@@ -1244,6 +1283,7 @@ void RenderJob::destroyPipeline()
         gst_element_set_state(m_pipeline, GST_STATE_NULL);
         gst_object_unref(m_pipeline);
         m_pipeline = nullptr;
+        --GlWorkload::renderPipelines();
     }
 }
 

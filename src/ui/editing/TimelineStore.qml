@@ -373,6 +373,14 @@ QtObject {
     // The whole `timelines` object, in display order (the active entry stays
     // where it is; `active` only references it).
     function getTimelinesJSONObject() {
+        // Last line of defence: a project without a timeline would be saved
+        // without the clips the panel shows. Make it one.
+        var p = timelinePanel()
+        if (order.length === 0 && p && p.clipsModel.count > 0 && workspace && workspace.getProjectJSON) {
+            console.warn("TimelineStore: clips without a timeline - saving them as Timeline 1")
+            initSingle(JSON.parse(workspace.getProjectJSON()), null)
+            suppressCapture = false
+        }
         captureActive()
         var arr = []
         for (var i = 0; i < order.length; i++) {

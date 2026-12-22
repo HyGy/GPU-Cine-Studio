@@ -1327,6 +1327,7 @@ void TimelineEngine::startPrerollWatchdog()
         m_prerollWatchdog->setSingleShot(true);
         connect(m_prerollWatchdog, &QTimer::timeout, this, &TimelineEngine::onPrerollWatchdog);
     }
+    m_prerollGl.start();
     m_prerollWatchdog->start(kPrerollWatchdogMs);
 }
 
@@ -1338,6 +1339,11 @@ void TimelineEngine::stopPrerollWatchdog()
 void TimelineEngine::onPrerollWatchdog()
 {
     if (!m_reloadingAssets && !m_awaitingPreroll) return; // nothing pending any more
+    if (m_prerollGl.stillWorking()) {
+        qDebug() << "Preroll watchdog: GL thread is still working - waiting on";
+        m_prerollWatchdog->start(GlWorkload::kStepMs);
+        return;
+    }
     qWarning() << "Preroll watchdog: rebuilt timeline did not preroll within"
                << kPrerollWatchdogMs / 1000 << "s (strike" << m_watchdogStrikes + 1 << ")";
     m_awaitingPreroll = false;
@@ -1348,6 +1354,7 @@ void TimelineEngine::onPrerollWatchdog()
         emit proxyRebuildStuck();
         // If nothing re-triggered a rebuild (no proxies were installed), the
         // timer below makes sure the UI is not left blocked.
+        m_prerollGl.start();
         m_prerollWatchdog->start(kPrerollWatchdogMs);
         m_awaitingPreroll = true;
         return;
@@ -4214,6 +4221,7 @@ void TimelineEngine::addAsyncTimeout(const char* reason, int timeoutSec)
 {
     removeAsyncTimeout();
     qDebug() << "addAsyncTimeout:" << reason << "timeout:" << timeoutSec << "sec";
+    m_asyncGl.start();
     m_asyncTimeoutId = g_timeout_add_seconds(timeoutSec, asyncTimeoutCallback, this);
 }
 
@@ -4221,6 +4229,7 @@ void TimelineEngine::addAsyncTimeoutMs(const char* reason, int timeoutMs)
 {
     removeAsyncTimeout();
     qDebug() << "addAsyncTimeoutMs:" << reason << "timeout:" << timeoutMs << "ms";
+    m_asyncGl.start();
     m_asyncTimeoutId = g_timeout_add(timeoutMs, asyncTimeoutCallback, this);
 }
 
@@ -4236,6 +4245,13 @@ void TimelineEngine::removeAsyncTimeout()
 gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
 {
     TimelineEngine *engine = static_cast<TimelineEngine*>(data);
+    if (engine->m_asyncGl.stillWorking()) {
+        // Slow, not stuck: a shader is being compiled. Interfering would only
+        // throw the playhead back.
+        qDebug() << "asyncTimeoutCallback: GL thread is still working - waiting on";
+        engine->m_asyncTimeoutId = g_timeout_add(GlWorkload::kStepMs, asyncTimeoutCallback, engine);
+        return G_SOURCE_REMOVE;
+    }
     qWarning() << "Async operation timed out! Pipeline may be stuck.";
     engine->m_asyncTimeoutId = 0;
     engine->m_restoreAfterQuiesce = false;
@@ -4402,6 +4418,7 @@ bool TimelineEngine::issueCommit(CommitKind kind, const char *reason)
     m_inFlightKind = kind;
     ++m_commitsIssued;
     m_commitClock.start();
+    m_commitGl.start();
     m_commitWatchdog->start(kind == CommitKind::Full ? m_commitWatchdogFullMs : m_commitWatchdogLiveMs);
     qDebug() << "COMMIT issue #" << m_commitsIssued << (kind == CommitKind::Full ? "full" : "live") << reason;
     const gboolean ok = ges_timeline_commit(m_timeline);
@@ -4414,6 +4431,11 @@ bool TimelineEngine::issueCommit(CommitKind kind, const char *reason)
 void TimelineEngine::onCommitWatchdog()
 {
     if (!m_commitInFlight) return;
+    if (m_commitGl.stillWorking()) {
+        qDebug() << "COMMIT watchdog: GL thread is still working - waiting on";
+        m_commitWatchdog->start(GlWorkload::kStepMs);
+        return;
+    }
     ++m_commitsTimedOut;
     qWarning() << "COMMIT watchdog: #" << m_commitsIssued << "no commited after" << m_commitClock.elapsed()
                << "ms (superseded NLE update?) - treating as landed";

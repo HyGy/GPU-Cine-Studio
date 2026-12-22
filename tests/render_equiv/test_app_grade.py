@@ -360,22 +360,10 @@ def check_render(api, gl):
     for fr in FRAMES:
         b = compare.load(dec, W, H, fr)
         l2[fr] = (compare.stats(R.ref420(grabs[fr]), b), compare.stats(compare.load(grabs[fr], W, H), b))
-    control = l2[FRAMES[3]][0]["psnr"]          # c4: no grade (colorbalance only)
     for fr in FRAMES:
         r, vp = l2[fr]
-        if gl:
-            ok = r["psnr"] >= 45 and max(abs(x) for x in r["mean_delta"]) < 0.5
-            bar = "psnr>=45, |mean delta|<0.5"
-        else:
-            # CPU timeline mode: preview and export already differ by ~42-45 dB
-            # (mean delta up to ~3 in B) WITHOUT any grade - test_app_render.py
-            # equiv fails the same bar the same way in CPU mode (pre-existing,
-            # measured 2026-12-18 on the pre-grade build too). The grade runs the
-            # same gcsgradegraph element in both, so it must not make that worse than
-            # the ungraded control clip c4 by more than its own contrast/
-            # saturation boost can amplify (3 dB).
-            ok = r["psnr"] >= min(45.0, control - 3.0) and r["psnr"] >= 39.0
-            bar = f"CPU mode: psnr>=min(45, control c4 {control} - 3) and >=39"
+        ok = r["psnr"] >= 45 and max(abs(x) for x in r["mean_delta"]) < 0.5
+        bar = "psnr>=45, |mean delta|<0.5"
         check(f"L2 preview vs export (x264), frame {fr}", ok,
               {"bar": bar, "vs_ref420_of_preview": r, "vs_preview": vp})
     os.remove(dec)

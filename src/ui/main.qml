@@ -956,6 +956,23 @@ ApplicationWindow {
         unsavedDialog.open()
     }
 
+    // Track counts of a new project created before the Editing page was loaded.
+    property var pendingNewTimeline: null
+
+    // A new project starts with ONE empty timeline ("Timeline 1") with the
+    // track counts picked in the dialog's Timelines tab and the profile / fit
+    // commitSettings() wrote to project/*.
+    function initNewProjectTimeline(counts) {
+        root.pendingNewTimeline = null
+        var ws = editingWorkspaceLoader.item
+        ws.resetTimeline()
+        var st = ws.timelineStore
+        var state = st.withTrackCounts(st.emptyState(), counts.v, counts.a)
+        st.initSingle(state, null)
+        ws.loadProjectJSON(JSON.stringify(state), null)
+        st.suppressCapture = false
+    }
+
     function saveProject() {
         if (!isProjectOpen) return false
 
@@ -1233,18 +1250,14 @@ ApplicationWindow {
             Backend.projectBinModel.clear()
             Backend.mediaAvailability.reset()
 
-            if (editingWorkspaceLoader.item) {
-                editingWorkspaceLoader.item.resetTimeline()
-                // A new project starts with ONE empty timeline ("Timeline 1")
-                // with the track counts picked in the dialog's Timelines tab
-                // and the profile / fit commitSettings() wrote to project/*.
-                var nst = editingWorkspaceLoader.item.timelineStore
-                var nrow = newProjectWindow.tlModel.count > 0 ? newProjectWindow.tlModel.get(0) : null
-                var nstate = nst.withTrackCounts(nst.emptyState(), nrow ? nrow.vTracks : 2, nrow ? nrow.aTracks : 2)
-                nst.initSingle(nstate, null)
-                editingWorkspaceLoader.item.loadProjectJSON(JSON.stringify(nstate), null)
-                nst.suppressCapture = false
-            }
+            var nrow = newProjectWindow.tlModel.count > 0 ? newProjectWindow.tlModel.get(0) : null
+            var ncounts = { v: nrow ? nrow.vTracks : 2, a: nrow ? nrow.aTracks : 2 }
+            // Still loading in the background right after the start: its
+            // onLoaded makes the timeline then. Without one, nothing edited
+            // in this project would ever be saved.
+            root.pendingProjectOpen = null
+            if (editingWorkspaceLoader.item) root.initNewProjectTimeline(ncounts)
+            else root.pendingNewTimeline = ncounts
 
             root.isProjectOpen = true
             root.currentWorkspace = "Logging"
@@ -1667,6 +1680,7 @@ ApplicationWindow {
         if (editingWorkspaceLoader.status === Loader.Loading || (!editingWorkspaceLoader.item
                 && editingWorkspaceLoader.status !== Loader.Error)) {
             console.log("Project open waits for the Editing workspace to finish loading")
+            pendingNewTimeline = null
             pendingProjectOpen = { filePath: filePath, contentPath: contentPath }
             return
         }
@@ -3181,6 +3195,16 @@ ApplicationWindow {
                     onLoaded: {
                         if (root.isTimelineWorkspace) {
                             item.forceActiveFocus()
+                        }
+                        if (root.pendingNewTimeline) {
+                            var pn = root.pendingNewTimeline
+                            Qt.callLater(function() {
+                                if (root.pendingNewTimeline !== pn) return   // another project was opened meanwhile
+                                root.initNewProjectTimeline(pn)
+                                if (item.timelineEngine)
+                                    item.timelineEngine.setProjectDir(Backend.getSetting("project/location", ""))
+                                root.saveProject()
+                            })
                         }
                         if (root.pendingProjectOpen) {
                             var po = root.pendingProjectOpen

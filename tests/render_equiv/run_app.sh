@@ -20,5 +20,7 @@ rm -rf "$RE_APP_WORK"; mkdir -p "$RE_APP_WORK/seed"
 printf '[autosave]\nenabled=false\n' > "$RE_APP_WORK/seed/gpu-cine-studio.conf"
 export GCS_TEST_CONFIG_SEED="$RE_APP_WORK/seed"
 export GCS_TEST_DISPLAY="${GCS_TEST_DISPLAY:-:95}" GCS_TEST_NO_ATSPI=1 GCS_TEST_OUT_DIR="$RE_APP_WORK"
+# The wipe tests look at frames inside their transition (frames 60..99 of a 160 frame project).
+case "${RE_TEST_SCRIPT:-}" in *test_app_wipe.py) : "${GCS_RENDER_TAP_FRAMES:=62,70,80,90,98}" ;; esac
 export GCS_RENDER_TAP="$RE_APP_WORK/tap" GCS_RENDER_TAP_FRAMES="${GCS_RENDER_TAP_FRAMES:-12,112,212,312}"
 "$RE_ROOT/tests/ui/run_ui_test.sh" "${RE_TEST_SCRIPT:-$RE_DIR/test_app_render.py}" "$@"

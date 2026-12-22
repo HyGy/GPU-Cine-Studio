@@ -205,8 +205,8 @@ def item_by_path(c, path):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(len(tools) == 39 and {"add_clip", "add_clips", "import_media", "remove_bin_items"} <= names,
-          f"39 tools incl. add_clip, add_clips, import_media, remove_bin_items ({len(tools)})")
+    check(len(tools) == mcp_env.TOOL_COUNT and {"add_clip", "add_clips", "import_media", "remove_bin_items"} <= names,
+          f"every tool, incl. add_clip, add_clips, import_media, remove_bin_items ({len(tools)})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})
@@ -778,8 +778,10 @@ def section_add_clips_atomic(c, E, ids):
     check(e and err_code(d) == "invalid_argument", "201 items -> invalid_argument")
     # locked track (the audio half's track too)
     def lock(tid, on):
+        nonlocal st0                   # the lock itself is part of the saved state
         E.exec(f"var m = {P}.tracksModel; for (var i = 0; i < m.count; i++) if (m.get(i).trackId === '{tid}') "
                f"m.setProperty(i, 'locked', {'true' if on else 'false'}); return true;")
+        st0 = snap(E)
     lock("A2", True)
     bad({"clips": [ok1, {"binItemId": ids["av"], "trackId": "V2", "start_s": 320, "duration_s": 2}]}, "track_locked",
         "item 1's audio track A2 is locked", 1)
@@ -1191,6 +1193,7 @@ def section_remove(c, E, media, ids, log_path):
     ids["au"] = d["items"][0]["itemId"] if not e else ids["au"]
     # a folder and a file inside it given together: no double removal
     d, e = call(c, "import_media", {"paths": [os.path.join(media, "lib5")], "waitForMetadata_s": 0})
+    check(not e and bool(d.get("roots")), f"import of a folder returns its root item ({json.dumps(d)[:300]})")
     root = d["roots"][0]["itemId"]
     child = [x for x in d["items"] if x["kind"] == "file"][0]["itemId"]
     d, e = call(c, "remove_bin_items", {"itemIds": [root, child]})

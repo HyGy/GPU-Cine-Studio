@@ -24,6 +24,10 @@ if UI_DIR not in sys.path:
 
 from gcs_api import GcsApi, GcsApiError  # noqa: E402
 
+# One JSON file per tool, plus get_status (built into the server).
+TOOL_COUNT = 1 + len([f for f in os.listdir(os.path.join(HERE, "..", "..", "src", "core", "ai", "schemas"))
+                      if f.endswith(".json")])
+
 
 def need(var):
     v = os.environ.get(var)

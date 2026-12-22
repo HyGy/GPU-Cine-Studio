@@ -242,21 +242,19 @@ def equiv(api, encoders):
               {"result": res, "encodebin": conv, "mode": re.findall(r"timeline mode: (\w+)", text)})
         if res != "eos":
             continue
-        if gl:
-            check(f"{name} no second conversion", all(s == "passthrough" for e, s in conv if "convert" in e),
-                  {"encodebin": conv})
+        check(f"{name} no second conversion", all(s == "passthrough" for e, s in conv if "convert" in e),
+              {"encodebin": conv})
         dec = out + ".rgba"
         compare.decode(out, W, H, dec)
         for fr in FRAMES:
             g = compare.load(grabs[fr][0], W, H)
             tapf = os.path.join(TAP, f"render_{fr}.rgba")
-            if gl:
-                if os.path.exists(tapf):
-                    s = compare.stats(g, compare.load(tapf, W, H))
-                    check(f"L1 {enc} frame {fr}", s["max"] <= 1 and max(s["mean_abs"]) <= 0.01
-                          and s["alpha_min_a"] == 255 and s["alpha_min_b"] == 255, s)
-                else:
-                    check(f"L1 {enc} frame {fr}", False, {"error": "no tap frame"})
+            if os.path.exists(tapf):
+                s = compare.stats(g, compare.load(tapf, W, H))
+                check(f"L1 {enc} frame {fr}", s["max"] <= 1 and max(s["mean_abs"]) <= 0.01
+                      and s["alpha_min_a"] == 255 and s["alpha_min_b"] == 255, s)
+            else:
+                check(f"L1 {enc} frame {fr}", False, {"error": "no tap frame"})
             b = compare.load(dec, W, H, fr)
             r = compare.stats(ref420(grabs[fr][0]), b)
             check(f"L2/L4 {enc} frame {fr}", r["psnr"] >= 45 and max(abs(x) for x in r["mean_delta"]) < 0.5,

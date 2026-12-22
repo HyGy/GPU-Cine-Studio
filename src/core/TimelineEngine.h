@@ -20,6 +20,7 @@
 #include <atomic>
 #include <QElapsedTimer>
 #include <QMutex>
+#include "GlWorkload.h"
 #include "ScrubAudio.h"
 #include <gst/video/videooverlay.h>
 
@@ -618,6 +619,7 @@ private:
     quint64 m_fastPathUpdates = 0;
     quint64 m_liveEffectUpdates = 0;
     bool m_commitWanted;            // Elhalasztott commit flag
+    GlWorkload m_asyncGl, m_commitGl, m_prerollGl;   // slow (shader compile) or stuck?
     guint m_asyncTimeoutId;         // Async timeout source ID (0 ha nincs)
     bool m_wasEmpty;                // Timeline üres volt-e az utolsó commit-kor
     bool m_commitPending;           // Jelzi, hogy commit folyamatban van

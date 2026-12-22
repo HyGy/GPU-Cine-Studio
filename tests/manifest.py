@@ -186,6 +186,9 @@ T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])
+T("new-project-early", "windows", "New project right after the start keeps its edits",
+  "project created while the Editing page still loads: timeline made, clips saved",
+  [app("test_app_new_project_early.py")])
 T("settings-guard", "windows", "Unsaved changes question in Project Settings",
   "Cancel / X / Esc ask only when something changed", [app("test_app_settings_guard.py")])
 T("canvas-surround", "windows", "Canvas edge visible on a black picture",
@@ -216,6 +219,9 @@ T("node-thumbnails", "gpu-cpu-match", "Node thumbnails of the Colour tab",
   "thumbnails from the GPU and CPU grade elements",
   [sh("tests/gpu_equiv/run.sh", "gpu", env={"GCS_EQUIV_BIN": "thumbs"})], needs=("gpu",), build=("equiv",),
   parts={b: [b] for b in BACKENDS})
+T("export-yuv-rounding", "gpu-cpu-match", "CPU export converts colours without a bias",
+  "gcsrgbtoyuv against the exact BT.709 formula in every output format", [sh("tests/cpu_yuv/run.sh")],
+  modes="none", build=())
 T("wipe-mask-match", "gpu-cpu-match", "GPU wipes equal the CPU wipes, all 64 types",
   "gccwipe against smptealpha, pixel by pixel", [sh("tests/wipe_equiv/run.sh", "{hwegl}")],
   modes="none", timeout=1800, needs=("hw-egl",), build=("wipe",),

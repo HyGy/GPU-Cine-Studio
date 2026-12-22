@@ -468,13 +468,20 @@ Rectangle {
     onClipSelectionTouched: clearTransitionSelection()
     // Bumped on any clipsModel change; Transition tab bindings depend on it.
     property int transitionRevision: 0
-    // clips on a track, for the track header's "N Clips" line
-    function trackClipCount(trackId) {
-        transitionRevision
-        var n = 0
-        for (var i = 0; i < clipsModel.count; i++) if (clipsModel.get(i).trackId === trackId) n++
-        return n
+    // clips on a track, for the track header's "N Clips" line. Counted once
+    // after a batch of model changes: counting on every inserted row made
+    // loading a timeline of n clips cost n * n.
+    property var clipCountByTrack: ({})
+    function trackClipCount(trackId) { return clipCountByTrack[trackId] || 0 }
+    function updateClipCounts() {
+        var by = {}
+        for (var i = 0; i < clipsModel.count; i++) {
+            var t = clipsModel.get(i).trackId
+            by[t] = (by[t] || 0) + 1
+        }
+        clipCountByTrack = by
     }
+    onTransitionRevisionChanged: Qt.callLater(updateClipCounts)
     Connections {
         target: clipsModel
         function onDataChanged() { timelineContainer.transitionRevision++ }

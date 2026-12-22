@@ -43,6 +43,7 @@
 #include "core/cpu/gstcsgrade.h"
 #include "core/gl/gstglgradegraph.h"
 #include "core/cpu/gstcsgradegraph.h"
+#include "core/cpu/gstcsrgbtoyuv.h"
 #include "core/NodeThumbs.h"
 #include "core/gl/gstglbrightcontrast.h"
 #include "core/gl/gstglchroma.h"
@@ -280,6 +281,10 @@ int main(int argc, char *argv[]) {
     }
     if (!gst_cs_grade_graph_register()) {
         fprintf(stderr, "warning: could not register gcsgradegraph; CPU colour grade unavailable\n");
+    }
+    // "gcsrgbtoyuv": the CPU export's canvas -> encoder format step.
+    if (!gst_cs_rgb_to_yuv_register()) {
+        fprintf(stderr, "warning: could not register gcsrgbtoyuv; CPU exports use videoconvert (slightly darker)\n");
     }
     // "gccbc" GPU brightness/contrast (frei0r-compatible) - used by the
     // "brightness"/"contrast" registry entries in GL timeline mode.
