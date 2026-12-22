@@ -298,6 +298,16 @@ def test_main_dialogs():
     check("Unsaved changes: Esc = Cancel, action not run",
           not opened("unsavedDialog") and ev("root.title") != "ESC-RAN-ACTION"
           and ev("unsavedDialog.pendingAction === null") is True and ev(f"{P}.tracksModel.count") == n + 1, {})
+    # the default answer: Enter = Save, then the action runs
+    old = ev("root.title")
+    run("root.guardUnsaved('testing', function() { root.title = 'ENTER-RAN-ACTION' }); return true;")
+    wait_until(lambda: opened("unsavedDialog"), 10, "unsaved question again")
+    time.sleep(0.4)
+    xdo("key", "Return")
+    time.sleep(1.5)
+    check("Unsaved changes: Enter = Save, then the action runs",
+          not opened("unsavedDialog") and ev("root.title") == "ENTER-RAN-ACTION" and ev("root.hasUnsavedChanges()") is False, {})
+    run(f"root.title = {json.dumps(old)}; return true;")
 
 
 def test_media_stall():

@@ -407,21 +407,6 @@ ApplicationWindow {
         checkCleanupAndQuit()
     }
 
-    // While the unsaved-changes dialog is open: Enter = Save
-    // (plan_autosave.md 5a.2 e). Window-scoped but gated on visibility, so
-    // they only ever fire for that dialog. Esc = Cancel is the dialog's own
-    // closePolicy: a Shortcut outside a modal popup does not fire.
-    Shortcut {
-        sequence: "Return"
-        enabled: unsavedDialog.visible
-        onActivated: unsavedDialog.doAction("save")
-    }
-    Shortcut {
-        sequence: "Enter"
-        enabled: unsavedDialog.visible
-        onActivated: unsavedDialog.doAction("save")
-    }
-
     function getTimelineClipsForRender() {
         if (!editingWorkspaceLoader.item) {
             console.log("EditingWorkspace not loaded")
@@ -1479,6 +1464,13 @@ ApplicationWindow {
                 anchors.topMargin: 4
                 anchors.bottomMargin: 20
                 spacing: 10
+                // Enter = Save. Inside the dialog: a Shortcut outside a modal popup does not fire.
+                // Esc = Cancel is the dialog's own closePolicy.
+                Shortcut {
+                    sequences: ["Return", "Enter"]
+                    enabled: unsavedDialog.visible
+                    onActivated: unsavedDialog.doAction("save")
+                }
                 Item { Layout.fillWidth: true }
                 Button { objectName: "unsavedSave"; text: "Save"; onClicked: unsavedDialog.doAction("save") }
                 Button { text: "Don't save"; onClicked: unsavedDialog.doAction("discard") }
