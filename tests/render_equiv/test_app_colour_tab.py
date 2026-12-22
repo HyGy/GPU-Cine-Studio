@@ -1784,14 +1784,15 @@ def check_live_curve(api, t, NE):
           look[0] is True and look[1] == 768 and look[2] >= 160, {"look": look})
     side = t.js(f"var p=F({CL}.curvesInspector,'curveEditPanel'), ce=F({CL}.curvesInspector,'gradeCurveEditor');"
                 f" var q=p.mapToItem(null,0,0), c=ce.mapToItem(null,0,0); return [p.visible, q.x > c.x + ce.width - 2, ce.width]")
-    # gang (Resolve's chain before Y R G B): on by default - a Y edit lands on all four curves
+    # gang (Resolve's chain before Y R G B): on by default - a Y edit acts on R, G and B through the Y curve
     ci_ = f"{CL}.curvesInspector"
     gang0 = t.js(f"return {ci_}.curveGang")
     u0 = t.undo_count()
     t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.25), ce.yForO(0.4)); return true"); t.idle(); time.sleep(0.4)
     cp = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
     segs = dict(p.split(":", 1) for p in cp.split("|"))
-    ganged = len(set(segs.values())) == 1 and "0.25" in segs.get("m", "")
+    # once: the engine puts the Y curve on R, G and B; a copy in r / g / b would apply it twice
+    ganged = "0.25" in segs.get("m", "") and all("0.25" not in segs.get(c, "") for c in "rgb")
     rb = t.js(f"var b=F({ci_},'curveChan_r'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
     t.click(rb[0], rb[1]); time.sleep(0.3)
     chan = t.js(f"return F({ci_},'gradeCurveEditor').activeChannel")
@@ -1799,7 +1800,7 @@ def check_live_curve(api, t, NE):
     t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.75), ce.yForO(0.9)); return true"); t.idle(); time.sleep(0.4)
     cp2 = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
     segs2 = dict(p.split(":", 1) for p in cp2.split("|"))
-    check("curve gang: on by default, a Y edit moves Y R G B together; clicking R ungangs and edits R alone",
+    check("curve gang: on by default, a Y edit is stored once (Y acts on R G B together); clicking R ungangs and edits R alone",
           gang0 is True and ganged and gang1 is False and chan == "r" and "0.75" in segs2["r"]
           and all("0.75" not in segs2[c] for c in "mgb"), {"cp": cp, "cp2": cp2, "gang": [gang0, gang1]})
     gb = t.js(f"var b=F({ci_},'curveGang'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")

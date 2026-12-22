@@ -129,16 +129,10 @@ Rectangle {
     onClipIdChanged: if (gesturing) gestureEnd("Adjust grade")
 
     property string curveChannel: "m"
-    // Resolve's curve gang (the chain before Y R G B): on = an edit of the Y curve moves Y, R, G and B
-    // together (default); clicking a channel button ungangs and edits that one curve alone
+    // Resolve's curve gang (the chain before Y R G B): on (default) = the plot edits the Y curve, which the
+    // engine applies to R, G and B together, once, on top of their own curves (gstgradecommon.h step 12);
+    // clicking a channel button ungangs and edits that one curve alone
     property bool curveGang: true
-    function gangCurves(str) {
-        if (!curveGang) return str
-        var seg = {}
-        str.split("|").forEach(function(p) { var i = p.indexOf(":"); if (i > 0) seg[p.slice(0, i)] = p.slice(i + 1) })
-        var pts = seg[curveChannel] !== undefined ? seg[curveChannel] : seg["m"]
-        return ["m", "r", "g", "b"].map(function(c) { return c + ":" + pts }).join("|")
-    }
     // Soft Clip gang (Resolve: on by default): on = R, G and B change together
     property bool softClipGang: true
     property string softClipChannel: "r"
@@ -434,8 +428,8 @@ Rectangle {
                     value: (root.rev, root.strVal("curve-points", "m:0,0;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"))
                     activeChannel: root.curveChannel
                     onChannelSelected: function(channel) { root.curveChannel = channel }
-                    commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", root.gangCurves(str), "Adjust curve"); liveRefresh.flush() }
-                    liveHandler: function(str) { root.pushLiveGrade({ "curve-points": root.gangCurves(str) }); liveRefresh.request() }
+                    commitHandler: function(str) { root.ops.setNodeParam(root.nodeId, "curve-points", str, "Adjust curve"); liveRefresh.flush() }
+                    liveHandler: function(str) { root.pushLiveGrade({ "curve-points": str }); liveRefresh.request() }
                 }
                 ColumnLayout {
                     id: curveSide
