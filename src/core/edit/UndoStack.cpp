@@ -4,6 +4,8 @@
 #include <QDebug>
 #include <QVariantMap>
 
+#include <utility>
+
 UndoStack::UndoStack(QObject *parent)
     : QObject(parent)
 {
@@ -126,6 +128,44 @@ void UndoStack::clear()
     emit stacksChanged();
 }
 
+void UndoStack::clearAll()
+{
+    m_stored.clear();
+    clear();
+}
+
+void UndoStack::stash(const QString &id)
+{
+    if (m_depth != 0) qWarning() << "undo: open edit scope dropped on a timeline switch, depth" << m_depth;
+    History h{std::exchange(m_undo, {}), std::exchange(m_redo, {})};
+    if (id.isEmpty() || (h.undo.isEmpty() && h.redo.isEmpty())) m_stored.remove(id);
+    else m_stored.insert(id, std::move(h));
+    clear();   // scope, revision, signals
+}
+
+void UndoStack::take(const QString &id)
+{
+    History h = m_stored.take(id);
+    m_undo = std::move(h.undo);
+    m_redo = std::move(h.redo);
+    trim(m_undo);   // the limit may have changed meanwhile
+    trim(m_redo);
+    bump();
+    emit stacksChanged();
+}
+
+void UndoStack::drop(const QString &id)
+{
+    m_stored.remove(id);
+}
+
+QStringList UndoStack::storedIds() const
+{
+    QStringList out = m_stored.keys();
+    out.sort();
+    return out;
+}
+
 void UndoStack::rewriteSnapshots(const QJSValue &fn)
 {
     if (!fn.isCallable()) {
@@ -142,6 +182,10 @@ void UndoStack::rewriteSnapshots(const QJSValue &fn)
     };
     for (Entry &e : m_undo) apply(e.state);
     for (Entry &e : m_redo) apply(e.state);
+    for (History &h : m_stored) {
+        for (Entry &e : h.undo) apply(e.state);
+        for (Entry &e : h.redo) apply(e.state);
+    }
     if (!m_pendingBefore.isEmpty()) {
         apply(m_pendingBefore);
         emit depthChanged();   // pendingBefore NOTIFY

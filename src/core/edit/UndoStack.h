@@ -1,6 +1,7 @@
 #ifndef UNDOSTACK_H
 #define UNDOSTACK_H
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -27,6 +28,10 @@
 // "AI: " label prefix), and `revision` changes on every commit, undo,
 // redo and history reset (project load / new project), so a caller can
 // tell whether the timeline changed since it last looked.
+//
+// The live stacks are the ACTIVE timeline's. The other timelines' histories
+// wait in here under their timeline id (stash() / take() on a switch); they
+// live only for this run and never reach the project file.
 class UndoStack : public QObject {
     Q_OBJECT
     Q_PROPERTY(int undoCount READ undoCount NOTIFY stacksChanged)
@@ -76,11 +81,25 @@ public:
     Q_INVOKABLE bool completeUndo(const QString &afterState);
     Q_INVOKABLE bool completeRedo(const QString &afterState);
 
-    // Project switch / load: empties both stacks and any open scope.
+    // Empties the live (active timeline's) stacks and any open scope.
     Q_INVOKABLE void clear();
 
-    // Rewrites every stored snapshot (both stacks + the open scope's
-    // before-state) through fn(string) -> string. Used by Save As
+    // Project switch / load: clear() + every stored history. Timeline ids
+    // repeat between projects ("tl1"), so none may survive.
+    Q_INVOKABLE void clearAll();
+
+    // Timeline switch: stash() moves the live stacks away under the leaving
+    // timeline's id (the live ones are empty then, a leaked open scope is
+    // dropped), take() makes the stored history of `id` the live one (empty
+    // when there is none). drop() forgets a stored history.
+    Q_INVOKABLE void stash(const QString &id);
+    Q_INVOKABLE void take(const QString &id);
+    Q_INVOKABLE void drop(const QString &id);
+    // Ids with a stored, non-empty history (never the active timeline's).
+    Q_INVOKABLE QStringList storedIds() const;
+
+    // Rewrites every snapshot (both stacks, the open scope's before-state,
+    // the other timelines' stored histories) through fn(string) -> string. Used by Save As
     // (waveform cache prefix) and media relink; keeps depth, order and
     // labels exactly.
     Q_INVOKABLE void rewriteSnapshots(const QJSValue &fn);
@@ -117,8 +136,14 @@ private:
     void bump();
     static QVariantList entriesToVariant(const QVector<Entry> &stack);
 
+    struct History {
+        QVector<Entry> undo;
+        QVector<Entry> redo;
+    };
+
     QVector<Entry> m_undo;   // oldest first
     QVector<Entry> m_redo;
+    QHash<QString, History> m_stored;   // timeline id -> history (not the active one)
     QString m_pendingBefore;
     int m_depth = 0;
     int m_limit = 50;

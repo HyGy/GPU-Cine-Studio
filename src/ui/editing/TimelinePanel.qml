@@ -1790,6 +1790,8 @@ Rectangle {
     //
     // The stacks themselves live in C++ (src/core/edit/UndoStack.h): one
     // UndoHistory per panel, entries {state, label, ts, source, clientName}.
+    // It shows the ACTIVE timeline's history and keeps the others' by id
+    // (TimelineStore.switchTo() swaps them).
     // begin/commit/abort/undo/redo below keep their JS signatures and
     // semantics; serializing and restoring stay here.
     UndoHistory {
@@ -2136,21 +2138,21 @@ Rectangle {
         return dirty
     }
 
-    // One undo step. Does NOT push to the engine: the caller follows with a
-    // single updateTimelineEngine() (together with the canvas change that
-    // triggered this) so there is exactly one rebuild. Returns the number of
-    // clips changed. (Undo restores the transforms only - the project
-    // profile itself is not part of the undo snapshot.)
+    // Not undoable, and clears this timeline's undo history: the canvas is
+    // not part of a snapshot, so an undo would bring back transforms made
+    // for the OLD canvas. Does NOT push to the engine: the caller follows
+    // with a single updateTimelineEngine() (together with the canvas change
+    // that triggered this) so there is exactly one rebuild. Returns the
+    // number of clips changed.
     function rescaleClipTransforms(oldW, oldH, newW, newH) {
         if (!(oldW > 0 && oldH > 0 && newW > 0 && newH > 0)) return 0
         var changed = 0
-        beginUndoableEdit()
         for (var i = 0; i < clipsModel.count; i++) {
             var id = clipsModel.get(i).clipId
             var fx = clipEffects(id)
             if (rescaleEffectsTransforms(fx, oldW, oldH, newW, newH)) { setClipEffects(id, fx, false); changed++ }
         }
-        commitUndoableEdit("Rescale clip transforms")
+        undoHistory.clear()
         console.log("rescaleClipTransforms:", oldW + "x" + oldH, "->", newW + "x" + newH, "-", changed, "clips")
         return changed
     }
@@ -2923,9 +2925,9 @@ Rectangle {
     // Called from EditingWorkspace.resetTimeline() - covers both New
     // Project and project load (loadProjectJSON -> resetTimeline).
     // Undoing across a project switch would restore the previous
-    // project's clips into the new one.
+    // project's clips into the new one - every timeline's history goes.
     function clearUndoHistory() {
-        undoHistory.clear()
+        undoHistory.clearAll()
     }
 
     // Save As only. Each clip row carries an ABSOLUTE waveformPath

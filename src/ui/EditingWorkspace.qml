@@ -63,7 +63,9 @@ Item {
     function resetTimeline() {
         // Undoing across a project switch would restore the PREVIOUS
         // project's clips into the new one - clear before anything else.
-        if (timelinePanel.clearUndoHistory) timelinePanel.clearUndoHistory()
+        // A timeline switch inside the project keeps the histories: the
+        // store has put the leaving timeline's away already.
+        if (!timelineStore.switching && timelinePanel.clearUndoHistory) timelinePanel.clearUndoHistory()
 
         // Timeline engine leállítása (stop() már tartalmazza a seek(0)-t)
         if (timelineEngine) {

@@ -19,6 +19,7 @@ JSON arguments:
      fit, notes; rescale_required / rescale true / false; Automatic refused
      on a timeline with clips; the Render tab follows the active profile
  10  create_timeline duplicate with another canvas size (rescale)
+ 11  get_undo_history / undo / redo follow the active timeline
 """
 import json
 import os
@@ -190,6 +191,72 @@ def check_settings_tools(c, E):
           f"duplicate at 1280x720 with rescale: notes copied, transform 640 -> 1280 ({d}, {tr3})")
 
 
+def undo_labels(c):
+    d, _ = call(c, "get_undo_history")
+    return [[e["label"] for e in d["undo"]], [e["label"] for e in d["redo"]]]
+
+
+def check_undo_tools(c, E):
+    """11: every timeline has its own undo / redo history."""
+    call(c, "switch_timeline", {"timelineId": "tl1"})
+    engine_idle(E)
+    b0 = len(undo_labels(c)[0])
+    d, e = call(c, "split_clips", {"clipIds": ["v1"], "at_s": 2.0})
+    check(not e and len(undo_labels(c)[0]) == b0 + 1, f"tl1: an AI edit ({d if e else 'ok'})")
+    d, e = call(c, "add_track", {"type": "video"})
+    d, e = call(c, "undo", {})
+    engine_idle(E)
+    h1, _ = call(c, "get_undo_history")
+    ids1 = clip_ids(E)
+    check(not e and h1["canUndo"] and h1["canRedo"] and h1["undo"][-1]["source"] == "ai",
+          f"tl1: undo + redo steps ({undo_labels(c)})")
+
+    d, e = call(c, "create_timeline", {"name": "Other"})
+    other = d.get("id")
+    engine_idle(E)
+    h2, _ = call(c, "get_undo_history")
+    check(not h2["canUndo"] and not h2["canRedo"] and h2["undoTotal"] == 0 and h2["redoTotal"] == 0
+          and h2["revision"] > h1["revision"], f"a new timeline: empty history, newer revision ({h2})")
+    d, e = call(c, "undo", {})
+    check(e and err_code(d) == "invalid_argument" and "Nothing to undo" in err_msg(d), f"undo there: nothing to undo ({err_msg(d)})")
+    d, e = call(c, "add_track", {"type": "audio"})
+    check(not e and len(undo_labels(c)[0]) == 1, f"one step on the new timeline ({undo_labels(c)})")
+
+    d, e = call(c, "switch_timeline", {"timelineId": "tl1"})
+    h3, _ = call(c, "get_undo_history")               # right after the switch
+    check(not e and h3["undo"] == h1["undo"] and h3["redo"] == h1["redo"] and h3["nextRedo"] == h1["nextRedo"],
+          f"back on tl1: its own history with clients and times ({undo_labels(c)})")
+    engine_idle(E)
+    d, e = call(c, "redo", {"expectLabel": h1["nextRedo"]})
+    check(not e and d.get("redone") == h1["nextRedo"], f"redo after the switch ({d.get('redone')})")
+    call(c, "undo", {})
+    d, e = call(c, "undo", {"expectLabel": h1["nextUndo"]})
+    engine_idle(E)
+    check(not e and d.get("undone") == h1["nextUndo"] and "v1" in clip_ids(E) and len(clip_ids(E)) == len(ids1) - 1,
+          f"undo after the switch joins the split again ({clip_ids(E)})")
+    call(c, "switch_timeline", {"timelineId": other})
+    check([len(x) for x in undo_labels(c)] == [1, 0], f"the other timeline's step is still there ({undo_labels(c)})")
+    engine_idle(E)
+
+    # the canvas change of a stored timeline: its history goes, unless the pixel values are kept
+    call(c, "switch_timeline", {"timelineId": "tl1"})
+    engine_idle(E)
+    w, h, _ = live_canvas(E)
+    n = [len(x) for x in undo_labels(c)]
+    call(c, "switch_timeline", {"timelineId": other})
+    engine_idle(E)
+    call(c, "set_timeline_settings", {"timelineId": "tl1", "width": 1280, "height": 720, "fps": 25, "rescale": False})
+    call(c, "switch_timeline", {"timelineId": "tl1"})
+    check([len(x) for x in undo_labels(c)] == n and sum(n) > 0, f"stored timeline, rescale false: history kept ({undo_labels(c)})")
+    engine_idle(E)
+    call(c, "switch_timeline", {"timelineId": other})
+    engine_idle(E)
+    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "width": w, "height": h, "fps": 25, "rescale": True})
+    call(c, "switch_timeline", {"timelineId": "tl1"})
+    check(not e and undo_labels(c) == [[], []], f"stored timeline, rescale true: history cleared ({undo_labels(c)})")
+    engine_idle(E)
+
+
 def main():
     fx_dir = tempfile.mkdtemp(prefix="tl.", dir=RUN_DIR)
     p24, _ = edits_fixture.make(fx_dir)
@@ -271,6 +338,7 @@ def main():
               f"unknown timelineId -> not_found naming known ids ({err_msg(data)})")
 
         check_settings_tools(c, E)
+        check_undo_tools(c, E)
 
     finally:
         c.close()

@@ -1,7 +1,7 @@
 {
   "name": "switch_timeline",
   "title": "Switch active timeline",
-  "description": "Makes the given timeline active: the timeline view and every editing tool now operate on it. The previous timeline's state and view (playhead, zoom, scroll, track height) are saved; the new one's are restored. The undo history is cleared on switch.",
+  "description": "Makes the given timeline active: the timeline view and every editing tool now operate on it. The previous timeline's state and view (playhead, zoom, scroll, track height) are saved; the new one's are restored. Every timeline has its own undo / redo history: after the switch get_undo_history, undo and redo act on this timeline's.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

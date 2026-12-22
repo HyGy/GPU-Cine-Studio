@@ -1,7 +1,7 @@
 {
   "name": "get_undo_history",
   "title": "Undo history",
-  "description": "The user's undo / redo history with who made each step (source \"user\" or \"ai\", the AI client's name) and when. Lists are oldest first: the LAST entry of `undo` is what undo() reverts, the last of `redo` what redo() restores.",
+  "description": "The active timeline's undo / redo history with who made each step (source \"user\" or \"ai\", the AI client's name) and when. Lists are oldest first: the LAST entry of `undo` is what undo() reverts, the last of `redo` what redo() restores.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

@@ -15,7 +15,8 @@ Checks (one JSON line each):
      re-pointed and the colour grade preserved;
   4. save -> load keeps every timeline and the active one;
   5. delete refuses the last timeline; rename works;
-  6. a legacy (`editing` key) file is refused with a clear message.
+  6. a legacy (`editing` key) file is refused with a clear message;
+  7. every timeline has its own undo / redo history (check_undo_per_timeline).
 """
 import json
 import os
@@ -492,6 +493,202 @@ def check_timelines_wiring(api):
         api.exec(f"{D}.close(); return true;")
 
 
+def history(api):
+    """[undo entries, redo entries] of the live history: label, ts, source, clientName, in order."""
+    return api.eval(f"[{P}.undoHistory.undoEntries(), {P}.undoHistory.redoEntries()]")
+
+
+def labels(api):
+    return api.eval(f"[{P}.undoHistory.undoLabels(), {P}.undoHistory.redoLabels()]")
+
+
+def stored(api):
+    return api.eval(f"{P}.undoHistory.storedIds()")
+
+
+def clip_ids(api):
+    return api.eval(f"{P}.clipsArray().map(function(c) {{ return c.clipId }}).sort()")
+
+
+def engine_layout(api):
+    """What GES really holds: [layer, kind, start, inpoint, duration] of every clip."""
+    wait_until(lambda: api.eval(f"{E}.previewSettled()") is True, 60, "engine idle")     # no clip list held back
+    return api.eval(f"{E}.gesLayoutDebug().map(function(m) {{ return [m.layer, m.kind, m.startNs, m.inpointNs, m.durationNs] }})")
+
+
+def wait_layout(api, want):
+    try:
+        wait_until(lambda: engine_layout(api) == want, 20, "engine layout")
+    except TimeoutError:
+        pass
+    return engine_layout(api)
+
+
+def steps(api, name, n):
+    for _ in range(n):
+        api.exec(f"{P}.{name}(); return true;")
+        settle()
+
+
+def fx(value):
+    return json.dumps([{"id": "fx_b", "type": "brightness", "name": "Brightness", "enabled": True,
+                        "params": {"brightness": value}}])
+
+
+def write_fx(api, cid, value, label):
+    api.exec(f"return {P}.writeClipEffects({json.dumps(cid)}, {fx(value)}, {json.dumps(label)});")
+    settle()
+
+
+def load_fixture(api, sub):
+    path, n1, n2 = make_project(os.path.join(WORK, sub))
+    api.exec(f"root.loadProject({json.dumps(path)}); return true;")
+    wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
+                                f" && Backend.getSetting('project/location','') === {json.dumps(os.path.dirname(path))}"
+                                f" && root.timelineStoreRef.order.length === 2 && {P}.clipsModel.count === {n1})") is True,
+               90, sub + " load")
+    api.exec('root.currentWorkspace = "Editing"; root.autosaveEnabled = false; return true;')
+    settle()
+    return path, n1, n2
+
+
+def check_undo_per_timeline(api):
+    """Own undo / redo history per timeline, for this run only."""
+    S = "root.timelineStoreRef"
+    buttons = "[undoBtn.enabled, redoBtn.enabled]"
+    path, n1, n2 = load_fixture(api, "proj3")
+    check("a freshly opened project has no history", labels(api) == [[], []] and stored(api) == [], {"labels": labels(api)})
+
+    # ---- A / B / A
+    a_ids, a_layout = clip_ids(api), engine_layout(api)
+    r = api.tool("delete_clips", {"clipIds": ["c3"]}, source="ai", client="claude")
+    settle()
+    write_fx(api, "c2", 0.6, "Edit A2")
+    write_fx(api, "c2", 0.7, "Edit A3")
+    steps(api, "undo", 1)
+    a_hist, a_state, a_cut = history(api), api.eval(f"{P}.serializeTimelineState()"), engine_layout(api)
+    check("tl1: 2 undo steps (the first by the AI client) and 1 redo step",
+          r.get("ok") and len(a_hist[0]) == 2 and a_hist[0][0]["source"] == "ai" and a_hist[0][0]["clientName"] == "claude"
+          and [e["label"] for e in a_hist[1]] == ["Edit A3"] and a_cut != a_layout, {"history": a_hist})
+
+    busy = api.exec(f"{P}.beginUndoableEdit(); var r = {S}.switchTo('tl2', null); {P}.abortUndoableEdit(); return [r, {S}.activeId];")
+    check("no switch while an edit scope is open", busy[0].get("code") == "busy" and busy[1] == "tl1"
+          and history(api) == a_hist, {"busy": busy})
+
+    now = api.exec(f"{S}.switchTo('tl2', null); return [{P}.undoCount, {P}.redoCount, {buttons}, {S}.activeId];")
+    check("switch to tl2: no history there, Undo / Redo buttons off at once", now == [0, 0, [False, False], "tl2"], {"now": now})
+    b_ids, b_layout = clip_ids(api), engine_layout(api)
+    steps(api, "undo", 1)
+    check("undo on tl2 does not touch it", clip_ids(api) == b_ids == ["s1", "s2"], {"ids": clip_ids(api)})
+    api.exec(f"return {P}.deleteClipById('s1', true);")
+    settle()
+    write_fx(api, "s2", 0.5, "Edit B2")
+    b_hist, b_cut = history(api), engine_layout(api)
+
+    now = api.exec(f"{S}.switchTo('tl1', null); return [{P}.undoCount, {P}.redoCount, {buttons}];")
+    check("back on tl1: counts and buttons follow at once", now == [2, 1, [True, True]], {"now": now})
+    check("back on tl1: exactly its own history (labels, order, times, source, client, redo)",
+          history(api) == a_hist, {"was": a_hist, "is": history(api)})
+    check("the round trip keeps tl1's clips (model and engine)",
+          json.loads(api.eval(f"{P}.serializeTimelineState()")) == json.loads(a_state) and wait_layout(api, a_cut) == a_cut,
+          {"want": a_cut, "layout": engine_layout(api)})
+    steps(api, "undo", 2)
+    lay = wait_layout(api, a_layout)
+    check("undo after the switch restores tl1's clips in the model and in the engine",
+          clip_ids(api) == a_ids and lay == a_layout, {"ids": clip_ids(api), "want": a_layout, "is": lay})
+    steps(api, "redo", 3)
+    lay = wait_layout(api, a_cut)
+    val = api.eval(f"{P}.clipEffects('c2')[0].params.brightness")
+    check("redo after the switch: all three edits again", labels(api) == [[e["label"] for e in a_hist[0]] + ["Edit A3"], []]
+          and lay == a_cut and val == 0.7, {"labels": labels(api), "brightness": val})
+
+    switch(api, "tl2", n2 - 1)
+    check("tl1's undo / redo left tl2's history and clips alone",
+          history(api) == b_hist and clip_ids(api) == ["s2"] and wait_layout(api, b_cut) == b_cut,
+          {"was": b_hist, "is": history(api), "ids": clip_ids(api), "want": b_cut, "layout": engine_layout(api)})
+    steps(api, "undo", 2)
+    lay = wait_layout(api, b_layout)
+    check("tl2: undo restores its own clips in the model and in the engine",
+          clip_ids(api) == b_ids and lay == b_layout, {"ids": clip_ids(api), "want": b_layout, "is": lay})
+
+    # ---- new / duplicate / delete
+    dup = api.exec(f"var r = {S}.duplicate('tl1', ''); return [r.id, {P}.undoCount, {P}.redoCount];")
+    wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false"), 60, "engine idle")
+    settle()
+    new = api.exec(f"var r = {S}.create('', ''); return [r.id, {P}.undoCount, {P}.redoCount];")
+    settle()
+    check("a duplicate and a new timeline start with an empty history", dup[1:] == [0, 0] and new[1:] == [0, 0]
+          and stored(api) == ["tl1", "tl2"], {"dup": dup, "new": new, "stored": stored(api)})
+    api.exec(f"{P}.addTrack('Video', ''); return true;")
+    settle()
+    had = labels(api)
+    api.exec(f"return {S}.remove({json.dumps(new[0])});")                       # the active one, with a history
+    settle()
+    check("deleting a timeline drops its history", len(had[0]) == 1 and new[0] not in stored(api), {"had": had, "stored": stored(api)})
+    again = api.exec(f"var r = {S}.create('', ''); return [r.id, {P}.undoCount, {P}.redoCount];")
+    settle()
+    check("a timeline made after the delete has no old history", again[1:] == [0, 0], {"new": again})
+    api.exec(f"{S}.remove({json.dumps(again[0])}); {S}.remove({json.dumps(dup[0])}); return true;")
+    wait_until(lambda: api.eval(f"{S}.order.length === 2"), 60, "two timelines left")
+
+    # ---- canvas change (Project Settings > Timelines): the history of THAT timeline
+    switch(api, "tl2", n2)
+    write_fx(api, "s2", 0.4, "Edit B3")
+    switch(api, "tl1", clip_count(api, "tl1"))
+    a_labels = labels(api)
+    open_dialog(api)
+    api.exec(f"{D}.tlSelect(1); {D}.pickProfileForTests({json.dumps(TINY)}); return true;")
+    press_ok(api, ["keep"])
+    settle()
+    check("'Keep as is' on a stored timeline keeps its history", "tl2" in stored(api), {"stored": stored(api)})
+    r = api.exec(f"return {S}.setSettings('tl2', {{width: 640, height: 360, rescale: true}});")
+    check("Rescale on a stored timeline clears its history, not the active one's",
+          r.get("rescaledClips") == 1 and stored(api) == [] and labels(api) == a_labels, {"r": r, "stored": stored(api)})
+    switch(api, "tl2", n2)
+    before = api.eval(f"{P}.clipEffects('s1')[0].params")
+    steps(api, "undo", 1)
+    check("undo after a Rescale does not bring back transforms for the old canvas",
+          labels(api) == [[], []] and api.eval(f"{P}.clipEffects('s1')[0].params") == before, {"params": before})
+    write_fx(api, "s2", 0.3, "Edit B4")
+    open_dialog(api)
+    api.exec(f"{D}.tlSelect(1); {D}.pickProfileForTests({json.dumps(TINY)}); return true;")
+    press_ok(api, ["rescale"])
+    wait_canvas(api, 320, 180)
+    after = api.eval(f"{P}.clipEffects('s1')[0].params")
+    check("Rescale on the active timeline does the same: transforms scaled, no history, tl1's kept",
+          abs(after["fwidth"] - before["fwidth"] / 2) < 0.01 and labels(api) == [[], []] and stored(api) == ["tl1"],
+          {"before": before, "after": after, "labels": labels(api), "stored": stored(api)})
+
+    # ---- never saved; another project (same timeline ids) starts clean
+    write_fx(api, "s2", 0.2, "Edit B5")
+    api.exec("root.saveProject(); return true;")
+    settle()
+    with open(path) as f:
+        text = f.read()
+    check("the project file holds no history", "Edit A2" not in text and "Edit B5" not in text, {})
+    load_fixture(api, "proj4")
+    first = [labels(api), stored(api), api.eval(buttons)]
+    ids = clip_ids(api)
+    steps(api, "undo", 1)
+    switch(api, "tl2", n2)
+    second = labels(api)
+    steps(api, "undo", 1)
+    check("opening another project with the same timeline ids clears every history",
+          first == [[[], []], [], [False, False]] and second == [[], []] and clip_ids(api) == ["s1", "s2"]
+          and ids == a_ids, {"tl1": first, "tl2": second, "ids": ids})
+    write_fx(api, "s2", 0.2, "Edit C1")
+    switch(api, "tl1", n1)
+    write_fx(api, "c2", 0.2, "Edit C2")
+    api.exec("root.initNewProjectTimeline({v: 2, a: 2}); return true;")
+    settle()
+    check("a new project clears every history", labels(api) == [[], []] and stored(api) == []
+          and api.eval(f"{P}.clipsModel.count") == 0, {"labels": labels(api), "stored": stored(api)})
+
+
+def clip_count(api, tid):
+    return len(item(api, tid)["state"]["clips"])
+
+
 def main():
     # the app may need more than run_ui_test.sh's 4 s to open its API socket
     api, t_end = None, time.time() + 90
@@ -609,6 +806,7 @@ def main():
     check("renamed in the combo", api.eval("root.timelineStoreRef.comboModel()[0].label") == "Final", {})
 
     check_timelines_wiring(api)
+    check_undo_per_timeline(api)
 
     check("no seek of the whole run was left without an answer (watchdog never needed)",
           api.eval(f"{E}.commitStats().asyncTimeouts") == 0, api.eval(f"{E}.commitStats()"))
