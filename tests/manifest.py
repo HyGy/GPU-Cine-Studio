@@ -62,6 +62,7 @@ def sh(program, *args, env=None):
 
 
 TESTS = []
+SETS = {}  # one name for several tests
 
 
 def T(id, group, title, description, steps, modes="gl", timeout=900, alone=False,
@@ -123,10 +124,21 @@ T("filmstrip", "timeline", "Thumbnails on timeline clips",
   [app("test_app_timeline_filmstrip.py")], modes=BOTH)
 
 # -- colour ------------------------------------------------------------------
-# To split it later: add parts={"<name>": [<arguments of the script>]} - they run as
-# colour-tab/<name> - or one T() entry per part to have each in the default run.
-T("colour-tab", "colour", "Colour workspace: layout, nodes, wheels, curves, scopes",
-  "real mouse and keyboard in the Colour tab", [app("test_app_colour_tab.py")], modes=BOTH, timeout=1500)
+# test_app_colour_tab.py is split into parts (its first argument); each part is
+# its own entry, so they run side by side. "colour-tab" selects all of them.
+COLOUR_PARTS = (
+    ("colour-scopes", "scopes", "Colour tab: scopes", "waveform, parade, vectorscope, histogram"),
+    ("colour-thumbnail-strip", "strip", "Colour tab: mini timeline and thumbnail strip",
+     "layout, clip selection, thumbnails"),
+    ("colour-nodes", "nodes", "Colour tab: node editor", "add, connect, delete, enable nodes"),
+    ("colour-node-graph", "graph", "Colour tab: node graph layouts", "serial and parallel graphs, mixer"),
+    ("colour-resolve-layout", "resolve", "Colour tab: panel layout like Resolve", "palette and header layout"),
+    ("colour-controls", "controls", "Colour tab: wheels, sliders, curves, LUT", "the colour controls"),
+    ("colour-qualifier", "qualifier", "Colour tab: qualifier", "pickers and key output"),
+    ("colour-leave", "leave", "Colour tab: leaving and coming back", "state after switching workspace"))
+for _id, _part, _title, _desc in COLOUR_PARTS:
+    T(_id, "colour", _title, _desc, [app("test_app_colour_tab.py", _part)], modes=BOTH)
+SETS["colour-tab"] = [p[0] for p in COLOUR_PARTS]
 T("grade", "colour", "Colour grade is applied, kept and exported",
   "node graph built from a clip's grade; other edits keep it", [app("test_app_grade.py")], modes=BOTH)
 

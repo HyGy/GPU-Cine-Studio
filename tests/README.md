@@ -8,7 +8,7 @@ tests/run_tests.sh
 ```
 
 It builds what it needs into `build-tests/` (never `build/`), makes its own
-silent test media, and runs on invisible virtual displays with the sound going
+silent test media (and keeps its own shader cache there), and runs on invisible virtual displays with the sound going
 to a null sink and a throwaway settings folder. You can keep working while it
 runs; your settings, projects and videos are not used.
 
@@ -18,9 +18,11 @@ runs; your settings, projects and videos are not used.
 tests/run_tests.sh --list                        all groups and tests
 tests/run_tests.sh                               the main tests
 tests/run_tests.sh colour                        one group
+tests/run_tests.sh colour-tab                    all parts of the Colour tab test
+tests/run_tests.sh colour-scopes                 one part of it
 tests/run_tests.sh unit windows                  several groups
 tests/run_tests.sh esc-windows                   one test
-tests/run_tests.sh colour-tab:cpu                one test, CPU timeline only
+tests/run_tests.sh colour-nodes:cpu              one test, CPU timeline only
 tests/run_tests.sh --mode gl                     everything, GL timeline only
 tests/run_tests.sh grade-graph-match/compat      one sub-test
 tests/run_tests.sh edit-operations/effects       one edit scenario

@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
 import fixtures  # noqa: E402
-from manifest import ALIASES, TESTS  # noqa: E402
+from manifest import ALIASES, SETS, TESTS  # noqa: E402
 
 BUILD_ROOT = os.path.join(ROOT, "build-tests")
 RESULTS_ROOT = os.path.join(ROOT, "test_results")
@@ -113,7 +113,9 @@ def select(tokens, mode_filter, include_all):
         name, _, mode = name.partition(":")
         if mode and mode not in ("gl", "cpu"):
             raise UsageError(f"'{token}': the mode after ':' is gl or cpu")
-        if name in by_id:
+        if name in SETS and not part:
+            wanted += [(by_id[i], mode or None, None) for i in SETS[name]]
+        elif name in by_id:
             test = by_id[name]
             if mode and mode not in test["modes"]:
                 raise UsageError(f"'{name}' has no {mode} mode (it has: {', '.join(test['modes'])})")
@@ -128,7 +130,7 @@ def select(tokens, mode_filter, include_all):
             chosen = [t for t in members if include_all or t["default"]] or members
             wanted += [(t, mode or None, None) for t in chosen if not mode or mode in t["modes"]]
         else:
-            names = list(by_id) + list(groups) + list(ALIASES)
+            names = list(by_id) + list(SETS) + list(groups) + list(ALIASES)
             near = suggest(name, names)
             hint = f" Did you mean: {', '.join(near)}?" if near else ""
             raise UsageError(f"There is no test or group called '{name}'.{hint}\n"
@@ -168,6 +170,8 @@ def list_tests():
             if t["parts"]:
                 text = parts_label(t)
                 say(f"  {'':24} sub-tests: {t['id']}/<name>, names: {text}")
+    for name, ids in SETS.items():
+        say(f"\nSET {name}: {', '.join(ids)}")
     say(f"\n{len(TESTS)} tests. A test with 'GL and CPU' runs twice; pick one as name:gl or name:cpu.")
 
 
@@ -445,7 +449,11 @@ class Run:
         env.setdefault("PYTHONUSERBASE", os.path.join(real_home, ".local"))
         env.update({
             TAG_VAR: tag, "HOME": home, "TMPDIR": os.path.join(jobdir, "tmp"),
-            "XDG_CACHE_HOME": os.path.join(home, ".cache"), "XDG_DATA_HOME": os.path.join(home, ".local/share"),
+            
+            # Kept between runs, like a normal user's ~/.cache: with an empty one
+            # every test compiles all shaders again and some previews time out.
+            "XDG_CACHE_HOME": os.path.join(BUILD_ROOT, "cache"),
+            "XDG_DATA_HOME": os.path.join(home, ".local/share"),
             "XDG_CONFIG_HOME": os.path.join(home, ".config"), "XDG_SESSION_TYPE": "x11",
             "PULSE_SINK": "gcs_null", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "GCS_CRASH_NO_CORE": "1", "GCS_GST_PREFIX": self.machine.gst,
@@ -494,8 +502,9 @@ class Run:
             env["RE_TEST_SCRIPT"] = os.path.join(TESTS_DIR, "render_equiv", script)
             # run_app.sh's first argument only names the work folder, but the
             # render and wipe tests read it as their sub-command.
+            # The colour tab test reads it as a part name.
             return [os.path.join(TESTS_DIR, "render_equiv", "run_app.sh"), *(args if script in (
-                "test_app_render.py", "test_app_wipe.py") else ["x", *args])], ROOT
+                "test_app_render.py", "test_app_wipe.py", "test_app_colour_tab.py") else ["x", *args])], ROOT
         if kind == "api":
             env["GCS_TEST_NO_ATSPI"] = "1"
             golden = os.path.join(jobdir, "out", "golden")
@@ -711,6 +720,11 @@ def parse_checks(output):
             failed.append(f"check failed: {found[1]}  {line[:600]}")
         else:
             failed.append(line.strip())
+    failed = list(dict.fromkeys(failed))  # some scripts repeat their failures at the end
+    totals = re.findall(r"^=== (\d+) passed, (\d+) failed ===", output, re.M)
+    if totals:
+        passed = sum(int(t[0]) for t in totals)
+        return passed, passed + sum(int(t[1]) for t in totals), failed
     total = passed + len(failed)
     bars = re.findall(r"^BAR .*: (\d+) over the bar of (\d+)", output, re.M)
     if bars and not total:
@@ -785,7 +799,7 @@ examples:
   tests/run_tests.sh --list                  all groups and tests
   tests/run_tests.sh colour                  one group
   tests/run_tests.sh esc-windows             one test
-  tests/run_tests.sh colour-tab:cpu          one test, CPU timeline only
+  tests/run_tests.sh colour-nodes:cpu        one test, CPU timeline only
   tests/run_tests.sh grade-graph-match/compat    one sub-test
   tests/run_tests.sh unit proxy -j 2         several at once
   tests/run_tests.sh --watch esc-windows     see the app while it is tested
