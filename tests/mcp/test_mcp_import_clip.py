@@ -1251,6 +1251,8 @@ def main():
     with open(p2997) as f:
         prj30 = json.load(f)
     prj30["projectSettings"]["profile"]["fps"] = "30.00"
+    for t in prj30["timelines"]["items"]:
+        t["settings"]["fps"] = "30.00"
     prj30["projectSettings"]["name"] = "edits30"
     prj30["projectSettings"]["fileName"] = "edits30.gpucs"
     p30 = os.path.join(fx_dir, "edits30.gpucs")

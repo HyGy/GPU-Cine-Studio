@@ -187,6 +187,7 @@ class Instance:
         discovery file); SIGKILL only if it hangs."""
         if self.proc.poll() is None:
             try:
+                self.api.exec("root.quitConfirmed = true; return true;")   # no "save the changes?" question
                 self.api.quit()
             except (OSError, GcsApiError):
                 pass

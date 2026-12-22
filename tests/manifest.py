@@ -189,6 +189,8 @@ T("esc-windows", "windows", "Esc closes every window like Cancel",
 T("new-project-early", "windows", "New project right after the start keeps its edits",
   "project created while the Editing page still loads: timeline made, clips saved",
   [app("test_app_new_project_early.py")])
+T("bin-rows", "windows", "Every project bin item has a drawn row",
+  "files added while the Editing page loads or is just shown", [app("test_app_bin_rows.py")])
 T("settings-guard", "windows", "Unsaved changes question in Project Settings",
   "Cancel / X / Esc ask only when something changed", [app("test_app_settings_guard.py")])
 T("canvas-surround", "windows", "Canvas edge visible on a black picture",

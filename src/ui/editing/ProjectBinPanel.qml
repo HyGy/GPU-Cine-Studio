@@ -302,8 +302,36 @@ Rectangle {
                 // collapsed arrow.
                 Connections {
                     target: Backend.projectBinModel
-                    function onRowsInserted() { Qt.callLater(projectBinTree.ensureGroupsExpanded) }
-                    function onModelReset() { Qt.callLater(projectBinTree.ensureGroupsExpanded) }
+                    function onRowsInserted() { Qt.callLater(projectBinTree.ensureGroupsExpanded); binLayoutCheck.begin() }
+                    function onRowsRemoved() { binLayoutCheck.begin() }
+                    function onModelReset() { Qt.callLater(projectBinTree.ensureGroupsExpanded); binLayoutCheck.begin() }
+                }
+                // Qt 6.4.2: rows that arrive while the view is still doing its
+                // first layout (files added while this page loads) are lost for
+                // the layout: "rows" and the drawn rows stay behind the tree.
+                // Compare the two after a change and lay out again if needed.
+                function treeRowCount() {
+                    var m = Backend.projectBinModel, idx = m.index(m.rowCount() - 1, 0), row = -1
+                    while (idx.valid) {
+                        row = projectBinTree.rowAtIndex(idx)
+                        if (row < 0 || !projectBinTree.isExpanded(row)) break
+                        var n = m.rowCount(idx)
+                        if (n === 0) break
+                        idx = m.index(n - 1, 0, idx)
+                    }
+                    return row + 1
+                }
+                Timer {
+                    id: binLayoutCheck
+                    property int tries: 0
+                    function begin() { tries = 0; restart() }
+                    interval: 50
+                    onTriggered: {
+                        if (!projectBinTree.visible || projectBinTree.height <= 0) return  // again when shown
+                        if (projectBinTree.rows === projectBinTree.treeRowCount()) return
+                        projectBinTree.forceLayout()   // does nothing during an ongoing layout: look again
+                        if (++tries < 100) restart()
+                    }
                 }
 
                 function syncAllExpandStates() {
@@ -362,12 +390,14 @@ Rectangle {
                 Component.onCompleted: {
                     syncAllExpandStates()
                     ensureGroupsExpanded()
+                    binLayoutCheck.begin()
                 }
 
                 // Re-sync when workspace becomes visible
                 onVisibleChanged: {
                     if (visible) {
                         Qt.callLater(syncAllExpandStates)
+                        binLayoutCheck.begin()
                     }
                 }
 
