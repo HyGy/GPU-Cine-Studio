@@ -162,6 +162,7 @@ def main():
     # 4. fast scroll over a long timeline
     js(f"{P}.pixelsPerSecond = 400; return 1")
     settle()
+    R.wait_until(lambda: counts()[0] > 0 and counts()[1] == counts()[0], 40, "tiles before the scroll")   # their requests are not the scroll's
     s3 = stats()
     for i in range(40):
         js(f"var f=FL({P}); f.contentX = {(i * 91) % 1500}; return 1")

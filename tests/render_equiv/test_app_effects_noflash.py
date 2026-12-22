@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import test_app_overlay as T  # noqa: E402
 import common_project  # noqa: E402
 import test_app_preview_scale as PS  # noqa: E402
+from gcs_api import settle as ui_settle  # noqa: E402
 
 E, P, WORK, MEDIA, W, H = T.E, T.P, T.WORK, T.MEDIA, T.W, T.H
 BLACK = 16
@@ -334,29 +335,29 @@ def check_inspector_ui(api):
             "   for (var i = 0; i < o.children.length; i++) { var r = find(o.children[i], n); if (r) return r; }"
             "   return null; }")
     api.exec('root.currentWorkspace = "Effects"; return true;')
-    api.exec(f"{P}.clearSelection ? {P}.clearSelection() : {P}.selectOnly(''); return true;"); time.sleep(0.8)
+    api.exec(f"{P}.clearSelection ? {P}.clearSelection() : {P}.selectOnly(''); return true;"); ui_settle()
     hdr = api.exec(f"var p={insp};{find} var f=find(p,'effectStackFiller'); var c=p.children[p.children.length-1];"
                    " var h=c.children[0]; var q=h.mapToItem(p,0,0); return {sel: p.selectedClipId, filler: !!f && f.visible && f.height, y: q.y};")
     T.check("Effect Stack: header at the top with no clip selected", hdr["sel"] == "" and hdr["filler"] and hdr["y"] < 12, hdr)
     api.exec(f'{P}.selectOnly("c1"); return true;')
     T.wait_until(lambda: api.eval(f"{insp}.selectedClipId") == "c1", 10, "inspector selection")
-    time.sleep(0.8)
+    ui_settle()
     pos = lambda: api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params.fposx")
     u0 = api.eval(f"{P}.undoCount")
     api.exec(f"var p={insp};{find} var f=find(p,'paramValue_fposx'); f.forceActiveFocus(); f.text='123'; f.editingFinished(); return true;")
-    time.sleep(1.0)
+    ui_settle()
     typed = pos()
     T.check("Position and Zoom: a typed value is applied (one undo step)", typed == 123 and api.eval(f"{P}.undoCount") == u0 + 1,
             {"fposx": typed, "undo": [u0, api.eval(f"{P}.undoCount")]})
     b = api.exec(f"var p={insp};{find} var o=find(p,'paramStep_fposx_up'); var g=o.mapToGlobal(o.width/2,o.height/2); return [g.x,g.y];")
     disp = os.environ.get("DISPLAY", "")
     subprocess.run(["xdotool", "mousemove", str(int(b[0])), str(int(b[1])), "click", "1"], env=dict(os.environ, DISPLAY=disp))
-    time.sleep(1.0)
+    ui_settle()
     T.check("Position and Zoom: the step-up button adds one pixel", pos() == 124, {"fposx": pos()})
     # Fit to frame: no Apply button, a pick applies at once (one undo step)
     u1 = api.eval(f"{P}.undoCount")
     api.exec(f"var p={insp};{find} var f=find(p,'fitControls'); f.scaling='fill'; f.anchorH='left'; f.edited(); return true;")
-    time.sleep(1.2)
+    ui_settle()
     fx1 = api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params")
     d1 = api.eval(f"(function(){{var cv={P}.projectCanvasSize(), s={P}.clipSourceSize('c1');"
                   f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,'fill','left','center')}})()")
@@ -368,7 +369,7 @@ def check_inspector_ui(api):
                   " return [String(o.icon.source), o.display];")
     T.check("Reset Position and Zoom is an icon button in the effect header", rb[0].endswith("edit-reset.svg") and rb[1] == 0, {"btn": rb})
     api.exec(f"var p={insp};{find} var o=find(p,'transformResetBtn'); o.clicked(); return true;")
-    time.sleep(1.2)
+    ui_settle()
     fx = api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params")
     d = api.eval(f"(function(){{var d={P}.fitDefaults(), cv={P}.projectCanvasSize(), s={P}.clipSourceSize('c1');"
                  f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,d.scaling,d.ah,d.av)}})()")
@@ -383,30 +384,30 @@ def check_inspector_ui(api):
         return api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params.fposx")
     c = slider_centre("paramSlider_fposx")
     v0, u0 = live_value(), api.eval(f"{P}.undoCount")
-    xd("mousemove", int(c[0]), int(c[1])); time.sleep(0.2)
+    xd("mousemove", int(c[0]), int(c[1])); ui_settle()
     xd("click", "--repeat", 3, "--delay", 40, 4)       # wheel up x3
-    time.sleep(1.5)
+    ui_settle()
     v1, u1 = live_value(), api.eval(f"{P}.undoCount")
     T.check("wheel over a slider: 3 notches up = +3 units, ONE undo step", abs(v1 - (v0 + 3)) < 0.01 and u1 == u0 + 1, {"before": v0, "after": v1, "undo": [u0, u1]})
     xd("click", "--repeat", 2, "--delay", 40, 5)       # wheel down x2
-    time.sleep(1.5)
+    ui_settle()
     v2, u2 = live_value(), api.eval(f"{P}.undoCount")
     T.check("wheel over a slider: 2 notches down = -2 units, ONE more undo step", abs(v2 - (v1 - 2)) < 0.01 and u2 == u1 + 1, {"after": v2, "undo": [u1, u2]})
     ls = api.eval(f"(function(){{var p={insp};{find} var o=find(p,'paramSlider_fposx'); return o.value}})()")
     T.check("the slider handle shows the wheel value", abs(ls - v2) < 0.01, {"slider": ls, "value": v2})
     # double click = the default (Position and Zoom: the project's default fit), one undo step
     api.exec(f"var p={insp};{find} var f=find(p,'paramValue_fposx'); f.forceActiveFocus(); f.text='321'; f.editingFinished(); return true;")
-    time.sleep(1.0)
+    ui_settle()
     u3 = api.eval(f"{P}.undoCount")
     c = slider_centre("paramSlider_fposx")
     xd("mousemove", int(c[0]), int(c[1]), "click", "--repeat", 2, "--delay", 60, 1)
-    time.sleep(1.5)
+    ui_settle()
     d = api.eval(f"(function(){{var d={P}.fitDefaults(), cv={P}.projectCanvasSize(), s={P}.clipSourceSize('c1');"
                  f" return {P}.computeFitRect(s.w,s.h,cv.w,cv.h,d.scaling,d.ah,d.av)}})()")
     v4, u4 = live_value(), api.eval(f"{P}.undoCount")
     T.check("double-click on the slider: the param's default (the project's default fit), ONE undo step",
             abs(v4 - d["fposx"]) < 0.01 and u4 == u3 + 1, {"value": v4, "fit": d["fposx"], "undo": [u3, u4]})
-    api.exec(f"{P}.undo(); return true;"); time.sleep(1.0)
+    api.exec(f"{P}.undo(); return true;"); ui_settle()
     T.check("undo of the double-click reset restores the previous value", abs(live_value() - 321) < 0.01, {"value": live_value()})
     api.exec('root.currentWorkspace = "Editing"; return true;')
 

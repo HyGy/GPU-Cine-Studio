@@ -20,7 +20,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))   # tests/ui has an inspect.py: append, never insert
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 from test_app_timelines import clip, tr  # noqa: E402
 
@@ -130,7 +130,7 @@ def main():
 
     # 3. Proxy tab: the pause is ticked
     api.exec("newProjectWindow.isNewProject = false; newProjectWindow.show(); return true;")
-    time.sleep(0.8)
+    settle()
     tab = api.eval("(function(){ var r = {}; (function g(x){ if(!x) return; "
                    "if(x.objectName==='proxyGenerationPausedCheckBox') r.paused = x.checked; "
                    "var k=x.children||[]; for(var i=0;i<k.length;i++) g(k[i]) })(newProjectWindow.contentItem); "

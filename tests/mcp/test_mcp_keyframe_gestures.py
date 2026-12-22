@@ -162,13 +162,13 @@ class Ctx:
             if attempt:
                 x, y = self.dot_pos(idx, *off)
                 xdo("mousemove", "--sync", "1300", "520")
-                time.sleep(0.2)
+                self.E.settle()
                 xdo("mousedown", "1")
                 time.sleep(0.2)
                 xdo("mouseup", "1")
-                time.sleep(0.3)
+                self.E.settle()
             xdo("mousemove", "--sync", str(x), str(y))
-            time.sleep(0.25)
+            self.E.settle()
             xdo("mousedown", "1")
             try:
                 wait_until(lambda: self.ed_prop("e.dragIndex") == idx, 3, f"drag started on keyframe {idx}")
@@ -176,20 +176,20 @@ class Ctx:
             except AssertionError:
                 log(f"  note: press {attempt + 1} not seen (want {x},{y}; pointer {xdo('getmouselocation')})")
                 xdo("mouseup", "1")
-                time.sleep(0.4)
+                self.E.settle()
         return False
 
     def move(self, x0, y0, x1, y1, steps=6):
         for i in range(1, steps + 1):
             xdo("mousemove", "--sync", str(round(x0 + (x1 - x0) * i / steps)), str(round(y0 + (y1 - y0) * i / steps)))
             time.sleep(0.04)
-        time.sleep(0.1)
+        self.E.settle()
 
     def release(self):
-        time.sleep(0.1)
+        self.E.settle()
         xdo("mouseup", "1")
         wait_until(lambda: self.ed_prop("e.dragIndex") == -1, 5, "drag finished")
-        time.sleep(0.2)
+        self.E.settle()
 
     def drag(self, idx, to, mods=(), off=(0, 0), steps=6):
         """Real drag of keyframe idx from its dot (+off) to the screen point `to`
@@ -203,7 +203,7 @@ class Ctx:
             self.release()
         for m in mods:
             xdo("keyup", m)
-        time.sleep(0.2)
+        self.E.settle()
         return ok
 
 
@@ -213,7 +213,7 @@ def section_setup(E, c):
     E.exec("Backend.debugLoggingEnabled = true; root.currentWorkspace = 'Effects'; return true;")
     E.exec(f"{P}.selectOnly('m1'); return true;")
     E.exec(f"return {P}.setClipEffectParams('m1','fx_vol_1',{{volume:{{kf:[{{t:20,v:0.3}},{{t:60,v:0.8}},{{t:100,v:0.5}}]}}}},'Animate volume');")
-    time.sleep(0.5)
+    E.settle()
     insp = E.eval("!!" + FIND_INSPECTOR)
     check(insp is True, "effect inspector found")
     E.exec(f"var i={FIND_INSPECTOR}; i.expandedParams['fx_vol_1:volume']=true; i.expandedRevision++; return true;")
@@ -316,20 +316,20 @@ def section_axis(x):
     xdo("keyup", "shift")
     xdo("mousemove", "--sync", str(ex + 3), str(ey))
     xdo("mousemove", "--sync", str(ex + 6), str(ey))
-    time.sleep(0.1)
+    x.E.settle()
     mid = x.ed_prop("e.dragLive")
     check(mid and mid["t"] > t0 + 3.0 and x.ed_prop("e.dragAxis") == "free",
           f"Shift released mid-drag: time follows the pointer again ({mid}, {x.ed_prop('e.dragAxis')})")
     xdo("keydown", "shift")
     xdo("mousemove", "--sync", str(ex + 8), str(ey + 2))
     xdo("mousemove", "--sync", str(ex + 10), str(ey + 4))
-    time.sleep(0.1)
+    x.E.settle()
     mid = x.ed_prop("e.dragLive")
     check(mid and mid["t"] == t0 and x.ed_prop("e.dragAxis") == "value",
           f"Shift pressed again mid-drag: time returns to the press value ({mid})")
     x.release()
     xdo("keyup", "shift")
-    time.sleep(0.2)
+    x.E.settle()
     one_step(x, b, "Move keyframe", "live-modifier drag")
     check(x.kfs()[0]["t"] == t0, "released while Shift: time stays at the press value")
     check(x.ed_prop("e.dragAxis") == "free" and x.ed_prop("e.axisHint") == "", "lock hint cleared after the release")
@@ -368,11 +368,11 @@ def section_clamp(x):
 def click_plot(x, t, v, wait=0.15):
     px, py = x.plot_pos(t, v)
     xdo("mousemove", "--sync", str(px), str(py))
-    time.sleep(0.2)
+    x.E.settle()
     xdo("mousedown", "1")
     time.sleep(wait)
     xdo("mouseup", "1")
-    time.sleep(0.4)
+    x.E.settle()
 
 
 def section_add_delete(x):
@@ -394,14 +394,14 @@ def section_add_delete(x):
     last = n - 1
     px, py = x.dot_pos(last)
     xdo("mousemove", "--sync", str(px), str(py))
-    time.sleep(0.2)
+    x.E.settle()
     for attempt in range(3):
         for _ in range(2):
             xdo("mousedown", "1")
             time.sleep(0.08)
             xdo("mouseup", "1")
             time.sleep(0.08)
-        time.sleep(0.5)
+        x.E.settle()
         if len(x.kfs()) == n - 1:
             break
         log(f"  note: double click {attempt + 1} did not delete")
@@ -418,7 +418,7 @@ def section_add_delete(x):
     x.release()
     check(x.snap()[0] == b[0], "a press without movement is no undo step")
     x.E.exec(f"var e={x.ed()}; e.deleteSelected(); return true;")
-    time.sleep(0.3)
+    x.E.settle()
     one_step(x, b, "Remove keyframe", "delete selected", expect_kf_delta=-1)
 
 
@@ -478,7 +478,7 @@ def section_focus_loss(x):
     check(u in (b[0], b[0] + 1), f"at most one step from the interrupted gesture ({b[0]}->{u})")
     xdo("mousemove", "--sync", "5", "880")
     x.E.activate()
-    time.sleep(0.5)
+    x.E.settle()
     b = x.snap()
     k0 = x.kfs()
     x.drag(1, x.plot_pos(k0[1]["t"], 0.5 if k0[1]["v"] > 1 else 1.5), mods=["shift"])
@@ -534,7 +534,7 @@ def section_clip_drag(x):
     log("== 13: clip drag threshold")
     E = x.E
     E.exec("root.currentWorkspace = 'Editing'; return true;")
-    time.sleep(2.0)
+    E.settle(f"{ENG}.previewSettled()", 10)
     wait_until(lambda: E.eval(f"(function(){{var it={P}.clipItemsById.get('s1');return !!it && it.visible && it.width>50;}})()"),
                10, "clip s1 laid out")
     thr = E.eval("Qt.styleHints.startDragDistance")
@@ -556,7 +556,7 @@ def section_clip_drag(x):
     u0 = x.undo_count()
     # 1. press, 4 + 9 px: still a click.
     xdo("mousemove", "--sync", str(gx), str(gy))
-    time.sleep(0.2)
+    E.settle()
     pressed = False
     for _ in range(3):
         xdo("mousedown", "1")
@@ -566,24 +566,24 @@ def section_clip_drag(x):
             break
         except AssertionError:
             xdo("mouseup", "1")
-            time.sleep(0.4)
+            E.settle()
     if not pressed:
         log("  diag", geom(), xdo("getmouselocation"), E.eval(f"{item}.visible"), E.eval(f"{P}.contentX") if False else "")
         E.api.screenshot(os.path.join(OUT_DIR, "kfg_clip.png"))
     check(pressed, "clip pressed")
     for dx in (4, 9):
         xdo("mousemove", "--sync", str(gx + dx), str(gy + 3))
-        time.sleep(0.15)
+        E.settle()
     moved_x = E.eval(f"{item}.x")
     check(E.eval(f"{item}.actuallyMoved") is False and abs(moved_x - x0) < 0.01,
           f"travel of 4 and 9 px: not a drag, clip not nudged (x {x0} -> {moved_x})")
     xdo("mouseup", "1")
-    time.sleep(0.4)
+    E.settle()
     check(near(start(), t0) and x.undo_count() == u0, f"click: startTime unchanged ({t0} -> {start()}), no undo step")
     # 2. real drag: past the threshold the clip tracks the pointer from the press position.
     gx, gy, x0, y0 = geom()
     xdo("mousemove", "--sync", str(gx), str(gy))
-    time.sleep(0.2)
+    E.settle()
     for _ in range(3):
         xdo("mousedown", "1")
         try:
@@ -591,21 +591,21 @@ def section_clip_drag(x):
             break
         except AssertionError:
             xdo("mouseup", "1")
-            time.sleep(0.4)
+            E.settle()
     xdo("mousemove", "--sync", str(gx + 5), str(gy))
-    time.sleep(0.15)
+    E.settle()
     check(E.eval(f"{item}.actuallyMoved") is False, "5 px: still not a drag")
     xdo("mousemove", "--sync", str(gx + 12), str(gy))
-    time.sleep(0.15)
+    E.settle()
     cx = E.eval(f"{item}.x")
     check(E.eval(f"{item}.actuallyMoved") is True and abs((cx - x0) - 12) < 1.0,
           f"12 px: drag started and the clip is 12 px from where it was pressed, not 2 (dx {cx - x0})")
     xdo("mousemove", "--sync", str(gx + 40), str(gy))
-    time.sleep(0.15)
+    E.settle()
     cx = E.eval(f"{item}.x")
     check(abs((cx - x0) - 40) < 1.0, f"40 px: clip follows the pointer 1:1 (dx {cx - x0})")
     xdo("mouseup", "1")
-    time.sleep(0.5)
+    E.settle()
     check(x.undo_count() == u0 + 1 and x.labels()[-1] == "Move clip", f"drag = one 'Move clip' step ({x.labels()[-1:]})")
     check(abs((start() - t0) - 40.0 / pps) < 0.03, f"startTime moved by 40 px = {40.0 / pps:.3f} s ({start() - t0:.3f})")
 
@@ -620,7 +620,7 @@ def main():
     try:
         c.initialize(name="claude-code")
         E.load_project(p24, 4)
-        time.sleep(1.0)
+        E.settle()
         E.activate()
         state0 = E.eval(f"{P}.serializeTimelineState()")
         x = section_setup(E, c)

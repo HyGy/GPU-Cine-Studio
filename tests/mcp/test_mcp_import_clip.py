@@ -1206,7 +1206,7 @@ def section_remove(c, E, media, ids, log_path):
 def section_fps30(c, E, p30, media):
     log("== 18: 30 fps project")
     E.load_project(p30, 2)
-    time.sleep(1.0)
+    E.settle()
     engine_idle(E)
     d, e = call(c, "import_media", {"paths": [os.path.join(media, "av.mp4"), os.path.join(media, "extra.mp4")], "waitForMetadata_s": 30})
     av, ex = d["items"][0]["itemId"], d["items"][1]["itemId"]
@@ -1269,7 +1269,7 @@ def main():
         tools = c.list_tools()
         section_schemas(tools)
         E.load_project(p24, 4)
-        time.sleep(1.0)
+        E.settle()
         engine_idle(E)
         section_validation(c, E, media, fx_dir)
         ids = section_import(c, E, media, log_path)

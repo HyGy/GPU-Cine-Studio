@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
 import test_app_overlay as T  # noqa: E402
+from gcs_api import settle  # noqa: E402
 import common_project  # noqa: E402
 
 E, P, WORK, MEDIA, W, H = T.E, T.P, T.WORK, T.MEDIA, T.W, T.H
@@ -140,7 +141,7 @@ def main():
     T.idle(api)
     # a full rebuild keeps the scale
     api.exec("root.updateTimelineEngine && root.updateTimelineEngine(); return true;")
-    time.sleep(2)
+    settle(f"{E}.previewSettled()", 10)
     p = os.path.join(gdir, "rebuild.rgba")
     T.grab(api, SCENES["overlay"], p)
     T.check("overlay at Half after a rebuild", os.path.getsize(p) == W * H

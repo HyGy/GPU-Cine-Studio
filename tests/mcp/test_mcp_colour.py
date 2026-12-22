@@ -86,7 +86,7 @@ def set_grade(c, gain):
 def workspace(A, name):
     A.exec(f'root.currentWorkspace = "{name}"; return true;')
     wait_until(lambda: A.eval("root.currentWorkspace") == name, 10, f"{name} workspace")
-    time.sleep(1.0)
+    A.settle()
     idle(A)
 
 
@@ -117,7 +117,7 @@ def section_multi(c, A):
     A.exec(f'{P}.selectOnly("k1"); return true;')
     workspace(A, "Colour")
     A.exec(f'{P}.selectOnly("k1"); return true;')
-    time.sleep(1.5)
+    A.settle()
     idle(A)
     multi_look(c, A, "Colour")
     call(c, "set_playhead", {"position_frame": 150})
@@ -197,17 +197,17 @@ def section_status(c, A):
     log("== d: get_status selection / colour")
     workspace(A, "Editing")
     A.exec(f'{P}.selectOnly(""); return true;')
-    time.sleep(0.3)
+    A.settle()
     s = call(c, "get_status")[0]
     check(s["selection"] == {"clipId": "", "clipIds": []} and s["colour"] is None,
           f"nothing selected, Editing: selection empty, colour null ({s['selection']}, {s['colour']})")
     A.exec(f'{P}.selectOnly("r1"); return true;')
-    time.sleep(0.3)
+    A.settle()
     s = call(c, "get_status")[0]
     check(s["selection"]["clipId"] == "r1" and s["selection"]["clipIds"] == ["r1"] and s["colour"] is None,
           f"r1 selected: selection follows, colour null ({s['selection']})")
     A.exec(f'{P}.selectedClipIds = ["r1", "b1"]; {P}.selectedClipId = "b1"; return true;')
-    time.sleep(0.3)
+    A.settle()
     s = call(c, "get_status")[0]
     check(s["selection"]["clipId"] == "b1" and sorted(s["selection"]["clipIds"]) == ["b1", "r1"],
           f"two selected: clipIds lists both ({s['selection']})")
@@ -216,7 +216,7 @@ def section_status(c, A):
     set_grade(c, 1.2)
     workspace(A, "Colour")
     A.exec(f'{P}.selectOnly("k1"); return true;')
-    time.sleep(1.0)
+    A.settle()
     s = call(c, "get_status")[0]
     check(s["workspace"] == "Colour" and s["colour"] is not None and s["colour"]["clipId"] == "k1"
           and s["selection"]["clipId"] == "k1", f"Colour workspace: colour.clipId is the graded clip ({s['colour']})")
@@ -227,7 +227,7 @@ def section_status(c, A):
           f"colour.nodeId == the node editor's selected node ({s['colour']['nodeId']!r})")
     for nid in ("n1", "n2", "n1"):
         A.exec(f'{ne}.select("{nid}"); return true;')
-        time.sleep(0.3)
+        A.settle()
         s = call(c, "get_status")[0]
         check(s["colour"]["nodeId"] == nid, f"node {nid} selected in the editor -> colour.nodeId {s['colour']['nodeId']!r}")
     workspace(A, "Editing")
@@ -373,7 +373,7 @@ def main():
     c2.initialize(name="claude-code")
     try:
         A.load_project(pa, 3)
-        time.sleep(1.5)
+        A.settle()
         idle(A)
         section_multi(c, A)
         section_user_move(c, A)

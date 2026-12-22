@@ -76,17 +76,17 @@ def click(inst, name, until=None):
 
 def _click(inst, name):
     inst.exec(f"settingsWindow.revealAiItem({json.dumps(name)}); return true;")
-    time.sleep(0.3)
+    inst.settle()
     pos = item(inst, name, "(function(){var p=it.mapToGlobal(it.width/2, it.height/2); "
                            "return {x:Math.round(p.x), y:Math.round(p.y)};})()")
     xdo("mousemove", str(pos["x"] + 1), str(pos["y"]))
     xdo("mousemove", str(pos["x"]), str(pos["y"]))
     wait_until(lambda: item(inst, name, "it.hovered") is True, 5, f"pointer over {name}")
-    time.sleep(0.2)
+    inst.settle()
     xdo("mousedown", "1")
     time.sleep(0.25)
     xdo("mouseup", "1")
-    time.sleep(0.3)
+    inst.settle()
 
 
 def checked(inst, name):
@@ -97,7 +97,7 @@ def open_page(inst):
     inst.exec("settingsWindow.showAiPage(); return true;")
     wait_until(lambda: inst.eval("settingsWindow.visible") is True and
                item(inst, "aiPidText", "it.visible && it.width > 0") is True, 10, "AI page visible")
-    time.sleep(0.4)
+    inst.settle()
 
 
 def shot(name):
@@ -216,7 +216,7 @@ def main():
         check(n_all > 3, f"{n_all} tools in normal mode")
         click(A, "aiReadOnlySwitch", lambda: A.eval("AiControl.readOnly") is True)
         wait_until(lambda: A.eval("AiControl.readOnly") is True, 5, "readOnly on")
-        time.sleep(0.5)
+        A.settle()
         tools = c1.list_tools()
         ro = [t["name"] for t in tools if not t.get("annotations", {}).get("readOnlyHint")]
         check(0 < len(tools) < n_all and not ro, f"read-only: {len(tools)}/{n_all} tools, all readOnlyHint ({ro})")
@@ -225,7 +225,7 @@ def main():
         check(is_err, "edit tool refused in read-only mode")
         click(A, "aiReadOnlySwitch", lambda: A.eval("AiControl.readOnly") is False)
         wait_until(lambda: A.eval("AiControl.readOnly") is False, 5, "readOnly off")
-        time.sleep(0.5)
+        A.settle()
         check(len(c1.list_tools()) == n_all, "all tools back")
 
         # ---- e

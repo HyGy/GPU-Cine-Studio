@@ -23,7 +23,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 import test_app_proxy_variants as PV  # noqa: E402
 
@@ -67,10 +67,10 @@ def click(api, name):
 
 
 def confirm(api):
-    time.sleep(0.4)
+    settle()
     r = api.eval("(function(){" + FIND + f" var o=F({D}.contentItem,'cacheConfirmOk'); if(!o) return 'missing';"
                  " o.clicked(); return 'ok'})()")
-    time.sleep(0.5)
+    settle()
     return r
 
 
@@ -114,7 +114,7 @@ def main():
                  f" im.source = ClipThumbs.url({src}, 1000, {w}); return true;")
     b1, b0 = os.path.join(tt, "w96", "1"), os.path.join(tt, "w80", "0")
     wait_until(lambda: os.path.isdir(b1) and os.path.isdir(b0) and os.listdir(b1) and os.listdir(b0), 30, "thumbnails written")
-    time.sleep(0.3)
+    settle()
     check("thumbnails go into thumbs/w<width>/<n>: 1000 per folder, the next one opens folder 1; old flat files removed",
           len(os.listdir(full)) == 1000 and len(os.listdir(b1)) == 1 and len(os.listdir(b0)) == 1 and not os.path.exists(flat),
           {"w96/0": len(os.listdir(full)), "w96/1": os.listdir(b1), "w80/0": os.listdir(b0)})
@@ -123,7 +123,7 @@ def main():
     # 1. the tab
     PV.open_tab(api)
     api.exec(f"{D}.setTab(3); return true;")
-    time.sleep(1)   # let the real filmstrip thumbnails settle
+    settle()   # let the real filmstrip thumbnails settle
     wait_usage(api, lambda u: u.get("thumbs", {}).get("files", 0) >= 3, "usage scanned")
     u = usage(api)
     pb, pf = du(os.path.join(cache, "proxies"))
@@ -148,19 +148,19 @@ def main():
     def snap(name):
         subprocess.run(["import", "-window", "root", os.path.join(R.WORK, name)],
                        env=dict(os.environ, DISPLAY=os.environ.get("GCS_TEST_DISPLAY", ":98")), check=False)
-    time.sleep(0.5)
+    settle()
     snap("cache_tab.png")
     click(api, "cacheKindEmpty_proxies")
-    time.sleep(0.5)
+    settle()
     snap("cache_tab_confirm.png")
     click(api, "cacheConfirmCancel")
-    time.sleep(0.3)
+    settle()
 
     # 2. empty one set
     dir1 = os.path.join(cache, "proxies", "640x360-h264_intra")
     dir2 = os.path.join(cache, "proxies", "640x360-h264_longgop")
     r1 = click(api, "cacheSubEmpty_proxies_640x360|h264_intra")
-    time.sleep(0.4)
+    settle()
     popup_open = api.eval("(function(){" + FIND + f" var o=F({D}.contentItem,'cacheConfirm'); return !!o && o.opened}})()")
     still = os.path.isdir(dir1)
     r2 = confirm(api)
@@ -177,7 +177,7 @@ def main():
     mt0 = os.stat(os.path.join(wf, before[0])).st_mtime_ns
     r = click(api, "cacheKindEmpty_waveforms")
     confirm(api)
-    time.sleep(0.5)
+    settle()
     wait_until(lambda: sorted(os.listdir(wf)) == before and api.eval(f"{CM}.getWaveformStatus('item_pic_a.mp4')") == "ready",
                60, "waveform regenerated")
     mt1 = os.stat(os.path.join(wf, before[0])).st_mtime_ns

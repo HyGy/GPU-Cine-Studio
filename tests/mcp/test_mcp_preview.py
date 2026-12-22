@@ -135,7 +135,7 @@ def engine_grab(inst, frame, path, fps=FPS):
         info = json.loads(j)
         return info["pts"] * fps // 1000000000 == frame and inst.eval(f"{E}.previewSettled()")
     wait_until(ok, 20, f"preview frame {frame}")
-    time.sleep(0.3)
+    inst.settle(f"{E}.previewSettled()", 10)
     ok()
     with open(path, "rb") as f:
         raw = f.read()
@@ -173,7 +173,7 @@ def section_seams(c, inst, fps_num, fps_den):
     # transientSeek: no timeline auto-scroll for a probe's seek
     pps0 = inst.eval(f"{P}.pixelsPerSecond")
     inst.exec(f"{P}.pixelsPerSecond = 400; return true;")
-    time.sleep(0.5)
+    inst.settle(f"{E}.previewSettled()", 10)
     call(c, "set_playhead", {"position_s": 0.0})
     idle(inst)
     cx0 = inst.eval(f"{P}.tracksFlickable.contentX")
@@ -272,7 +272,7 @@ def undo_count(inst):
 def section_nothing_changes(c, A):
     log("== d: the project and the view stay as they were")
     A.exec(f"{P}.pixelsPerSecond = 400; return true;")
-    time.sleep(0.5)
+    A.settle(f"{E}.previewSettled()", 10)
     call(c, "set_playhead", {"position_s": 1.2})
     idle(A)
     A.exec(f"{P}.tracksFlickable.contentX = 40; return true;")
@@ -450,13 +450,13 @@ def section_sessions(c, A, c2):
     A.exec("AiControl.paused = false; return true;")
     wait_until(lambda: A.eval("AiControl.paused") is False, 5, "resumed")
     A.exec("AiControl.readOnly = true; return true;")
-    time.sleep(0.3)
+    A.settle(f"{E}.previewSettled()", 10)
     names = [t["name"] for t in c.list_tools()]
     d, e, imgs, dt = look(c, {"time_s": 1.0})
     check("preview_frame" in names and "set_playhead" not in names and not e and len(imgs) == 1,
           "read-only mode: preview_frame listed and works, edit tools hidden")
     A.exec("AiControl.readOnly = false; return true;")
-    time.sleep(0.3)
+    A.settle(f"{E}.previewSettled()", 10)
 
 
 # ---------------------------------------------------------------- i
@@ -465,7 +465,7 @@ def section_unavailable(c, A):
     idle(A)
     A.exec('root.currentWorkspace = "Logging"; return true;')
     wait_until(lambda: A.eval("root.currentWorkspace") == "Logging", 10, "Logging workspace")
-    time.sleep(1.0)
+    A.settle(f"{E}.previewSettled()", 10)
     ws0 = A.eval("root.currentWorkspace")
     d, e, imgs, dt = look(c, {"time_s": 1.0})
     # The engine keeps its preview sink installed while another workspace is
@@ -477,7 +477,7 @@ def section_unavailable(c, A):
           f"Logging workspace: correct frame or preview_unavailable ({'frame' if not e else err_code(d)}), workspace not switched")
     A.exec('root.currentWorkspace = "Editing"; return true;')
     wait_until(lambda: A.eval("root.currentWorkspace") == "Editing", 10, "Editing workspace")
-    time.sleep(1.5)
+    A.settle(f"{E}.previewSettled()", 10)
     idle(A)
     d, e, imgs, dt = look(c, {"time_s": 1.0})
     ok = (not e) and near_rgb(rgb_of(imgs[0]), (255, 0, 0), 45)[0]
@@ -525,7 +525,7 @@ def section_leaks(pa):
     c = start_client(inst, "L")
     try:
         inst.load_project(pa, 3)
-        time.sleep(1.5)
+        inst.settle(f"{E}.previewSettled()", 10)
         idle(inst)
         for i in range(3):   # warm up: first looks may create pools / caches
             look(c, {"time_frame": 11 * i, "maxDimension": 200})
@@ -565,7 +565,7 @@ def main():
     c = start_client(B, "B")
     try:
         B.load_project(pb, 1)
-        time.sleep(1.0)
+        B.settle(f"{E}.previewSettled()", 10)
         section_seams(c, B, 30000, 1001)
     finally:
         c.close()
@@ -581,7 +581,7 @@ def main():
         check(t is not None and t["annotations"]["readOnlyHint"] is True and "outputSchema" in t
               and "image" in t["description"], "preview_frame is listed (readOnlyHint, outputSchema)")
         A.load_project(pa, 3)
-        time.sleep(1.5)
+        A.settle(f"{E}.previewSettled()", 10)
         idle(A)
         st0 = call(c, "get_status")[0]
         section_single(c, A)

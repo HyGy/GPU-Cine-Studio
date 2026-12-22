@@ -27,7 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))   # tests/ui has an inspect.py: append, never insert
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 from test_app_timelines import clip, tr  # noqa: E402
 
@@ -108,14 +108,14 @@ def installed(api, name, media_dir=None):
 
 
 def wait_switch(api, what):
-    time.sleep(0.5)
+    settle()
     wait_until(lambda: api.eval("root.proxySwitchBusy") is False, 90, what)
-    time.sleep(0.5)
+    settle()
 
 
 def open_tab(api):
     api.exec("newProjectWindow.isNewProject = false; newProjectWindow.show(); return true;")
-    time.sleep(0.8)
+    settle()
 
 
 def registry_keys(path):
@@ -207,9 +207,9 @@ def main():
     # a set whose files are all ready already (e.g. re-added after an unsaved session) shows in the
     # Active proxy combo at once - no proxyReady comes for it
     vk = f"(function(){{function F(o,n){{if(!o)return null;if(o.objectName===n)return o;var c=o.children||[];for(var i=0;i<c.length;i++){{var r=F(c[i],n);if(r)return r}}return null}} var r=F({WS}.projectMonitor,'activeProxyRow'); return r ? r.variantKeys : null}})()"
-    api.eval("Backend.removeProxyVariantFromList('640x360', 'h264_longgop')"); time.sleep(0.3)
+    api.eval("Backend.removeProxyVariantFromList('640x360', 'h264_longgop')"); settle()
     k0 = api.eval(vk)
-    api.eval("Backend.addProxyVariant('640x360', 'h264_longgop')"); time.sleep(0.3)
+    api.eval("Backend.addProxyVariant('640x360', 'h264_longgop')"); settle()
     k1 = api.eval(vk)
     check("Active proxy combo: a re-added set with all files ready is listed at once",
           k0 is not None and "640x360@h264_longgop" not in k0 and "640x360@h264_longgop" in k1, {"before": k0, "after": k1})
@@ -262,7 +262,7 @@ def main():
     check("the list is in the cache registry although the project was never saved",
           sorted(registry_sets(path)) == ["640x360@h264_longgop", "960x540@h264_intra"], {"sets": registry_sets(path)})
     api.exec("root.saveProject(); return true;")
-    time.sleep(1)
+    settle()
     f = saved_proxy(path)
     check("saved file has the active set but no list (older keys kept)",
           "variants" not in f and f["activeVariant"] == ""
@@ -270,7 +270,7 @@ def main():
     api.exec(f"{WS}.projectMonitor.switchActiveProxy('640x360@h264_longgop'); return true;")
     wait_switch(api, "switch to h264_longgop for save")
     api.exec("root.saveProject(); return true;")
-    time.sleep(1)
+    settle()
     load(api, path, len(NAMES))
     lst = sorted(v["key"] for v in api.eval("Backend.proxyVariants()"))
     check("reopen: list and active set persist",

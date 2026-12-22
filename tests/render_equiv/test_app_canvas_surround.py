@@ -21,7 +21,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))
 sys.path.insert(0, HERE)
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 from PIL import Image  # noqa: E402
 
@@ -92,14 +92,14 @@ def shot(api, name):
         os.remove(path)
     api.screenshot(path)
     wait_until(lambda: os.path.exists(path), 10, "screenshot " + name)
-    time.sleep(0.2)
+    settle()
     return Image.open(path).convert("RGB")
 
 
 def set_frame(api, on):
     api.exec(f"Backend.setSetting('monitor/showCanvasFrame', {str(on).lower()}); "
              f"{WS}.projectMonitor.refreshCanvasFrameSetting(); return true;")
-    time.sleep(0.6)
+    settle()
 
 
 def main():
@@ -122,7 +122,7 @@ def main():
         return
     wait_until(lambda: api.eval(f"{E}.canvasWidth === {SIDE} && {E}.canvasHeight === {SIDE}"), 60, "canvas")
     api.exec(f"{E}.seek(500); return true;")
-    time.sleep(1.5)
+    settle(f"{E}.previewSettled()", 10)
 
     set_frame(api, False)
     x, y, w, h = outline_rect(api)       # picture = (x+1, y+1, w-2, h-2)
@@ -163,13 +163,13 @@ def main():
     area = api.eval(f"[{PM}.videoAreaWidth, {PM}.videoAreaHeight]")
     fit = item_geo()
     api.exec(f"{PM}.setZoom('100'); return true;")
-    time.sleep(0.4)
+    settle()
     g100 = item_geo()
     check("zoom 100%: the picture is the canvas size (360x360), centred in the area",
           g100[2] == SIDE and g100[3] == SIDE and abs(g100[0] - (area[0] - SIDE) / 2) <= 3,
           {"geo": g100, "area": area, "fit": fit})
     api.exec(f"{PM}.setZoom('300'); {PM}.panX = 100000; {PM}.panY = -100000; return true;")
-    time.sleep(0.6)
+    settle()
     g300 = item_geo()
     check("zoom 300%: 1080x1080, pan clamped so the picture still covers the area",
           g300[2] == 3 * SIDE and g300[0] <= 0 and g300[0] + g300[2] >= area[0] - 1
@@ -184,7 +184,7 @@ def main():
     check("Ctrl+wheel up from Fit steps to the next percentage above the fit zoom",
           k != "fit" and api.eval(f"{PM}.zoomFactor") > api.eval(f"Math.min({area[0]}/{SIDE},{area[1]}/{SIDE})") * 0.999, {"key": k})
     api.exec(f"{PM}.setZoom('fit'); return true;")
-    time.sleep(0.4)
+    settle()
     check("Fit restores the fitted picture", item_geo() == fit, {"geo": item_geo(), "fit": fit})
     labels = api.eval(f"{PM}.sizeEntries.map(function(e){{return e.label}})")
     check("monitor size combo: fixed widths with the canvas aspect, then Fit",
@@ -199,7 +199,7 @@ def main():
     # transport buttons: SVG icons (not font glyphs), tinted; a shot of the row for review
     api.exec(f"{WS}.sourceMonitor.videoEngine.loadVideo({json.dumps('file://' + os.path.join(MEDIA, 'pic.mp4'))}); return true;")
     wait_until(lambda: api.eval(f"!!{WS}.sourceMonitor.videoEngine.currentFile"), 30, "clip loaded")
-    time.sleep(1.0)
+    settle()
     icons = api.eval(f"""(function(){{var o=[];function W(n){{if(!n)return;if(n.icon&&n.icon.source&&String(n.icon.source).indexOf('media-')>=0)o.push(String(n.icon.source).split('/').pop());
         var c=n.children||[];for(var i=0;i<c.length;i++)W(c[i])}} W({WS}.sourceMonitor); return o}})()""")
     # each button is met twice (the button and its icon label); the loaded clip may be playing

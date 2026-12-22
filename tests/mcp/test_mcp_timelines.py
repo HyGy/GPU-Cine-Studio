@@ -200,7 +200,7 @@ def main():
     try:
         c.initialize(name="claude-code")
         E.load_project(p24, 4)
-        time.sleep(0.5)
+        E.settle()
         engine_idle(E)
 
         # 1. list_timelines on the single-timeline fixture
@@ -222,7 +222,7 @@ def main():
         check(not is_err and data["ok"] and data["id"] == "tl2" and data["name"] == "Timeline 2",
               f"create_timeline empty -> tl2 ({data})")
         E.exec('root.timelineStoreRef.switchTo("tl1", null); return true;')
-        time.sleep(0.3)
+        E.settle()
         data, is_err = tl(c)
         ids = [t["id"] for t in data["timelines"]]
         check(not is_err and ids == ["tl1", "tl2"], f"two timelines after create ({ids})")

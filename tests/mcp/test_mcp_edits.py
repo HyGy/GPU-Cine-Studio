@@ -627,7 +627,7 @@ def section_busy(c, E):
 
     E.exec("aboutWindow.show(); return true;")
     wait_until(lambda: E.eval("aboutWindow.visible") is True, 5, "application-modal About window")
-    time.sleep(0.3)
+    E.settle()
     data, is_err = call(c, "set_track", {"trackId": "A2", "volume": 0.5})
     check(is_err and err_code(data) == "busy" and data["error"].get("details", {}).get("reason") == "modal_dialog_open",
           f"modal window -> busy modal_dialog_open ({err_code(data)}, {(data or {}).get('error', {}).get('details')})")
@@ -697,7 +697,7 @@ def section_approval_modal():
         relays.append(r)
         r.initialize(name="claude-modal")
         wait_until(lambda: AP.eval("AiControl.approvalPending") is True, 10, "prompt pending")
-        time.sleep(0.3)
+        AP.settle()
         check(AP.eval("aiApprovalPrompt.opened") is True and AP.eval("aiApprovalWindow.visible") is False,
               "in-window prompt shown above the modal Dialog")
         focus1 = AP.eval("'' + root.activeFocusItem")
@@ -711,7 +711,7 @@ def section_approval_modal():
 
         AP.exec("aboutWindow.show(); return true;")
         wait_until(lambda: AP.eval("aboutWindow.visible") is True, 5, "modal About window")
-        time.sleep(0.5)
+        AP.settle()
         r2 = McpStdioClient(relay_cmd("--pid", str(AP.pid)), env=relay_env(),
                             stderr_path=os.path.join(OUT_DIR, "mcp_edits_ap2.stderr.log"))
         relays.append(r2)
@@ -719,7 +719,7 @@ def section_approval_modal():
         r2.initialize(name="claude-modal-2")
         wait_until(lambda: AP.eval("AiControl.approvalPending") is True, 10, "prompt pending")
         wait_until(lambda: AP.eval("aiApprovalWindow.visible") is True, 5, "prompt window over the modal window")
-        time.sleep(0.5)
+        AP.settle()
         check(xdo("getactivewindow") == active0, "prompt window did not take activation")
         AP.api.screenshot(os.path.join(OUT_DIR, "approval_over_modal_window.png"))
         click_item(AP, "aiApprovalWindow.allowButton", "Allow (modal window open)")
@@ -776,7 +776,7 @@ def main():
         tools = c.list_tools()
         section_schemas(tools)
         E.load_project(p24, 4)
-        time.sleep(1.0)
+        E.settle()
         engine_idle(E)
         st0 = state(E)
         section_strict(c, E)

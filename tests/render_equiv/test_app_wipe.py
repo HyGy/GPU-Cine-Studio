@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))  # after stdlib: tests/ui has an inspect.py
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import compare  # noqa: E402
 import common_project  # noqa: E402
 
@@ -120,7 +120,7 @@ def load(api, path, nclips, first):
         api.exec('root.currentWorkspace = "Editing"; return true;')
     api.exec("root.autosaveEnabled = false; return true;")
     wait_until(lambda: api.eval(f"{E}.canvasWidth") == W, 60, "timeline built")
-    time.sleep(2)
+    settle(f"{E}.previewSettled()", 10)
 
 
 def grab(api, n, path):
@@ -138,7 +138,7 @@ def grab(api, n, path):
         info = json.loads(j)
         return info["pts"] * FPS // 1000000000 == n
     wait_until(ok, 20, f"preview frame {n}")
-    time.sleep(0.3)
+    settle(f"{E}.previewSettled()", 10)
     ok()
     return info
 
@@ -287,7 +287,7 @@ def live(api, nick):
         pos = log_pos()
         api.exec(f'{P}.setTransitionTypeById("a1", "{t}"); return true;')
         wait_until(lambda: api.eval(f"{E}.canvasWidth") == W, 30, "rebuild")
-        time.sleep(2.5)
+        settle(f"{E}.previewSettled()", 10)
         g = os.path.join(odir, f"type_{t}_80.rgba")
         grab(api, 80, g)
         snapshots[t] = g
@@ -299,7 +299,7 @@ def live(api, nick):
     for i in range(2):
         api.exec(f"{P}.undo(); return true;")
         wait_until(lambda: api.eval(f"{E}.canvasWidth") == W, 30, "rebuild")
-        time.sleep(2.5)
+        settle(f"{E}.previewSettled()", 10)
     g = os.path.join(odir, "after_undo_80.rgba")
     grab(api, 80, g)
     check("undo x2 returns the dissolve frame exactly", maxdiff(g, base80) == 0, {"max": maxdiff(g, base80)})
@@ -307,11 +307,11 @@ def live(api, nick):
     # 3. play across the transition: pipeline survives, no errors
     pos = log_pos()
     api.exec(f"{E}.seek(2000); return true;")
-    time.sleep(1.0)
+    settle(f"{E}.previewSettled()", 10)
     api.exec(f"{E}.play(); return true;")
     time.sleep(3.5)
     api.exec(f"{E}.pause(); return true;")
-    time.sleep(0.5)
+    settle(f"{E}.previewSettled()", 10)
     text = log_since(pos)
     bad = [l for l in text.splitlines() if re.search(r"GStreamer.*(ERROR|CRITICAL)|critical|segfault|Internal data stream", l, re.I)]
     check("play across the transition: no errors", not bad, {"lines": bad[:5]})
@@ -359,7 +359,7 @@ def params(api, nick):
     def set_params(border, invert):
         pos = log_pos()
         api.exec(f'{P}.setTransitionParamsById("a1", {border}, {"true" if invert else "false"}); return true;')
-        time.sleep(2.0)
+        settle(f"{E}.previewSettled()", 10)
         return log_since(pos)
 
     base = os.path.join(odir, "base_80.rgba")
@@ -391,21 +391,21 @@ def params(api, nick):
     # undo x2 -> back to the hard, normal wipe, exactly
     for i in range(2):
         api.exec(f"{P}.undo(); return true;")
-        time.sleep(2.0)
+        settle(f"{E}.previewSettled()", 10)
     g = os.path.join(odir, "undo_80.rgba")
     grab(api, 80, g)
     check("undo x2 returns the hard wipe exactly", maxdiff(g, base) == 0, {"max": maxdiff(g, base)})
     # redo x2 -> soft inverted again, same pixels as before
     for i in range(2):
         api.exec(f"{P}.redo(); return true;")
-        time.sleep(2.0)
+        settle(f"{E}.previewSettled()", 10)
     g = os.path.join(odir, "redo_80.rgba")
     grab(api, 80, g)
     check("redo x2 returns the soft inverted wipe", maxdiff(g, inv) == 0, {"max": maxdiff(g, inv)})
 
     # persistence: save, reload, same values
     api.exec("return root.saveProject();")
-    time.sleep(1.5)
+    settle(f"{E}.previewSettled()", 10)
     load(api, path, n, False)
     info = api.eval(f'JSON.stringify({P}.transitionInfo("a1"))')
     ti = json.loads(info) if info else {}
@@ -417,7 +417,7 @@ def params(api, nick):
     # a dissolve ignores them; switching the type back to a dissolve is a plain dissolve
     api.exec(f'{P}.setTransitionTypeById("a1", "crossfade"); return true;')
     wait_until(lambda: api.eval(f"{E}.canvasWidth") == W, 30, "rebuild")
-    time.sleep(2.5)
+    settle(f"{E}.previewSettled()", 10)
     g = os.path.join(odir, "dissolve_80.rgba")
     grab(api, 80, g)
     cm = classify(g)

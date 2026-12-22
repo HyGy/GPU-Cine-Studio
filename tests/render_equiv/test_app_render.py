@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "ui"))  # after stdlib: tests/ui has an inspect.py
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
-from gcs_api import GcsApi  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
 import compare  # noqa: E402
 import common_project  # noqa: E402
 
@@ -157,7 +157,7 @@ def load(api, path, nclips):
         api.exec('root.currentWorkspace = "Editing"; return true;')
     api.exec("root.autosaveEnabled = false; return true;")
     wait_until(lambda: api.eval(f"{E}.canvasWidth") == W, 60, "timeline built")
-    time.sleep(2)
+    settle(f"{E}.previewSettled()", 10)
 
 
 def grab(api, n, path):
@@ -175,7 +175,7 @@ def grab(api, n, path):
         # (mid-frame), so match the frame slot, not the exact PTS.
         return info["pts"] * FPS // 1000000000 == n
     wait_until(ok, 20, f"preview frame {n}")
-    time.sleep(0.3)   # let a late duplicate settle, then grab again
+    settle(f"{E}.previewSettled()", 10)   # let a late duplicate settle, then grab again
     ok()
     return info
 

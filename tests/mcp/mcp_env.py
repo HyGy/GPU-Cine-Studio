@@ -182,6 +182,11 @@ class Instance:
         wait_until(lambda: (read_json(self.pid) or {}).get("lastActiveMs", 0) > max(before, t0 - 1),
                    timeout, f"{self.name} activation in its discovery file")
 
+    def settle(self, quiet="", timeout=3.0):
+        """After an action, instead of time.sleep(): input handled, delayed
+        steps run, nothing drawn any more (GcsApi.settle)."""
+        return self.api.settle(quiet, timeout=timeout, delayed=True)
+
     def quit(self, timeout=60):
         """Clean quit through the test API (main() then removes the socket +
         discovery file); SIGKILL only if it hangs."""

@@ -387,7 +387,7 @@ def section_fps(c, A, fb, f24):
     check(sorted(rows_of(d2)[0]) == ["x2"], "29.97 from_tc 00:00:12:00")
 
     A.load_project(f24, 4)
-    time.sleep(1.0)
+    A.settle()
     wait_until(lambda: A.eval("root.timelineEngineRef && root.timelineEngineRef.commitStats().inFlight === false"), 30, "engine idle")
     d, _ = call(c, "get_timeline")
     r, _ = rows_of(d)
@@ -445,12 +445,12 @@ def section_modes(c, A):
     data, is_err = call(c, "get_timeline")
     check(not is_err and data["ok"] is True, "resumed -> served")
     A.exec("AiControl.readOnly = true; return true;")
-    time.sleep(0.4)
+    A.settle()
     names = [t["name"] for t in c.list_tools()]
     data, is_err = call(c, "get_timeline")
     check("get_timeline" in names and not is_err and data["total"] > 0, "read-only mode: listed and served")
     A.exec("AiControl.readOnly = false; return true;")
-    time.sleep(0.4)
+    A.settle()
 
 
 def section_perf(c, A):
@@ -527,7 +527,7 @@ def make_missing_fixture(d):
 def section_missing(c, A, path, tp):
     log("== h: missing media (M flag, media row) and a title with non-default style")
     A.load_project(path, 3)
-    time.sleep(1.5)
+    A.settle()
     wait_until(lambda: A.eval("root.timelineEngineRef && root.timelineEngineRef.commitStats().inFlight === false"), 30, "engine idle")
     d, is_err = call(c, "get_timeline")
     check(not is_err, f"get_timeline on the missing-media project ({err_msg(d)})")
