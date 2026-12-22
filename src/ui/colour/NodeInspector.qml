@@ -329,8 +329,7 @@ Rectangle {
 
                 // Resolve's primaries layout: Temp / Tint / Contrast / Pivot / Mid-Detail, the four
                 // wheels, Color Boost / Shadows / Highlights / Saturation / Hue / Lum Mix. Display scales
-                // follow Resolve (Saturation 1.0 = 50.00); stored values are the engine's. The fields
-                // the engine does not have yet are laid out disabled ("coming").
+                // follow Resolve (Saturation 1.0 = 50.00); stored values are the engine's.
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
@@ -340,7 +339,7 @@ Rectangle {
                             { p: "tint", label: "Tint", grad: ["#3fbf5a", "#d03fc0"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#c24fb0" },
                             { p: "contrast", label: "Contrast", grad: ["#000000", "#ffffff"], from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
                             { p: "pivot", label: "Pivot", grad: ["#26282b", "#5a5e63", "#26282b"], from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" },
-                            { p: "midDetail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6", off: true }
+                            { p: "mid-detail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6" }
                         ]
                         delegate: PField {}
                     }

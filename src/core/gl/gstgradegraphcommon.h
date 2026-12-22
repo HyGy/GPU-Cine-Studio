@@ -77,16 +77,26 @@
  *                    if n < 0: c = l + (c - l) * (l / (l - n))
  *                    if x > 1: c = l + (c - l) * ((1 - l) / (x - l))
  *
- * Not implemented: Resolve's Mid/Detail (local contrast, y += k * (l -
- * blur (l)) weighted towards the midtones). Every op here is per pixel - one
- * texture fetch per input, and the CPU twin streams rows - while Mid/Detail
- * needs a wide (tens of pixels at 1080p, resolution relative so the scaled
- * preview matches the export) blur of the node's input. It would take new op
- * kinds in this plan: a downsample + separable blur (2-4 GPU passes into
- * extra textures, a whole-frame box/gaussian on the CPU with the SAME taps
- * and the same downsampled grid so GL and CPU stay within 2/255), plus the
- * node thumbnails and GLES fallbacks for them - a feature of its own, not a
- * parameter of the one-pass corrector.
+ * Mid/Detail (corrector param "mid-detail", -100..100, default 0): local
+ * contrast, Resolve's "raises the contrast of regions with high edge detail"
+ * (definition / clarity; negative softens). It is step 0 of the corrector,
+ * on the node's input x, before gstgradecommon.h's steps (the qualifier and
+ * the windows still read the untouched input):
+ *    B = the blurred luma of the input: box-averaged down to a small grid
+ *        whose shorter side is GG_MD_GRID cells whatever the frame size (the
+ *        scaled preview, a proxy and the export thus blur the same part of
+ *        the picture), gaussian (sigma 2 cells = 1.5% of the shorter side),
+ *        read back bilinearly
+ *    d = Lum (x) - B ;  d = d / (1 + 4 |d|)       (strong edges get less:
+ *                                                  no wide halos)
+ *    k = mid-detail / 100, doubled when positive
+ *    x = clamp (x + k * 4 B (1 - B) * d, 0, 1)    (all three channels:
+ *                                                  midtones most, colour
+ *                                                  differences kept)
+ * Resolve publishes no formula; radius, weights and strength are ours. It
+ * costs three passes into grid-sized images (ops MD_DOWN, MD_BLUR_H,
+ * MD_BLUR_V, with the same taps on the GPU and the CPU), and only in nodes
+ * that use it.
  *
  * Evaluation plan: a list of ops in dependency order. Every op reads up to
  * GG_MAX_IN "slots" and writes a new one (slot 0 = src). A mixer with more
@@ -759,6 +769,46 @@ gg_matte_at (const GgMatte * m, const gfloat * c, gfloat u, gfloat v,
   return k;
 }
 
+/* --- Mid/Detail (documented at the top) --- */
+#define GG_MD_GRID 135          /* cells along the shorter side */
+#define GG_MD_TAPS 8            /* per cell and direction, for the average */
+#define GG_MD_RADIUS 6          /* gaussian taps on each side */
+#define GG_MD_SIGMA 2.0         /* cells */
+
+G_GNUC_UNUSED static void
+gg_md_grid (gint w, gint h, gint * gw, gint * gh)
+{
+  const gint side = MIN (w, h), n = MAX (1, MIN (GG_MD_GRID, side));
+  *gw = MAX (1, (gint) (((gint64) w * n + side / 2) / MAX (side, 1)));
+  *gh = MAX (1, (gint) (((gint64) h * n + side / 2) / MAX (side, 1)));
+}
+
+/* centre weight and the weights at 1..GG_MD_RADIUS cells, sum 1 */
+G_GNUC_UNUSED static void
+gg_md_weights (gfloat w[GG_MD_RADIUS + 1])
+{
+  gdouble v[GG_MD_RADIUS + 1], sum = 0.0;
+  for (gint i = 0; i <= GG_MD_RADIUS; i++) {
+    v[i] = exp (-(gdouble) (i * i) / (2.0 * GG_MD_SIGMA * GG_MD_SIGMA));
+    sum += i ? 2.0 * v[i] : v[i];
+  }
+  for (gint i = 0; i <= GG_MD_RADIUS; i++)
+    w[i] = (gfloat) (v[i] / sum);
+}
+
+/* GLSL twin: gg_middetail () */
+G_GNUC_UNUSED static inline void
+gg_md_apply (gfloat k, gfloat b, const gfloat * in, gfloat * out)
+{
+  gfloat d = 0.2126f * in[0] + 0.7152f * in[1] + 0.0722f * in[2] - b;
+  d = d / (1.0f + 4.0f * fabsf (d));
+  d = k * (4.0f * b * (1.0f - b)) * d;
+  for (int c = 0; c < 3; c++) {
+    const gfloat v = in[c] + d;
+    out[c] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+  }
+}
+
 typedef struct
 {
   gchar *id;
@@ -768,6 +818,7 @@ typedef struct
   gint *from;                   /* per port: node index, GG_FROM_SRC/NONE */
 
   /* corrector */
+  gfloat md;                    /* Mid/Detail strength, 0 = off */
   GccGradeConsts k;
   gboolean use_curves;
   guint8 curve_table[CURVE_TABLE_SIZE * 4];
@@ -791,7 +842,9 @@ typedef struct
 
 typedef enum
 {
-  GG_OP_CORRECTOR, GG_OP_LUT3D, GG_OP_SUM, GG_OP_LAYER
+  GG_OP_CORRECTOR, GG_OP_LUT3D, GG_OP_SUM, GG_OP_LAYER,
+  /* Mid/Detail: these write grid-sized images (gg_md_grid ()) */
+  GG_OP_MD_DOWN, GG_OP_MD_BLUR_H, GG_OP_MD_BLUR_V
 } GgOpKind;
 
 typedef struct
@@ -900,6 +953,9 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
             g_free (p.curve_points);
             p.curve_points = g_strdup (v->str);
           }
+        } else if (strcmp (params->keys[i], "mid-detail") == 0) {
+          if (v->k == GJ_NUM && v->num >= -100.0 && v->num <= 100.0)
+            n->md = (gfloat) (v->num / (v->num > 0.0 ? 50.0 : 100.0));
         } else if (v->k == GJ_NUM) {
           gcc_grade_set_double_by_name (&p, params->keys[i], v->num);
         }
@@ -1028,17 +1084,31 @@ gg_emit_node (GgBuild * b, gint i)
   if (!gg_is_mixer (n->type)) {
     gint s = gg_emit (b, n->from[0]);
     gboolean pass = !n->enabled || n->type == GG_NODE_UNKNOWN;
-    if (n->type == GG_NODE_CORRECTOR && n->k.neutral && !n->use_curves)
+    if (n->type == GG_NODE_CORRECTOR && n->k.neutral && !n->use_curves
+        && n->md == 0.0f)
       pass = TRUE;
     if (n->type == GG_NODE_LUT3D && (!n->lut || n->intensity <= 0.0f))
       pass = TRUE;
     if (pass)
       return s;
+    gint blur = -1;
+    if (n->type == GG_NODE_CORRECTOR && n->md != 0.0f) {
+      blur = s;
+      for (gint k = GG_OP_MD_DOWN; k <= GG_OP_MD_BLUR_V; k++) {
+        const gint mi = gg_new_op (b, (GgOpKind) k, i); /* may move ops */
+        GgOp *m = &g_array_index (b->ops, GgOp, mi);
+        m->n_in = 1;
+        m->in[0] = blur;
+        blur = m->out;
+      }
+    }
     gint o = gg_new_op (b, n->type == GG_NODE_CORRECTOR ? GG_OP_CORRECTOR :
         GG_OP_LUT3D, i);
     GgOp *op = &g_array_index (b->ops, GgOp, o);
     op->n_in = 1;
     op->in[0] = s;
+    if (blur >= 0)
+      op->in[op->n_in++] = blur;
     return op->out;
   }
 

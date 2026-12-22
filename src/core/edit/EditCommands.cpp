@@ -990,6 +990,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                         {"contrast", 0.0, 8.0}, {"pivot", 0.0, 1.0}, {"saturation", 0.0, 8.0},
                         {"temperature", -5.0, 5.0}, {"tint", -5.0, 5.0}, {"hue", -180.0, 180.0},
                         {"lum-mix", 0.0, 100.0}, {"color-boost", -100.0, 100.0},
+                        {"mid-detail", -100.0, 100.0},
                         {"shadows", -100.0, 100.0}, {"highlights", -100.0, 100.0}};
                     for (const auto &sg : singles) h.insert(QLatin1String(sg.name), {sg.lo, sg.hi});
                     return h;

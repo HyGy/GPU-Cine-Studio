@@ -1357,14 +1357,23 @@ def canvas_frame(api, name):
 
 
 def check_new_primaries(api, t, NE):
-    """Color Boost / Shadows / Highlights / Hue / Lum Mix fields are live (engine params exist); Mid/Detail not yet."""
+    """Color Boost / Shadows / Highlights / Hue / Lum Mix / Mid/Detail fields are live."""
     G.set_grade(api, "c1", serial1(), "new primaries"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ni = f"{CL}.nodeInspector"
     en = {k: t.js(f"var f=F({ni},'slider_{k}'); return f ? f.enabled : null")
-          for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix", "midDetail")}
-    check("new primaries fields enabled, Mid/Detail still disabled",
-          all(en[k] is True for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix")) and en["midDetail"] is False, {"enabled": en})
+          for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix", "mid-detail")}
+    check("new primaries fields enabled", all(v is True for v in en.values()), {"enabled": en})
+    md0 = canvas_frame(api, "md_0.rgba").astype(int)
+    t.js(f"var f=F({ni},'slider_mid-detail'); f.typed(100); return true"); t.idle(True)
+    pm = t.grade("c1")["nodes"][0]["params"]
+    md1 = canvas_frame(api, "md_1.rgba").astype(int)
+    t.js(f"var f=F({ni},'slider_mid-detail'); f.typed(0); return true"); t.idle(True)
+    md2 = canvas_frame(api, "md_2.rgba").astype(int)
+    d = abs(md1 - md0)[..., :3]
+    check("Mid/Detail: typed 100 lands in the node and shows on the monitor, 0 takes it back",
+          pm.get("mid-detail") == 100 and int(d.max()) > 8 and int(abs(md2 - md0).max()) <= 1,
+          {"params": pm, "max": int(d.max()), "back": int(abs(md2 - md0).max())})
     # wheel hue ring as in Resolve (and as the puck maps it): up = +Cr red / magenta, down = green / cyan,
     # right = +Cb blue, left = yellow
     from PIL import Image

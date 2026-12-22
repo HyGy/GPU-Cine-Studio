@@ -91,6 +91,8 @@ struct _GstGLGradeGraph
   gboolean shallow_logged;
   GstBufferPool *pool;
   gint pool_w, pool_h;
+  GstBufferPool *md_pool;       /* Mid/Detail's grid-sized textures */
+  gint md_w, md_h;
   GgThumbClock thumb_clock;
   GstBufferPool *atlas_pool;
   gint atlas_w, atlas_h;
@@ -116,6 +118,8 @@ G_DEFINE_TYPE (GstGLGradeGraph, gst_gl_grade_graph, GST_TYPE_GL_FILTER)
 #define OPV_SUM 2.0f
 #define OPV_LAYER 3.0f
 #define OPV_COPY 4.0f
+#define OPV_MD_DOWN 5.0f
+#define OPV_MD_BLUR 6.0f
 
 static const gchar *graph_frag_body =
     "uniform sampler2D tex;\n"
@@ -370,12 +374,43 @@ static const gchar *graph_frag_body =
     "                 gg_blend1 (b.b, s.b));\n"
     "  return b + (f - b) * opacity;\n"
     "}\n"
+    /* Mid/Detail: documented in gstgradegraphcommon.h, C twins there and in
+     * gstcsgradegraph.c. md_step: one grid cell (MD_DOWN) or one step in the
+     * blur's direction, in texture coordinates */
+    "uniform float md_k;\n"
+    "uniform vec2 md_step;\n"
+    "uniform float md_w[7];\n"
+    "vec3 gg_middetail (vec3 c, float b)\n"
+    "{\n"
+    "  float d = gg_lum (c) - b;\n"
+    "  d = d / (1.0 + 4.0 * abs (d));\n"
+    "  d = md_k * (4.0 * b * (1.0 - b)) * d;\n"
+    "  return clamp (c + vec3 (d), 0.0, 1.0);\n"
+    "}\n"
+    "float gg_md_down (void)\n"
+    "{\n"
+    "  float s = 0.0;\n"
+    "  for (int j = 0; j < 8; j++)\n"
+    "    for (int i = 0; i < 8; i++)\n"
+    "      s += gg_lum (TEX2D (tex, v_texcoord + ((vec2 (float (i), float (j))\n"
+    "          + 0.5) / 8.0 - 0.5) * md_step).rgb);\n"
+    "  return s / 64.0;\n"
+    "}\n"
+    "float gg_md_blur (float c)\n"
+    "{\n"
+    "  float s = c * md_w[0];\n"
+    "  for (int i = 1; i < 7; i++)\n"
+    "    s += (TEX2D (tex, v_texcoord + md_step * float (i)).r\n"
+    "        + TEX2D (tex, v_texcoord - md_step * float (i)).r) * md_w[i];\n"
+    "  return s;\n"
+    "}\n"
     "void main (void)\n"
     "{\n"
     "  vec4 c0 = TEX2D (tex, v_texcoord);\n"
     "  vec3 y = c0.rgb;\n"
     "  if (op < 0.5) {\n"
-    "    y = gg_corrector (c0.rgb);\n"
+    "    if (nin > 1.5) y = gg_middetail (y, TEX2D (in1, v_texcoord).r);\n"
+    "    y = gg_corrector (y);\n"
     "    if (m_on > 0.5) y = c0.rgb + (y - c0.rgb) * gg_matte (c0.rgb, v_texcoord);\n"
     "  } else if (op < 1.5) {\n"
     "#ifdef HAVE_LUT\n"
@@ -400,6 +435,10 @@ static const gchar *graph_frag_body =
     "    if (nin > 3.5) y = gg_layer (y, TEX2D (in3, v_texcoord).rgb);\n"
     "    if (nin > 4.5) y = gg_layer (y, TEX2D (in4, v_texcoord).rgb);\n"
     "    if (nin > 5.5) y = gg_layer (y, TEX2D (in5, v_texcoord).rgb);\n"
+    "  } else if (op > 5.5) {\n"
+    "    y = vec3 (gg_md_blur (c0.r));\n"
+    "  } else if (op > 4.5) {\n"
+    "    y = vec3 (gg_md_down ());\n"
     "  }\n"
     "  fragColor = vec4 (y, c0.a);\n"
     "}\n";
@@ -633,20 +672,21 @@ gst_gl_grade_graph_upload (GstGLGradeGraph * self, GstGLContext * context,
   self->gl_graph = gg_graph_ref (g);
 }
 
+/* A pool of w x h intermediate textures in *pool (re-made on a size change). */
 static gboolean
-gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self, GstGLContext * context)
+gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self,
+    GstGLContext * context, gint w, gint h, GstBufferPool ** pool, gint * pw,
+    gint * ph)
 {
   GstGLFilter *filter = GST_GL_FILTER (self);
-  const gint w = GST_VIDEO_INFO_WIDTH (&filter->out_info);
-  const gint h = GST_VIDEO_INFO_HEIGHT (&filter->out_info);
   GstStructure *config;
 
-  if (self->pool && self->pool_w == w && self->pool_h == h)
+  if (*pool && *pw == w && *ph == h)
     return TRUE;
-  if (self->pool) {
-    gst_buffer_pool_set_active (self->pool, FALSE);
-    gst_object_unref (self->pool);
-    self->pool = NULL;
+  if (*pool) {
+    gst_buffer_pool_set_active (*pool, FALSE);
+    gst_object_unref (*pool);
+    *pool = NULL;
   }
   if (!filter->out_caps)
     return FALSE;
@@ -656,7 +696,8 @@ gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self, GstGLContext * context)
     GstVideoInfo vi;
     GstCaps *caps = gst_caps_copy (filter->out_caps);
     gst_caps_set_simple (caps, "format", G_TYPE_STRING,
-        deep ? "RGBA64_LE" : "RGBA", NULL);
+        deep ? "RGBA64_LE" : "RGBA", "width", G_TYPE_INT, w, "height",
+        G_TYPE_INT, h, NULL);
     if (!deep && !self->shallow_logged) {
       self->shallow_logged = TRUE;
       g_warning ("gccgradegraph: this GL context cannot render to RGBA16; "
@@ -666,20 +707,20 @@ gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self, GstGLContext * context)
       gst_caps_unref (caps);
       return FALSE;
     }
-    self->pool = gst_gl_buffer_pool_new (context);
-    config = gst_buffer_pool_get_config (self->pool);
+    *pool = gst_gl_buffer_pool_new (context);
+    config = gst_buffer_pool_get_config (*pool);
     gst_buffer_pool_config_set_params (config, caps,
         GST_VIDEO_INFO_SIZE (&vi), 0, 0);
     gst_caps_unref (caps);
   }
-  if (!gst_buffer_pool_set_config (self->pool, config)
-      || !gst_buffer_pool_set_active (self->pool, TRUE)) {
-    gst_object_unref (self->pool);
-    self->pool = NULL;
+  if (!gst_buffer_pool_set_config (*pool, config)
+      || !gst_buffer_pool_set_active (*pool, TRUE)) {
+    gst_object_unref (*pool);
+    *pool = NULL;
     return FALSE;
   }
-  self->pool_w = w;
-  self->pool_h = h;
+  *pw = w;
+  *ph = h;
   return TRUE;
 }
 
@@ -724,6 +765,7 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "pivot", k->pivot);
       gst_gl_shader_set_uniform_1f (sh, "saturation", k->saturation);
       gcc_grade_set_uniforms (sh, k);
+      gst_gl_shader_set_uniform_1f (sh, "md_k", n->md);
       {
         const GgMatte *m = &n->matte;
         const gboolean win = m->n_win > 0 && self->matte_rows > 0;
@@ -776,6 +818,20 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "mode", (gfloat) n->mode);
       gst_gl_shader_set_uniform_1f (sh, "opacity", n->opacity);
       break;
+    case GG_OP_MD_DOWN:
+      gst_gl_shader_set_uniform_2f (sh, "md_step", 1.0f / (gfloat) self->md_w,
+          1.0f / (gfloat) self->md_h);
+      break;
+    case GG_OP_MD_BLUR_H:
+    case GG_OP_MD_BLUR_V:{
+      gfloat mw[GG_MD_RADIUS + 1];
+      gg_md_weights (mw);
+      gst_gl_shader_set_uniform_1fv (sh, "md_w", GG_MD_RADIUS + 1, mw);
+      gst_gl_shader_set_uniform_2f (sh, "md_step",
+          op->kind == GG_OP_MD_BLUR_H ? 1.0f / (gfloat) self->md_w : 0.0f,
+          op->kind == GG_OP_MD_BLUR_V ? 1.0f / (gfloat) self->md_h : 0.0f);
+      break;
+    }
   }
 }
 
@@ -1033,7 +1089,20 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   if (g != self->gl_graph)
     gst_gl_grade_graph_upload (self, context, g);
 
-  if (g->n_ops > 0 && !gst_gl_grade_graph_ensure_pool (self, context)) {
+  const gint fw = GST_VIDEO_INFO_WIDTH (&filter->out_info);
+  const gint fh = GST_VIDEO_INFO_HEIGHT (&filter->out_info);
+  gint md_w, md_h;
+  gboolean pools = g->n_ops == 0
+      || gst_gl_grade_graph_ensure_pool (self, context, fw, fh, &self->pool,
+      &self->pool_w, &self->pool_h);
+  gg_md_grid (fw, fh, &md_w, &md_h);
+  for (gint i = 0; i < g->n_ops && pools; i++)
+    if (g->ops[i].kind == GG_OP_MD_DOWN) {
+      pools = gst_gl_grade_graph_ensure_pool (self, context, md_w, md_h,
+          &self->md_pool, &self->md_w, &self->md_h);
+      break;
+    }
+  if (!pools) {
     GST_ELEMENT_ERROR (self, RESOURCE, FAILED, (NULL),
         ("could not create the intermediate texture pool"));
     gg_graph_unref (g);
@@ -1062,8 +1131,8 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       wrote_out = TRUE;
     } else {
       GstBuffer *b = NULL;
-      if (gst_buffer_pool_acquire_buffer (self->pool, &b, NULL) != GST_FLOW_OK
-          || !b) {
+      if (gst_buffer_pool_acquire_buffer (op->kind >= GG_OP_MD_DOWN ?
+              self->md_pool : self->pool, &b, NULL) != GST_FLOW_OK || !b) {
         ok = FALSE;
         break;
       }
@@ -1075,6 +1144,9 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       case GG_OP_CORRECTOR: opv = OPV_CORRECTOR; break;
       case GG_OP_LUT3D: opv = OPV_LUT; break;
       case GG_OP_SUM: opv = OPV_SUM; break;
+      case GG_OP_MD_DOWN: opv = OPV_MD_DOWN; break;
+      case GG_OP_MD_BLUR_H:
+      case GG_OP_MD_BLUR_V: opv = OPV_MD_BLUR; break;
       default: opv = OPV_LAYER; break;
     }
     gst_gl_shader_use (self->shader);
@@ -1139,6 +1211,11 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
     gst_buffer_pool_set_active (self->pool, FALSE);
     gst_object_unref (self->pool);
     self->pool = NULL;
+  }
+  if (self->md_pool) {
+    gst_buffer_pool_set_active (self->md_pool, FALSE);
+    gst_object_unref (self->md_pool);
+    self->md_pool = NULL;
   }
   if (self->atlas_pool) {
     gst_buffer_pool_set_active (self->atlas_pool, FALSE);

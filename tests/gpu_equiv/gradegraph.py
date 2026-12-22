@@ -72,7 +72,7 @@ C6 = {"offset-master": -0.05, "gain-g": 1.4}
 C7 = {"curve-points": "m:0,0.1;0.5,0.4;1,0.9|r:0,0;0.6,0.7;1,1"}
 CS = [C1, C2, C3, C4, C5, C6, C7]
 # Resolve-style adjustment controls (gstgradecommon.h steps 7-9, 11)
-NEW_DEFAULTS = {"hue": 0, "lum-mix": 100, "color-boost": 0, "shadows": 0, "highlights": 0}
+NEW_DEFAULTS = {"mid-detail": 0, "hue": 0, "lum-mix": 100, "color-boost": 0, "shadows": 0, "highlights": 0}
 for _c in ("master", "r", "g", "b"):
     NEW_DEFAULTS["curve-intensity-" + _c] = 100
 for _c in "rgb":
@@ -94,7 +94,11 @@ P6 = {"contrast": 1.8, "curve-intensity-master": 50, "curve-intensity-b": 0, "cl
 P7 = {"curve-points": "y:0,0;0.3,0.5;1,1"}
 P8 = {"gain-master": 1.5, "gain-r": 1.2, "curve-intensity-master": 70, "clip-high-soft-r": 60, "clip-low-g": 60,
       "curve-points": "m:0,0;0.4,0.3;1,1|r:0,0.05;1,0.9|y:0,0.1;0.5,0.4;1,0.85"}
-PS = [P1, P2, P3, P4, P5, P6, P7, P8]
+# Mid/Detail (gstgradegraphcommon.h): three extra passes into a small grid
+P9 = {"mid-detail": 100}
+P10 = {"mid-detail": -100}
+P11 = {"mid-detail": 60, "gain-r": 1.3, "contrast": 1.2, "curve-points": "m:0,0;0.3,0.25;1,1"}
+PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -233,6 +237,7 @@ def matte_graphs():
         win("polygon", tilt=80, size=40, points=SQUARE, soft1=3)])
     one("qualifier x window", qualifier=qual(sat={"low": 25, "high": 100, "lsoft": 15, "hsoft": 0}),
         windows=[win("circle", size=70, soft1=15)])
+    one("Mid/Detail inside a window", **{"mid-detail": 80}, windows=[win("circle", size=50, soft1=10)])
     one("window off -> no matte", windows=[dict(win("circle", size=20), on=False)])
     sub = {"nodes": [corr("n1", C2), corr("n2", dict(G, windows=[win("circle", size=45, soft1=10)])),
                      corr("n3", dict(C5, qualifier=qual(lum={"low": 50, "high": 100, "lsoft": 20, "hsoft": 0})))]}
@@ -306,6 +311,16 @@ def run_matte_where(backend):
                 print(f"matte-where [{'GPU' if path == 'B' else 'CPU'}] {name} | {'PASS' if ok else 'FAIL'}", flush=True)
                 bad += 0 if ok else 1
     return 1 if bad else 0
+
+
+def run_detail_sizes(backend):
+    """Mid/Detail on frame sizes that stress its grid: odd, portrait, smaller than the grid, HD."""
+    args = ["--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0", "--ref"]
+    for size in ("333x517", "121x67", "360x640", "1920x1080"):
+        args += ["--input", f"pattern:{size}"]
+    for p in (P9, P10, P11):
+        args += ["--point", point({"nodes": [corr("n1", p), corr("n2", {"mid-detail": -40, "saturation": 1.2})]})]
+    return run(backend, args + ["--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-max", "2", "--bar-mean", "1.0"])
 
 
 def point(graph):
@@ -579,6 +594,18 @@ def direction_cases():
         lift = float((luma(o) - luma(i))[m].mean() * 255)
         return spread <= 1.01 and lift > 10, f"mean dY {lift:+.1f}/255, channels move apart by max {spread:.1f}/255 on {m.sum()} px"
 
+    def detail(sign):
+        def f(i, o):
+            # the pattern is 640 x 360 noise: its own detail around mid grey grows / shrinks, colour stays
+            y0, y1 = luma(i), luma(o)
+            m = (o.max(1) < 0.99) & (o.min(1) > 0.01) & (np.abs(y0 - 0.5) < 0.25)
+            slope = float(np.polyfit(y0[m], y1[m], 1)[0])
+            d = (o - i)[m]
+            spread = float((d.max(1) - d.min(1)).max() * 255)
+            ok = (slope > 1.4 if sign > 0 else slope < 0.7) and spread <= 1.01
+            return ok, f"detail contrast x{slope:.2f}, channels move apart by max {spread:.1f}/255"
+        return f
+
     def all3(n, v):
         return {f"{n}-{c}": v for c in "rgb"}
 
@@ -587,6 +614,8 @@ def direction_cases():
          ("vs", {"gain-master": 1.6}, soft_high)),
         ("clip-low 70, clip-high 30: output levels", {**all3("clip-low", 70), **all3("clip-high", 30)}, levels(0.2, 0.8)),
         ("curve intensity 50", {"curve-points": CV, "curve-intensity-master": 50}, ("vs", {"curve-points": CV}, half)),
+        ("mid-detail +100", {"mid-detail": 100}, detail(+1)),
+        ("mid-detail -100", {"mid-detail": -100}, detail(-1)),
         ("luma curve", {"curve-points": "y:0,0;0.4,0.6;1,1"}, luma_only),
         ("luma curve, intensity 0", {"curve-points": "y:0,0;0.4,0.6;1,1", "curve-intensity-master": 0},
          lambda i, o: (bool((i == o).all()), "identical to the input")),
@@ -652,6 +681,7 @@ def main():
         rc = 0
         if what in ("graphs", "all"):
             rc |= run_graphs(backend, cube)
+            rc |= run_detail_sizes(backend)
         if what in ("matte", "all"):
             rc |= run_matte(backend)
             rc |= run_matte_where(backend)

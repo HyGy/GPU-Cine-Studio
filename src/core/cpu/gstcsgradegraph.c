@@ -148,11 +148,107 @@ u16_index (gfloat v)
   return (gint) (v * 65535.0f + 0.5f);
 }
 
-/* v: the row's centre as a fraction of the height (0 = top), ar = W / H -
+/* ----------------------------------------------- Mid/Detail (the GPU's ops
+ * MD_DOWN / MD_BLUR_H / MD_BLUR_V, same taps; one float per grid cell) */
+
+/* GL_LINEAR + CLAMP_TO_EDGE along one axis of n texels at u in [0,1] */
+static inline void
+md_tap (gfloat u, gint n, gint * i0, gint * i1, gfloat * f)
+{
+  const gfloat p = u * (gfloat) n - 0.5f;
+  const gfloat fl = floorf (p);
+  *f = p - fl;
+  *i0 = CLAMP ((gint) fl, 0, n - 1);
+  *i1 = CLAMP ((gint) fl + 1, 0, n - 1);
+}
+
+/* Average of GG_MD_TAPS taps per cell in each direction. The taps form a
+ * regular lattice, so the two directions are summed one after the other. */
+static void
+md_down (Img src, gint w, gint h, gfloat * grid, gint gw, gint gh,
+    gfloat * row)
+{
+  const gint nx = gw * GG_MD_TAPS, ny = gh * GG_MD_TAPS;
+  gint *x0 = g_new (gint, nx * 2), *x1 = x0 + nx;
+  gfloat *fx = g_new (gfloat, nx);
+  gfloat *lum = g_new (gfloat, w);
+  gfloat *cols = g_new (gfloat, (gsize) gw * h);
+
+  for (gint i = 0; i < nx; i++)
+    md_tap (((gfloat) i + 0.5f) / (gfloat) nx, w, &x0[i], &x1[i], &fx[i]);
+  for (gint y = 0; y < h; y++) {
+    load_row (src, y, w, row);
+    for (gint x = 0; x < w; x++)
+      lum[x] = 0.2126f * row[x * 4] + 0.7152f * row[x * 4 + 1]
+          + 0.0722f * row[x * 4 + 2];
+    for (gint cx = 0; cx < gw; cx++) {
+      gfloat s = 0.0f;
+      for (gint i = cx * GG_MD_TAPS; i < (cx + 1) * GG_MD_TAPS; i++)
+        s += lum[x0[i]] + (lum[x1[i]] - lum[x0[i]]) * fx[i];
+      cols[(gsize) y * gw + cx] = s / (gfloat) GG_MD_TAPS;
+    }
+  }
+  memset (grid, 0, sizeof (gfloat) * gw * gh);
+  for (gint i = 0; i < ny; i++) {
+    gint y0, y1;
+    gfloat f, *g = grid + (gsize) (i / GG_MD_TAPS) * gw;
+    md_tap (((gfloat) i + 0.5f) / (gfloat) ny, h, &y0, &y1, &f);
+    const gfloat *a = cols + (gsize) y0 * gw, *b = cols + (gsize) y1 * gw;
+    for (gint cx = 0; cx < gw; cx++)
+      g[cx] += (a[cx] + (b[cx] - a[cx]) * f) / (gfloat) GG_MD_TAPS;
+  }
+  g_free (cols);
+  g_free (lum);
+  g_free (fx);
+  g_free (x0);
+}
+
+static void
+md_blur (const gfloat * in, gfloat * out, gint gw, gint gh, gboolean vert)
+{
+  gfloat w[GG_MD_RADIUS + 1];
+  gg_md_weights (w);
+  for (gint y = 0; y < gh; y++) {
+    for (gint x = 0; x < gw; x++) {
+      gfloat s = in[(gsize) y * gw + x] * w[0];
+      for (gint i = 1; i <= GG_MD_RADIUS; i++) {
+        const gfloat a = vert ? in[(gsize) MIN (y + i, gh - 1) * gw + x]
+            : in[(gsize) y * gw + MIN (x + i, gw - 1)];
+        const gfloat b = vert ? in[(gsize) MAX (y - i, 0) * gw + x]
+            : in[(gsize) y * gw + MAX (x - i, 0)];
+        s += (a + b) * w[i];
+      }
+      out[(gsize) y * gw + x] = s;
+    }
+  }
+}
+
+/* Step 0 for one row at v: in (untouched, for the matte) -> out */
+static void
+md_row (gfloat k, const gfloat * grid, gint gw, gint gh, gfloat v,
+    const gfloat * in, gfloat * out, gint w)
+{
+  gint y0, y1;
+  gfloat fy;
+  md_tap (v, gh, &y0, &y1, &fy);
+  const gfloat *a = grid + (gsize) y0 * gw, *b = grid + (gsize) y1 * gw;
+  for (gint x = 0; x < w; x++, in += 4, out += 4) {
+    gint x0, x1;
+    gfloat fx;
+    md_tap (((gfloat) x + 0.5f) / (gfloat) w, gw, &x0, &x1, &fx);
+    const gfloat t = a[x0] + (a[x1] - a[x0]) * fx;
+    const gfloat u = b[x0] + (b[x1] - b[x0]) * fx;
+    gg_md_apply (k, t + (u - t) * fy, in, out);
+    out[3] = in[3];
+  }
+}
+
+/* src: the node's input, in: the same after Mid/Detail (== src without it);
+ * v: the row's centre as a fraction of the height (0 = top), ar = W / H -
  * the matte's coordinates, as v_texcoord on the GPU */
 static void
-op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
-    gfloat ar)
+op_corrector (GgNode * n, const gfloat * src, const gfloat * in, gfloat * out,
+    gint w, gfloat v, gfloat ar)
 {
   const gboolean matte = gg_matte_active (&n->matte);
   const gfloat *t = corrector_table (n);
@@ -162,7 +258,7 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
   const gboolean boost = n->k.use_boost > 0.5f;
   const gboolean clip = n->k.use_clip > 0.5f;
   const gfloat *rt = n->k.use_lummix > 0.5f ? ref_table (n) : NULL;
-  for (gint x = 0; x < w; x++, in += 4, out += 4) {
+  for (gint x = 0; x < w; x++, src += 4, in += 4, out += 4) {
     const gint i0 = u16_index (in[0]), i1 = u16_index (in[1]),
         i2 = u16_index (in[2]);
     gfloat r = t[i0];
@@ -214,11 +310,11 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
       b = gcc_grade_clip (&n->k, 2, b, cb);
     }
     if (matte) {
-      const gfloat k = gg_matte_at (&n->matte, in,
+      const gfloat k = gg_matte_at (&n->matte, src,
           ((gfloat) x + 0.5f) / (gfloat) w, v, ar);
-      r = in[0] + (r - in[0]) * k;
-      g = in[1] + (g - in[1]) * k;
-      b = in[2] + (b - in[2]) * k;
+      r = src[0] + (r - src[0]) * k;
+      g = src[1] + (g - src[1]) * k;
+      b = src[2] + (b - src[2]) * k;
     }
     out[0] = r;
     out[1] = g;
@@ -375,6 +471,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     rin[k] = rows + (gsize) w * 4 * k;
   rout = rows + (gsize) w * 4 * GG_MAX_IN;
   slot[0] = src;
+  gint md_w, md_h;
+  gg_md_grid (w, h, &md_w, &md_h);
 
   memset (&thumbs, 0, sizeof (thumbs));
   {
@@ -453,13 +551,26 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     }
     slot[op->out] = dst;
 
-    for (gint y = 0; y < h; y++) {
-      for (gint k = 0; k < op->n_in; k++)
+    if (op->kind >= GG_OP_MD_DOWN) {
+      /* a grid never has more cells than the frame has pixels */
+      gfloat *grid = (gfloat *) dst.d16;
+      if (op->kind == GG_OP_MD_DOWN)
+        md_down (slot[op->in[0]], w, h, grid, md_w, md_h, rin[0]);
+      else
+        md_blur ((const gfloat *) slot[op->in[0]].d16, grid, md_w, md_h,
+            op->kind == GG_OP_MD_BLUR_V);
+    }
+    for (gint y = 0; y < h && op->kind < GG_OP_MD_DOWN; y++) {
+      const gint n_rows = op->kind == GG_OP_CORRECTOR ? 1 : op->n_in;
+      for (gint k = 0; k < n_rows; k++)
         load_row (slot[op->in[k]], y, w, rin[k]);
       switch (op->kind) {
         case GG_OP_CORRECTOR:
-          op_corrector (n, rin[0], rout, w, ((gfloat) y + 0.5f) / (gfloat) h,
-              (gfloat) w / (gfloat) h);
+          if (op->n_in > 1)
+            md_row (n->md, (const gfloat *) slot[op->in[1]].d16, md_w, md_h,
+                ((gfloat) y + 0.5f) / (gfloat) h, rin[0], rin[1], w);
+          op_corrector (n, rin[0], rin[op->n_in > 1 ? 1 : 0], rout, w,
+              ((gfloat) y + 0.5f) / (gfloat) h, (gfloat) w / (gfloat) h);
           break;
         case GG_OP_LUT3D:
           if (n->lut)

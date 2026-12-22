@@ -106,9 +106,8 @@
  *    brightest areas. The fall-off curves are ours: zero at black/white and
  *    at mid grey (0.5), peak +-0.074 at luma 1/6 resp. 5/6 at +-100, black
  *    and white points unchanged, monotonic over the whole -100..100 range.
- *  - Mid/Detail is NOT implemented: it is a spatial (local-contrast)
- *    operation that needs a blurred copy of the picture, which a one-pass
- *    per-pixel node cannot compute (see gstgradegraphcommon.h).
+ *  - Mid/Detail is a spatial operation (it needs a blurred copy of the
+ *    picture): only the graph elements have it (gstgradegraphcommon.h).
  *
  * Alpha passes through unchanged. Output = round (y * 255) for 8-bit
  * frames (the GL framebuffer's unorm conversion / the CPU element's own
