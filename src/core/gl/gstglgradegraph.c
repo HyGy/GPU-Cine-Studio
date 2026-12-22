@@ -97,6 +97,9 @@ struct _GstGLGradeGraph
   GstBufferPool *atlas_pool;
   gint atlas_w, atlas_h;
   GgThumbClock probe_clock;
+  /* for the atlases: the filter's own fbo has a frame-sized depth buffer,
+   * which cuts off everything drawn outside the frame's size */
+  GstGLFramebuffer *atlas_fbo;
   GstBufferPool *probe_pool;
   gint probe_w, probe_h;
 };
@@ -936,6 +939,8 @@ gst_gl_grade_graph_atlas_acquire (GstGLGradeGraph * self,
     t->ids = NULL;
     return FALSE;
   }
+  if (!self->atlas_fbo)
+    self->atlas_fbo = gst_gl_framebuffer_new (context);
   t->mem = (GstGLMemory *) gst_buffer_peek_memory (t->atlas, 0);
   t->on = TRUE;
   return TRUE;
@@ -1039,7 +1044,7 @@ gst_gl_grade_graph_thumbs_slot (GstGLGradeGraph * self, Thumbs * t, gint slot,
     if (!gst_memory_map ((GstMemory *) t->mem, &map,
             GST_MAP_WRITE | GST_MAP_GL))
       continue;
-    gst_gl_framebuffer_draw_to_texture (filter->fbo, t->mem,
+    gst_gl_framebuffer_draw_to_texture (self->atlas_fbo, t->mem,
         gst_gl_grade_graph_draw_cell, &d);
     gst_memory_unmap ((GstMemory *) t->mem, &map);
   }
@@ -1250,6 +1255,7 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
     gst_object_unref (self->probe_pool);
     self->probe_pool = NULL;
   }
+  gst_clear_object (&self->atlas_fbo);
   memset (&self->thumb_clock, 0, sizeof (self->thumb_clock));
   memset (&self->probe_clock, 0, sizeof (self->probe_clock));
   if (self->curve_tex && gl) {

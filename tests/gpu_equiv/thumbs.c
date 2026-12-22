@@ -15,7 +15,9 @@
  *   4. a graph change (node param) gives a new message right away whose
  *      cell changed.
  *   5. thumbs off: no message at all.
- *   6. cost: mean wall time per frame with thumbs off vs thumbs on with a
+ *   6. small frame (320x180, narrower than the atlas): every cell has its
+ *      picture, GL and CPU cells agree.
+ *   7. cost: mean wall time per frame with thumbs off vs thumbs on with a
  *      thumbnail on EVERY frame (worst case; the real rate is <= 4/s).
  * Exit 0 = all checks passed.
  */
@@ -57,6 +59,8 @@ static const char *GRAPH =
     "{\"from\":\"n3\",\"to\":\"m1\",\"port\":1},{\"from\":\"m1\",\"to\":\"out\"},"
     "{\"from\":\"n1\",\"to\":\"d1\"}]}";
 
+static int fw = W, fh = H;       /* frame size of the pipelines opened next */
+
 typedef struct
 {
   GstElement *pipe, *src, *sink, *fx;
@@ -68,7 +72,7 @@ p_open (P * p, gboolean gl)
 {
   gchar *desc = g_strdup_printf ("appsrc name=src format=time "
       "caps=video/x-raw,format=RGBA,width=%d,height=%d,framerate=25/1 ! %s ! "
-      "appsink name=sink sync=false", W, H, gl ?
+      "appsink name=sink sync=false", fw, fh, gl ?
       "glupload ! glcolorconvert ! gccgradegraph name=fx ! glcolorconvert ! "
       "gldownload ! video/x-raw,format=RGBA" :
       "gcsgradegraph name=fx");
@@ -309,7 +313,7 @@ run (gboolean gl)
     check (what, n == 0, det);
   }
 
-  /* 6: cost per frame, thumbs on EVERY frame (seek-like PTS) vs off */
+  /* 7: cost per frame, thumbs on EVERY frame (seek-like PTS) vs off */
   {
     double t[2];
     for (int mode = 0; mode < 2; mode++) {
@@ -349,6 +353,56 @@ run (gboolean gl)
     g_bytes_unref (m.data);
 }
 
+/* 6: the atlas (5 cells of 96) is wider than the frame */
+static void
+run_small (void)
+{
+  double mean[2][5] = { {0} };
+  char det[512] = "";
+  gboolean ok = TRUE;
+  fw = 320;
+  fh = 180;
+  GstBuffer *f = gst_buffer_new_allocate (NULL, fw * fh * 4, NULL);
+  GstMapInfo mi;
+  gst_buffer_map (f, &mi, GST_MAP_WRITE);
+  for (int i = 0; i < fw * fh; i++) {
+    mi.data[i * 4] = 60 + (i % fw) / 4;
+    mi.data[i * 4 + 1] = 60 + (i / fw) / 2;
+    mi.data[i * 4 + 2] = 90;
+    mi.data[i * 4 + 3] = 255;
+  }
+  gst_buffer_unmap (f, &mi);
+  for (int gl = 0; gl < 2; gl++) {
+    P p;
+    Msg m = { 0 };
+    if (!p_open (&p, gl)) {
+      fails++;
+      return;
+    }
+    g_object_set (p.fx, "node-thumbs", TRUE, "node-thumb-width", 96, NULL);
+    GstSample *a = p_run (&p, f, 0);
+    if (a)
+      gst_sample_unref (a);
+    if (drain (&p, &m) == 1 && m.count == 5)
+      for (int i = 0; i < 5; i++) {
+        double c;
+        cell_stats (&m, i, &c, &mean[gl][i]);
+      }
+    p_close (&p);
+    g_free (m.ids);
+    if (m.data)
+      g_bytes_unref (m.data);
+  }
+  gst_buffer_unref (f);
+  for (int i = 0; i < 5; i++) {
+    ok = ok && mean[0][i] > 20 && fabs (mean[0][i] - mean[1][i]) < 3;
+    g_snprintf (det + strlen (det), sizeof det - strlen (det), "%.1f/%.1f ",
+        mean[0][i], mean[1][i]);
+  }
+  check ("frame smaller than the atlas: every cell has its picture (CPU/GL)",
+      ok, det);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -357,6 +411,7 @@ main (int argc, char **argv)
   gst_cs_grade_graph_register ();
   run (TRUE);
   run (FALSE);
+  run_small ();
   printf ("%s\n", fails ? "FAIL" : "PASS");
   return fails ? 1 : 0;
 }
