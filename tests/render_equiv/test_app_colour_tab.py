@@ -50,7 +50,9 @@ _at = [None]
 def settle(delayed=False):
     """The app has handled the input / call before this and is at rest (no fixed waiting).
     delayed: its delayed steps too (debounced save, node pictures, end of a wheel burst)."""
-    r = API.settle(quiet=QUIET, delayed=delayed)
+    # returns as soon as the app rests; the long limit is for llvmpipe (the test display's GL), which
+    # compiles a shader for seconds at a feature's first use (Mid/Detail: 4-6 s; real GPUs: a few ms)
+    r = API.settle(quiet=QUIET, delayed=delayed, timeout=30)
     SETTLE["n"] += 1
     SETTLE["ms"] += r["ms"]
     if not r["rest"]:
