@@ -1,0 +1,82 @@
+diff --git a/subprojects/gst-plugins-bad/sys/va/gstvah264enc.c b/subprojects/gst-plugins-bad/sys/va/gstvah264enc.c
+index debb5ec..e0ebbd6 100644
+--- a/subprojects/gst-plugins-bad/sys/va/gstvah264enc.c
++++ b/subprojects/gst-plugins-bad/sys/va/gstvah264enc.c
+@@ -2059,6 +2059,26 @@ gst_va_h264_enc_reorder_frame (GstVaBaseEnc * base, GstVideoCodecFrame * frame,
+   return TRUE;
+ }
+ 
++/* Tell the decoder the negotiated colorimetry (ISO/IEC 23091-2 codes): without
++ * it a player has to guess matrix, primaries and transfer. */
++static void
++_fill_vui_colorimetry (GstH264VUIParams * vui,
++    const GstVideoColorimetry * color)
++{
++  vui->colour_description_present_flag =
++      color->primaries != GST_VIDEO_COLOR_PRIMARIES_UNKNOWN
++      || color->transfer != GST_VIDEO_TRANSFER_UNKNOWN
++      || color->matrix != GST_VIDEO_COLOR_MATRIX_UNKNOWN;
++  vui->video_signal_type_present_flag = vui->colour_description_present_flag
++      || color->range != GST_VIDEO_COLOR_RANGE_UNKNOWN;
++  vui->video_format = 5;        /* unspecified */
++  vui->video_full_range_flag = color->range == GST_VIDEO_COLOR_RANGE_0_255;
++  vui->colour_primaries = gst_video_color_primaries_to_iso (color->primaries);
++  vui->transfer_characteristics =
++      gst_video_transfer_function_to_iso (color->transfer);
++  vui->matrix_coefficients = gst_video_color_matrix_to_iso (color->matrix);
++}
++
+ static inline gboolean
+ _fill_sps (GstVaH264Enc * self, VAEncSequenceParameterBufferH264 * seq_param)
+ {
+@@ -2176,6 +2196,9 @@ _fill_sps (GstVaH264Enc * self, VAEncSequenceParameterBufferH264 * seq_param)
+   };
+   /* *INDENT-ON* */
+ 
++  _fill_vui_colorimetry (&self->sequence_hdr.vui_parameters,
++      &base->in_info.colorimetry);
++
+   return TRUE;
+ }
+ 
+diff --git a/subprojects/gst-plugins-bad/sys/va/gstvah265enc.c b/subprojects/gst-plugins-bad/sys/va/gstvah265enc.c
+index 543b6ae..5129d2b 100644
+--- a/subprojects/gst-plugins-bad/sys/va/gstvah265enc.c
++++ b/subprojects/gst-plugins-bad/sys/va/gstvah265enc.c
+@@ -745,6 +745,26 @@ _h265_fill_vps (GstVaH265Enc * self,
+   return TRUE;
+ }
+ 
++/* Tell the decoder the negotiated colorimetry (ISO/IEC 23091-2 codes): without
++ * it a player has to guess matrix, primaries and transfer. */
++static void
++_h265_fill_vui_colorimetry (GstH265VUIParams * vui,
++    const GstVideoColorimetry * color)
++{
++  vui->colour_description_present_flag =
++      color->primaries != GST_VIDEO_COLOR_PRIMARIES_UNKNOWN
++      || color->transfer != GST_VIDEO_TRANSFER_UNKNOWN
++      || color->matrix != GST_VIDEO_COLOR_MATRIX_UNKNOWN;
++  vui->video_signal_type_present_flag = vui->colour_description_present_flag
++      || color->range != GST_VIDEO_COLOR_RANGE_UNKNOWN;
++  vui->video_format = 5;        /* unspecified */
++  vui->video_full_range_flag = color->range == GST_VIDEO_COLOR_RANGE_0_255;
++  vui->colour_primaries = gst_video_color_primaries_to_iso (color->primaries);
++  vui->transfer_characteristics =
++      gst_video_transfer_function_to_iso (color->transfer);
++  vui->matrix_coefficients = gst_video_color_matrix_to_iso (color->matrix);
++}
++
+ static gboolean
+ _h265_fill_sps (GstVaH265Enc * self,
+     const VAEncSequenceParameterBufferHEVC * seq_param)
+@@ -901,6 +921,9 @@ _h265_fill_sps (GstVaH265Enc * self,
+   };
+   /* *INDENT-ON* */
+ 
++  _h265_fill_vui_colorimetry (&self->sps_hdr.vui_params,
++      &GST_VA_BASE_ENC (self)->in_info.colorimetry);
++
+   if (!_h265_fill_ptl (self, seq_param, &self->sps_hdr.profile_tier_level))
+     return FALSE;
+ 

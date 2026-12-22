@@ -193,3 +193,21 @@ interlace mode: such a clip was black in transitions and under titles. NVDEC
 reports "mixed" for progressive HEVC too when the stream does not state its
 scan type (DJI 10-bit HEVC). Really interlaced footage in GPU memory is shown
 woven, as a clip on its own already was.
+
+## va-enc-colorimetry.patch  (gst-plugins-bad, sys/va)
+
+`vah264enc` and `vah265enc` never wrote the colour description (matrix,
+primaries, transfer, range) into the stream: `video_signal_type_present_flag`
+stayed 0. The MP4 `colr` box had it, but readers that trust the HEVC stream
+(ffprobe among them) reported "unknown", and other containers had nothing. The
+patch fills the SPS VUI from the negotiated caps, as `nvh265enc` does. The
+pictures are unchanged. Not fixed upstream (main, December 2026).
+
+Rebuild and install only this plugin (atomically, see above):
+
+    ninja -C build subprojects/gst-plugins-bad/sys/va/libgstva.so
+
+Take the installed copy from `meson install --destdir <dir>`, which removes the
+build tree RUNPATH.
+
+Test: `tests/run_tests.sh render-gl-backends`.

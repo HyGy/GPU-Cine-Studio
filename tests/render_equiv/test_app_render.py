@@ -21,6 +21,7 @@ Every check prints a JSON line; exit 0 only if all pass.
 """
 import json
 import os
+import subprocess
 import re
 import shutil
 import sys
@@ -262,6 +263,15 @@ def equiv(api, encoders):
         os.remove(dec)
         t = compare.tags(out)
         ff = t.get("ffprobe", {})
+        if name.startswith("va"):
+            # the stream itself must carry the colour description, not only the MP4 box (patches/va-enc-colorimetry.patch)
+            codec = "h264" if "264" in name else "hevc"
+            es = out + "." + codec
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", out, "-map", "0:v:0", "-c", "copy",
+                            "-bsf:v", codec + "_mp4toannexb", "-f", codec, es], check=False)
+            bare = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=color_range,color_space,color_transfer,color_primaries",
+                                   "-of", "default=nw=1:nk=1", es], capture_output=True, text=True).stdout.split()
+            check(f"L3 {name} stream carries its colour description", bare == ["tv", "bt709", "bt709", "bt709"], {"stream": bare})
         check(f"L3 {name} tags", ff.get("color_space") == "bt709" and ff.get("color_range") == "tv"
               and ff.get("color_primaries") == "bt709", t)
 
