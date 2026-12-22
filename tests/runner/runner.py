@@ -927,7 +927,7 @@ def prepare(run, jobs, no_build):
         if needs_media and machine.check("ffmpeg") is None and not stopping.is_set():
             say("Preparing test media (slow the first time only) ...")
             code, why = run_process(
-                [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import fixtures; "
+                [sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import fixtures; "
                  "fixtures.make_media(sys.argv[2], sys.argv[3])", HERE, ROOT, run.media],
                 sys.stdout, build_env(machine), ROOT, 1800, f"{os.getpid()}-media")
             if why == "ok" and code != 0:
