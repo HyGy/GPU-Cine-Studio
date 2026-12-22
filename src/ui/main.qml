@@ -401,11 +401,18 @@ ApplicationWindow {
 
         Backend.projectBinModel.clear()
 
-        loggingWorkspaceLoader.active = false
-        editingWorkspaceLoader.active = false
-        renderWorkspaceLoader.active = false
+        unloadPage(loggingWorkspaceLoader)
+        unloadPage(editingWorkspaceLoader)
+        unloadPage(renderWorkspaceLoader)
 
         checkCleanupAndQuit()
+    }
+
+    // Quitting in the first seconds, while a page is still loading: Qt 6.4 crashes (QQuickMenu destructor)
+    // when a Loader drops a half-made page, so that one is finished first.
+    function unloadPage(loader) {
+        if (loader.status === Loader.Loading) loader.asynchronous = false
+        loader.active = false
     }
 
     function getTimelineClipsForRender() {

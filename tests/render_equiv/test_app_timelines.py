@@ -587,6 +587,15 @@ def main():
     wait_until(lambda: api.eval("timelineSwitchNotice.visible") is False, 10, "notice closes on an empty timeline")
     check("switch notice closes on an empty timeline too", ce.get("ok") and time.monotonic() - t0 < 5,
           {"create": ce, "s": round(time.monotonic() - t0, 2)})
+    # nothing prerolls on an empty timeline, so nothing may wait for it: the engine used to stay busy for
+    # 3 s per seek and its watchdog could throw the playhead back to an old position
+    t1 = time.monotonic()
+    wait_until(lambda: api.eval(f"{E}.previewSettled()") is True, 10, "engine settled on the empty timeline")
+    s1 = time.monotonic() - t1
+    now = api.exec(f"{E}.seek(2000); var a = [{E}.previewSettled(), {E}.position]; {E}.stop(); "
+                   f"a.push({E}.previewSettled(), {E}.position); {E}.seek(2000); return a;")
+    check("empty timeline: seek and stop only move the playhead, the engine is not busy afterwards",
+          s1 < 1 and now == [True, 2000, True, 0], {"settle_s": round(s1, 2), "seek_stop": now})
     api.exec(f'root.timelineStoreRef.remove({json.dumps(ce.get("id", ""))}); return true;')
     wait_until(lambda: api.eval("root.timelineStoreRef.order.length === 3"), 60, "empty one removed")
 
@@ -600,6 +609,9 @@ def main():
     check("renamed in the combo", api.eval("root.timelineStoreRef.comboModel()[0].label") == "Final", {})
 
     check_timelines_wiring(api)
+
+    check("no seek of the whole run was left without an answer (watchdog never needed)",
+          api.eval(f"{E}.commitStats().asyncTimeouts") == 0, api.eval(f"{E}.commitStats()"))
 
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0

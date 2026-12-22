@@ -2266,7 +2266,12 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     // task alive in READY so the commit below still completes, and
     // onCommitCompleted's dormant branch brings it back to PAUSED, after
     // which the m_nextSeek set below restores the position.
+    // The same for another canvas (frame size / fps: a switch to a timeline
+    // with its own profile): changing the caps under the prerolled sources of
+    // a PAUSED pipeline made one of them fail with not-negotiated, and the
+    // seek after the commit then never completed (preview stuck for 3 s).
     if (m_pipeline && !m_playing) {
+        const bool canvasChange = m_hasAppliedClips && !canvasUnchanged && hasLiveClips();
         GstState curState = GST_STATE_NULL, pendState = GST_STATE_VOID_PENDING;
         gst_element_get_state(GST_ELEMENT(m_pipeline), &curState, &pendState, 0);
         bool hasTransition = false;
@@ -2277,8 +2282,9 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
             g_list_free_full(layerClips, gst_object_unref);
             if (hasTransition) break;
         }
-        if (hasTransition && curState == GST_STATE_PAUSED && pendState == GST_STATE_VOID_PENDING) {
-            qDebug() << "setClips: quiesce - PAUSED -> READY before teardown (transitions present)";
+        if ((hasTransition || canvasChange) && curState == GST_STATE_PAUSED && pendState == GST_STATE_VOID_PENDING) {
+            qDebug() << "setClips: quiesce - PAUSED -> READY before teardown"
+                     << (hasTransition ? "(transitions present)" : "(canvas changed)");
             removeAsyncTimeout();
             drInvalidate();
             GstStateChangeReturn qret = gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_READY);
@@ -2605,9 +2611,19 @@ void TimelineEngine::pause() {
     // Ha a state-change async, jelezzük hogy ASYNC_DONE várható.
     // Ezzel a seek() tudni fogja, hogy isBusyAsync() és defer-eli magát,
     // így a pause ASYNC_DONE nem írja felül a seek célpozícióját.
-    if (ret == GST_STATE_CHANGE_ASYNC) {
+    if (ret == GST_STATE_CHANGE_ASYNC && hasLiveClips()) {
         addAsyncTimeout("pause", 2);
     }
+}
+
+bool TimelineEngine::hasLiveClips() const {
+    for (GESLayer *layer : m_layers) {
+        GList *clips = ges_layer_get_clips(layer);
+        const bool any = clips != nullptr;
+        g_list_free_full(clips, gst_object_unref);
+        if (any) return true;
+    }
+    return false;
 }
 
 void TimelineEngine::stop() {
@@ -2672,6 +2688,18 @@ void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool que
     m_isSeeking = true;            // Pipeline query tiltás ASYNC_DONE-ig
     m_skipSmoothingTicks = 0;      // ASYNC_DONE fogja beállítani
     emit positionChanged();
+
+    if (!hasLiveClips()) {
+        // Nothing to seek in and no ASYNC_DONE to wait for (hasLiveClips()):
+        // only the playhead moves. The clip list that comes next takes the
+        // position from m_position; its first preroll must not report 0.
+        qDebug() << "seek(): timeline is empty - only the playhead moves";
+        m_isSeeking = false;
+        m_nextSeek = -1;
+        m_nextSeekScrub = false;
+        if (positionMs > 0) m_restoreAfterQuiesce = true;
+        return;
+    }
 
     GstState state;
     gst_element_get_state(GST_ELEMENT(m_pipeline), &state, NULL, 0);
@@ -4095,7 +4123,17 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
     const bool liveRefresh = m_refreshSeekAfterCommit;
     m_refreshSeekAfterCommit = false;
 
-    if (videoOutputReady() && m_pipeline) {
+    if (m_pipeline && !hasLiveClips()) {
+        // Emptied (or not filled yet): no ASYNC_DONE will follow this commit,
+        // so its watchdog ends here and no seek waits for one.
+        qDebug() << "onCommitCompleted: timeline is empty - nothing to preroll";
+        removeAsyncTimeout();
+        if (videoOutputReady()) refreshVideo();
+        if (m_nextSeek > 0) m_restoreAfterQuiesce = true;
+        m_nextSeek = -1;
+        m_nextSeekScrub = false;
+        m_isSeeking = false;
+    } else if (videoOutputReady() && m_pipeline) {
         GstState current, pending;
         gst_element_get_state(GST_ELEMENT(m_pipeline), &current, &pending, 0);
 
@@ -4253,6 +4291,7 @@ gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
         return G_SOURCE_REMOVE;
     }
     qWarning() << "Async operation timed out! Pipeline may be stuck.";
+    ++engine->m_asyncTimeouts;
     engine->m_asyncTimeoutId = 0;
     engine->m_restoreAfterQuiesce = false;
 
@@ -4455,6 +4494,7 @@ QVariantMap TimelineEngine::commitStats() const
     m.insert("coalesced", (qulonglong)m_commitsCoalesced);
     m.insert("stray", (qulonglong)m_strayCommited);
     m.insert("seekFailures", (qulonglong)m_seekFailures);
+    m.insert("asyncTimeouts", (qulonglong)m_asyncTimeouts);
     // setClips() outcomes since start: full teardown + rebuild, incremental
     // fast path (add/remove/trim/track), in-place effect update.
     m.insert("fullRebuilds", (qulonglong)m_fullRebuilds);

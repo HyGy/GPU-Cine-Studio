@@ -641,7 +641,8 @@ private:
     QTimer *m_commitWatchdog = nullptr;     // single-shot; ends a commit whose "commited" never comes
     QElapsedTimer m_commitClock;
     quint64 m_commitsIssued = 0, m_commitsLanded = 0, m_commitsTimedOut = 0,
-            m_commitsCoalesced = 0, m_strayCommited = 0, m_seekFailures = 0;
+            m_commitsCoalesced = 0, m_strayCommited = 0, m_seekFailures = 0,
+            m_asyncTimeouts = 0;
     int m_commitWatchdogLiveMs = 3000, m_commitWatchdogFullMs = 6000;
     // Refresh seek after a paused live commit. Off by default: the live
     // commit's own NLE stack update already re-prerolls the new frame
@@ -914,6 +915,11 @@ private:
 
     // Pitivi-style helper methods
     bool isBusyAsync() const { return m_asyncTimeoutId != 0; }
+    // Is there a clip in the GES timeline? An empty composition never prerolls,
+    // so nothing done to the pipeline then reports ASYNC_DONE: waiting for it
+    // only kept the engine "busy" until the watchdog, whose recovery could
+    // throw the playhead back to an old position.
+    bool hasLiveClips() const;
     void addAsyncTimeout(const char* reason, int timeoutSec = 3);
     // Millisecond-granularity variant for scrub seeks, where measured
     // real-world latency (p99 ~133ms) is far below addAsyncTimeout()'s
