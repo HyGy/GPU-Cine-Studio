@@ -24,7 +24,7 @@ Item {
     property color underline: "#cfd3d8"
     // Resolve-like patterned underline: colours spread evenly left to right (empty = plain `underline`)
     property var underlineStops: []
-    property string tip: ""             // tooltip (disabled fields: "coming")
+    property string tip: ""             // tooltip
     property alias field: input
     property int boxWidth: 62
 
@@ -98,6 +98,9 @@ Item {
             }
             onCanceled: if (begun) { begun = false; root.gestureFinished() }
             onDoubleClicked: { begun = false; input.focus = false; root.resetRequested() }
+            ToolTip.visible: containsMouse && !pressed && root.tip !== "" && !input.activeFocus
+            ToolTip.delay: 500
+            ToolTip.text: root.tip
         }
     }
     // wheel over the field: a hundredth of the range per notch (Shift: a tenth of that); a burst = one gesture
@@ -133,7 +136,7 @@ Item {
             }
         }
     }
-    // hover hint for disabled ("coming") fields: the wrapper still sees the mouse
+    // tooltip of a disabled ("coming") field: the wrapper still sees the mouse
     MouseArea {
         anchors.fill: parent
         enabled: root.tip !== "" && !root.enabled

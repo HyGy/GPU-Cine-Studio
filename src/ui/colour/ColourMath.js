@@ -12,7 +12,8 @@ var KG_U = -0.1873
 var KG_V = -0.4681
 var KB = 1.8556
 
-var strengths = { "lift": 0.25, "gamma": 0.25, "gain": 0.5, "offset": 0.25 }
+var strengths = { "lift": 0.25, "gamma": 0.25, "gain": 0.5, "offset": 0.25,
+                  "log-shadow": 0.25, "log-midtone": 0.25, "log-highlight": 0.25 }
 
 function neutral(kind) { return kind === "gain" ? 1.0 : 0.0 }
 

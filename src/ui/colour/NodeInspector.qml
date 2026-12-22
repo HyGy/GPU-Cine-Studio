@@ -50,8 +50,21 @@ Rectangle {
     property bool gesturing: false
     onNodeDataChanged: { rev++ }
 
+    // Log wheels page, UI-first round: its own values (log-*) are kept here per clip + node for this run,
+    // not in the grade - the picture does not change yet. Offset and the other fields are the node's.
+    property var logValues: new Map()
+    function isLog(name) { return name.indexOf("log-") === 0 }
+    function logKey(name) { return clipId + "/" + nodeId + "/" + name }
+    function setLog(name, v) {
+        // the two range borders cannot cross
+        if (name === "log-low-range") v = Math.min(v, val("log-high-range", 0.55))
+        if (name === "log-high-range") v = Math.max(v, val("log-low-range", 0.333))
+        logValues.set(logKey(name), v)
+    }
+
     function val(name, def) {
         rev
+        if (isLog(name)) { var lv = logValues.get(logKey(name)); return lv === undefined ? def : lv }
         if (gesturing && live[name] !== undefined) return live[name]
         var p = nodeData && nodeData.params ? nodeData.params[name] : undefined
         return typeof p === "number" ? p : def
@@ -71,6 +84,7 @@ Rectangle {
     }
     function liveParam(name, value) {
         if (!gesturing) return
+        if (isLog(name)) { setLog(name, value); rev++; return }
         live[name] = value
         rev++
         pushLiveGrade({})
@@ -107,6 +121,8 @@ Rectangle {
     // A non-gesture edit (typed number, double-click reset): one undo step.
     function commitParams(params, label) {
         if (!ops || nodeId === "") return
+        var logs = Object.keys(params).filter(isLog)
+        if (logs.length) { logs.forEach(function(k) { setLog(k, params[k]) }); rev++; return }
         ops.setNodeParams(nodeId, params, label)
         liveRefresh.flush()
     }
@@ -158,6 +174,9 @@ Rectangle {
     // each side by side, like Resolve's palettes.
     // The middle panel switches between "curves", "qualifier" and "window" (its palette icon row).
     property string paletteKind: "primaries"
+    // page of the primaries palette: "wheels" (Lift / Gamma / Gain) or "log" (Shadow / Midtone / Highlights)
+    property string primariesMode: "wheels"
+    readonly property bool logMode: primariesMode === "log"
     readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : 0
     readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window" || paletteKind === "key"
     // Qualifier / Window values (UI-first round: ColourStaticStore, not the grade)
@@ -171,12 +190,13 @@ Rectangle {
         onAccepted: root.commitParams({ "lut-file": selectedFile.toString().replace("file://", "") }, "Set LUT file")
     }
 
+    readonly property var midDetailField: ({ p: "mid-detail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6" })
     // one numeric field of the primaries palette (model entry: p, label, from, to, def, dec, ul, scale?, shift?, off?)
     component PField : ValueField {
         required property var modelData
         objectName: "slider_" + modelData.p
         Layout.fillWidth: true
-        Layout.preferredWidth: 1
+        Layout.preferredWidth: implicitWidth      // longer labels get more room
         label: modelData.label
         from: modelData.from
         to: modelData.to
@@ -190,7 +210,7 @@ Rectangle {
         underlineStops: modelData.grad !== undefined ? modelData.grad : []
         boxWidth: 62
         enabled: !modelData.off
-        tip: modelData.off ? modelData.label + ": coming" : ""
+        tip: modelData.off ? modelData.label + ": coming" : modelData.tip !== undefined ? modelData.tip : ""
         value: (root.rev, root.val(modelData.p, modelData.def))
         onGestureStarted: root.gestureBegin()
         onMoved: function(v) { root.liveParam(modelData.p, v) }
@@ -237,7 +257,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 4
-                ToolGlyph { kind: root.middle ? root.paletteKind : "wheels"; width: 16; height: 16
+                ToolGlyph { kind: root.middle ? root.paletteKind : root.logMode ? "logWheels" : "wheels"; width: 16; height: 16
                             visible: !root.nodeData || root.nodeType === "corrector" }
                 Text {
                     Layout.fillWidth: true
@@ -246,18 +266,26 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "key" ? "Key"
-                          : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - Color Wheels"
+                          : (!root.nodeData || root.nodeType === "corrector") ? (root.logMode ? "Primaries - Log Wheels" : "Primaries - Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
                 }
-                // mode icons of this panel (Resolve: Color Wheels, later Bars / Log / RGB Mixer)
+                // mode icons of this panel (Resolve: Color Wheels, Log Wheels, later Bars / RGB Mixer)
                 PaletteTabs {
-                    visible: root.paletteKind === "primaries"
+                    objectName: "primariesModes"
+                    visible: root.paletteKind === "primaries" && (!root.nodeData || root.nodeType === "corrector")
                     iconSize: 14
-                    model: [ { kind: "wheels", tip: "Primaries - Color Wheels", current: true } ]
+                    model: [ { kind: "wheels", tip: "Primaries - Color Wheels", current: !root.logMode },
+                             { kind: "logWheels", tip: "Primaries - Log Wheels", current: root.logMode } ]
+                    onActivated: function(kind) {
+                        if (root.gesturing) return
+                        root.pointTool = ""
+                        root.primariesMode = kind === "logWheels" ? "log" : "wheels"
+                        Backend.setSetting("colour/primariesMode", root.primariesMode)
+                    }
                 }
                 // qualifier modes (Resolve: the icons at the right of the Qualifier header)
                 PaletteTabs {
@@ -286,7 +314,11 @@ Rectangle {
                     text: "Reset node"
                     implicitHeight: 22
                     font.pixelSize: 11
-                    onClicked: root.ops.resetNode(root.nodeId)
+                    onClicked: {
+                        Array.from(root.logValues.keys()).forEach(function(k) { if (k.indexOf(root.logKey("")) === 0) root.logValues.delete(k) })
+                        root.ops.resetNode(root.nodeId)
+                        root.rev++
+                    }
                 }
             }
         }
@@ -339,32 +371,38 @@ Rectangle {
                             { p: "temperature", label: "Temp", grad: ["#2f6fd6", "#e0a030"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#e08a2e" },
                             { p: "tint", label: "Tint", grad: ["#3fbf5a", "#d03fc0"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#c24fb0" },
                             { p: "contrast", label: "Contrast", grad: ["#000000", "#ffffff"], from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
-                            { p: "pivot", label: "Pivot", grad: ["#26282b", "#5a5e63", "#26282b"], from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" },
-                            { p: "mid-detail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6" }
-                        ]
+                            { p: "pivot", label: "Pivot", grad: ["#26282b", "#5a5e63", "#26282b"], from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" }
+                        ].concat(root.logMode ? [
+                            { p: "log-low-range", label: "\u2193 Rng", tip: "Low Range: where the shadows end and the midtones begin", grad: ["#000000", "#55595e"], from: 0, to: 1, def: 0.333, dec: 3, ul: "#4a4f56" },
+                            { p: "log-high-range", label: "\u2191 Rng", tip: "High Range: where the midtones end and the highlights begin", grad: ["#8a8e93", "#ffffff"], from: 0, to: 1, def: 0.55, dec: 3, ul: "#cfd3d8" }
+                        ] : [root.midDetailField])
                         delegate: PField {}
                     }
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "lift"; title: "Lift"; masterFrom: -0.5; masterTo: 0.5 }
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "gamma"; title: "Gamma"; masterFrom: -1; masterTo: 1 }
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "gain"; title: "Gain"; masterFrom: 0; masterTo: 2 }
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: root.logMode ? "log-shadow" : "lift"; title: root.logMode ? "Shadow" : "Lift"
+                                       masterFrom: -0.5; masterTo: 0.5 }
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: root.logMode ? "log-midtone" : "gamma"; title: root.logMode ? "Midtone" : "Gamma"
+                                       masterFrom: root.logMode ? -0.5 : -1; masterTo: root.logMode ? 0.5 : 1 }
+                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: root.logMode ? "log-highlight" : "gain"; title: root.logMode ? "Highlights" : "Gain"
+                                       masterFrom: root.logMode ? -0.5 : 0; masterTo: root.logMode ? 0.5 : 2 }
                     ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "offset"; title: "Offset"; masterFrom: -0.5; masterTo: 0.5 }
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
                     Repeater {
-                        model: [
+                        model: (root.logMode ? [root.midDetailField] : []).concat([
                             { p: "color-boost", label: "Color Boost", grad: ["#e04040", "#e0d040", "#40c060", "#40b0e0", "#6050e0", "#d040c0"], from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a" },
                             { p: "shadows", label: "Shadows", grad: ["#000000", "#55595e"], from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56" },
                             { p: "highlights", label: "Highlights", grad: ["#8a8e93", "#ffffff"], from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8" },
                             { p: "saturation", label: "Saturation", grad: ["#808080", "#e04040", "#e0d040", "#40c060", "#40b0e0", "#d040c0"], from: 0, to: 2, def: 1, dec: 2, ul: "#c24fb0", scale: 50 },
-                            { p: "hue", label: "Hue", grad: ["#e04040", "#e0d040", "#40c060", "#40b0e0", "#6050e0", "#d040c0", "#e04040"], from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50 },
+                            { p: "hue", label: "Hue", grad: ["#e04040", "#e0d040", "#40c060", "#40b0e0", "#6050e0", "#d040c0", "#e04040"], from: -180, to: 180, def: 0, dec: 2, ul: "#46a758", scale: 1 / 3.6, shift: 50 }
+                        ], root.logMode ? [] : [
                             { p: "lum-mix", label: "Lum Mix", grad: ["#e04040", "#40c060", "#4060e0", "#ffffff"], from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6" }
-                        ]
+                        ])
                         delegate: PField {}
                     }
                 }

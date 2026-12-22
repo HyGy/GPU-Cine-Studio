@@ -359,6 +359,7 @@ Item {
                 id: nodeInspector
                 objectName: "nodeInspector"
                 paletteKind: "primaries"
+                primariesMode: String(Backend.getSetting("colour/primariesMode", "wheels")) === "log" ? "log" : "wheels"
                 SplitView.minimumWidth: 420
                 SplitView.preferredWidth: root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)
                 timelinePanel: root.timelinePanel

@@ -19,6 +19,11 @@ Canvas {
             c.lineWidth = 1.2
             c.beginPath(); c.arc(6, 6, 5, 0, Math.PI * 2); c.stroke()
             c.beginPath(); c.arc(6, 6, 1.3, 0, Math.PI * 2); c.fill()
+        } else if (kind === "logWheels") {                      // the colour wheel with "LOG" at its lower right
+            c.lineWidth = 1.2
+            c.beginPath(); c.arc(5.5, 5, 4.4, Math.PI * 0.62, Math.PI * 2.08); c.stroke()
+            c.beginPath(); c.arc(5.5, 5, 1.2, 0, Math.PI * 2); c.fill()
+            c.font = "bold 4.6px sans-serif"; c.textAlign = "right"; c.fillText("LOG", 12, 11.6)
         } else if (kind === "curves") {                         // a grid with an S curve
             c.lineWidth = 0.8; c.globalAlpha = 0.6
             c.strokeRect(1, 1, 10, 10); c.beginPath(); c.moveTo(6, 1); c.lineTo(6, 11); c.moveTo(1, 6); c.lineTo(11, 6); c.stroke()

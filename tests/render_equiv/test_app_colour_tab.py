@@ -1471,6 +1471,45 @@ def check_new_primaries(api, t, NE):
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
+def check_log_wheels(api, t, NE):
+    """Primaries - Log Wheels (UI-first round: Shadow / Midtone / Highlights and the ranges are not in the grade yet)."""
+    G.set_grade(api, "c1", serial1({"lift-r": 0.1}), "log wheels"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    ni = f"{CL}.nodeInspector"
+    title = lambda: t.js(f"return F({ni},'paletteTitle').text")
+    val = lambda n: t.js(f"var f=F({ni},{json.dumps(n)}); return f && f.visible ? f.field.text : null")
+    typed = lambda n, v: (t.js(f"F({ni},{json.dumps(n)}).typed({v}); return true"), settle())
+    u0, g0 = t.undo_count(), json.dumps(t.grade("c1"))
+    b = t.rect("paletteTab_logWheels", ni)
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle()
+    got = {n: val(n) for n in ("log-shadow_r", "log-midtone_g", "log-highlight_b", "offset_r", "slider_log-low-range",
+                               "slider_log-high-range", "slider_mid-detail", "slider_lum-mix", "lift_r", "log-shadow_master")}
+    check("Log Wheels page as in Resolve: Shadow / Midtone / Highlights / Offset, R G B only, ranges 0.333 / 0.550, Mid/Detail below, no Lum Mix",
+          title() == "Primaries - Log Wheels" and got == {"log-shadow_r": "0.00", "log-midtone_g": "0.00", "log-highlight_b": "0.00",
+          "offset_r": "25.00", "slider_log-low-range": "0.333", "slider_log-high-range": "0.550", "slider_mid-detail": "0.00",
+          "slider_lum-mix": None, "lift_r": None, "log-shadow_master": None}, {"title": title(), "fields": got})
+    w = t.js(f"var w=F({ni},'log-shadowWheel'); var p=w.mapToGlobal(w.width/2,w.height/2); return [p.x,p.y,w.radius]")
+    t.drag(w[0], w[1], w[0] + w[2] * 0.5, w[1], steps=6); settle()
+    sh = [val("log-shadow_" + c) for c in "rgb"]
+    typed("slider_log-low-range", 0.8)
+    low = val("slider_log-low-range")
+    check("Shadow wheel drag moves its numbers (right = blue); Low Range stops at High Range",
+          float(sh[2]) > 0.1 and low == "0.550", {"shadow": sh, "low": low})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_log.png"))
+    check("not wired yet: no undo step, the grade is untouched", t.undo_count() == u0 and json.dumps(t.grade("c1")) == g0, {"undo": [u0, t.undo_count()]})
+    typed("offset_g", 0.1)
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("Offset on the Log page is the node's Offset (in the grade)", abs(p.get("offset-g", 0) - 0.1) < 1e-6, {"params": p})
+    b = t.rect("paletteTab_wheels", ni)
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle()
+    back = {n: val(n) for n in ("lift_r", "offset_g", "slider_lum-mix", "slider_mid-detail", "log-shadow_b")}
+    check("back to Color Wheels: Lift kept, Offset shared, Lum Mix back",
+          title() == "Primaries - Color Wheels" and back == {"lift_r": "0.10", "offset_g": "30.00", "slider_lum-mix": "100.00",
+          "slider_mid-detail": "0.00", "log-shadow_b": None}, {"title": title(), "fields": back})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
+
+
 def check_qualifier_window(api, t, NE):
     """UI-first round: the Qualifier and Window palettes in the middle panel (static values,
     not in the grade), the window outline on the monitor and its drag."""
@@ -2639,6 +2678,7 @@ def part_controls(api, t, path):
     check_curve_panel(api, t, NE)
     check_point_pickers(api, t, NE)
     check_new_primaries(api, t, NE)
+    check_log_wheels(api, t, NE)
 
 
 def part_qualifier(api, t, path):

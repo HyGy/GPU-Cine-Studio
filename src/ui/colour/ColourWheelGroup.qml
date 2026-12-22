@@ -4,12 +4,12 @@ import "../components"
 import QtQuick.Layouts
 import "ColourMath.js" as CM
 
-// Lift / Gamma / Gain / Offset: title + reset icon, wheel, Y/R/G/B numbers, jog strip (master).
+// Lift / Gamma / Gain / Offset, on the Log page Shadow / Midtone / Highlights / Offset: title + reset icon, wheel, Y/R/G/B numbers, jog strip (master).
 // Reads values through ctl.val(), writes through ctl (NodeInspector).
 ColumnLayout {
     id: root
 
-    property string kind: "lift"          // lift | gamma | gain | offset
+    property string kind: "lift"          // lift | gamma | gain | offset | log-shadow | log-midtone | log-highlight
     property string title: "Lift"
     property var ctl: null
     property real masterFrom: -0.5
@@ -21,10 +21,10 @@ ColumnLayout {
     readonly property real neutral: CM.neutral(kind)
     readonly property var chanNames: ["r", "g", "b"]
     // the number row: Y (the master) R G B, like Resolve
-    // Offset shows R G B only (the master is its jog wheel); display: Offset 25.00 = 0
-    readonly property var fieldKeys: kind === "offset" ? ["r", "g", "b"] : ["master", "r", "g", "b"]
-    readonly property var fieldLabels: kind === "offset" ? ["R", "G", "B"] : ["Y", "R", "G", "B"]
-    readonly property var chanColors: kind === "offset" ? ["#e5484d", "#46a758", "#3e63dd"] : ["#e4e6e8", "#e5484d", "#46a758", "#3e63dd"]
+    // Offset and the Log wheels show R G B only (the master is the jog wheel); display: Offset 25.00 = 0
+    readonly property bool rgbOnly: kind === "offset" || kind.indexOf("log-") === 0
+    readonly property var fields: (rgbOnly ? [] : [{ key: "master", label: "Y", color: "#e4e6e8" }]).concat([
+        { key: "r", label: "R", color: "#e5484d" }, { key: "g", label: "G", color: "#46a758" }, { key: "b", label: "B", color: "#3e63dd" }])
     readonly property real dScale: kind === "offset" ? 50 : 1
     readonly property real dShift: kind === "offset" ? 25 : 0
 
@@ -122,25 +122,25 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         spacing: 3
         Repeater {
-            model: root.fieldKeys.length
+            model: root.fields
             delegate: ValueField {
                 id: ch
-                required property int index
-                objectName: root.kind + "_" + root.fieldKeys[ch.index]
-                readonly property string pname: root.kind + "-" + root.fieldKeys[ch.index]
+                required property var modelData
+                objectName: root.kind + "_" + modelData.key
+                readonly property string pname: root.kind + "-" + modelData.key
                 boxWidth: 44
                 from: pname.indexOf("master") > 0 ? root.masterFrom : root.neutral - 1
                 to: pname.indexOf("master") > 0 ? root.masterTo : root.neutral + 1
                 defaultValue: root.neutral
                 scale: root.dScale; shift: root.dShift
                 scrubRange: 200
-                underline: root.chanColors[ch.index]
+                underline: modelData.color
                 value: root.ctl ? (root.ctl.rev, root.ctl.val(pname, root.neutral)) : root.neutral
                 onGestureStarted: root.ctl.gestureBegin()
                 onMoved: function(v) { root.ctl.liveParam(pname, v) }
-                onGestureFinished: root.ctl.gestureEnd("Adjust " + root.title + " " + root.fieldLabels[ch.index])
-                onTyped: function(v) { var p = {}; p[pname] = v; root.ctl.commitParams(p, "Set " + root.title + " " + root.fieldLabels[ch.index]) }
-                onResetRequested: { var p = {}; p[pname] = root.neutral; root.ctl.commitParams(p, "Reset " + root.title + " " + root.fieldLabels[ch.index]) }
+                onGestureFinished: root.ctl.gestureEnd("Adjust " + root.title + " " + ch.modelData.label)
+                onTyped: function(v) { var p = {}; p[pname] = v; root.ctl.commitParams(p, "Set " + root.title + " " + ch.modelData.label) }
+                onResetRequested: { var p = {}; p[pname] = root.neutral; root.ctl.commitParams(p, "Reset " + root.title + " " + ch.modelData.label) }
             }
         }
     }
