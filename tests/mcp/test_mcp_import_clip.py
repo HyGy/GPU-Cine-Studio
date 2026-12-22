@@ -1192,7 +1192,9 @@ def section_remove(c, E, media, ids, log_path):
     check(not e and d["imported"]["files"] == 1, "a removed file can be imported again")
     ids["au"] = d["items"][0]["itemId"] if not e else ids["au"]
     # a folder and a file inside it given together: no double removal
-    d, e = call(c, "import_media", {"paths": [os.path.join(media, "lib5")], "waitForMetadata_s": 0})
+    # (a fresh copy: lib5 itself is in the bin since section 4)
+    shutil.copytree(os.path.join(media, "lib5"), os.path.join(media, "lib6"))
+    d, e = call(c, "import_media", {"paths": [os.path.join(media, "lib6")], "waitForMetadata_s": 0})
     check(not e and bool(d.get("roots")), f"import of a folder returns its root item ({json.dumps(d)[:300]})")
     root = d["roots"][0]["itemId"]
     child = [x for x in d["items"] if x["kind"] == "file"][0]["itemId"]
