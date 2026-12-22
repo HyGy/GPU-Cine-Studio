@@ -1,6 +1,8 @@
 // UndoStack (src/core/edit/UndoStack.*): the history entries keep their
 // ORIGINAL creation timestamp across undo / redo moves (get_undo_history
-// once showed the redo time for every step).
+// once showed the redo time for every step). Every timeline has its own
+// history: stash / take on a switch, drop, clearAll on a project change.
+#include <QJSEngine>
 #include <QtTest>
 
 #include "core/edit/UndoStack.h"
@@ -65,6 +67,95 @@ private slots:
         edit(s, "s0", "B");
         QCOMPARE(s.redoCount(), 0);
         QVERIFY(s.revision() > rev);
+    }
+
+    // ---- one history per timeline (stash / take on a switch)
+    void switchKeepsEachHistory()
+    {
+        UndoStack s;
+        edit(s, "a0", "A1");
+        s.setAttribution("ai", "claude");
+        edit(s, "a1", "A2");
+        s.setAttribution("user", "");
+        edit(s, "a2", "A3");
+        QVERIFY(s.completeUndo("a3"));
+        const QVariantList undoA = s.undoEntries(), redoA = s.redoEntries();
+        qint64 rev = s.revision();
+
+        s.stash("tl1");
+        s.take("tl2");
+        QCOMPARE(s.undoCount(), 0);                    // tl2 has none yet
+        QCOMPARE(s.redoCount(), 0);
+        QVERIFY(s.revision() > rev);
+        QCOMPARE(s.storedIds(), QStringList{"tl1"});
+        edit(s, "b0", "B1");
+
+        rev = s.revision();
+        QSignalSpy spy(&s, &UndoStack::stacksChanged);
+        s.stash("tl2");
+        s.take("tl1");
+        QVERIFY(!spy.isEmpty());
+        QVERIFY(s.revision() > rev);
+        QCOMPARE(s.undoEntries(), undoA);              // label, ts, source, clientName, order
+        QCOMPARE(s.redoEntries(), redoA);
+        QCOMPARE(s.undoEntries().last().toMap().value("clientName").toString(), QString("claude"));
+        QCOMPARE(s.peekUndoState(), QString("a1"));
+        QCOMPARE(s.peekRedoState(), QString("a3"));
+
+        edit(s, "a2", "A4");                           // clears only tl1's redo
+        s.stash("tl1");
+        s.take("tl2");
+        QCOMPARE(s.undoLabels(), QStringList{"B1"});
+        QCOMPARE(s.peekUndoState(), QString("b0"));
+    }
+    void clearDropAndClearAll()
+    {
+        UndoStack s;
+        edit(s, "a0", "A");
+        s.stash("tl1");
+        edit(s, "b0", "B");
+        s.stash("tl2");
+        edit(s, "c0", "C");
+        s.clear();                                     // the active one only
+        QCOMPARE(s.undoCount(), 0);
+        QCOMPARE(s.storedIds(), (QStringList{"tl1", "tl2"}));
+        s.drop("tl1");
+        QCOMPARE(s.storedIds(), QStringList{"tl2"});
+        s.take("tl1");
+        QCOMPARE(s.undoCount(), 0);
+        edit(s, "c0", "C");
+        s.clearAll();                                  // another project: "tl2" must be empty there
+        QCOMPARE(s.undoCount(), 0);
+        QVERIFY(s.storedIds().isEmpty());
+        s.take("tl2");
+        QCOMPARE(s.undoCount(), 0);
+    }
+    void openScopeNeverCrossesASwitch()
+    {
+        UndoStack s;
+        s.begin("a0");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("open edit scope dropped"));
+        s.stash("tl1");
+        QCOMPARE(s.depth(), 0);
+        QVERIFY(s.pendingBefore().isEmpty());
+        s.take("tl2");
+        edit(s, "b0", "B");
+        QCOMPARE(s.undoLabels(), QStringList{"B"});
+        QCOMPARE(s.peekUndoState(), QString("b0"));
+    }
+    void storedHistoriesFollowRewriteAndLimit()
+    {
+        UndoStack s;
+        for (int i = 0; i < 4; ++i) edit(s, QString("/old/%1").arg(i), QString::number(i));
+        QVERIFY(s.completeUndo("/old/after"));
+        s.stash("tl1");
+        QJSEngine js;
+        s.rewriteSnapshots(js.evaluate("(function(x) { return x.replace('/old/', '/new/') })"));
+        s.setLimit(2);
+        s.take("tl1");
+        QCOMPARE(s.undoLabels(), (QStringList{"1", "2"}));
+        QCOMPARE(s.peekUndoState(), QString("/new/2"));
+        QCOMPARE(s.peekRedoState(), QString("/new/after"));
     }
 };
 

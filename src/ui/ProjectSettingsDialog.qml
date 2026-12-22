@@ -430,7 +430,7 @@ Window {
                  fps: auto ? "auto" : String(r.pfps),
                  fit: { scaling: r.fitS, anchorH: r.fitH, anchorV: r.fitV } }
     }
-    function tlBuildPlan(rescaleFor) {
+    function tlBuildPlan(rescaleFor, decisions) {
         var rows = []
         for (var i = 0; i < tlModel.count; i++) {
             var r = tlModel.get(i)
@@ -438,7 +438,7 @@ Window {
             rows.push({ key: r.id, id: r.isNew ? "" : r.id, isNew: r.isNew, dupOf: dupOf,
                         name: r.name, comment: r.comment, settings: tlSettingsOf(r),
                         vTracks: r.vTracks, aTracks: r.aTracks, active: r.active,
-                        rescale: rescaleFor[r.id] || null })
+                        rescale: rescaleFor[r.id] || null, keep: decisions[r.id] === "keep" })
         }
         return { rows: rows }
     }
@@ -2739,10 +2739,11 @@ Window {
             if (cd.live) rescaleRequest = rq
             else rescaleFor[cd.key] = rq
         }
+        var decisions = rescaleDecisions
         rescaleDecisions = ({})
         // The timeline rows for the store (open project only; a new project
         // gets its one timeline from main.qml's new-project path).
-        timelinesPlan = (!isNewProject && timelineStore) ? tlBuildPlan(rescaleFor) : null
+        timelinesPlan = (!isNewProject && timelineStore) ? tlBuildPlan(rescaleFor, decisions) : null
 
         // D15/J.3.5: unchecking "Enable proxy editing" entirely cancels
         // whatever's still queued UNCONDITIONALLY, no prompt - the user

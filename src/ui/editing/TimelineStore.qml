@@ -33,6 +33,9 @@ QtObject {
     // wrong clips (revision++ re-evaluates the manager-dialog list binding,
     // which calls captureActive() synchronously).
     property bool suppressCapture: false
+    // True while switchTo() loads the target: EditingWorkspace.resetTimeline()
+    // must keep the undo histories then (any other reset clears them all).
+    property bool switching: false
 
     // View state applied after the active timeline's `state` has finished
     // loading (playhead seek + zoom/scroll/track height).
@@ -48,6 +51,33 @@ QtObject {
 
     function timelinePanel() { return workspace ? workspace.timelinePanel : null }
     function timelineEngine() { return workspace ? workspace.timelineEngine : null }
+
+    // ---- per-timeline undo history (UndoStack.h) ---------------------------
+    // The live stacks are the active timeline's, the others wait in the same
+    // object under their id. Never saved.
+    function undoHistory() {
+        var p = timelinePanel()
+        return (p && p.undoHistory) ? p.undoHistory : null
+    }
+    // Other data comes into the store: ids repeat between projects.
+    function clearAllHistories() {
+        var h = undoHistory()
+        if (h) h.clearAll()
+    }
+    // Forgets ONE timeline's history.
+    function clearHistory(id) {
+        var h = undoHistory()
+        if (!h) return
+        if (id === activeId) h.clear()
+        else h.drop(id)
+    }
+    // The canvas is not part of an undo snapshot: after a frame size change
+    // an undo would bring back transforms made for the old canvas. The
+    // history stays only when the user chose to keep the pixel values.
+    function clearHistoryOnCanvasChange(id, from, to, keep) {
+        if (keep || (String(from.width) === String(to.width) && String(from.height) === String(to.height))) return
+        clearHistory(id)
+    }
 
     // The default view for a brand-new timeline. `pps` mirrors TimelinePanel's
     // initial pixelsPerSecond (50); trackHeight 121 is the app default.
@@ -286,6 +316,7 @@ QtObject {
     // leaves the store empty) when the object has no items.
     function initFromProject(tl) {
         suppressCapture = true
+        clearAllHistories()
         items = new Map()
         order = []
         activeId = ""
@@ -320,6 +351,7 @@ QtObject {
     // importer / a wrapped single-timeline project).
     function initSingle(state, settings) {
         suppressCapture = true
+        clearAllHistories()
         items = new Map()
         order = []
         nextId = 2
@@ -438,6 +470,8 @@ QtObject {
 
         flushPending()
         captureActive()
+        var h = undoHistory()
+        if (h) h.stash(activeId)
         var it = items.get(id)
         // Read the target's view NOW: after loadProjectJSON (below) a
         // binding-triggered captureActive can overwrite it with the
@@ -460,8 +494,11 @@ QtObject {
             dlg.setStep("Switching timeline...")
         }
         if (workspace && workspace.loadProjectJSON) {
-            workspace.loadProjectJSON(JSON.stringify(it.state), dlg || null)
+            switching = true
+            try { workspace.loadProjectJSON(JSON.stringify(it.state), dlg || null) }
+            finally { switching = false }
         }
+        if (h) h.take(id)
 
         // suppressCapture stays true until restorePendingView() has applied
         // the saved view (playhead/zoom/scroll), so no capture reads the
@@ -580,6 +617,7 @@ QtObject {
             if (!sw.ok) return sw
         }
         items.delete(id)
+        clearHistory(id)
         order.splice(order.indexOf(id), 1)
         revision++
         return { ok: true, id: id }
@@ -597,7 +635,8 @@ QtObject {
     // wrote it); its rescale + rebuild are done by main.qml.
     //   plan = {rows: [{key, id ("" for new), isNew, dupOf (a store id or ""),
     //                   name, comment, settings, vTracks, aTracks (New only), active,
-    //                   rescale ({oldW,oldH,newW,newH} | null)}]}
+    //                   rescale ({oldW,oldH,newW,newH} | null),
+    //                   keep (true: "Keep as is" was chosen for the transforms)}]}
     // Returns {ok, switched, activeId}.
     function applyDialogPlan(plan) {
         if (!plan || !plan.rows || plan.rows.length === 0) return { ok: false, switched: false }
@@ -640,7 +679,9 @@ QtObject {
             it.comment = e.comment || ""
             if (!(e.id === liveId && liveStays) && e.rescale)
                 it.state = rescaleStateTransforms(it.state, e.rescale)
+            var oldSettings = (e.id === liveId && liveBefore) ? liveBefore : normalizeSettings(it.settings)
             it.settings = normalizeSettings(e.settings)
+            clearHistoryOnCanvasChange(e.id, oldSettings, it.settings, e.keep === true)
             items.set(e.id, it)
         }
 
@@ -669,6 +710,7 @@ QtObject {
         for (var d = 0; d < deleted.length; d++) {
             if (deleted[d] === activeId) { newOrder.push(deleted[d]); continue }
             items.delete(deleted[d])
+            clearHistory(deleted[d])
         }
         order = newOrder
         revision++
@@ -953,6 +995,7 @@ QtObject {
         var rescaled = 0
 
         if (a.notes !== undefined) it.comment = String(a.notes)
+        clearHistoryOnCanvasChange(id, cur, next, a.rescale === false)
         if (!isActive) {
             if (doRescale) { it.state = rescaleStateTransforms(it.state, sc); rescaled = transforms }
             it.settings = next
