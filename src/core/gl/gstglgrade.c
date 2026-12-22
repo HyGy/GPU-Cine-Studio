@@ -82,6 +82,7 @@ static const gchar *grade_frag_body =
     "    y = vec3 (TEX2D (curves, vec2 (u.r, 0.5)).r,\n"
     "              TEX2D (curves, vec2 (u.g, 0.5)).g,\n"
     "              TEX2D (curves, vec2 (u.b, 0.5)).b);\n"
+    "    if (gp_useluma > 0.5) y = gcc_grade_lumacurve (curves, 0.5, y);\n"
     "  }\n"
     "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
     "  fragColor = vec4 (y, src.a);\n"

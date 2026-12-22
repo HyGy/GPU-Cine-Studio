@@ -132,9 +132,10 @@ Rectangle {
     // Resolve's curve gang (the chain before Y R G B): on (default) = the plot edits the Y curve, which the
     // engine applies to R, G and B together, once, on top of their own curves (gstgradecommon.h step 12);
     // clicking a channel button ungangs and edits that one curve alone. The chain itself is a switch:
-    // off = only Y stays lit, on = all four again (Y edited either way)
+    // off = only Y stays lit and the plot edits the luma-only curve "y" (brightness, no colour change),
+    // on = all four again
     property bool curveGang: true
-    function toggleCurveGang() { curveEditor.selectedIndex = -1; curveChannel = "m"; curveGang = !curveGang }
+    function toggleCurveGang() { curveEditor.selectedIndex = -1; curveGang = !curveGang; curveChannel = curveGang ? "m" : "y" }
     // Soft Clip gang (Resolve: on by default): on = R, G and B change together; the chain switches it, off = R alone
     property bool softClipGang: true
     property string softClipChannel: "r"
@@ -465,7 +466,7 @@ Rectangle {
                             delegate: Rectangle {
                                 required property var modelData
                                 objectName: "curveChan_" + modelData[0]
-                                readonly property bool on: root.curveChannel === modelData[0]
+                                readonly property bool on: root.curveChannel === modelData[0] || (modelData[0] === "m" && root.curveChannel === "y")
                                 width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4
                                 // Resolve: ganged = all four lit (Y light, R G B in their colours); ungrouped =
                                 // only the edited curve's button lit, the others outlined
@@ -481,7 +482,7 @@ Rectangle {
                                 }
                                 MouseArea {
                                     anchors.fill: parent
-                                    onClicked: { curveEditor.selectedIndex = -1; root.curveGang = false; root.curveChannel = parent.modelData[0] }
+                                    onClicked: { curveEditor.selectedIndex = -1; root.curveGang = false; root.curveChannel = parent.modelData[0] === "m" ? "y" : parent.modelData[0] }
                                 }
                             }
                         }

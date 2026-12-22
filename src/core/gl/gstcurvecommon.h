@@ -225,6 +225,21 @@ parse_curve_points (const gchar * spec, Curve1D * m, Curve1D * r,
   g_strfreev (channels);
 }
 
+/* The grade node's luma-only curve: section "y:" of the same string (the
+ * Curves effect ignores it). Identity when there is none. */
+G_GNUC_UNUSED static void
+parse_curve_luma (const gchar * spec, Curve1D * y)
+{
+  curve1d_identity (y);
+  if (!spec || !*spec)
+    return;
+  gchar **channels = g_strsplit (spec, "|", -1);
+  for (gint i = 0; channels[i] != NULL; i++)
+    if (channels[i][0] == 'y' && channels[i][1] == ':')
+      parse_channel_points (channels[i] + 2, y);
+  g_strfreev (channels);
+}
+
 /* Builds the composed 256x3 table: per Photoshop's own semantics, the
  * master (RGB-combined) curve is applied ON TOP OF each already
  * per-channel-curved value, not independently of it.

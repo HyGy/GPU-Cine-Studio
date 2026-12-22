@@ -48,10 +48,16 @@ Item {
 
     readonly property var channelMeta: ({
         m: { label: "RGB", color: "#e8e8e8" },
+        y: { label: "Y",   color: "#e8e8e8" },
         r: { label: "R",   color: "#e55353" },
         g: { label: "G",   color: "#4caf50" },
         b: { label: "B",   color: "#4a9eff" }
     })
+    // "y" is the luma-only curve of a grade node (Colour tab, gang off; gstgradecommon.h step 12). It is
+    // written only when it is not the identity, so a string without it stays exactly as it was.
+    function isIdentity(pts) {
+        return pts.every(function(p) { return Math.abs(p.i - p.o) < 1e-6 })
+    }
     // Driven by the caller (EffectInspectorPanel persists this per
     // effect/param across delegate rebuilds - see its
     // curveActiveChannel map) rather than owned purely locally: every
@@ -87,7 +93,8 @@ Item {
             m: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
             r: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
             g: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
-            b: [{ i: 0, o: 0 }, { i: 1, o: 1 }]
+            b: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
+            y: [{ i: 0, o: 0 }, { i: 1, o: 1 }]
         }
         if (!str) return out
         var channels = str.split("|")
@@ -117,7 +124,7 @@ Item {
     }
 
     function encodeCurves(curvesObj) {
-        var letters = ["m", "r", "g", "b"]
+        var letters = isIdentity(curvesObj.y) ? ["m", "r", "g", "b"] : ["m", "r", "g", "b", "y"]
         var parts = []
         for (var i = 0; i < letters.length; i++) {
             var l = letters[i]
@@ -297,7 +304,8 @@ Item {
             m: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
             r: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
             g: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
-            b: [{ i: 0, o: 0 }, { i: 1, o: 1 }]
+            b: [{ i: 0, o: 0 }, { i: 1, o: 1 }],
+            y: [{ i: 0, o: 0 }, { i: 1, o: 1 }]
         }
         root.selectedIndex = -1
         commitCurves("Reset all curves")
@@ -461,8 +469,8 @@ Item {
                     ctx.setLineDash([])
                     }
 
-                    // Ghost curves for the three inactive channels.
-                    var letters = ["m", "r", "g", "b"]
+                    // Ghost curves for the inactive channels (the luma-only one when it does something).
+                    var letters = root.isIdentity(root.curves.y) ? ["m", "r", "g", "b"] : ["m", "r", "g", "b", "y"]
                     for (var i = 0; i < letters.length; i++) {
                         if (letters[i] === root.activeChannel) continue
                         drawCurve(ctx, letters[i], root.channelMeta[letters[i]].color, 1.5, 0.35)

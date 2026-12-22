@@ -50,6 +50,14 @@
  *      curve-intensity-<master|r|g|b> (0..100, default 100) mixes each curve
  *      with "no curve" (Resolve's curve intensity sliders): it is baked into
  *      the table (build_table_mix()).
+ *      Then the luma curve Y, section "y:" of "curve-points" (Resolve's Y
+ *      curve with the gang off: brightness only; the ganged Y curve is the
+ *      master one), when it is not the identity:
+ *                      l = clamp (Lum (v), 0, 1);  v += Y (l) - l
+ *                                                 (all three channels)
+ *      so the colour differences stay exactly as they were. It is the
+ *      table's 4th lane, mixed with curve-intensity-master like the master
+ *      curve, and v is clamped to [0,1] after it (by step 13 when that runs).
  *  13. soft clip       (only when one of its values is not at its default)
  *                      per channel, on the curves' result v plus what step
  *                      12's clamp cut off (e = y - clamp (y, 0, 1), so High /
@@ -274,7 +282,7 @@ gcc_grade_install_properties (GObjectClass * klass)
   g_object_class_install_property (klass, GCC_GRADE_PROP_CURVE_POINTS,
       g_param_spec_string ("curve-points", "Curve points",
           "Per-channel tonal curve control points, gcccurves' format: "
-          "\"m:in,out;...|r:...|g:...|b:...\"", GCC_GRADE_DEFAULT_CURVES,
+          "\"m:in,out;...|r:...|g:...|b:...\", plus \"y:...\" = luma only", GCC_GRADE_DEFAULT_CURVES,
           (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
   g_object_class_install_property (klass, GCC_GRADE_PROP_HUE,
       g_param_spec_double ("hue", "Hue", "hue rotation in degrees, luma kept",
@@ -504,6 +512,7 @@ typedef struct
   /* step 13: levels, knee widths, and whether the cut-off part is added
    * (0 where the curve does not rise from its first to its last entry) */
   gfloat use_clip, clip_lo[3], clip_hi[3], clip_wl[3], clip_wh[3], clip_ext[3];
+  gfloat use_luma;       /* step 12's luma curve is not the identity */
   gboolean neutral;      /* every number at its default (curves separate) */
 } GccGradeConsts;
 
@@ -527,6 +536,35 @@ gcc_grade_hue_matrix (gdouble deg, gfloat m[9])
     m[1 * 3 + j] = (gfloat) g;
     m[2 * 3 + j] = (gfloat) b;
   }
+}
+
+/* Lane c of the curve table at y in [0,1]: the GPU's GL_LINEAR lookup at
+ * u = (y * 255 + 0.5) / 256. */
+G_GNUC_UNUSED static inline gfloat
+gcc_grade_curve_lookup (const guint8 * table, int c, gfloat y)
+{
+  gfloat pos = y * 255.0f;
+  int i0 = (int) pos;
+  if (i0 >= CURVE_TABLE_SIZE - 1)
+    return table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0f;
+  if (i0 < 0)
+    i0 = 0;
+  gfloat f = pos - (gfloat) i0;
+  gfloat a = table[i0 * 4 + c], b = table[(i0 + 1) * 4 + c];
+  return (a + (b - a) * f) / 255.0f;
+}
+
+/* Step 12's luma curve on v (after the channel curves), in place, not
+ * clamped. GLSL twin: gcc_grade_lumacurve(). */
+G_GNUC_UNUSED static inline void
+gcc_grade_luma_curve (const guint8 * table, gfloat v[3])
+{
+  gfloat l = 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2];
+  l = l < 0.0f ? 0.0f : (l > 1.0f ? 1.0f : l);
+  const gfloat d = gcc_grade_curve_lookup (table, 3, l) - l;
+  v[0] = v[0] + d;
+  v[1] = v[1] + d;
+  v[2] = v[2] + d;
 }
 
 /* `table`: the node's curve table (gcc_grade_build_curve_table ()). */
@@ -584,9 +622,25 @@ gcc_grade_derive (const GccGradeParams * p, const guint8 * table,
       || k->use_boost > 0.5f)
     neutral = FALSE;
   k->use_clip = 0.0f;
+  k->use_luma = 0.0f;
+  for (int i = 0; i < CURVE_TABLE_SIZE; i++)
+    if (table[i * 4 + 3] != i)
+      k->use_luma = 1.0f;
+  /* what the curves make of black and white */
+  gfloat end0[3], end1[3];
   for (int c = 0; c < 3; c++) {
-    const gdouble t0 = table[c] / 255.0;
-    const gdouble t1 = table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0;
+    end0[c] = table[c] / 255.0f;
+    end1[c] = table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0f;
+  }
+  if (k->use_luma > 0.5f) {
+    gcc_grade_luma_curve (table, end0);
+    gcc_grade_luma_curve (table, end1);
+  }
+  for (int c = 0; c < 3; c++) {
+    const gdouble t0 = k->use_luma > 0.5f ? CLAMP (end0[c], 0.0f, 1.0f)
+        : table[c] / 255.0;
+    const gdouble t1 = k->use_luma > 0.5f ? CLAMP (end1[c], 0.0f, 1.0f)
+        : table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0;
     gdouble lo = (p->clip_low[c + 1] - 50.0) / 100.0;
     gdouble hi = 1.0 + (p->clip_high[c + 1] - 50.0) / 100.0;
     if (p->clip_low[c + 1] != 50.0 || p->clip_high[c + 1] != 50.0
@@ -735,6 +789,7 @@ gcc_grade_clip (const GccGradeConsts * k, int c, gfloat v, gfloat y)
     "uniform vec3 gp_hue2;\n" \
     "uniform float gp_useboost;\n" \
     "uniform float gp_boost;\n" \
+    "uniform float gp_useluma;\n" \
     "uniform float gp_useclip;\n" \
     "uniform vec3 gp_cliplo;\n" \
     "uniform vec3 gp_cliphi;\n" \
@@ -763,6 +818,15 @@ gcc_grade_clip (const GccGradeConsts * k, int c, gfloat v, gfloat y)
     "float gcc_grade_luma (vec3 c)\n" \
     "{\n" \
     "  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;\n" \
+    "}\n" \
+    /* step 12's luma curve: v after the channel curves, the table's 4th */ \
+    /* lane at row `row`; clamped here unless step 13 follows */ \
+    "vec3 gcc_grade_lumacurve (sampler2D t, float row, vec3 v)\n" \
+    "{\n" \
+    "  float l = clamp (gcc_grade_luma (v), 0.0, 1.0);\n" \
+    "  float d = TEX2D (t, vec2 ((l * 255.0 + 0.5) / 256.0, row)).a - l;\n" \
+    "  v = v + vec3 (d);\n" \
+    "  return gp_useclip > 0.5 ? v : clamp (v, 0.0, 1.0);\n" \
     "}\n" \
     "float gcc_grade_ref (float x)\n" \
     "{\n" \
@@ -830,6 +894,7 @@ gcc_grade_set_uniforms (GstGLShader * sh, const GccGradeConsts * k)
   gst_gl_shader_set_uniform_3fv (sh, "gp_hue2", 1, k->hue + 6);
   gst_gl_shader_set_uniform_1f (sh, "gp_useboost", k->use_boost);
   gst_gl_shader_set_uniform_1f (sh, "gp_boost", k->boost);
+  gst_gl_shader_set_uniform_1f (sh, "gp_useluma", k->use_luma);
   gst_gl_shader_set_uniform_1f (sh, "gp_useclip", k->use_clip);
   gst_gl_shader_set_uniform_3fv (sh, "gp_cliplo", 1, k->clip_lo);
   gst_gl_shader_set_uniform_3fv (sh, "gp_cliphi", 1, k->clip_hi);
@@ -839,8 +904,8 @@ gcc_grade_set_uniforms (GstGLShader * sh, const GccGradeConsts * k)
 }
 #endif
 
-/* The 256-entry composed curve table (gcccurves' build_table()) as RGBA8
- * (alpha 255). Returns TRUE when it is the identity (table[i] == i for every
+/* The 256-entry composed curve table (gcccurves' build_table()) as RGBA8,
+ * the 4th lane being the luma curve. Returns TRUE when it is the identity (table[i] == i for every
  * channel), i.e. the curves stage can be skipped. */
 G_GNUC_UNUSED static gboolean
 gcc_grade_build_curve_table (const GccGradeParams * p, guint8 * rgba_out)
@@ -851,6 +916,8 @@ gcc_grade_build_curve_table (const GccGradeParams * p, guint8 * rgba_out)
   for (int c = 0; c < 4; c++)
     mix[c] = (gfloat) (p->curve_intensity[c] / 100.0);
   build_table_mix (p->curve_points, mix, t);
+  Curve1D luma;
+  parse_curve_luma (p->curve_points, &luma);
   for (int i = 0; i < CURVE_TABLE_SIZE; i++) {
     for (int c = 0; c < 3; c++) {
       gfloat v = t[i * 3 + c];
@@ -860,7 +927,15 @@ gcc_grade_build_curve_table (const GccGradeParams * p, guint8 * rgba_out)
       if (b != i)
         identity = FALSE;
     }
-    rgba_out[i * 4 + 3] = 255;
+    {
+      const gfloat x = (gfloat) i / (gfloat) (CURVE_TABLE_SIZE - 1);
+      const gfloat v = CLAMP (curve_mix (x, pchip_eval (luma.x, luma.y, luma.n,
+                  x), mix[0]), 0.0f, 1.0f);
+      const guint8 b = (guint8) floorf (v * 255.0f + 0.5f);
+      rgba_out[i * 4 + 3] = b;
+      if (b != i)
+        identity = FALSE;
+    }
   }
   return identity;
 }

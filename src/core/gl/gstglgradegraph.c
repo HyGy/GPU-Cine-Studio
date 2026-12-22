@@ -174,6 +174,7 @@ static const gchar *graph_frag_body =
     "    y = vec3 (TEX2D (curves, vec2 (u.r, curvev)).r,\n"
     "              TEX2D (curves, vec2 (u.g, curvev)).g,\n"
     "              TEX2D (curves, vec2 (u.b, curvev)).b);\n"
+    "    if (gp_useluma > 0.5) y = gcc_grade_lumacurve (curves, curvev, y);\n"
     "  }\n"
     "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
     "  return y;\n"

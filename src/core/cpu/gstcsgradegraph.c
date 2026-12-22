@@ -114,22 +114,6 @@ store_row (Img im, gint y, gint w, const gfloat * row)
   }
 }
 
-/* gccgradegraph's GL_LINEAR lookup of the corrector's curve row at
- * u = (y*255+0.5)/256 - the same as gcsgrade's curve_lookup(). */
-static inline gfloat
-curve_lookup (const guint8 * table, int c, gfloat y)
-{
-  gfloat pos = y * 255.0f;
-  int i0 = (int) pos;
-  if (i0 >= CURVE_TABLE_SIZE - 1)
-    return table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0f;
-  if (i0 < 0)
-    i0 = 0;
-  gfloat f = pos - (gfloat) i0;
-  gfloat a = table[i0 * 4 + c], b = table[(i0 + 1) * 4 + c];
-  return (a + (b - a) * f) / 255.0f;
-}
-
 /* Steps 1-6 of the corrector for every possible 16-bit input value (an
  * 8-bit value i is the 16-bit value i * 257, exactly), computed once per
  * graph on the streaming thread (the graph belongs to this element). */
@@ -213,9 +197,16 @@ op_corrector (GgNode * n, const gfloat * in, gfloat * out, gint w, gfloat v,
     g = CLAMP (g, 0.0f, 1.0f);
     b = CLAMP (b, 0.0f, 1.0f);
     if (n->use_curves) {
-      r = curve_lookup (n->curve_table, 0, r);
-      g = curve_lookup (n->curve_table, 1, g);
-      b = curve_lookup (n->curve_table, 2, b);
+      r = gcc_grade_curve_lookup (n->curve_table, 0, r);
+      g = gcc_grade_curve_lookup (n->curve_table, 1, g);
+      b = gcc_grade_curve_lookup (n->curve_table, 2, b);
+      if (n->k.use_luma > 0.5f) {
+        gfloat y[3] = { r, g, b };
+        gcc_grade_luma_curve (n->curve_table, y);
+        r = clip ? y[0] : CLAMP (y[0], 0.0f, 1.0f);
+        g = clip ? y[1] : CLAMP (y[1], 0.0f, 1.0f);
+        b = clip ? y[2] : CLAMP (y[2], 0.0f, 1.0f);
+      }
     }
     if (clip) {
       r = gcc_grade_clip (&n->k, 0, r, cr);

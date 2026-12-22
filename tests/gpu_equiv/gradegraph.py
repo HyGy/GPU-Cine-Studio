@@ -90,7 +90,11 @@ P5 = {"gain-master": 1.7, "clip-high-soft-r": 60, "clip-high-soft-g": 60, "clip-
       "clip-high-b": 25, "clip-low-soft-r": 40}
 P6 = {"contrast": 1.8, "curve-intensity-master": 50, "curve-intensity-b": 0, "clip-high-soft-g": 80,
       "curve-points": "m:0,0.1;0.5,0.7;1,0.9|b:0,1;1,0"}
-PS = [P1, P2, P3, P4, P5, P6]
+# the luma-only curve (section "y:", step 12), alone and with everything around it
+P7 = {"curve-points": "y:0,0;0.3,0.5;1,1"}
+P8 = {"gain-master": 1.5, "gain-r": 1.2, "curve-intensity-master": 70, "clip-high-soft-r": 60, "clip-low-g": 60,
+      "curve-points": "m:0,0;0.4,0.3;1,1|r:0,0.05;1,0.9|y:0,0.1;0.5,0.4;1,0.85"}
+PS = [P1, P2, P3, P4, P5, P6, P7, P8]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -567,6 +571,14 @@ def direction_cases():
         d, r = float(np.abs(o[:, 1] - i[:, 1]).max() * 255), float(np.abs(o[:, 0] - o0[:, 0]).max() * 255)
         return d <= 1.0 and r <= 1.0, f"intensity g 0: g changed by max {d:.1f}/255, r differs from the full curve by max {r:.1f}"
 
+    def luma_only(i, o):
+        # brightness lifted, colour differences (R-G, B-G) of unclipped pixels kept
+        m = (o.max(1) < 0.99) & (o.min(1) > 0.01)
+        d = (o - i)[m]
+        spread = float((d.max(1) - d.min(1)).max() * 255)
+        lift = float((luma(o) - luma(i))[m].mean() * 255)
+        return spread <= 1.01 and lift > 10, f"mean dY {lift:+.1f}/255, channels move apart by max {spread:.1f}/255 on {m.sum()} px"
+
     def all3(n, v):
         return {f"{n}-{c}": v for c in "rgb"}
 
@@ -575,6 +587,9 @@ def direction_cases():
          ("vs", {"gain-master": 1.6}, soft_high)),
         ("clip-low 70, clip-high 30: output levels", {**all3("clip-low", 70), **all3("clip-high", 30)}, levels(0.2, 0.8)),
         ("curve intensity 50", {"curve-points": CV, "curve-intensity-master": 50}, ("vs", {"curve-points": CV}, half)),
+        ("luma curve", {"curve-points": "y:0,0;0.4,0.6;1,1"}, luma_only),
+        ("luma curve, intensity 0", {"curve-points": "y:0,0;0.4,0.6;1,1", "curve-intensity-master": 0},
+         lambda i, o: (bool((i == o).all()), "identical to the input")),
         ("curve intensity g 0", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1", "curve-intensity-g": 0},
          ("vs", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1"}, same_g)),
         ("hue +30", {"hue": 30}, hue_check(30)),

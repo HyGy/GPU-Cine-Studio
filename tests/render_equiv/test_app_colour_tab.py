@@ -1848,8 +1848,23 @@ def check_live_curve(api, t, NE):
         api.screenshot(SHOT.replace(".png", "_ungang.png"))
     t.click(*gb); settle(); on2 = lit()
     check("curve gang: the chain button is a switch - off = grey chain, only Y lit; on = white chain, all four lit",
-          on1 == on2 == [True] * 4 + ["#ffffff"] and off1 == [True, False, False, False, "#888888"] and offch == "m",
+          on1 == on2 == [True] * 4 + ["#ffffff"] and off1 == [True, False, False, False, "#888888"] and offch == "y",
           {"on": on1, "off": off1, "on2": on2, "channel": offch})
+    # chain off: a Y edit is the luma-only curve - stored beside the others, brightness changes, colours stay
+    flat = "m:0.0000,0.0000;1.0000,1.0000|r:0.0000,0.0000;1.0000,1.0000|g:0.0000,0.0000;1.0000,1.0000|b:0.0000,0.0000;1.0000,1.0000"
+    G.set_grade(api, "c1", serial1({"curve-points": flat}), "luma curve base"); t.idle(True)
+    y0 = canvas_frame(api, "cv_y0.rgba").astype(int)
+    t.click(*gb); settle()
+    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.4), ce.yForO(0.5)); return true"); t.idle(True)
+    cpy = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
+    dy = (canvas_frame(api, "cv_y1.rgba").astype(int) - y0)[..., :3]
+    y1 = y0[..., :3] + dy
+    free = (y1.min(-1) > 3) & (y1.max(-1) < 252) & (y0[..., :3].min(-1) > 3) & (y0[..., :3].max(-1) < 252)
+    spread = int((dy.max(-1) - dy.min(-1))[free].max()) if free.any() else -1
+    check("curve gang off: Y edits the luma-only curve (own section, R G B move together on the monitor)",
+          cpy.startswith(flat + "|y:") and int(abs(dy).max()) > 8 and 0 <= spread <= 2,
+          {"cp": cpy, "max": int(abs(dy).max()), "spread": spread, "px": int(free.sum())})
+    t.click(*gb); settle()
     G.set_grade(api, "c1", serial1({"curve-points": pts}), "curves back"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     check("Colour curves: Edit panel (Y R G B, intensity, Soft Clip) right of the plot like Resolve; R picks the red curve",

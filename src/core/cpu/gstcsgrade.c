@@ -50,22 +50,6 @@ to_byte (gfloat v)
   return (guint8) (v * 255.0f + 0.5f);
 }
 
-/* The GPU's GL_LINEAR lookup of the 256x1 table at u = (y*255+0.5)/256:
- * texel position y*255, interpolated between the two neighbouring entries. */
-static inline gfloat
-curve_lookup (const guint8 * table, int c, gfloat y)
-{
-  gfloat pos = y * 255.0f;
-  int i0 = (int) pos;
-  if (i0 >= CURVE_TABLE_SIZE - 1)
-    return table[(CURVE_TABLE_SIZE - 1) * 4 + c] / 255.0f;
-  if (i0 < 0)
-    i0 = 0;
-  gfloat f = pos - (gfloat) i0;
-  gfloat a = table[i0 * 4 + c], b = table[(i0 + 1) * 4 + c];
-  return (a + (b - a) * f) / 255.0f;
-}
-
 static GstFlowReturn
 gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
 {
@@ -130,9 +114,16 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
       g = CLAMP (g, 0.0f, 1.0f);
       b = CLAMP (b, 0.0f, 1.0f);
       if (use_curves) {
-        r = curve_lookup (table, 0, r);
-        g = curve_lookup (table, 1, g);
-        b = curve_lookup (table, 2, b);
+        r = gcc_grade_curve_lookup (table, 0, r);
+        g = gcc_grade_curve_lookup (table, 1, g);
+        b = gcc_grade_curve_lookup (table, 2, b);
+        if (k.use_luma > 0.5f) {
+          gfloat y[3] = { r, g, b };
+          gcc_grade_luma_curve (table, y);
+          r = clip ? y[0] : CLAMP (y[0], 0.0f, 1.0f);
+          g = clip ? y[1] : CLAMP (y[1], 0.0f, 1.0f);
+          b = clip ? y[2] : CLAMP (y[2], 0.0f, 1.0f);
+        }
       }
       if (clip) {
         r = gcc_grade_clip (&k, 0, r, cr);
