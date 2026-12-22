@@ -15,7 +15,7 @@ set -u
 render_equiv_env display || exit 2
 "$RE_DIR/mkmedia.sh" "$RE_OUT/media" >/dev/null || exit 2
 export RE_MEDIA="$RE_OUT/media"
-export RE_APP_WORK="$RE_OUT/app-$1-gl${GCS_GL_TIMELINE:-default}"
+export RE_APP_WORK="$RE_OUT/app-${1:-all}-gl${GCS_GL_TIMELINE:-default}"
 rm -rf "$RE_APP_WORK"; mkdir -p "$RE_APP_WORK/seed"
 printf '[autosave]\nenabled=false\n' > "$RE_APP_WORK/seed/gpu-cine-studio.conf"
 export GCS_TEST_CONFIG_SEED="$RE_APP_WORK/seed"

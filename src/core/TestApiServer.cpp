@@ -4,13 +4,17 @@
 #include <QQmlApplicationEngine>
 #include <QQmlExpression>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QStandardPaths>
+#include <QAbstractEventDispatcher>
 #include <QCoreApplication>
+#include <QCursor>
+#include <QGuiApplication>
 #include <QDebug>
 #include <QDir>
 #include <QTimer>
@@ -57,6 +61,13 @@ bool TestApiServer::listen()
     }
 
     connect(m_server, &QLocalServer::newConnection, this, &TestApiServer::onNewConnection);
+    // The app has just handled everything it had to do: the moment a condition can have changed.
+    connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::aboutToBlock,
+            this, &TestApiServer::checkWaiters);
+    // Only a fallback for state changed by another thread without waking this one, and settle's clock.
+    m_waitTimer.setTimerType(Qt::PreciseTimer);
+    m_waitTimer.setInterval(8);
+    connect(&m_waitTimer, &QTimer::timeout, this, &TestApiServer::checkWaiters);
     qInfo() << "TestApiServer: listening on" << m_socketPath;
     return true;
 }
@@ -114,6 +125,8 @@ void TestApiServer::onReadyRead()
             QJsonObject req = doc.object();
             if (req.value("cmd").toString() == "tool" && m_tools) {
                 dispatchTool(req, slot, sock);
+            } else if (req.value("cmd").toString() == "waitFor" || req.value("cmd").toString() == "settle") {
+                startWaiter(req, slot, sock);
             } else {
                 slot->response = dispatch(req);
                 if (req.contains("id")) slot->response["id"] = req.value("id");
@@ -165,6 +178,120 @@ void TestApiServer::dispatchTool(const QJsonObject &req, std::shared_ptr<Slot> s
         slot->ready = true;
         if (self && s) self->flush(s);
     });
+}
+
+// A running one-shot QML Timer, as "timer <ms> in <owner type>"; "" = none.
+QString TestApiServer::pendingTimer() const
+{
+    // objects declared in QML hang on their QObject parent, delegates and Loader content on the visual one
+    QList<QObject *> todo{m_root};
+    for (QObject *w : m_watched) todo.append(w);
+    QSet<QObject *> seen;
+    while (!todo.isEmpty()) {
+        QObject *o = todo.takeLast();
+        if (seen.contains(o)) continue;
+        seen.insert(o);
+        todo.append(o->children());
+        if (auto *item = qobject_cast<QQuickItem *>(o))
+            for (QQuickItem *c : item->childItems()) todo.append(c);
+        if (auto *win = qobject_cast<QQuickWindow *>(o)) todo.append(win->contentItem());
+        if (qstrcmp(o->metaObject()->className(), "QQmlTimer") != 0) continue;
+        if (!o->property("running").toBool() || o->property("repeat").toBool()) continue;
+        const int ms = o->property("interval").toInt();
+        if (ms <= 1500)
+            return QString("timer %1 ms in %2").arg(ms).arg(o->parent() ? o->parent()->metaObject()->className() : "?");
+    }
+    return QString();
+}
+
+void TestApiServer::watchFrames()
+{
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        auto *q = qobject_cast<QQuickWindow *>(w);
+        if (!q || m_watched.contains(q)) continue;
+        m_watched.insert(q);
+        // frameSwapped comes from the render thread: queued to this one
+        connect(q, &QQuickWindow::frameSwapped, this, [this] { ++m_frames; }, Qt::QueuedConnection);
+        connect(q, &QObject::destroyed, this, [this](QObject *o) { m_watched.remove(o); });
+    }
+}
+
+// {"cmd":"waitFor","expr":"...","timeoutMs":30000} -> the expression's value as soon as it is true.
+// {"cmd":"settle"[,"restMs":34][,"expr":"quiet condition"][,"delayed":true][,"timeoutMs":3000]}
+//   -> {"ms", "rest", "busy"}: all input sent so far (xdotool) is handled, expr is true and no window
+//   has shown a new frame for restMs. rest:false = still busy (with what) when the time was up.
+void TestApiServer::startWaiter(const QJsonObject &req, std::shared_ptr<Slot> slot, QLocalSocket *sock)
+{
+    auto w = std::make_shared<Waiter>();
+    w->sock = sock;
+    w->slot = slot;
+    w->id = req.value("id");
+    w->expr = req.value("expr").toString();
+    w->settle = req.value("cmd").toString() == "settle";
+    w->delayed = req.value("delayed").toBool();
+    w->restMs = req.value("restMs").toInt(34);          // two frames at 60 Hz
+    w->deadline = QDeadlineTimer(req.value("timeoutMs").toInt(w->settle ? 3000 : 30000));
+    w->started.start();
+    w->sinceActivity.start();
+    watchFrames();
+    w->frames = m_frames;
+    // Input barrier: a round trip to the X server. Every event it sent before (the xdotool call is
+    // over) is in Qt's queue once this returns, so the event loop handles it before the rest counts.
+    if (w->settle) QCursor::pos();
+    m_waiters.append(w);
+    if (!m_waitTimer.isActive()) m_waitTimer.start();
+}
+
+void TestApiServer::checkWaiters()
+{
+    if (m_waiters.isEmpty() || m_checking) return;
+    m_checking = true;
+    const auto waiters = m_waiters;
+    for (const auto &w : waiters) {
+        bool done = !w->sock;
+        QJsonValue v;
+        QString err;
+        if (!done && !w->expr.isEmpty()) v = evaluate(w->expr, &err);
+        const bool truthy = v.isBool() ? v.toBool() : v.isDouble() ? v.toDouble() != 0
+                          : v.isString() ? !v.toString().isEmpty() : (v.isObject() || v.isArray());
+        QJsonObject res;
+        if (done) {
+        } else if (!err.isEmpty() && w->settle) {
+            res = {{"ok", false}, {"error", err}};
+            done = true;
+        } else if (w->settle) {
+            watchFrames();                              // a window opened meanwhile
+            if (m_frames != w->frames) { w->frames = m_frames; w->busy = "frames"; w->sinceActivity.restart(); }
+            if (!w->expr.isEmpty() && !truthy) { w->busy = "expr"; w->sinceActivity.restart(); }
+            bool rest = w->sinceActivity.elapsed() >= w->restMs;
+            // asked for the delayed steps too (a one-shot QML Timer: debounced save, late refresh, wheel burst)
+            const QString timer = rest && w->delayed ? pendingTimer() : QString();
+            if (!timer.isEmpty()) { rest = false; w->busy = timer; w->sinceActivity.restart(); }
+            if (rest || w->deadline.hasExpired()) {
+                res = {{"ok", true}, {"result", QJsonObject{{"ms", w->started.elapsed()}, {"rest", rest},
+                                                            {"busy", w->busy}}}};
+                done = true;
+            }
+        } else if (err.isEmpty() && truthy) {
+            res = {{"ok", true}, {"result", v}};
+            done = true;
+        } else if (w->deadline.hasExpired()) {
+            res = {{"ok", false}, {"error", err.isEmpty()
+                ? QString("waitFor timed out: %1 (last value %2)").arg(w->expr,
+                      QString::fromUtf8(QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact)))
+                : err}};
+            done = true;
+        }
+        if (!done) continue;
+        m_waiters.removeOne(w);
+        if (!w->sock) continue;
+        if (!w->id.isUndefined()) res["id"] = w->id;
+        w->slot->response = res;
+        w->slot->ready = true;
+        flush(w->sock);
+    }
+    if (m_waiters.isEmpty()) m_waitTimer.stop();
+    m_checking = false;
 }
 
 QJsonValue TestApiServer::evaluate(const QString &expr, QString *errorOut)

@@ -8,6 +8,11 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QSet>
+#include <QTimer>
 #include <memory>
 
 class QQmlApplicationEngine;
@@ -71,6 +76,32 @@ private:
     void flush(QLocalSocket *sock);
     // "tool" command: answered through the slot when the call finishes.
     void dispatchTool(const QJsonObject &req, std::shared_ptr<Slot> slot, QLocalSocket *sock);
+
+    // "waitFor" / "settle": answered later, when the app itself gets there -
+    // a test waits for the event it caused, never for a guessed time.
+    struct Waiter {
+        QPointer<QLocalSocket> sock;
+        std::shared_ptr<Slot> slot;
+        QJsonValue id;
+        QString expr;                   // waitFor: until true; settle: extra "is quiet" condition
+        QDeadlineTimer deadline;
+        QElapsedTimer started;
+        bool settle = false;
+        bool delayed = false;           // settle: running one-shot QML Timers count as busy
+        int restMs = 0;                 // settle: this long without a frame / activity
+        QElapsedTimer sinceActivity;
+        quint64 frames = 0;
+        QString busy;                   // settle: what was still going on last
+    };
+    void startWaiter(const QJsonObject &req, std::shared_ptr<Slot> slot, QLocalSocket *sock);
+    void checkWaiters();
+    void watchFrames();
+    QString pendingTimer() const;
+    QList<std::shared_ptr<Waiter>> m_waiters;
+    bool m_checking = false;
+    quint64 m_frames = 0;               // frames shown by any of the app's windows
+    QSet<QObject *> m_watched;
+    QTimer m_waitTimer;
 };
 
 #endif // TESTAPISERVER_H

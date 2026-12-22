@@ -123,15 +123,28 @@ class GcsApi:
     def quit(self):
         return self.call("quit")
 
-    def wait_for(self, expr, timeout=30.0, poll=0.2):
-        deadline = time.time() + timeout
-        last = None
-        while time.time() < deadline:
-            last = self.eval(expr)
-            if last:
-                return last
-            time.sleep(poll)
-        raise GcsApiError(f"wait_for({expr!r}) timed out after {timeout}s (last value: {last!r})")
+    def _long(self, timeout, cmd, **kwargs):
+        old = self._sock.gettimeout()
+        self._sock.settimeout(max(old or 0, timeout + 10))
+        try:
+            return self.call(cmd, timeoutMs=int(timeout * 1000), **kwargs)
+        finally:
+            self._sock.settimeout(old)
+
+    def wait_for(self, expr, timeout=30.0, poll=None):
+        """Returns expr's value as soon as it is true. The app checks it after
+        every event it handles and answers at once - nothing is polled here."""
+        return self._long(timeout, "waitFor", expr=expr)
+
+    def settle(self, quiet="", rest=0.034, timeout=3.0, delayed=False):
+        """Waits until the app has handled all the input sent so far (xdotool),
+        `quiet` (an expression) is true and no window draws new frames.
+        delayed=True: also until the app's own delayed steps ran (one-shot QML
+        Timers: a debounced save, node pictures, the end of a wheel burst).
+        -> {"ms", "rest", "busy"}; rest False = still busy at the timeout.
+        Use this after an action instead of time.sleep(); for a result that
+        is made in the background wait for that result with wait_for()."""
+        return self._long(timeout, "settle", expr=quiet, restMs=int(rest * 1000), delayed=delayed)
 
 
 def _main(argv):

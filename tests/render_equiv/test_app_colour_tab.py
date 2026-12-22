@@ -39,8 +39,37 @@ FIND = ("function F(it,n){ if(it.objectName===n) return it; var c=it.children;"
         " for(var i=0;i<c.length;i++) FA(c[i],n,o); return o } ")
 
 
+API = None              # the connection, for settle()
+QUIET = ("(function(){ try { var e = %s; return !e || (e.commitStats().inFlight === false && !e.isSeeking()) }"
+         " catch (x) { return true } })()" % E)
+SETTLE = {"n": 0, "ms": 0, "busy": {}}
+_last_click = [0.0, None]
+_at = [None]
+
+
+def settle(delayed=False):
+    """The app has handled the input / call before this and is at rest (no fixed waiting).
+    delayed: its delayed steps too (debounced save, node pictures, end of a wheel burst)."""
+    r = API.settle(quiet=QUIET, delayed=delayed)
+    SETTLE["n"] += 1
+    SETTLE["ms"] += r["ms"]
+    if not r["rest"]:
+        SETTLE["busy"][r["busy"]] = SETTLE["busy"].get(r["busy"], 0) + 1
+
+
 def xd(*a):
+    if a[0] == "mousemove":
+        _at[0] = tuple(map(int, a[1:3]))
+    # two separate clicks on the same spot must not become a double click: the one real time limit here
+    if a[0] in ("click", "mousedown") and str(a[-1]) == "1" and "--repeat" not in a:
+        gap = time.monotonic() - _last_click[0]
+        if _last_click[1] == _at[0] and gap < 0.45 and not _double[0]:
+            time.sleep(0.45 - gap)
+        _last_click[:] = [time.monotonic(), _at[0]]
     subprocess.run(["xdotool", *map(str, a)], check=True)
+
+
+_double = [False]
 
 
 def make_project(d):
@@ -107,11 +136,11 @@ class T:
                     " var p=it.mapToGlobal(0,0); return [p.x,p.y,it.width,it.height]")
         return r
 
-    def idle(self):
-        G.idle(self.api)
+    def idle(self, delayed=False):
+        settle(delayed)
 
     def wait(self, expr, timeout=20, what=""):
-        R.wait_until(lambda: self.api.eval(expr), timeout, what or expr)
+        self.api.wait_for(expr, timeout)
 
     def undo_count(self):
         return self.api.eval(f"{P}.undoCount")
@@ -130,23 +159,26 @@ class T:
         return self.api.eval(f"{P}.selectedClipId")
 
     def drag(self, x0, y0, x1, y1, steps=12, hold=0.15, before_release=None):
-        xd("mousemove", int(x0), int(y0)); time.sleep(0.15)
+        xd("mousemove", int(x0), int(y0)); settle()
         xd("mousedown", 1)
         for i in range(1, steps + 1):
             xd("mousemove", int(x0 + (x1 - x0) * i / steps), int(y0 + (y1 - y0) * i / steps))
-            time.sleep(0.03)
+            settle()
         time.sleep(hold)
         if before_release:
             before_release()
         xd("mouseup", 1)
-        time.sleep(0.4)
+        settle()
 
     def click(self, x, y, n=1):
-        xd("mousemove", int(x), int(y)); time.sleep(0.15)
-        for _ in range(n):
+        xd("mousemove", int(x), int(y)); settle()
+        if n > 1:
+            _double[0] = True
+            xd("click", "--repeat", n, "--delay", 60, 1)
+            _double[0] = False
+        else:
             xd("click", 1)
-            time.sleep(0.08)
-        time.sleep(0.4)
+        settle()
 
 
 HW_PREFIXES = ("nv", "va")
@@ -171,7 +203,7 @@ def check_thumb_device(api, t, project_path):
     # persisted app-wide (QSettings), not a project key
     api.exec('Backend.thumbnailDecodeDevice = "cpu"; return true;')
     conf = os.path.join(os.environ.get("XDG_CONFIG_HOME", ""), "gpu-cine-studio.conf")
-    time.sleep(0.3)
+    settle()
     ctext = ""
     for cand in (conf, os.path.join(os.environ.get("XDG_CONFIG_HOME", ""), "gpu-cine-studio", "gpu-cine-studio.conf")):
         if os.path.isfile(cand):
@@ -192,7 +224,7 @@ def check_thumb_device(api, t, project_path):
     def decode_with(setting):
         """Sets the device, requests one fresh thumbnail (unique time: no disk cache hit)."""
         api.exec(f'Backend.thumbnailDecodeDevice = {json.dumps(setting)}; return true;')
-        time.sleep(0.2)
+        settle()
         seq[0] += 1
         ms = 100 + 7 * seq[0]
         n0 = api.eval("ClipThumbs.producedCount")
@@ -200,7 +232,7 @@ def check_thumb_device(api, t, project_path):
         api.exec(f"""var o = Qt.createQmlObject('import QtQuick; Image {{ objectName: "devProbe"; visible: false; asynchronous: true; cache: false }}', {WS});
                      o.source = {json.dumps(url)}; return true;""")
         t.wait(f"ClipThumbs.producedCount > {n0}", 30, "fresh thumbnail")
-        time.sleep(0.2)
+        settle()
         # a probe left behind would draw a clip frame over the window origin (monitor header)
         api.exec(FIND + f"var o = F({WS}, 'devProbe'); if (o) o.destroy(); return true;")
         return api.eval("ClipThumbs.lastDecoders"), api.eval("ClipThumbs.decodeDevice")
@@ -226,12 +258,12 @@ def check_thumb_device(api, t, project_path):
     if not cpu_mode and gpu_ids:
         # CPU backend selected in the top bar: GPU device chosen, still software
         api.exec(f'Backend.thumbnailDecodeDevice = {json.dumps(gpu_ids[0])}; Backend.preferredDecoder = "cpu"; return true;')
-        time.sleep(0.3)
+        settle()
         dec, dev = decode_with(gpu_ids[0])
         check("CPU backend selected: GPU device chosen, thumbnails still avdec_*",
               api.eval("Backend.cpuMode") is True and dev == "cpu" and dec.startswith("avdec_"), {"dec": dec, "dev": dev})
         api.exec(f'Backend.preferredDecoder = {json.dumps(pref)}; return true;')
-        time.sleep(1.0)
+        settle(True)
     api.exec('Backend.thumbnailDecodeDevice = "no-such-device"; return true;')
     check("unknown device id resolves to software", api.eval("Backend.thumbnailDecodeEffective") == "cpu", {})
     api.exec('Backend.thumbnailDecodeDevice = "auto"; return true;')
@@ -327,7 +359,7 @@ def check_scopes(api, t):
     api.exec(f"{P}.setClipGrade('c1', {json.dumps(g)}, 'scope test'); return true;")
     t.idle()
     R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, "scope update after a grade change")
-    time.sleep(0.5)
+    settle()
     v1 = sstat(api, "vectorscope"); w1 = sstat(api, "waveform")
     check("scopes: grade change at a paused frame moves the vectorscope", abs(v1["sum"] - v0["sum"]) > 0.05 * v0["sum"]
           or v1["lit"] > v0["lit"] * 1.1 or abs(v1["meanX"] - v0["meanX"]) > 0.005, {"v0": v0, "v1": v1})
@@ -335,7 +367,7 @@ def check_scopes(api, t):
           abs(w1["sum"] - w0["sum"]) > 0.03 * w0["sum"] or abs(w1["meanY"] - w0["meanY"]) > 0.005, {"w0": w0, "w1": w1})
     api.exec(f"{P}.undo(); return true;"); t.idle()
     # kind selector + 2-up
-    api.exec(f"{CL}.scopePanel.viewA.kind = 'parade'; return true;"); time.sleep(0.4)
+    api.exec(f"{CL}.scopePanel.viewA.kind = 'parade'; return true;"); settle()
     check("scopes: selector switches the shown kind",
           t.js(f"return F({CL}.scopePanel,'scopeImage').source.toString().indexOf('/parade/')>0") is True, {})
     names = api.eval(f"{CL}.scopePanel.viewA.kindNames")
@@ -344,13 +376,13 @@ def check_scopes(api, t):
     # CIE scope: shown through the real combo, saturation spreads / shrinks the plot
     cb = t.rect("scopeKindBox", f"{CL}.scopePanel")
     t.click(cb[0] + cb[2] / 2, cb[1] + cb[3] / 2)
-    time.sleep(0.4)
+    settle()
     it = t.js(f"var c=F({CL}.scopePanel,'scopeKindBox'); var d=c.popup.contentItem.itemAtIndex? c.popup.contentItem.itemAtIndex(4):null; if(!d) return null; var p=d.mapToGlobal(d.width/2,d.height/2); return [p.x,p.y]")
     if it:
         t.click(*it)
     else:
         api.exec(f"{CL}.scopePanel.viewA.kind = 'cie'; return true;")
-    time.sleep(0.5)
+    settle()
     check("scopes: CIE kind shows the cie image",
           t.js(f"return F({CL}.scopePanel,'scopeImage').source.toString().indexOf('/cie/')>0") is True, {})
     gsat = lambda v: {"id": "grade", "type": "grade", "enabled": True, "nodes": [
@@ -361,7 +393,7 @@ def check_scopes(api, t):
         api.exec(f"{P}.setClipGrade('c1', {json.dumps(gsat(v))}, 'cie test'); return true;")
         t.idle()
         R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, f"cie update at saturation {v}")
-        time.sleep(0.5)
+        settle()
         st = sstat(api, "cie")
         cl[v] = st
     check("scopes: CIE plot spreads with more saturation and shrinks with less",
@@ -370,30 +402,30 @@ def check_scopes(api, t):
     # "..." settings menu: only the vectorscope has options; skin tone line, 2x zoom, 75/100% targets
     check("scopes: '...' menu disabled for a scope without options (CIE)",
           t.js(f"return F({CL}.scopePanel,'scopeMoreButton').enabled") is False, {})
-    api.exec(f"{CL}.scopePanel.viewA.kind = 'vectorscope'; return true;"); time.sleep(0.4)
-    seek_wait(api, t, 5000); time.sleep(0.5)
+    api.exec(f"{CL}.scopePanel.viewA.kind = 'vectorscope'; return true;"); settle()
+    seek_wait(api, t, 5000); settle()
     v1 = sstat(api, "vectorscope")
     mb = t.rect("scopeMoreButton", f"{CL}.scopePanel")
-    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); settle()
     def menu_click(name):
         idx = {"scopeSkinTone": 0, "scopeZoom2x": 1, "scopeTargets75": 3, "scopeTargets100": 4}[name]
         p = t.js(f"var mm={CL}.scopePanel.moreMenu; if(!mm.opened) return null; var m=mm.itemAt({idx}); if(!m||m.objectName!=='{name}') return null;"
                  " var q=m.mapToGlobal(m.width/2,m.height/2); return [q.x,q.y]")
-        if p: t.click(*p); time.sleep(0.4)
+        if p: t.click(*p); settle()
         return p is not None
     rev = api.eval("Scopes.revision")
     opened = menu_click("scopeZoom2x")
     if opened:
         R.wait_until(lambda: api.eval("Scopes.revision") > rev, 10, "vectorscope update after 2x zoom")
-    time.sleep(0.4)
+    settle()
     v2 = sstat(api, "vectorscope")
     spread = lambda st: abs(st["meanX"] - 0.5) + abs(st["meanY"] - 0.5)
     check("scopes: '...' menu 2x Zoom doubles the vectorscope scale",
           opened and api.eval("Scopes.vectorZoom") == 2 and spread(v2) > spread(v1) * 1.25,   # points past the edge drop out: not exactly 2x
           {"opened": opened, "zoom": api.eval("Scopes.vectorZoom"), "spread1": spread(v1), "spread2": spread(v2)})
-    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); settle()
     ok_skin = menu_click("scopeSkinTone")
-    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); settle()
     ok_t = menu_click("scopeTargets100")
     check("scopes: '...' menu skin tone indicator and 100% targets",
           ok_skin and ok_t and api.eval(f"{CL}.scopePanel.viewA.skinTone") is True and api.eval(f"{CL}.scopePanel.viewA.targets") == 100,
@@ -412,11 +444,11 @@ def check_scopes(api, t):
     # cost at Full vs Half preview (last update after a seek at each scale)
     cost = {}
     for denom, name in ((1, "full"), (2, "half")):
-        api.exec(f"{E}.setPreviewScale({denom}); return true;"); time.sleep(1.0)
-        seek_wait(api, t, 2200 + denom * 300); time.sleep(0.3)
+        api.exec(f"{E}.setPreviewScale({denom}); return true;"); settle(True)
+        seek_wait(api, t, 2200 + denom * 300); settle()
         cost[name] = {"readbackMs": api.eval("Scopes.readbackMs"), "computeMs": api.eval("Scopes.computeMs"),
                       "srcWidth": api.eval("Scopes.sourceWidth")}
-    api.exec(f"{E}.setPreviewScale(1); return true;"); time.sleep(0.8)
+    api.exec(f"{E}.setPreviewScale(1); return true;"); settle(True)
     print(json.dumps({"scopeCostByPreviewScale": cost}), flush=True)
     # playback: scopes update, throttled to <= 5 Hz; cadence with scopes on vs off
     # frame counter: distinct preview PTS values seen by a 4 ms GUI timer
@@ -427,14 +459,14 @@ def check_scopes(api, t):
              f" o.eng = {E}; return true;")
 
     def play_run(sec):
-        api.exec(f"{E}.seek(200); return true;"); t.idle(); time.sleep(0.3)
+        api.exec(f"{E}.seek(200); return true;"); t.idle()
         u0 = api.eval("Scopes.updateCount"); f0 = t.js("return F(root.contentItem,'fsCounter').n"); p0 = t.pos()
         t0 = time.time()
         api.exec(f"{E}.play(); return true;")
         time.sleep(sec)
         u1 = api.eval("Scopes.updateCount"); f1 = t.js("return F(root.contentItem,'fsCounter').n"); p1 = t.pos()
         dt = time.time() - t0
-        api.exec(f"{E}.pause(); return true;"); time.sleep(0.4)
+        api.exec(f"{E}.pause(); return true;"); settle()
         return {"updatesPerSec": (u1 - u0) / dt, "swapsPerSec": (f1 - f0) / dt, "playedMs": p1 - p0, "wall": dt}
     on = play_run(3.0)
     api.exec("Scopes.active = false; return true;")
@@ -497,12 +529,12 @@ def check_parade_settings(api, t):
     from PIL import Image
     sp = f"{CL}.scopePanel"
     api.exec(f"{sp}.viewA.kind = 'parade'; {sp}.resetParadeView(); return true;")
-    time.sleep(0.6)
+    settle()
 
     def grab(tag, rev0=None):
         if rev0 is not None:
             R.wait_until(lambda: api.eval("Scopes.revision") > rev0, 10, f"scope revision ({tag})")
-            time.sleep(0.4)
+            settle()
         pp = os.path.join(WORK, f"parade_{tag}.png")
         assert api.eval(f"Scopes.saveImage('parade', {json.dumps(pp)})") is True
         return np.array(Image.open(pp).convert("RGB")).astype(int)
@@ -598,15 +630,15 @@ def check_parade_settings(api, t):
     check("parade settings button: an SVG icon, centred by the button (IconOnly)",
           ic[0].endswith("settings-sliders.svg") and ic[1] == 0, {"icon": ic})
     # --- graticule: far left hides the numbers, otherwise only fades
-    api.exec(f"{sp}.viewA.gratLevel = 0.2; return true;"); time.sleep(0.4)
+    api.exec(f"{sp}.viewA.gratLevel = 0.2; return true;"); settle()
     fade = t.js(f"var l=F({sp},'scopeLevelLabel'); return !!l && l.opacity === 1 && l.visible")
-    api.exec(f"{sp}.viewA.gratLevel = 0; return true;"); time.sleep(0.4)
+    api.exec(f"{sp}.viewA.gratLevel = 0; return true;"); settle()
     hidden = t.js(f"return !F({sp},'scopeLevelLabel')")
-    api.exec(f"{sp}.viewA.gratLevel = 0.5; return true;"); time.sleep(0.4)
+    api.exec(f"{sp}.viewA.gratLevel = 0.5; return true;"); settle()
     check("parade: the scale numbers keep their colour while the Graticule slider dims the lines; 0 hides them",
           fade is True and hidden is True and t.js(f"return !!F({sp},'scopeLevelLabel')") is True, {"fade": fade, "hidden": hidden})
     # --- reference level lines at Low / High
-    api.exec(f"{sp}.viewA.showRef = true; {sp}.viewA.refLow = 300; {sp}.viewA.refHigh = 700; return true;"); time.sleep(0.4)
+    api.exec(f"{sp}.viewA.showRef = true; {sp}.viewA.refLow = 300; {sp}.viewA.refHigh = 700; return true;"); settle()
     ys = t.js(f"var a=F({sp},'scopeRefLow'), b=F({sp},'scopeRefHigh'); if(!a||!b) return null;"
               f" var h=F({sp},'scopeImage').height; return [a.y, b.y, h]")
     want = [round((1 - v / 1023) * (ys[2] - 1)) for v in (300, 700)] if ys else None
@@ -614,11 +646,11 @@ def check_parade_settings(api, t):
           {"ys": ys, "want": want})
     # --- the real menu: open with the button, click YRGB, Show Reference Levels is on; Reset View restores the defaults
     bt = t.rect("scopeParadeSettingsButton", sp)
-    t.click(bt[0] + bt[2] / 2, bt[1] + bt[3] / 2); time.sleep(0.5)
+    t.click(bt[0] + bt[2] / 2, bt[1] + bt[3] / 2); settle()
     opened = api.eval(f"{sp}.paradeMenu.opened")
     ym = menu_item_xy("scopeParadeModeYRGB")
     if ym:
-        t.click(*ym); time.sleep(0.5)
+        t.click(*ym); settle()
     check("parade: settings button opens the menu; YRGB clicked in it switches to 4 panels",
           opened is True and ym is not None and api.eval("Scopes.paradeMode") == 1, {"opened": opened, "ym": ym})
     if SHOT:
@@ -628,22 +660,22 @@ def check_parade_settings(api, t):
     # --- mouse wheel over the settings sliders (real X wheel events)
     lv0, rl0 = api.eval("Scopes.paradeLevel"), api.eval(f"{sp}.viewA.refLow")
     lc, rc = menu_item_xy("scopeParadeLevel"), menu_item_xy("scopeRefLowSlider")
-    xd("mousemove", int(lc[0]), int(lc[1])); time.sleep(0.2)
-    xd("click", "--repeat", 5, "--delay", 40, 4); time.sleep(0.4)
+    xd("mousemove", int(lc[0]), int(lc[1])); settle()
+    xd("click", "--repeat", 5, "--delay", 40, 4); settle(True)
     lv1 = api.eval("Scopes.paradeLevel")
-    xd("mousemove", int(rc[0]), int(rc[1])); time.sleep(0.2)
-    xd("click", "--repeat", 4, "--delay", 40, 5); time.sleep(0.4)
+    xd("mousemove", int(rc[0]), int(rc[1])); settle()
+    xd("click", "--repeat", 4, "--delay", 40, 5); settle(True)
     rl1 = api.eval(f"{sp}.viewA.refLow")
     check("wheel over the Parade slider: 5 notches up = +0.05; over Low (step 1): 4 notches down = -4",
           abs(lv1 - (lv0 + 0.05)) < 0.002 and rl1 == rl0 - 4, {"level": [lv0, lv1], "refLow": [rl0, rl1]})
     rs = menu_item_xy("scopeParadeReset")
     if rs:
-        t.click(*rs); time.sleep(0.5)
+        t.click(*rs); settle()
     st = api.eval(f"JSON.stringify([Scopes.paradeMode, Scopes.paradeColorize, Scopes.paradeExtents, Scopes.paradeLevel,"
                   f" {sp}.viewA.gratLevel, {sp}.viewA.showRef, {sp}.viewA.refLow, {sp}.viewA.refHigh])")
     check("parade: Reset View restores RGB, Colorize on, Extents off, Parade / Graticule middle, reference levels off 0..1023",
           rs is not None and json.loads(st) == [0, True, False, 0.5, 0.5, False, 0, 1023], {"state": st})
-    api.exec(f"{sp}.paradeMenu.close(); return true;"); time.sleep(0.3)
+    api.exec(f"{sp}.paradeMenu.close(); return true;"); settle()
 
 
 def menu_item(api, t, i):
@@ -661,7 +693,7 @@ def menu_click(api, t, menu, text, sub=None, must=True):
     check(f"menu has '{text}'" + (f" > '{sub}'" if sub else ""), r is not None and (sub or (r[2] and r[3]) or not must), {"r": r})
     if r is None:
         return None
-    t.click(r[0], r[1]); time.sleep(0.5)
+    t.click(r[0], r[1]); settle()
     if sub:
         sm = f"(function(){{var m={menu}; for(var i=0;i<m.count;i++) if(m.itemAt(i).text==={json.dumps(text)}) return m.itemAt(i).subMenu}})()"
         r2 = find(sm, sub)
@@ -669,14 +701,14 @@ def menu_click(api, t, menu, text, sub=None, must=True):
         if r2 is None:
             return None
         t.click(r2[0], r2[1]); r = r2
-    t.idle(); time.sleep(0.4)
+    t.idle()
     return r
 
 
 def right_click(t, xy):
-    xd("mousemove", int(xy[0]), int(xy[1])); time.sleep(0.15)
+    xd("mousemove", int(xy[0]), int(xy[1])); settle()
     xd("click", 3)
-    time.sleep(0.5)
+    settle()
 
 
 def modclick(t, xy, key):
@@ -721,7 +753,7 @@ def check_clipboard(api, t, cells):
     right_click(t, cells[1])
     cp = menu_item(api, t, 0); pa = menu_item(api, t, 1)
     check("menu on an ungraded clip: Copy disabled, Paste enabled", cp[2] is False and pa[2] is True, {"items": [cp, pa]})
-    xd("key", "Escape"); time.sleep(0.4)
+    xd("key", "Escape"); settle()
 
     # Paste onto the multi-selection c1 + c3 (Ctrl+click), right click inside it
     t.click(*cells[0]); t.idle()
@@ -797,14 +829,14 @@ def drag_between(t, a, b, before_release=None, steps=14):
 def fit_view(api, t, NE):
     fb = t.rect("fitButton", NE)
     t.click(fb[0] + fb[2] / 2, fb[1] + fb[3] / 2)
-    time.sleep(0.3)
+    settle()
 
 
 def check_graph_basics(api, t, cells, NE):
     """Old links-less grade shown as a chain, pan / zoom / Fit, node thumbnails."""
     # c2's grade has no "links": a serial chain src -> n1 -> out, nothing rewritten on open
     u0 = t.undo_count()
-    t.click(*cells[2]); t.idle(); time.sleep(0.8)
+    t.click(*cells[2]); t.idle(True)
     g = t.grade("c2")
     keys = api.eval(f"{NE}.lay.links.map(function(l){{return l.key}})")
     check("old serial (links-less) grade opens as a chain src > n1 > out, stored grade untouched",
@@ -817,16 +849,16 @@ def check_graph_basics(api, t, cells, NE):
     t.wait(f"({E}.gradeNodeThumbsInfo('c2').rev || 0) > 0", 20, "first node thumbnails of c2")
     ok = t.js(f"var i=F({NE},'nodeThumb_n1'); return !!i && i.visible && i.status===1 && i.source.toString().indexOf('image://nodethumb/c2/n1/')===0")
     check("node thumbnail shown inside the node box (image://nodethumb)", ok is True, {})
-    t.click(*cells[0]); t.idle(); time.sleep(0.6)
+    t.click(*cells[0]); t.idle()
     check("thumbnails follow the selected clip", api.eval(f"{E}.gradeNodeThumbsClip()") == "c1", {})
     # pan / zoom / Fit
     cv = t.rect("nodeCanvas", NE)
     z0 = api.eval(f"{NE}.zoom"); px0 = api.eval(f"{NE}.panX")
-    xd("mousemove", int(cv[0] + cv[2] * 0.5), int(cv[1] + cv[3] * 0.5)); time.sleep(0.1)
-    xd("click", 4); time.sleep(0.2); xd("click", 4); time.sleep(0.3)
+    xd("mousemove", int(cv[0] + cv[2] * 0.5), int(cv[1] + cv[3] * 0.5)); settle()
+    xd("click", 4); settle(); xd("click", 4); settle()
     z1 = api.eval(f"{NE}.zoom")
     check("wheel zooms the canvas", z1 > z0 * 1.2, {"z0": z0, "z1": z1})
-    xd("click", 5); xd("click", 5); xd("click", 5); xd("click", 5); time.sleep(0.3)
+    xd("click", 5); xd("click", 5); xd("click", 5); xd("click", 5); settle()
     z2 = api.eval(f"{NE}.zoom")
     check("wheel down zooms out", z2 < z1, {"z1": z1, "z2": z2})
     p0 = api.eval(f"[{NE}.panX, {NE}.panY]")
@@ -836,11 +868,11 @@ def check_graph_basics(api, t, cells, NE):
     check("drag on empty space pans (no undo step)", abs(p1[0] - p0[0] - 50) < 3 and abs(p1[1] - p0[1] - 30) < 3
           and t.undo_count() == u0, {"p0": p0, "p1": p1})
     # middle-button drag pans too
-    xd("mousemove", int(cv[0] + 100), int(cv[1] + 10)); time.sleep(0.1)
+    xd("mousemove", int(cv[0] + 100), int(cv[1] + 10)); settle()
     xd("mousedown", 2)
     for i in range(1, 8):
-        xd("mousemove", int(cv[0] + 100 - 4 * i), int(cv[1] + 10 + 2 * i)); time.sleep(0.03)
-    xd("mouseup", 2); time.sleep(0.3)
+        xd("mousemove", int(cv[0] + 100 - 4 * i), int(cv[1] + 10 + 2 * i)); settle()
+    xd("mouseup", 2); settle()
     p2 = api.eval(f"[{NE}.panX, {NE}.panY]")
     check("middle-button drag pans", abs(p2[0] - p1[0] + 28) < 4 and abs(p2[1] - p1[1] - 14) < 4, {"p1": p1, "p2": p2})
     fit_view(api, t, NE)
@@ -856,7 +888,7 @@ def check_graph_edit(api, t, NE):
          "nodes": [cnode("n1", {}, 0, 0), cnode("n2", {"saturation": 1.3}, 200, 0), cnode("n3", {}, 100, 140)],
          "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
                    {"from": "n2", "to": "out", "port": 0}]}
-    G.set_grade(api, "c1", g, "graph test"); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", g, "graph test"); t.idle()
     fit_view(api, t, NE)
     u0 = t.undo_count()
     a = t.pt(f"{NE}.portScreen('n3', true, 0)"); b = t.pt(f"{NE}.portScreen('n2', false, 0)")
@@ -885,7 +917,7 @@ def check_graph_edit(api, t, NE):
     u0 = t.undo_count()
     t.click(*mid)
     sk = api.eval(f"{NE}.selectedLinkKey")
-    xd("key", "Delete"); time.sleep(0.5); t.idle()
+    xd("key", "Delete"); t.idle()
     gr = t.grade("c1")
     check("click selects a link, Delete removes just that link (one undo step), node stays",
           sk == "n3>n2#0" and ("n3", "n2", 0) not in lset(gr) and len(gr["nodes"]) == 3 and t.undo_count() == u0 + 1,
@@ -911,25 +943,25 @@ def check_graph_edit(api, t, NE):
 
     # ---------------- Alt+S / Alt+P / Alt+L (serial base graph)
     base = lambda: G.set_grade(api, "c1", serial_grade(), "base")
-    base(); t.idle(); time.sleep(0.4); fit_view(api, t, NE)
+    base(); t.idle(); fit_view(api, t, NE)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     u0 = t.undo_count()
-    xd("key", "alt+s"); time.sleep(0.6); t.idle()
+    xd("key", "alt+s"); t.idle()
     gr = t.grade("c1")
     check("Alt+S: a serial node after the selected one, rewired, selected (one undo step)",
           lset(gr) == {("src", "n1", 0), ("n1", "n3", 0), ("n3", "n2", 0), ("n2", "out", 0)}
           and api.eval(f"{NE}.selectedNodeId") == "n3" and t.undo_count() == u0 + 1,
           {"links": sorted(lset(gr)), "undo": [u0, t.undo_count()]})
     u0 = t.undo_count()
-    xd("key", "Delete"); time.sleep(0.6); t.idle()
+    xd("key", "Delete"); t.idle()
     gr = t.grade("c1")
     check("Delete on a serial node removes it and bridges its neighbours (one undo step)",
           lset(gr) == {("src", "n1", 0), ("n1", "n2", 0), ("n2", "out", 0)} and len(gr["nodes"]) == 2 and t.undo_count() == u0 + 1,
           {"links": sorted(lset(gr))})
-    base(); t.idle(); time.sleep(0.4)
+    base(); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     u0 = t.undo_count()
-    xd("key", "alt+p"); time.sleep(0.6); t.idle()
+    xd("key", "alt+p"); t.idle()
     gr = t.grade("c1")
     mixers = [n for n in gr["nodes"] if n["type"] == "parallel"]
     mid_ = mixers[0]["id"] if mixers else "?"
@@ -944,18 +976,18 @@ def check_graph_edit(api, t, NE):
     # Alt+P again with n1 selected: the existing mixer grows
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     u0 = t.undo_count()
-    xd("key", "alt+p"); time.sleep(0.6); t.idle()
+    xd("key", "alt+p"); t.idle()
     gr = t.grade("c1")
     new2 = next((n["id"] for n in gr["nodes"] if n["id"] not in ("n1", "n2", mid_, new)), "?")
     check("Alt+P again: the existing parallel mixer gets another input, no second mixer",
           len([n for n in gr["nodes"] if n["type"] == "parallel"]) == 1 and (new2, mid_, 2) in lset(gr) and ("src", new2, 0) in lset(gr)
           and t.undo_count() == u0 + 1, {"links": sorted(lset(gr))})
     # Alt+L on a clean serial graph: layer mixer, preview check
-    base(); t.idle(); time.sleep(0.4)
-    G.set_grade(api, "c1", {**serial_grade({"saturation": 0.0, "lift-b": 0.12}), }, "layer base"); t.idle(); time.sleep(0.4)
+    base(); t.idle()
+    G.set_grade(api, "c1", {**serial_grade({"saturation": 0.0, "lift-b": 0.12}), }, "layer base"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     u0 = t.undo_count()
-    xd("key", "alt+l"); time.sleep(0.6); t.idle()
+    xd("key", "alt+l"); t.idle()
     gr = t.grade("c1")
     lay_ = next((n for n in gr["nodes"] if n["type"] == "layer"), None)
     lid = lay_["id"] if lay_ else "?"
@@ -964,7 +996,7 @@ def check_graph_edit(api, t, NE):
           lay_ is not None and lay_["params"] == {"mode": "normal", "opacity": 1.0}
           and (newl, lid, 1) in lset(gr) and ("n1", lid, 0) in lset(gr) and t.undo_count() == u0 + 1,
           {"layer": lay_, "links": sorted(lset(gr))})
-    time.sleep(0.5)
+    settle()
     fA = G.grab(api, fr, "layer_a.rgba")
     # inspector for the mixer
     t.click(*t.pt(f"{NE}.nodeScreenCenter({json.dumps(lid)})")); t.idle()
@@ -981,7 +1013,7 @@ def check_graph_edit(api, t, NE):
         seen["stored"] = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)["params"].get("opacity")
         seen["stats"] = G.stats(api)
     t.drag(sr[0] + sr[2] * 0.95, sy, sr[0] + sr[2] * 0.2, sy, before_release=during_op)
-    t.idle(); time.sleep(0.5)
+    t.idle()
     op = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)["params"]["opacity"]
     check("opacity drag: live in the engine (no model write, no rebuild), then ONE undo step",
           op < 0.4 and (seen["val"].get("value") or 1) < 0.9 and seen["stored"] == 1.0 and seen["undo"] == u0
@@ -991,7 +1023,7 @@ def check_graph_edit(api, t, NE):
     check("layer opacity visibly changes the preview", G.mean_diff(fA, fB) > 1.0, {"mean": G.mean_diff(fA, fB)})
     u0 = t.undo_count()
     api.exec(f"var c=F({CL}.nodeInspector,'layerModeCombo'); c.currentIndex=8; c.activated(8); return true;".replace("var c", FIND + "var c"))
-    t.idle(); time.sleep(0.5)
+    t.idle()
     mode = next(n for n in t.grade("c1")["nodes"] if n["id"] == lid)["params"]["mode"]
     fC = G.grab(api, fr, "layer_c.rgba")
     check("layer mode (combo): stored, one undo step, preview changes",
@@ -1003,7 +1035,7 @@ def check_graph_edit(api, t, NE):
         r = t.js(f"var m={cm}; for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.text==={json.dumps(text)}){{var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y,it.enabled,it.visible]}}}} return null")
         check(f"context menu has '{text}'", r is not None and r[2] and r[3], {"r": r})
         if r:
-            t.click(r[0], r[1]); t.idle(); time.sleep(0.4)
+            t.click(r[0], r[1]); t.idle()
     mc = t.pt(f"{NE}.nodeScreenCenter({json.dumps(lid)})")
     right_click(t, mc)
     check("right-click on a mixer opens the mixer menu", api.eval(f"{cm}.visible") is True, {})
@@ -1024,7 +1056,7 @@ def check_graph_edit(api, t, NE):
     cv = t.rect("nodeCanvas", NE)
     right_click(t, (cv[0] + 8, cv[1] + cv[3] - 8))
     check("right-click on the canvas opens the canvas menu", api.eval(f"{NE}.canvasMenu.visible") is True, {})
-    xd("key", "Escape"); time.sleep(0.3)
+    xd("key", "Escape"); settle()
 
     # ---------------- branched graph with thumbnails (screenshot) + off-path node
     nodes = [cnode("n1", {"saturation": 1.1, "gain-r": 1.06}, 0, 0, label="Balance"),
@@ -1036,12 +1068,12 @@ def check_graph_edit(api, t, NE):
           "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
                     {"from": "n1", "to": "n3", "port": 0}, {"from": "n2", "to": "n4", "port": 0},
                     {"from": "n3", "to": "n4", "port": 1}, {"from": "n4", "to": "out", "port": 0}]}
-    G.set_grade(api, "c1", gb, "branched"); t.idle(); time.sleep(0.6)
+    G.set_grade(api, "c1", gb, "branched"); t.idle()
     fit_view(api, t, NE)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n3')")); t.idle()
     api.exec(f"{E}.seek(1000); return true;"); t.idle()
     t.wait(f"({E}.gradeNodeThumbsInfo('c1').rev || 0) > 1", 20, "thumbnails of the branched graph")
-    time.sleep(1.0)
+    settle(True)
     op5 = t.js(f"return F({NE},'nodeBox_n5').opacity"); op1 = t.js(f"return F({NE},'nodeBox_n1').opacity")
     check("a node off the src > out path is greyed", api.eval(f"{NE}.lay.onPath['n5'] === true") is False and op5 < 0.7 < op1,
           {"op5": op5, "op1": op1})
@@ -1053,7 +1085,7 @@ def check_graph_edit(api, t, NE):
     G.set_grade(api, "c1", {"id": "grade", "type": "grade", "enabled": True,
                             "nodes": [cnode("n1", {}, 0, 0)],
                             "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "out", "port": 0}]}, "restore")
-    t.idle(); time.sleep(0.4)
+    t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
@@ -1088,10 +1120,10 @@ def check_app_menu(api, t):
     check("File has no Settings/Quit any more, Help has no About but keeps GPU Information",
           "Settings..." not in file_items.replace("Project Settings...", "") and "Quit" not in file_items
           and help_items == ["GPU Information"], {"file": file_items, "help": help_items})
-    api.exec("settingsWindow.close(); return true;"); time.sleep(0.3)
-    xd("key", "ctrl+comma"); time.sleep(0.8)
+    api.exec("settingsWindow.close(); return true;"); settle()
+    xd("key", "ctrl+comma"); settle(True)
     check("Ctrl+, opens Settings", api.eval("settingsWindow.visible") is True, {})
-    api.exec("settingsWindow.close(); return true;"); time.sleep(0.4)
+    api.exec("settingsWindow.close(); return true;"); settle()
 
 
 def check_resolve_ui(api, t, NE):
@@ -1101,7 +1133,7 @@ def check_resolve_ui(api, t, NE):
     ops = f"{CL}.gradeOps"
     api.exec(f"{P}.undoHistory.limit = 1000; return true;")      # this section adds more steps than the default 50
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
-    G.set_grade(api, "c1", None, "clear"); t.idle(); time.sleep(0.6)
+    G.set_grade(api, "c1", None, "clear"); t.idle()
     fit_view(api, t, NE)
     base0 = G.grab(api, fr, "rui_nograde.rgba")
     # ---- empty graph: Source and Output tabs, NO line between them
@@ -1181,7 +1213,7 @@ def check_resolve_ui(api, t, NE):
     right_click(t, fc)
     menu_click(api, t, f"{NE}.contextMenu", "Node Label...")
     R.wait_until(lambda: api.eval(f"{NE}.labelDialog.visible") is True, 5, "label dialog")
-    xd("key", "ctrl+a"); xd("type", "Sky"); xd("key", "Return"); time.sleep(0.6); t.idle()
+    xd("key", "ctrl+a"); xd("type", "Sky"); xd("key", "Return"); t.idle()
     nd = next(n for n in t.grade("c1")["nodes"] if n["id"] == fid)
     bar = t.js(f"return F({NE},'nodeColorBar_{fid}').color.toString()")
     check("Node Color Red + Node Label: stored in the node, bar coloured", nd.get("color") == "#d64545" and nd.get("label") == "Sky"
@@ -1195,17 +1227,17 @@ def check_resolve_ui(api, t, NE):
     t.drag(fc[0], fc[1] + 20, fc[0] + 60, fc[1] - 40); t.idle()
     nd1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == fid)
     check("locked node: a drag does not move it", nd1["x"] == nd0["x"] and nd1["y"] == nd0["y"] and t.undo_count() == u0, {"before": nd0, "after": nd1})
-    t.click(*fc); xd("key", "Delete"); time.sleep(0.5); t.idle()
-    xd("key", "shift+BackSpace"); time.sleep(0.5); t.idle()
+    t.click(*fc); xd("key", "Delete"); t.idle()
+    xd("key", "shift+BackSpace"); t.idle()
     check("locked node: Delete and Shift+Backspace refused", any(n["id"] == fid for n in t.grade("c1")["nodes"]) and t.undo_count() == u0, {})
     r = api.eval(f"{ops}.setNodeParam({json.dumps(fid)}, 'saturation', 0.2, 'x')")
     check("locked node: parameters refuse edits", r is False and "saturation" not in (next(n for n in t.grade("c1")["nodes"] if n["id"] == fid).get("params") or {}), {"r": r})
     tb = t.rect("lockNodeButton", NE)
     t.click(tb[0] + tb[2] / 2, tb[1] + tb[3] / 2); t.idle()
     check("toolbar lock button unlocks it", not next(n for n in t.grade("c1")["nodes"] if n["id"] == fid).get("locked"), {})
-    t.click(*fc); xd("key", "shift+BackSpace"); time.sleep(0.6); t.idle()
+    t.click(*fc); xd("key", "shift+BackSpace"); t.idle()
     check("Shift+Backspace deletes the selected node", not any(n["id"] == fid for n in t.grade("c1")["nodes"]), {})
-    # ---- hand mode: a left drag pans instead of moving a node
+    # ---- hand mode: a left drag pans instead of moving a node (up to 4 of the 30 px are the click / drag threshold)
     hb = t.rect("handModeButton", NE)
     t.click(hb[0] + hb[2] / 2, hb[1] + hb[3] / 2)
     n1c = t.pt(f"{NE}.nodeScreenCenter('n1')")
@@ -1213,14 +1245,14 @@ def check_resolve_ui(api, t, NE):
     t.drag(n1c[0], n1c[1] + 10, n1c[0] + 30, n1c[1] + 10)
     p1 = api.eval(f"[{NE}.panX, {NE}.panY]")
     check("hand mode: left drag on a node pans the view, the node stays",
-          abs(p1[0] - p0[0] - 30) < 3 and next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("x") == x0, {"p0": p0, "p1": p1})
+          25 <= p1[0] - p0[0] <= 31 and next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("x") == x0, {"p0": p0, "p1": p1})
     pb = t.rect("pointerModeButton", NE)
     t.click(pb[0] + pb[2] / 2, pb[1] + pb[3] / 2)
     check("pointer mode back", api.eval(f"{NE}.handMode") is False, {})
     zs = t.js(f"return F({NE},'zoomSlider').value")
     check("zoom slider follows the zoom", abs(zs - api.eval(f"{NE}.zoom")) < 0.01, {"slider": zs})
     # ---- Cleanup Node Graph
-    G.set_grade(api, "c1", {**serial_grade(), "nodes": [cnode("n1", {}, 33, 77), cnode("n2", {}, -50, 12)]}, "messy"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", {**serial_grade(), "nodes": [cnode("n1", {}, 33, 77), cnode("n2", {}, -50, 12)]}, "messy"); t.idle()
     u0 = t.undo_count()
     fit_view(api, t, NE)
     right_click(t, (cv[0] + 8, cv[1] + cv[3] - 8))
@@ -1229,25 +1261,25 @@ def check_resolve_ui(api, t, NE):
     pos = [(n["x"], n["y"]) for n in g["nodes"]]
     check("Cleanup Node Graph: tidy columns by depth, one undo step", pos == [(150, 0), (300, 0)] and t.undo_count() == u0 + 1, {"pos": pos})
     # ---- Bypass all grades: preview = no grade, live (no rebuild)
-    G.set_grade(api, "c1", serial1({"saturation": 0.2, "gain-b": 0.6, "lift-r": 0.1}), "strong"); t.idle(); time.sleep(0.6)
+    G.set_grade(api, "c1", serial1({"saturation": 0.2, "gain-b": 0.6, "lift-r": 0.1}), "strong"); t.idle()
     gA = G.grab(api, fr, "rui_graded.rgba")
     check("grade visibly changes the preview", G.mean_diff(gA, base0) > 3, {"mean": G.mean_diff(gA, base0)})
     s0 = G.stats(api); bb = t.rect("bypassButton", NE)
-    t.click(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2); t.idle(); time.sleep(0.5)
+    t.click(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2); t.idle()
     gB = G.grab(api, fr, "rui_bypassed.rgba")
     check("Bypass all grades: preview == the clip without a grade, grade stays stored, live (no rebuild)",
           G.mean_diff(gB, base0) < 0.3 and t.grade("c1")["enabled"] is False and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
           {"mean_vs_nograde": G.mean_diff(gB, base0), "rebuilds": [s0["fullRebuilds"], G.stats(api)["fullRebuilds"]]})
-    t.click(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2); t.idle(); time.sleep(0.5)
+    t.click(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2); t.idle()
     check("Bypass toggled back: graded again", G.mean_diff(G.grab(api, fr, "rui_graded2.rgba"), gA) < 0.3, {})
     # ---- LUT on a corrector node (params.lut): expands to corrector -> lut3d in the engine graph only
     lut = os.path.join(WORK, "proj", "warm.cube")
     G.write_cube(lut)
-    G.set_grade(api, "c1", serial1({"saturation": 1.2}), "lut base"); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1({"saturation": 1.2}), "lut base"); t.idle()
     gN = G.grab(api, fr, "rui_nolut.rgba")
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     s0 = G.stats(api); u0 = t.undo_count()
-    api.exec(f"{NE}.applyLut({json.dumps(lut)}); return true;"); t.idle(); time.sleep(0.6)
+    api.exec(f"{NE}.applyLut({json.dumps(lut)}); return true;"); t.idle()
     nd = t.grade("c1")["nodes"][0]
     eg = G.graph(api, "c1")
     gL = G.grab(api, fr, "rui_lut.rgba")
@@ -1261,14 +1293,14 @@ def check_resolve_ui(api, t, NE):
     check("LUT changes the preview", G.mean_diff(gL, gN) > 1.0, {"mean": G.mean_diff(gL, gN)})
     G.set_grade(api, "c1", {"id": "grade", "type": "grade", "enabled": True,
                             "nodes": [cnode("n1", {"saturation": 1.2}, 0, 0), {"id": "n2", "type": "lut3d", "enabled": True, "label": "", "params": {"lut-file": lut, "intensity": 1.0}}]}, "chain")
-    t.idle(); time.sleep(0.6)
+    t.idle()
     gC = G.grab(api, fr, "rui_lutchain.rgba")
     check("corrector with LUT == corrector followed by a lut3d node (pixel exact)", G.max_diff(gL, gC) <= 1, {"max": G.max_diff(gL, gC), "mean": G.mean_diff(gL, gC)})
-    G.set_grade(api, "c1", serial1({"saturation": 1.2, "lut": lut, "lutIntensity": 1.0}), "lut again"); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1({"saturation": 1.2, "lut": lut, "lutIntensity": 1.0}), "lut again"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     check("node box shows the LUT tag", t.js(f"return F({NE},'nodeBox_n1').tools.lut") is True, {})
     s0 = G.stats(api); u0 = t.undo_count()
-    api.exec(f"{CL}.nodeInspector.commitParams({{lutIntensity: 0.3}}, 'LUT intensity'); return true;"); t.idle(); time.sleep(0.5)
+    api.exec(f"{CL}.nodeInspector.commitParams({{lutIntensity: 0.3}}, 'LUT intensity'); return true;"); t.idle()
     gI = G.grab(api, fr, "rui_lut03.rgba")
     check("LUT intensity change: live (no rebuild), preview between no-LUT and full LUT",
           G.stats(api)["fullRebuilds"] == s0["fullRebuilds"] and t.undo_count() == u0 + 1
@@ -1276,7 +1308,7 @@ def check_resolve_ui(api, t, NE):
     lut2 = os.path.join(WORK, "proj", "warm2.cube")
     G.write_cube(lut2, 5)
     s0 = G.stats(api)
-    api.exec(f"{NE}.applyLut({json.dumps(lut2)}); return true;"); t.idle(); time.sleep(0.5)
+    api.exec(f"{NE}.applyLut({json.dumps(lut2)}); return true;"); t.idle()
     check("LUT file change on a node: live (no rebuild)", G.stats(api)["fullRebuilds"] == s0["fullRebuilds"]
           and (G.gnode(api, "c1", "n1~lut") or {}).get("params", {}).get("lut-file") == lut2, {"rebuilds": [s0["fullRebuilds"], G.stats(api)["fullRebuilds"]]})
     right_click(t, t.pt(f"{NE}.nodeScreenCenter('n1')"))
@@ -1285,7 +1317,7 @@ def check_resolve_ui(api, t, NE):
     check("LUT > None removes it: no lut params, engine graph back to the single corrector",
           "lut" not in nd["params"] and "lutIntensity" not in nd["params"] and [n["id"] for n in G.graph(api, "c1")["nodes"]] == ["n1"], {"node": nd})
     shots(api, t, NE, lut)
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
@@ -1303,19 +1335,19 @@ def shots(api, t, NE, lut):
              "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "n2", "port": 0},
                        {"from": "n1", "to": "n3", "port": 0}, {"from": "n2", "to": "n3", "port": 1},
                        {"from": "n3", "to": "n4", "port": 0}, {"from": "n4", "to": "out", "port": 0}]}
-        G.set_grade(api, "c1", g, "shot"); t.idle(); time.sleep(0.8)
+        G.set_grade(api, "c1", g, "shot"); t.idle(True)
         fit_view(api, t, NE)
-        api.exec(f"{E}.seek(1000); return true;"); t.idle(); time.sleep(1.2)
+        api.exec(f"{E}.seek(1000); return true;"); t.idle(True)
         t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle()
         right_click(t, t.pt(f"{NE}.nodeScreenCenter('n2')"))
-        time.sleep(0.5)
+        settle()
         grab_screen(ns)
-        xd("key", "Escape"); time.sleep(0.3)
+        xd("key", "Escape"); settle()
     if ms:
         mb = t.js("var it=root.menuBar.itemAt(0); var p=it.mapToGlobal(it.width/2,it.height/2); return [p.x,p.y]")
-        t.click(*mb); time.sleep(0.6)
+        t.click(*mb); settle()
         grab_screen(ms)
-        xd("key", "Escape"); time.sleep(0.3)
+        xd("key", "Escape"); settle()
 
 
 def canvas_frame(api, name):
@@ -1326,8 +1358,8 @@ def canvas_frame(api, name):
 
 def check_new_primaries(api, t, NE):
     """Color Boost / Shadows / Highlights / Hue / Lum Mix fields are live (engine params exist); Mid/Detail not yet."""
-    G.set_grade(api, "c1", serial1(), "new primaries"); t.idle(); time.sleep(0.4)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1(), "new primaries"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ni = f"{CL}.nodeInspector"
     en = {k: t.js(f"var f=F({ni},'slider_{k}'); return f ? f.enabled : null")
           for k in ("color-boost", "shadows", "highlights", "hue", "lum-mix", "midDetail")}
@@ -1353,7 +1385,7 @@ def check_new_primaries(api, t, NE):
     lm = t.js(f"var f=F({ni},'slider_lum-mix'); return f.value")
     check("Lum Mix shows its default 100", lm is not None and abs(lm - 100) < 1e-6, {"lumMix": lm})
     s0 = G.stats(api)
-    t.js(f"var f=F({ni},'slider_hue'); f.typed(30); return true"); t.idle(); time.sleep(0.4)
+    t.js(f"var f=F({ni},'slider_hue'); f.typed(30); return true"); t.idle()
     p = t.grade("c1")["nodes"][0]["params"]
     check("typed Hue lands in the node (degrees), no rebuild",
           abs(p.get("hue", 0) - 30) < 1e-6 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"params": p})
@@ -1363,31 +1395,31 @@ def check_new_primaries(api, t, NE):
     check("Temp / Tint accept -5..5, Contrast 0..8 (engine ranges), scrub span unchanged",
           lim["temperature"] == [3, 5, -5, -1, 1] and lim["tint"] == [3, 5, -5, -1, 1] and lim["contrast"] == [3, 8, 0, 0, 2],
           {"limits": lim})
-    t.js(f"var f=F({ni},'slider_temperature'); f.typed(f.clamp(2.5)); return true"); t.idle(); time.sleep(0.4)
+    t.js(f"var f=F({ni},'slider_temperature'); f.typed(f.clamp(2.5)); return true"); t.idle()
     p = t.grade("c1")["nodes"][0]["params"]
     check("typed Temp 2.5 lands in the node", abs(p.get("temperature", 0) - 2.5) < 1e-6, {"params": p})
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
 def check_qualifier_window(api, t, NE):
     """UI-first round: the Qualifier and Window palettes in the middle panel (static values,
     not in the grade), the window outline on the monitor and its drag."""
-    G.set_grade(api, "c1", serial1(), "qualifier ui"); t.idle(); time.sleep(0.4)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1(), "qualifier ui"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ci = f"{CL}.curvesInspector"
     g0 = json.dumps(t.grade("c1"))
     tab = t.rect("paletteTab_qualifier", ci)
     check("palette row has Curves, Qualifier and Window", tab is not None and t.rect("paletteTab_window", ci) is not None
           and t.rect("paletteTab_curves", ci) is not None, {})
-    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); time.sleep(0.4)
+    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); settle()
     title = t.js(f"return F({ci},'paletteTitle').text")
     check("Qualifier tab: panel shown, title 'Qualifier - HSL', remembered",
           api.eval(f"{ci}.paletteKind") == "qualifier" and title == "Qualifier - HSL"
           and str(api.eval('Backend.getSetting("colour/middlePalette", "")')) == "qualifier", {"title": title})
     bar = t.rect("qualBar_hue", ci)
     t.drag(bar[0] + bar[2] * 0.5, bar[1] + bar[3] / 2, bar[0] + bar[2] * 0.56, bar[1] + bar[3] / 2, steps=6)
-    time.sleep(0.3)
+    settle()
     q = api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))")
     q = json.loads(q)
     check("dragging on an empty hue bar starts a range there (switch on, centre ~50, width > 0)",
@@ -1395,50 +1427,50 @@ def check_qualifier_window(api, t, NE):
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_qualifier.png"))
     mr = t.rect("paletteTab_modeRgb", ci)
-    t.click(mr[0] + mr[2] / 2, mr[1] + mr[3] / 2); time.sleep(0.3)
+    t.click(mr[0] + mr[2] / 2, mr[1] + mr[3] / 2); settle()
     vis = t.js(f"return [F({ci},'qualRow_red').visible, F({ci},'qualRow_hue').visible, F({ci},'paletteTitle').text]")
     check("RGB mode shows the Red / Green / Blue rows", vis == [True, False, "Qualifier - RGB"], {"vis": vis})
-    time.sleep(0.8)                       # staged edits are written after 450 ms without changes
+    settle(True)                       # staged edits are written after 450 ms without changes
     n1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")
     gq = n1.get("params", {}).get("qualifier", {})
     check("qualifier values are written into the grade node (mode, hue range; no palette-only fields)",
           gq.get("mode") == "rgb" and gq.get("hue", {}).get("on") is True and abs(gq["hue"]["center"] - q["hue"]["center"]) < 1e-6
           and "tool" not in gq and "finessePage" not in gq, {"qualifier": gq})
-    api.eval(f"{CL}.timelinePanel.undo()"); time.sleep(0.4)
+    api.eval(f"{CL}.timelinePanel.undo()"); settle()
     m = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))"))["mode"]
     check("undo takes the last qualifier step back (RGB -> HSL)", m == "hsl", {"mode": m})
-    api.eval(f"{CL}.timelinePanel.redo()"); time.sleep(0.4)
+    api.eval(f"{CL}.timelinePanel.redo()"); settle()
     # Window
     wt = t.rect("paletteTab_window", ci)
-    t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); time.sleep(0.4)
+    t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); settle()
     add = t.rect("winAdd_circle", ci)
-    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); time.sleep(0.4)
+    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); settle()
     w = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))
     ov = api.eval(f"{CL}.windowOverlay.visible")
     check("+ Circle adds 'Circle 1', selected, overlay shown on the monitor",
           len(w) == 1 and w[0]["name"] == "Circle 1" and api.eval(f"{CL}.staticStore.selectedWindow('c1','n1')") == 0 and ov is True,
           {"windows": w, "overlay": ov})
     pic = api.eval(f"(function(){{var r={CL}.projectMonitor.pictureRect; var p={CL}.projectMonitor.overlayLayer.mapToGlobal(r.x + r.width/2, r.y + r.height/2); return [p.x, p.y, r.width, r.height]}})()")
-    t.drag(pic[0], pic[1], pic[0] + pic[2] * 0.1, pic[1] - pic[3] * 0.1, steps=8); time.sleep(0.3)
+    t.drag(pic[0], pic[1], pic[0] + pic[2] * 0.1, pic[1] - pic[3] * 0.1, steps=8); settle()
     w = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))
     check("dragging the window on the monitor moves it (Pan up, Tilt up)",
           58 < w[0]["pan"] < 62 and 58 < w[0]["tilt"] < 62, {"pan": w[0]["pan"], "tilt": w[0]["tilt"]})
     lin = t.rect("winAdd_linear", ci)
-    t.click(lin[0] + lin[2] / 2, lin[1] + lin[3] / 2); time.sleep(0.3)
+    t.click(lin[0] + lin[2] / 2, lin[1] + lin[3] / 2); settle()
     f = t.js(f"return F({ci},'win_size').value")
     check("+ Linear adds a second window, selected, Transform shows its Size", api.eval(f"{CL}.staticStore.selectedWindow('c1','n1')") == 1 and f == 50, {"size": f})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_window.png"))
     d = t.rect("winDelete", ci)
-    t.click(d[0] + d[2] / 2, d[1] + d[3] / 2); time.sleep(0.3)
+    t.click(d[0] + d[2] / 2, d[1] + d[3] / 2); settle()
     check("Delete removes the selected window", len(json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))) == 1, {})
-    time.sleep(0.8)
+    settle(True)
     n1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")
     gw = n1.get("params", {}).get("windows", [])
     check("window values are written into the grade node (one window left, moved)",
           len(gw) == 1 and 58 < gw[0]["pan"] < 62, {"windows": gw})
     cu = t.rect("paletteTab_curves", ci)
-    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
     check("back to Curves: curve editor shown, overlay hidden",
           api.eval(f"{ci}.paletteKind") == "curves" and api.eval(f"{CL}.windowOverlay.visible") is False, {})
 
@@ -1446,15 +1478,15 @@ def check_qualifier_window(api, t, NE):
 def check_window_points(api, t, NE):
     """Polygon window points on the monitor: drag a point, double-click the outline to add
     one, right-click a point to remove it (3 stay at least)."""
-    G.set_grade(api, "c1", serial1(), "window points"); t.idle(); time.sleep(0.4)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "window points"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ci = f"{CL}.curvesInspector"
     st = f"{CL}.staticStore"
     wt = t.rect("paletteTab_window", ci)
-    t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); time.sleep(0.3)
+    t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); settle()
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
     add = t.rect("winAdd_polygon", ci)
-    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); time.sleep(0.4)
+    t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); settle()
     ov = f"{CL}.windowOverlay"
     def pts():
         return json.loads(api.eval(f"JSON.stringify({st}.windows('c1','n1')[0].points)"))
@@ -1462,61 +1494,62 @@ def check_window_points(api, t, NE):
         return api.eval(f"(function(){{var o={ov}; var w={st}.windows('c1','n1')[0]; var q=o.pointItem(o.geo(w), w.points[{k}]); var p=o.mapToGlobal(q.x,q.y); return [p.x,p.y]}})()")
     p0 = pts()
     a = scr(1)
-    t.drag(a[0], a[1], a[0] + 30, a[1] - 20, steps=8); time.sleep(0.3)
+    t.drag(a[0], a[1], a[0] + 30, a[1] - 20, steps=8); settle()
     p1 = pts()
     moved = [i for i in range(len(p0)) if p0[i] != p1[i]]
     check("dragging a polygon point moves only that point", moved == [1] and p1[1][0] > p0[1][0] and p1[1][1] < p0[1][1], {"before": p0, "after": p1})
     b, c = scr(2), scr(3)
     mx, my = (b[0] + c[0]) / 2, (b[1] + c[1]) / 2
-    xd("mousemove", int(mx), int(my)); time.sleep(0.2)
-    xd("click", "--repeat", "2", "--delay", "90", "1"); time.sleep(0.4)
+    xd("mousemove", int(mx), int(my)); settle()
+    xd("click", "--repeat", "2", "--delay", "90", "1"); settle()
     p2 = pts()
     check("double-click on the outline adds a point there", len(p2) == len(p1) + 1, {"points": p2})
     d = scr(0)
-    xd("mousemove", int(d[0]), int(d[1])); time.sleep(0.2)
-    xd("click", "3"); time.sleep(0.4)
+    xd("mousemove", int(d[0]), int(d[1])); settle()
+    xd("click", "3"); settle()
     p3 = pts()
     check("right-click on a point removes it", len(p3) == len(p2) - 1 and p3[0] != p2[0], {"points": p3})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_polygon.png"))
     cu = t.rect("paletteTab_curves", ci)
-    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 
 def check_key_ui(api, t, NE):
     """UI-first round: blue key ports on corrector nodes, a Key Mixer from the canvas menu, key links
     dragged with the mouse (cycle refused), the Key palette fields; nothing reaches the grade."""
-    G.set_grade(api, "c1", serial_grade(), "key ui"); t.idle(); time.sleep(0.4)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial_grade(), "key ui"); t.idle()
+    fit_view(api, t, NE)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle()
     g0 = json.dumps(t.grade("c1"))
     st = f"{CL}.staticStore"
     vis = t.js(f"return [F({NE},'nodeKeyIn_n1').visible, F({NE},'nodeKeyOut_n1').visible]")
     check("corrector nodes show a blue key input and key output", vis == [True, True], {"vis": vis})
     a = t.pt(f"{NE}.keyPortScreen('n1', true)")
     b = t.pt(f"{NE}.keyPortScreen('n2', false, 0)")
-    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle(); time.sleep(0.3)
+    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
     check("dragging key out of node 1 onto key in of node 2 makes a key link",
           [(l["from"], l["to"], l["port"]) for l in kg["links"]] == [("n1", "n2", 0)], {"kg": kg})
     a = t.pt(f"{NE}.keyPortScreen('n2', true)")
     b = t.pt(f"{NE}.keyPortScreen('n1', false, 0)")
-    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle(); time.sleep(0.3)
+    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
     check("a key link that would close a loop is refused", len(kg["links"]) == 1, {"kg": kg})
     km = api.eval(f"{st}.addKeyMixer('c1', 100, 130)")
-    t.idle(); time.sleep(0.3)
-    api.eval(f"{NE}.fit()"); time.sleep(0.3)
+    t.idle()
+    api.eval(f"{NE}.fit()"); settle()
     m = t.pt(f"{NE}.keyMixerScreen('{km}')")
     vis = t.js(f"return F({NE},'keyMixer_{km}') ? F({NE},'keyMixer_{km}').visible : null")
     check("a Key Mixer node is drawn with two key inputs", m is not None and vis is True
           and len(json.loads(api.eval(f"JSON.stringify({NE}.klay.ports['{km}'].kin.map(function(p){{return p.port}}))"))) == 2, {"vis": vis})
-    t.drag(m[0], m[1], m[0] + 40, m[1] + 20, steps=8); t.idle(); time.sleep(0.3)
+    t.drag(m[0], m[1], m[0] + 40, m[1] + 20, steps=8); t.idle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
     mx = [x for x in kg["mixers"] if x["id"] == km][0]
     check("dragging the Key Mixer moves it", mx["x"] > 110 and mx["y"] > 135, {"mixer": mx})
     a = t.pt(f"{NE}.keyPortScreen('n1', true)")
     b = t.pt(f"{NE}.keyPortScreen('{km}', false, 1)")
-    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle(); time.sleep(0.3)
+    t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
     nin = api.eval(f"{NE}.klay.mixers['{km}'].nin")
     check("key link into the mixer's second input; a spare third input appears",
@@ -1524,44 +1557,44 @@ def check_key_ui(api, t, NE):
     # Key palette
     ci = f"{CL}.curvesInspector"
     kt = t.rect("paletteTab_key", ci)
-    t.click(kt[0] + kt[2] / 2, kt[1] + kt[3] / 2); time.sleep(0.4)
+    t.click(kt[0] + kt[2] / 2, kt[1] + kt[3] / 2); settle()
     title = t.js(f"return F({ci},'paletteTitle').text")
     f = t.rect("key_inGain", ci)
     check("Key tab shows the Key palette (Key Input / Key Output / Qualifier)", title == "Key" and f is not None, {"title": title})
-    api.eval(f"{st}.setKey('c1', 'n2', 'outGain', 0.5)"); time.sleep(0.2)
+    api.eval(f"{st}.setKey('c1', 'n2', 'outGain', 0.5)"); settle()
     v = t.js(f"return F({ci},'key_outGain').value")
     check("Key palette fields show the node's values", abs(v - 0.5) < 1e-6, {"v": v})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_key.png"))
     check("key values and key links stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
-    api.eval(f"{NE}.selectKeyMixer('{km}')"); api.eval(f"{NE}.deleteSelected()"); time.sleep(0.2)
+    api.eval(f"{NE}.selectKeyMixer('{km}')"); api.eval(f"{NE}.deleteSelected()"); settle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
     check("deleting the Key Mixer removes it and its key links", kg["mixers"] == [] and len(kg["links"]) == 1, {"kg": kg})
     cu = t.rect("paletteTab_curves", ci)
-    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 
 def check_flush_on_timeline_switch(api, t):
     """A palette change is written to the grade 450 ms after it stops; a timeline switch inside
     that window must still put it on THIS timeline's clip (TimelineStore.flushPending)."""
     st = f"{CL}.staticStore"
-    api.eval(f"{st}.setQualifier('c1','n1','mode','rgb')"); time.sleep(1.0)
+    api.eval(f"{st}.setQualifier('c1','n1','mode','rgb')"); settle(True)
     api.eval(f"{st}.setQualifier('c1','n1','mode','lum')")   # staged, not yet written
     r = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.create('Flush test', ''))"))
-    t.idle(); time.sleep(0.8)
+    t.idle(True)
     back = json.loads(api.eval("JSON.stringify(root.timelineStoreRef.switchTo('tl1', null))"))
     for _ in range(60):
         if api.eval(f"{P}.clipsModel.count") > 0:
             break
-        time.sleep(0.1)
-    t.idle(); time.sleep(0.8)
+        settle()
+    t.idle(True)
     g = t.grade("c1")
     n1 = [n for n in (g or {}).get("nodes", []) if n.get("id") == "n1"]
     mode = ((n1[0].get("params") or {}).get("qualifier") or {}).get("mode") if n1 else None
     check("a staged qualifier change survives an immediate timeline switch (written before the switch)",
           r.get("ok") and back.get("ok") and mode == "lum", {"create": r, "back": back, "mode": mode})
     api.exec("var s = root.timelineStoreRef; s.remove(s.order[s.order.length - 1]); return true;")
-    t.idle(); time.sleep(0.5)
+    t.idle()
 
 
 def check_window_only_matte(api, t, NE, st):
@@ -1570,10 +1603,10 @@ def check_window_only_matte(api, t, NE, st):
     from PIL import Image
     api.eval(f"{st}.resetQualifier('c1','n1')")
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
-    api.eval(f"{st}.addWindow('c1','n1','circle')"); t.idle(); time.sleep(0.8)
+    api.eval(f"{st}.addWindow('c1','n1','circle')"); t.idle(True)
     th = t.js(f"var i=F({NE},'nodeThumb_n1'); var p=i.mapToItem(null,0,0); return [p.x,p.y,i.width,i.height,i.source.toString(),i.paintedWidth,i.paintedHeight]")
     tshot = os.path.join(WORK, "keyed_thumb.png")
-    api.screenshot(tshot); time.sleep(0.3)
+    api.screenshot(tshot); settle()
     from PIL import Image as _I
     ti = _I.open(tshot).convert("RGB")
     tc = ti.getpixel((int(th[0] + th[2] / 2), int(th[1] + th[3] / 2)))
@@ -1586,10 +1619,10 @@ def check_window_only_matte(api, t, NE, st):
     mc = api.eval(f"Matte.matteAt(0.5, 0.5, {qs}, {wsx})")
     mo = api.eval(f"Matte.matteAt(0.03, 0.05, {qs}, {wsx})")
     b = t.rect("highlight_bw", f"{CL}.projectMonitor")
-    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(1.2)
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle(True)
     r = api.eval(f"(function(){{var o={CL}.highlightImage; var p=o.mapToItem(null,0,0); return [p.x,p.y,o.width,o.height,o.status]}})()")
     shot = os.path.join(WORK, "window_matte.png")
-    api.screenshot(shot); time.sleep(0.3)
+    api.screenshot(shot); settle()
     im = Image.open(shot).convert("RGB")
     cpx = im.getpixel((int(r[0] + r[2] / 2), int(r[1] + r[3] / 2)))
     opx = im.getpixel((int(r[0] + r[2] * 0.03), int(r[1] + r[3] * 0.05)))
@@ -1603,11 +1636,11 @@ def check_window_only_matte(api, t, NE, st):
     tf = [{"id": "fx_pz", "type": "transform", "name": "Position and Zoom", "enabled": True,
            "params": {"fposx": cw * 0.25, "fposy": chh * 0.25, "fwidth": cw * 0.5, "fheight": chh * 0.5}}]
     api.exec(f"{P}.setClipEffects('c1', JSON.parse({json.dumps(fx0)}).concat({json.dumps(tf)}), true); return true;")
-    t.idle(); time.sleep(2.0)
+    t.idle(True)
     pr = api.eval(f"(function(){{var r={CL}.placedRect, m={CL}.monitorPic, o={CL}.highlightImage, p=o.mapToItem(null,0,0), q={CL}.projectMonitor.overlayLayer.mapToItem(null,r.x,r.y);"
                   f"return [q.x,q.y,r.width,r.height,p.x,p.y,o.width,o.height,m.width,m.height]}})()")
     shot2 = os.path.join(WORK, "window_matte_placed.png")
-    api.screenshot(shot2); time.sleep(0.3)
+    api.screenshot(shot2); settle()
     im2 = Image.open(shot2).convert("RGB")
     ctr = im2.getpixel((int(pr[0] + pr[2] / 2), int(pr[1] + pr[3] / 2)))
     cor = im2.getpixel((int(pr[0] + pr[2] * 0.04), int(pr[1] + pr[3] * 0.06)))
@@ -1618,9 +1651,9 @@ def check_window_only_matte(api, t, NE, st):
     pg = api.eval(f"(function(){{var o={po}; var p=o.mapToItem(null,0,0); return [p.x,p.y,o.width,o.height]}})()")
     check("the picker area is the clip's placed picture too", abs(pg[0] - pr[0]) < 2 and abs(pg[2] - pr[2]) < 2, {"picker": pg, "placed": pr})
     api.exec(f"{P}.setClipEffects('c1', JSON.parse({json.dumps(fx0)}), true); return true;")
-    t.idle(); time.sleep(1.5)
+    t.idle(True)
     b = t.rect("highlight_off", f"{CL}.projectMonitor")
-    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.4)
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle()
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
 
 
@@ -1628,11 +1661,11 @@ def check_picker_highlight(api, t, NE):
     """The qualifier picker on the monitor picture (a click on the yellow bar switches on a hue range
     around yellow) and the Highlight view (image://matte over the picture, B/W matte white on the
     yellow bar only). Values in ColourStaticStore, the grade stays unchanged."""
-    G.set_grade(api, "c1", serial1(), "picker"); t.idle(); time.sleep(0.5)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1(), "picker"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     # n1 turns the hues by 120 degrees: the monitor shows the yellow bar in another colour, but
     # the picker samples n1's INPUT (Resolve), where it is still yellow
-    api.eval(f"{CL}.gradeOps.setNodeParam('n1', 'hue', 120, 'test hue')"); t.idle(); time.sleep(0.5)
+    api.eval(f"{CL}.gradeOps.setNodeParam('n1', 'hue', 120, 'test hue')"); t.idle()
     st = f"{CL}.staticStore"
     api.eval(f"{st}.resetQualifier('c1','n1')"); api.eval(f"{st}.setQualifier('c1','n1','mode','hsl')")
     # the window left on n1 by check_qualifier_window would limit the matte to its shape
@@ -1640,13 +1673,13 @@ def check_picker_highlight(api, t, NE):
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     ci = f"{CL}.curvesInspector"
     tab = t.rect("paletteTab_qualifier", ci)
-    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); time.sleep(0.4)
+    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); settle()
     g0 = json.dumps(t.grade("c1"))
     for _ in range(40):
         pi = api.eval(f"{CL}.timelineEngine.gradeProbeInfo()")
         if pi and pi.get("node") == "n1" and pi.get("width", 0) > 0:
             break
-        time.sleep(0.1)
+        settle()
     sm = api.eval("Matte.sample(0.42, 0.92, 2)")
     check("the picker samples n1's input picture (the grade element's probe), not the graded monitor",
           pi.get("node") == "n1" and pi.get("width", 0) >= 320 and api.eval("Matte.usingProbe()") is True
@@ -1654,7 +1687,7 @@ def check_picker_highlight(api, t, NE):
     po = f"{CL}.pickOverlay"
     vis = api.eval(f"{po}.visible")
     p = api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*0.42, o.height*0.92); var b=o.mapToGlobal(o.width*0.43, o.height*0.95); return [a.x,a.y,b.x,b.y]}})()")
-    t.drag(p[0], p[1], p[2], p[3], steps=4); time.sleep(0.4)
+    t.drag(p[0], p[1], p[2], p[3], steps=4); settle()
     q = json.loads(api.eval(f"JSON.stringify({st}.qualifier('c1','n1'))"))
     # yellow = 60 deg -> hue bar (60 - 280 + 360) / 3.6 = 38.9
     check("picker stroke on the yellow bar: hue range on around yellow, sat / lum ranges on",
@@ -1676,13 +1709,13 @@ def check_picker_highlight(api, t, NE):
     # picker - on the green bar does nothing (not selected); picker + on green widens the hue range
     api.eval(f"{st}.setQualifier('c1','n1','tool','pickerPlus')")
     p = api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*0.25, o.height*0.92); return [a.x,a.y]}})()")
-    t.click(p[0], p[1]); time.sleep(0.4)
+    t.click(p[0], p[1]); settle()
     q2 = json.loads(api.eval(f"JSON.stringify({st}.qualifier('c1','n1'))"))
     mg = api.eval(f"Matte.matteAt(0.25, 0.92, {qs}, {ws})")
     check("picker + on the green bar adds green to the range", q2["hue"]["width"] > q["hue"]["width"] + 10 and mg > 0.9 and
           api.eval(f"Matte.matteAt(0.42, 0.92, {qs}, {ws})") > 0.9, {"hue": q2["hue"], "green": mg})
     api.eval(f"{st}.setQualifier('c1','n1','tool','pickerMinus')")
-    t.click(p[0], p[1]); time.sleep(0.4)
+    t.click(p[0], p[1]); settle()
     mg2 = api.eval(f"Matte.matteAt(0.25, 0.92, {qs}, {ws})")
     check("picker - on the green bar takes green out again, yellow stays", mg2 < 0.05 and
           api.eval(f"Matte.matteAt(0.42, 0.92, {qs}, {ws})") > 0.9, {"hue": json.loads(api.eval(f"JSON.stringify({qs}.hue)")), "green": mg2})
@@ -1693,12 +1726,12 @@ def check_picker_highlight(api, t, NE):
     for _ in range(50):
         if api.eval("Matte.revision") > r0 + 1:
             break
-        time.sleep(0.1)
-    time.sleep(0.8)
+        settle()
+    settle(True)
     hv = api.eval(f"{CL}.highlightImage.visible")
     path = os.path.join(WORK, "gcs_matte_bw.png")
     ok = api.eval(f"{CL}.highlightImage.grabToImage(function(r){{ r.saveToFile('{path}') }})")
-    time.sleep(0.8)
+    settle(True)
     stats = None
     try:
         from PIL import Image
@@ -1721,45 +1754,45 @@ def check_picker_highlight(api, t, NE):
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_highlight.png"))
     b = t.rect("highlight_colour", f"{CL}.projectMonitor")
-    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.8)
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle(True)
     check("Highlight (colour) mode", api.eval("Matte.mode") == "colour", {})
     b = t.rect("highlight_off", f"{CL}.projectMonitor")
-    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); time.sleep(0.5)
+    t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle()
     check("Highlight off hides the matte image", api.eval(f"{CL}.highlightImage.visible") is False and api.eval("Matte.mode") == "", {})
     hb = (f"(function(){{function F(o){{if(!o)return null;if(o.objectName==='highlightButtons')return o;var c=o.children||[];"
           f"for(var i=0;i<c.length;i++){{var r=F(c[i]);if(r)return r}}return null}} var b=F({CL}.projectMonitor);"
           f" return [b.visible, b.enabled, b.parent.objectName]}})()")
     shown_sel = api.eval(hb)
-    api.exec(f"{NE}.selectedNodeId = ''; return true;"); time.sleep(0.3)
+    api.exec(f"{NE}.selectedNodeId = ''; return true;"); settle()
     shown_none = api.eval(hb)
-    api.exec(f"{NE}.selectedNodeId = 'n1'; return true;"); time.sleep(0.3)
+    api.exec(f"{NE}.selectedNodeId = 'n1'; return true;"); settle()
     check("Off / Highlight / Matte B/W in the monitor header, always shown, enabled only with a corrector node selected",
           shown_sel == [True, True, "monitorHeaderRight"] and shown_none == [True, False, "monitorHeaderRight"]
           and api.eval(hb)[1] is True, {"selected": shown_sel, "none": shown_none})
-    time.sleep(0.8)
+    settle(True)
     sq = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.qualifier('c1','n1'))"))
     gq = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("params", {}).get("qualifier", {})
     check("picker result is in the grade (the same ranges as the palette shows)",
           all(gq.get(r) == sq[r] for r in ("hue", "sat", "lum")), {"grade": {r: gq.get(r) for r in ("hue", "sat", "lum")}})
     check_window_only_matte(api, t, NE, st)
     tl = t.rect("qualTool_picker", ci)
-    api.eval(f"{st}.setQualifier('c1','n1','tool','picker')"); time.sleep(0.2)
-    t.click(tl[0] + tl[2] / 2, tl[1] + tl[3] / 2); time.sleep(0.3)
+    api.eval(f"{st}.setQualifier('c1','n1','tool','picker')"); settle()
+    t.click(tl[0] + tl[2] / 2, tl[1] + tl[3] / 2); settle()
     off1 = (api.eval(f"{st}.qualifier('c1','n1').tool"), api.eval(f"{po}.visible"))
-    t.click(tl[0] + tl[2] / 2, tl[1] + tl[3] / 2); time.sleep(0.3)
+    t.click(tl[0] + tl[2] / 2, tl[1] + tl[3] / 2); settle()
     on1 = (api.eval(f"{st}.qualifier('c1','n1').tool"), api.eval(f"{po}.visible"))
-    xd("key", "Escape"); time.sleep(0.3)
+    xd("key", "Escape"); settle()
     off2 = (api.eval(f"{st}.qualifier('c1','n1').tool"), api.eval(f"{po}.visible"))
     check("picker off: click the lit tool again (and Esc) - no tool, no picking on the monitor",
           off1 == ("", False) and on1 == ("picker", True) and off2 == ("", False), {"click": off1, "again": on1, "esc": off2})
     fx = t.js(f"var a=F({ci},'finesse_blackClip'), b=F({ci},'qual_hue_center'); var pa=a.mapToItem(null,0,0), pb=b.mapToItem(null,0,0); return [pa.x,pa.y,pb.x,pb.y]")
     check("Matte Finesse sits beside the ranges (right of them), not under", fx[0] > fx[2] + 100, {"pos": fx})
-    api.eval(f"{st}.setQualifier('c1','n1','finessePage',1)"); time.sleep(0.4)
-    t.js(f"var f=F({ci},'qualifierFlick'); f.contentX = Math.max(0, f.contentWidth - f.width); return true"); time.sleep(0.4)   # Matte Finesse scrolled into view
+    api.eval(f"{st}.setQualifier('c1','n1','finessePage',1)"); settle()
+    t.js(f"var f=F({ci},'qualifierFlick'); f.contentX = Math.max(0, f.contentWidth - f.width); return true"); settle()   # Matte Finesse scrolled into view
     fr = t.rect("finesse_blackClip", ci)
     b0 = api.eval(f"{st}.qualifier('c1','n1').finesse.blackClip")
-    xd("mousemove", int(fr[0] + fr[2] / 2), int(fr[1] + fr[3] / 2)); time.sleep(0.2)
-    xd("click", "--repeat", 6, "--delay", 40, 4); time.sleep(0.4)
+    xd("mousemove", int(fr[0] + fr[2] / 2), int(fr[1] + fr[3] / 2)); settle()
+    xd("click", "--repeat", 6, "--delay", 40, 4); settle(True)
     b1 = api.eval(f"{st}.qualifier('c1','n1').finesse.blackClip")
     check("wheel over a Matte Finesse slider: 6 notches up = +6 (a hundredth of 0..100 each)", abs(b1 - (b0 + 6)) < 0.01, {"before": b0, "after": b1})
     t.js(f"F({ci},'qualifierFlick').contentX = 0; return true")
@@ -1769,15 +1802,15 @@ def check_picker_highlight(api, t, NE):
           qf[3] > qf[2] + 20 and (qf[0] >= 640 or qf[1] >= 640), {"flick": qf})
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     cu = t.rect("paletteTab_curves", ci)
-    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); time.sleep(0.3)
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 
 def check_live_curve(api, t, NE):
     """A curve point dragged with the real mouse on a PAUSED monitor: the monitor follows the drag
     before release (the dragged point is part of the live value), and the release stores one undo step."""
     pts = "m:0,0;0.5,0.5;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
-    G.set_grade(api, "c1", serial1({"curve-points": pts}), "live curve"); t.idle(); time.sleep(0.5)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.8)
+    G.set_grade(api, "c1", serial1({"curve-points": pts}), "live curve"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(True)
     pr = t.rect("curvePlot", f"{CL}.curvesInspector")
     look = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.resolveLook, ce.histogram.length, ce.plotHeight]")
     check("Colour curves: Resolve look - picture histogram behind the curve, fine grid, plot fills the palette",
@@ -1788,27 +1821,27 @@ def check_live_curve(api, t, NE):
     ci_ = f"{CL}.curvesInspector"
     gang0 = t.js(f"return {ci_}.curveGang")
     u0 = t.undo_count()
-    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.25), ce.yForO(0.4)); return true"); t.idle(); time.sleep(0.4)
+    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.25), ce.yForO(0.4)); return true"); t.idle()
     cp = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
     segs = dict(p.split(":", 1) for p in cp.split("|"))
     # once: the engine puts the Y curve on R, G and B; a copy in r / g / b would apply it twice
     ganged = "0.25" in segs.get("m", "") and all("0.25" not in segs.get(c, "") for c in "rgb")
     rb = t.js(f"var b=F({ci_},'curveChan_r'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
-    t.click(rb[0], rb[1]); time.sleep(0.3)
+    t.click(rb[0], rb[1]); settle()
     chan = t.js(f"return F({ci_},'gradeCurveEditor').activeChannel")
     gang1 = t.js(f"return {ci_}.curveGang")
-    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.75), ce.yForO(0.9)); return true"); t.idle(); time.sleep(0.4)
+    t.js(f"var ce=F({ci_},'gradeCurveEditor'); ce.addPointAt(ce.xForI(0.75), ce.yForO(0.9)); return true"); t.idle()
     cp2 = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
     segs2 = dict(p.split(":", 1) for p in cp2.split("|"))
     check("curve gang: on by default, a Y edit is stored once (Y acts on R G B together); clicking R ungangs and edits R alone",
           gang0 is True and ganged and gang1 is False and chan == "r" and "0.75" in segs2["r"]
           and all("0.75" not in segs2[c] for c in "mgb"), {"cp": cp, "cp2": cp2, "gang": [gang0, gang1]})
     gb = t.js(f"var b=F({ci_},'curveGang'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")
-    t.click(gb[0], gb[1]); time.sleep(0.3)
+    t.click(gb[0], gb[1]); settle()
     check("curve gang: the chain button gangs again (Y edited)", t.js(f"return {ci_}.curveGang") is True
           and t.js(f"return F({ci_},'gradeCurveEditor').activeChannel") == "m", {})
-    G.set_grade(api, "c1", serial1({"curve-points": pts}), "curves back"); t.idle(); time.sleep(0.4)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1({"curve-points": pts}), "curves back"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     check("Colour curves: Edit panel (Y R G B, intensity, Soft Clip) right of the plot like Resolve; R picks the red curve",
           side[0] is True and side[1] is True and side[2] > 150 and chan == "r", {"side": side, "chan": chan})
     st = t.js(f"var ce=F({CL}.curvesInspector,'gradeCurveEditor'); return [ce.value, ce.dragging, JSON.stringify(ce.curves.m), {CL}.curvesInspector.nodeId, {P}.selectedClipId]")
@@ -1818,21 +1851,21 @@ def check_live_curve(api, t, NE):
     base = canvas_frame(api, "lc_base.rgba")
     x, y = pr[0] + pr[2] * 0.5, pr[1] + pr[3] * 0.5
     u0 = t.undo_count()
-    xd("mousemove", int(x), int(y)); time.sleep(0.2)
+    xd("mousemove", int(x), int(y)); settle()
     xd("mousedown", 1)
     for i in range(1, 9):
-        xd("mousemove", int(x), int(y - 5 * i)); time.sleep(0.05)
-    time.sleep(1.2)
+        xd("mousemove", int(x), int(y - 5 * i)); settle()
+    settle(True)
     g1 = canvas_frame(api, "lc_g1.rgba")
     u1 = t.undo_count()
-    xd("mouseup", 1); time.sleep(0.8); t.idle()
+    xd("mouseup", 1); t.idle(True)
     p = t.grade("c1")["nodes"][0]["params"].get("curve-points", "")
     check("curve drag: monitor follows BEFORE release, nothing stored during the drag",
           base is not None and g1 is not None and G.mean_diff(g1, base) > 1.0 and u1 == u0,
           {"d": None if g1 is None or base is None else G.mean_diff(g1, base), "undo": [u0, u1]})
     check("curve drag: release stores the moved point (one undo step)",
           p != pts and t.undo_count() == u0 + 1, {"points": p, "undo": [u0, t.undo_count()]})
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
@@ -1842,27 +1875,27 @@ def check_curve_panel(api, t, NE):
     par = lambda: t.grade("c1")["nodes"][0].get("params", {})  # noqa: E731
     centre = lambda n: t.js(f"var b=F({ci},'{n}'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")  # noqa: E731
     cv = "m:0,0;0.5,0.8;1,1|r:0,0;1,1|g:0,0;1,1|b:0,0;1,1"
-    G.set_grade(api, "c1", serial1(), "panel base"); t.idle(); time.sleep(0.6)
+    G.set_grade(api, "c1", serial1(), "panel base"); t.idle()
     plain = canvas_frame(api, "cp_plain.rgba")
-    G.set_grade(api, "c1", serial1({"curve-points": cv}), "panel curve"); t.idle(); time.sleep(0.6)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1({"curve-points": cv}), "panel curve"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     full = canvas_frame(api, "cp_full.rgba")
     u0 = t.undo_count()
-    t.js(f"F({ci},'curveIntensity_m').typed(0); return true"); t.idle(); time.sleep(0.8)
+    t.js(f"F({ci},'curveIntensity_m').typed(0); return true"); t.idle(True)
     off = canvas_frame(api, "cp_off.rgba")
     v0 = par().get("curve-intensity-master")
-    x, y = centre("curveIntensityReset_m"); t.click(x, y); t.idle(); time.sleep(0.8)
+    x, y = centre("curveIntensityReset_m"); t.click(x, y); t.idle(True)
     back = canvas_frame(api, "cp_back.rgba")
     check("curve intensity: Y at 0 switches the curve off on the monitor, its reset icon brings it back (two undo steps)",
           v0 == 0 and par().get("curve-intensity-master") == 100 and G.mean_diff(plain, full) > 2
           and G.max_diff(off, plain) <= 1 and G.max_diff(back, full) <= 1 and t.undo_count() == u0 + 2,
           {"stored": v0, "curve": G.mean_diff(plain, full), "off": G.max_diff(off, plain), "back": G.max_diff(back, full)})
-    G.set_grade(api, "c1", serial1(), "panel soft clip"); t.idle(); time.sleep(0.4)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "panel soft clip"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     r = centre("softClip_clip-high")
     u0 = t.undo_count()
-    xd("mousemove", int(r[0] + 12), int(r[1] - 4)); time.sleep(0.2)
-    xd("click", "--repeat", 20, "--delay", 30, 5); time.sleep(0.9); t.idle()
+    xd("mousemove", int(r[0] + 12), int(r[1] - 4)); settle()
+    xd("click", "--repeat", 20, "--delay", 30, 5); t.idle(True)
     p1, u1 = dict(par()), t.undo_count()
     f1 = canvas_frame(api, "cp_high.rgba")
     top = [int(f1[..., c].max()) for c in range(3)]
@@ -1870,23 +1903,23 @@ def check_curve_panel(api, t, NE):
     check("Soft Clip High: 20 wheel notches down, ganged R G B, the picture's brightest level follows (one undo step)",
           abs(p1.get("clip-high-r", 50) - 30) < 0.01 and p1.get("clip-high-g") == p1.get("clip-high-b") == p1["clip-high-r"]
           and all(abs(v - want) <= 2 for v in top) and u1 == u0 + 1, {"params": p1, "top": top, "want": want, "undo": [u0, u1]})
-    x, y = centre("softClipChan_g"); t.click(x, y); time.sleep(0.3)
-    t.js(f"F({ci},'softClip_clip-low').typed(80); return true"); t.idle(); time.sleep(0.4)
+    x, y = centre("softClipChan_g"); t.click(x, y); settle()
+    t.js(f"F({ci},'softClip_clip-low').typed(80); return true"); t.idle()
     p2 = dict(par()); gang = t.js(f"return {ci}.softClipGang")
-    x, y = centre("softClipGang"); t.click(x, y); time.sleep(0.3)
+    x, y = centre("softClipGang"); t.click(x, y); settle()
     gang2 = t.js(f"return {ci}.softClipGang")
     check("Soft Clip: a channel button ungangs (G alone changes), the chain gangs again",
           gang is False and p2.get("clip-low-g") == 80 and p2.get("clip-low-r", 50) == 50 and p2.get("clip-low-b", 50) == 50
           and gang2 is True, {"params": p2})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_curvepanel.png"))
-    x, y = centre("softClipReset"); t.click(x, y); t.idle(); time.sleep(0.8)
+    x, y = centre("softClipReset"); t.click(x, y); t.idle(True)
     p3 = par()
     f3 = canvas_frame(api, "cp_reset.rgba")
     check("Soft Clip reset: every value at its default, the picture is the plain one",
           all(v == (0 if "-soft-" in k else 50) for k, v in p3.items() if k.startswith("clip-")) and G.max_diff(f3, plain) <= 1,
           {"params": p3, "d": G.max_diff(f3, plain)})
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
 
 
 def check_point_pickers(api, t, NE):
@@ -1898,8 +1931,9 @@ def check_point_pickers(api, t, NE):
                    cnode("n2", {"temperature": 0.2}, 200, 0)],
          "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0},
                    {"from": "n2", "to": "out", "port": 0}]}
-    G.set_grade(api, "c1", g, "point pickers"); t.idle(); time.sleep(0.6)
-    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", g, "point pickers"); t.idle()
+    fit_view(api, t, NE)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle()
     par = lambda: t.grade("c1")["nodes"][1].get("params", {})  # noqa: E731
     btn = lambda k: t.js(f"var b=F({ni},'{k}PointPicker'); var p=b.mapToGlobal(b.width/2,b.height/2); return [p.x,p.y]")  # noqa: E731
 
@@ -1912,18 +1946,18 @@ def check_point_pickers(api, t, NE):
     lum = lambda f: 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]  # noqa: E731
     bars = sorted((0.08, 0.25, 0.42, 0.58, 0.75, 0.92), key=lambda f: lum(at(before, f, 0.8)))
     dark, bright = bars[0], bars[-1]
-    x, y = btn("lift"); t.click(x, y); time.sleep(0.3)
+    x, y = btn("lift"); t.click(x, y); settle()
     on = (t.js(f"return {ni}.pointTool"), api.eval(f"{po}.visible"))
-    xd("key", "Escape"); time.sleep(0.3)
+    xd("key", "Escape"); settle()
     esc = (t.js(f"return {ni}.pointTool"), api.eval(f"{po}.visible"))
     check("black point picker: the Lift button turns it on, Esc off, nothing stored",
           on == ("black", True) and esc == ("", False) and "lift-master" not in par(), {"on": on, "esc": esc})
     res = {}
     for kind, tool, f in (("lift", "black", dark), ("gain", "white", bright)):
         u0 = t.undo_count()
-        x, y = btn(kind); t.click(x, y); time.sleep(0.4)
+        x, y = btn(kind); t.click(x, y); settle()
         q = t.js(f"var o={po}; var p=o.mapToGlobal(o.width*{f},o.height*0.8); return [p.x,p.y]")
-        t.click(q[0], q[1]); time.sleep(1.2); t.idle()
+        t.click(q[0], q[1]); t.idle(True)
         res[tool] = {"px": at(canvas_frame(api, f"pp_{tool}.rgba"), f, 0.8), "was": at(before, f, 0.8),
                      "undo": t.undo_count() - u0, "tool": t.js(f"return {ni}.pointTool"),
                      "params": {k: v for k, v in par().items() if k.startswith(kind)}}
@@ -1934,7 +1968,7 @@ def check_point_pickers(api, t, NE):
           min(res["white"]["px"]) >= 250 and min(res["white"]["was"]) < 240 and res["white"]["undo"] == 1, res["white"])
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_points.png"))
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
@@ -1942,55 +1976,60 @@ def check_live_monitor(api, t, NE):
     """Tasks A/B: while a colour control is dragged on a PAUSED monitor, the monitor frame follows the drag
     (before release), the node thumbnails stay fixed until release, and the end value is on the monitor."""
     fr = 12
-    G.set_grade(api, "c1", serial1(), "live monitor"); t.idle(); time.sleep(0.5)
+    G.set_grade(api, "c1", serial1(), "live monitor"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     base = G.grab(api, fr, "lm_base.rgba")
     t.wait(f"({E}.gradeNodeThumbsInfo('c1').rev || 0) > 0", 20, "thumbnails")
-    time.sleep(0.8)
+    settle(True)
     sr = t.rect("slider_contrast", f"{CL}.nodeInspector")
     sy = sr[1] + 10
     bx = sr[0] + sr[2] - 30
     ni = f"{CL}.nodeInspector"
     rc0 = api.eval(f"{ni}.refresher.refreshCount"); th0 = api.eval(f"{NE}.thumbRev"); u0 = t.undo_count()
     at0 = (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0)
-    xd("mousemove", int(bx), int(sy)); time.sleep(0.2)
-    xd("mousedown", 1)
+    trace = []        # atlas revision, gesture count, seeks so far after every step: says WHEN one was rendered
+
+    def step(what):
+        trace.append([what, *api.eval(f"[({E}.gradeNodeThumbsInfo('c1')||{{}}).rev||0, {CL}.gradeOps.gestureCount, {ni}.refresher.refreshCount]")])
+    xd("mousemove", int(bx), int(sy)); settle(); step("hover")
+    xd("mousedown", 1); settle(); step("press")
     for i in range(1, 9):
-        xd("mousemove", int(bx + 4 * i), int(sy)); time.sleep(0.05)
-    time.sleep(1.2)
+        xd("mousemove", int(bx + 4 * i), int(sy)); settle(); step(i)
+    settle(True); step("rest")
     g1 = canvas_frame(api, "lm_g1.rgba")
     for i in range(1, 7):
-        xd("mousemove", int(bx + 32 + 4 * i), int(sy)); time.sleep(0.05)
-    time.sleep(1.2)
-    g2 = canvas_frame(api, "lm_g2.rgba")
+        xd("mousemove", int(bx + 32 + 4 * i), int(sy)); settle(); step(i)
+    settle(True); step("rest")
+    g2 = canvas_frame(api, "lm_g2.rgba"); step("grabbed")
     rc1 = api.eval(f"{ni}.refresher.refreshCount"); th1 = api.eval(f"{NE}.thumbRev"); dragging = api.eval(f"{ni}.gesturing")
     at1 = (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0)
     u1 = t.undo_count()
-    xd("mouseup", 1); time.sleep(0.8); t.idle()
+    xd("mouseup", 1); t.idle(True)
     check("drag still held when sampled, nothing stored yet", dragging is True and u1 == u0, {"gesturing": dragging, "undo": [u0, u1]})
     check("monitor refreshes DURING the drag (paused): frame differs from the start frame, and keeps following",
           g1 is not None and g2 is not None and G.mean_diff(g1, base) > 1.0 and G.mean_diff(g2, g1) > 0.2 and rc1 > rc0 + 1,
           {"d1": None if g1 is None else G.mean_diff(g1, base), "d2": None if g2 is None else G.mean_diff(g2, g1), "refreshes": [rc0, rc1]})
     check("node thumbnails stay fixed during the drag", th1 == th0, {"rev": [th0, th1]})
     check("engine renders no node thumbnail atlas during the drag (none read back for live frames)",
-          at1 == at0, {"atlasRev": [at0, at1]})
+          at1 == at0, {"atlasRev": [at0, at1], "trace": trace if at1 != at0 else ""})
     R.wait_until(lambda: api.eval(f"{NE}.thumbRev") > th0, 10, "thumbnail update after release")
     final = canvas_frame(api, "lm_final.rgba")
     ref = G.grab(api, fr, "lm_ref.rgba")
     check("after release the monitor shows the exact end value, node thumbnails updated",
           final is not None and G.mean_diff(final, ref) < 0.5 and api.eval(f"{NE}.thumbRev") > th0,
           {"d": None if final is None else G.mean_diff(final, ref)})
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
 def check_node_drag(api, t, NE):
     """Real mouse drag that starts ON the thumbnail of a node (pointer mode): the node moves, the thumbnail
     stays a fixed picture inside its box (it never pans / moves relative to the box)."""
-    G.set_grade(api, "c1", {**serial1(), "nodes": [cnode("n1", {"saturation": 1.2}, 0, 0)]}, "drag base"); t.idle(); time.sleep(0.6)
+    G.set_grade(api, "c1", {**serial1(), "nodes": [cnode("n1", {"saturation": 1.2}, 0, 0)]}, "drag base"); t.idle()
     fit_view(api, t, NE)
+    api.exec(f"var v={NE}; v.setZoomAt(v.width / 2, v.height / 2, 0.7); return true;"); settle()   # room around the node: one pushed past the edge moves Output (checked below)
     t.wait(f"({E}.gradeNodeThumbsInfo('c1').rev || 0) > 0", 20, "thumbnails")
-    time.sleep(0.5)
+    settle(True)
     hb = t.rect("pointerModeButton", NE); t.click(hb[0] + hb[2] / 2, hb[1] + hb[3] / 2)
     cvr = t.rect("nodeCanvas", NE)
     sp0 = t.pt(f"{NE}.portScreen('src', true, 0)"); op0 = t.pt(f"{NE}.portScreen('out', false, 0)")
@@ -2017,23 +2056,24 @@ def check_node_drag(api, t, NE):
     t.drag(cvr[0] + cvr[2] * 0.5, cvr[1] + 8, cvr[0] + cvr[2] * 0.5 + 60, cvr[1] + 38)       # pan on empty canvas
     sp2 = t.pt(f"{NE}.portScreen('src', true, 0)"); op2 = t.pt(f"{NE}.portScreen('out', false, 0)")
     check("panning keeps Source / Output pinned to the view", sp2 == sp0 and op2 == op0, {"src": [sp0, sp2], "out": [op0, op2]})
-    zb = api.eval(f"{NE}.zoom"); api.exec(f"{NE}.setZoomAt(100, 100, {NE}.zoom * 0.7); return true;"); time.sleep(0.3)
+    zb = api.eval(f"{NE}.zoom"); api.exec(f"{NE}.setZoomAt(100, 100, {NE}.zoom * 0.7); return true;"); settle()
     sp4 = t.pt(f"{NE}.portScreen('src', true, 0)"); op4 = t.pt(f"{NE}.portScreen('out', false, 0)")
     check("zooming the view keeps Source / Output at the view edges, centred", abs(sp4[0] - cvr[0]) < 90 and abs(cvr[0] + cvr[2] - op4[0]) < 90 and sp4[1] == sp0[1], {"src": [sp0, sp4], "out": [op0, op4]})
     fit_view(api, t, NE)
     # a node pushed beyond the right edge: Output moves outward (never overlaps), Source stays
-    api.exec(f"{CL}.gradeOps.moveNodeTo('n1', {NE}.toWorld({cvr[2]} + 150, 100).x, 40); return true;"); t.idle(); time.sleep(0.4)
+    spf = t.pt(f"{NE}.portScreen('src', true, 0)"); opf = t.pt(f"{NE}.portScreen('out', false, 0)")      # at this zoom
+    api.exec(f"{CL}.gradeOps.moveNodeTo('n1', {NE}.toWorld({cvr[2]} + 150, 100).x, 40); return true;"); t.idle()
     op3 = t.pt(f"{NE}.portScreen('out', false, 0)"); nb = t.pt(f"{NE}.nodeScreenCenter('n1')"); sp3 = t.pt(f"{NE}.portScreen('src', true, 0)")
-    check("a node beyond the view edge pushes Output outward, Source stays", op3[0] > nb[0] and op3[0] > op0[0] and sp3 == sp0, {"out": [op0, op3], "node": nb, "src": [sp0, sp3]})
+    check("a node beyond the view edge pushes Output outward, Source stays", op3[0] > nb[0] and op3[0] > opf[0] and sp3 == spf, {"out": [opf, op3], "node": nb, "src": [spf, sp3]})
     fit_view(api, t, NE)
-    api.exec(f"{P}.undo(); return true;"); t.idle(); time.sleep(0.3)
+    api.exec(f"{P}.undo(); return true;"); t.idle()
     # an OLD grade: no links, no stored x/y (auto layout): click a node, then drag it freely - the first drag
     # materialises every position from the shown layout (nothing jumps), only the dragged node moves
     old = {"id": "grade", "type": "grade", "enabled": True,
            "nodes": [{"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {"saturation": 1.1}},
                      {"id": "n2", "type": "corrector", "enabled": True, "label": "", "params": {}},
                      {"id": "n3", "type": "corrector", "enabled": True, "label": "", "params": {}}]}
-    G.set_grade(api, "c1", old, "old grade"); t.idle(); time.sleep(0.6)
+    G.set_grade(api, "c1", old, "old grade"); t.idle()
     fit_view(api, t, NE)
     shown = api.eval(f"(function(){{var o={{}}; ['n1','n2','n3'].forEach(function(i){{o[i]=[{NE}.lay.nodes[i].x,{NE}.lay.nodes[i].y]}}); return o}})()")
     n2c = t.pt(f"{NE}.nodeScreenCenter('n2')")
@@ -2061,7 +2101,7 @@ def check_node_drag(api, t, NE):
     p2 = {n["id"]: (n.get("x"), n.get("y")) for n in t.grade("c1")["nodes"]}
     check("second drag moves it again from its stored place", abs(p2["n2"][0] - pos["n2"][0] + 40 / z) < 3 and abs(p2["n2"][1] - pos["n2"][1] + 60 / z) < 3, {"p2": p2, "pos": pos})
     # the node body (bar area) and the number label drag too
-    G.set_grade(api, "c1", serial1(), "restore"); t.idle(); time.sleep(0.4)
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
@@ -2085,7 +2125,7 @@ def check_layout(api, t):
     w0 = ne[2]
     hx = ne[0] - 2; hy = ne[1] + ne[3] / 2
     t.drag(hx, hy, hx - 120, hy, steps=10)
-    time.sleep(0.5)
+    settle()
     ne2 = t.rect("nodeEditor")
     saved = api.eval('Backend.getSetting("colour/nodeEditorWidth", 0)')
     check("splitter drag resizes the node editor and the width is remembered (Backend setting)",
@@ -2094,30 +2134,49 @@ def check_layout(api, t):
     pri = t.rect("nodeInspector"); cur = t.rect("curvesInspector")
     hx = cur[0] - 2; hy = cur[1] + cur[3] / 2
     t.drag(hx, hy, hx + 60, hy, steps=8)
-    time.sleep(0.5)
+    settle()
     sp = api.eval('Backend.getSetting("colour/primariesWidth", 0)')
     pri2 = t.rect("nodeInspector")
     check("bottom splitter: Primaries width changes and is remembered", pri2[2] > pri[2] + 30 and abs(sp - pri2[2]) < 4,
           {"before": pri[2], "after": pri2[2], "saved": sp})
 
 
-def main():
-    api = GcsApi(timeout=90)
-    t = T(api)
-    path, n = make_project(os.path.join(WORK, "proj"))
-    R.load(api, path, n)
-    gl = api.eval(f"{E}.glMode")
-    print(json.dumps({"glMode": gl}), flush=True)
-    devs = api.eval("JSON.stringify(Backend.gpuDevices.map(function(d){return [d.name, d.details || '']}))")
-    print(json.dumps({"gpuDevices": json.loads(devs)}), flush=True)
-    log0 = R.log_pos()
+def strip_cells(t):
+    """Centres of the thumbnails in the strip (order: c1 c4 c2 c3)."""
+    return t.js(f"var o=FA({CL}.thumbnailStrip.list.contentItem, 'thumbImage', []);"
+                 " return o.map(function(i){var p=i.mapToGlobal(i.width/2,i.height/2);return [p.x,p.y]})")
 
+
+def enter_colour(api, t):
+    if api.eval(f"{WS}.layoutMode") == "colour":
+        return
+    api.exec('root.currentWorkspace = "Colour"; return true;')
+    t.wait(f'{WS}.layoutMode === "colour" && {CL}.visible', 10, "colour layout")
+    t.wait(f"{CL}.clipList.count === 4", 10, "clip list")
+    settle(True)
+
+
+def begin_nodes(api, t):
+    """Known start of the node parts: Colour tab, c1 selected with one plain corrector node, all in view."""
+    enter_colour(api, t)
+    api.exec(f"{P}.undoHistory.limit = 1000; return true;")      # more steps than the default 50 in one run
+    t.click(*strip_cells(t)[0]); t.idle(True)
+    G.set_grade(api, "c1", serial1(), "start of a part"); t.idle(True)
+    NE = f"{CL}.nodeEditor"
+    fit_view(api, t, NE)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(True)
+    return NE
+
+
+# ---- parts: each runs alone ("test_app_colour_tab.py nodes") or after the others in one session (no argument)
+
+def part_scopes(api, t, path):
     # ---------------------------------------------------------------- layout
     check("starts in Editing: timeline visible", api.eval(f"{P}.visible") is True
           and api.eval(f"{WS}.layoutMode") == "editing", {})
     api.exec('root.currentWorkspace = "Colour"; return true;')
     t.wait(f'{WS}.layoutMode === "colour" && {CL}.visible', 10, "colour layout")
-    time.sleep(1.5)
+    settle(True)
     check("Colour: timeline panel not visible", api.eval(f"{P}.visible") is False, {})
     mon = api.eval(f"{WS}.projectMonitor.visible && {WS}.projectMonitor.parent === {CL}.monitorSlot"
                    f" && {WS}.projectMonitor.width > 300")
@@ -2129,6 +2188,10 @@ def main():
     check("Colour: no Colour 'coming soon' page, StackLayout shows the editing workspace",
           api.eval(f"{WS}.visible") is True, {})
 
+
+
+def part_strip(api, t, path):
+    enter_colour(api, t)
     # thumbnails
     t.wait(f"{CL}.clipList.count === 4", 10, "clip list")
     order = api.eval(f"(function(){{var o=[];var m={CL}.clipList.model;for(var i=0;i<m.count;i++)o.push(m.get(i).clipId);return o}})()")
@@ -2142,9 +2205,9 @@ def main():
     # on the clip's first own frame, not on the mix that is still mostly the previous clip
     cm = f"{P}.clipsModel"
     row = api.eval(f"{P}.findClipRowById('c2')")
-    api.eval(f"{cm}.setProperty({row}, 'startTime', 3.0)"); time.sleep(0.4)
+    api.eval(f"{cm}.setProperty({row}, 'startTime', 3.0)"); settle()
     fo = api.eval(f"(function(){{var L={CL}.clipList, o={{}}; for(var i=0;i<L.model.count;i++) o[L.model.get(i).clipId]=L.firstOwnFrameSec(i); return o}})()")
-    api.eval(f"{cm}.setProperty({row}, 'startTime', 4.0)"); time.sleep(0.4)
+    api.eval(f"{cm}.setProperty({row}, 'startTime', 4.0)"); settle()
     check("clip click after an incoming transition lands on the transition's end (overlap c1 0-4 / c2 3-7 -> 4 s)",
           fo.get("c2") == 4.0 and fo.get("c1") == 0 and fo.get("c4") == 2.0, {"firstOwn": fo})
     t.wait(f"""(function(){{var o=[];{FIND.replace('function F','function F')} FA({CL}.thumbnailStrip,"thumbImage",o);
@@ -2193,31 +2256,30 @@ def main():
     check("mini-timeline has a lane per video track", mini_ok, {})
 
     # thumbnail click -> seek + select
-    cells = t.js(f"var o=FA({CL}.thumbnailStrip.list.contentItem, 'thumbImage', []);"
-                 " return o.map(function(i){var p=i.mapToGlobal(i.width/2,i.height/2);return [p.x,p.y]})")
+    cells = strip_cells(t)
     t.click(*cells[2])           # c2
     t.idle()
     check("thumbnail click selects + seeks to the clip start", t.sel() == "c2" and abs(t.pos() - 4000) < 100,
           {"sel": t.sel(), "pos": t.pos()})
     t.click(*cells[1])           # c4 on V2, overlapping c1
     t.idle()
-    time.sleep(0.5)
+    settle(True)
     check("overlapping upper-track clip: selection sticks", t.sel() == "c4" and abs(t.pos() - 2000) < 100,
           {"sel": t.sel(), "pos": t.pos()})
     # selection follows a seek
-    api.exec(f"{E}.seek(9000); return true;"); t.idle(); time.sleep(0.3)
+    api.exec(f"{E}.seek(9000); return true;"); t.idle()
     check("seek onto another clip: selection follows", t.sel() == "c3", {"sel": t.sel()})
-    api.exec(f"{E}.seek(500); return true;"); t.idle(); time.sleep(0.3)
+    api.exec(f"{E}.seek(500); return true;"); t.idle()
     check("seek to c1: selection follows", t.sel() == "c1", {"sel": t.sel()})
     # playback across a cut
-    api.exec(f"{E}.seek(3500); return true;"); t.idle(); time.sleep(0.3)
+    api.exec(f"{E}.seek(3500); return true;"); t.idle()
     check("seek within the selected clip (c1, c4 above it): selection stays", t.sel() == "c1", {"sel": t.sel()})
-    api.exec(f"{E}.seek(9000); return true;"); t.idle(); time.sleep(0.3)
-    api.exec(f"{E}.seek(3500); return true;"); t.idle(); time.sleep(0.3)
+    api.exec(f"{E}.seek(9000); return true;"); t.idle()
+    api.exec(f"{E}.seek(3500); return true;"); t.idle()
     check("seek from elsewhere into the overlap: topmost track wins", t.sel() == "c4", {"sel": t.sel()})
     api.exec(f"{E}.play(); return true;")
     time.sleep(1.4)
-    api.exec(f"{E}.pause(); return true;"); time.sleep(0.5)
+    api.exec(f"{E}.pause(); return true;"); settle()
     check("playback past the end of c4: selection follows to c2", t.sel() == "c2", {"sel": t.sel(), "pos": t.pos()})
     # selected clip kept in view
     vis = api.eval(f"(function(){{var l={CL}.thumbnailStrip.list; var i={CL}.clipList.indexOfClip({P}.selectedClipId);"
@@ -2228,14 +2290,19 @@ def main():
     api.exec(f"{E}.seek(1000); return true;"); t.idle()
     cnt = api.eval(f"{P}.clipsModel.count")
     p0 = t.pos()
-    xd("key", "Right"); time.sleep(0.5)
+    xd("key", "Right"); settle()
     check("Colour tab: arrow key steps a frame", t.pos() > p0, {"before": p0, "after": t.pos()})
-    xd("key", "s"); time.sleep(0.5)
+    xd("key", "s"); settle()
     check("Colour tab: S (split) does nothing", api.eval(f"{P}.clipsModel.count") == cnt, {})
-    xd("key", "Left"); time.sleep(0.3)
+    xd("key", "Left"); settle()
 
     check_clipboard(api, t, cells)
 
+
+def part_nodes(api, t, path):
+    enter_colour(api, t)
+    NE = f"{CL}.nodeEditor"
+    cells = strip_cells(t)
     # ---------------------------------------------------------------- nodes
     t.click(*cells[0])                   # c1
     t.idle()
@@ -2342,11 +2409,11 @@ def main():
     api.exec(f"{CL}.nodeInspector.commitParams({{'contrast': 1.0}}, 'Reset'); return true;"); t.idle()
     sr = t.rect("slider_contrast", f"{CL}.nodeInspector")
     u0 = t.undo_count()
-    xd("mousemove", int(sr[0] + sr[2] / 2), int(sr[1] + sr[3] - 8)); time.sleep(0.3)
-    xd("click", "--repeat", 5, "--delay", 40, 4); t.idle(); time.sleep(0.8)
+    xd("mousemove", int(sr[0] + sr[2] / 2), int(sr[1] + sr[3] - 8)); settle()
+    xd("click", "--repeat", 5, "--delay", 40, 4); t.idle(True)
     c1 = t.grade("c1")["nodes"][0]["params"].get("contrast", 1.0)
     u1 = t.undo_count()
-    xd("keydown", "shift"); xd("click", "--repeat", 5, "--delay", 40, 5); xd("keyup", "shift"); t.idle(); time.sleep(0.8)
+    xd("keydown", "shift"); xd("click", "--repeat", 5, "--delay", 40, 5); xd("keyup", "shift"); t.idle(True)
     c2 = t.grade("c1")["nodes"][0]["params"].get("contrast", 1.0)
     u2 = t.undo_count()
     check("wheel over a colour slider: up raises it, ONE undo step per burst; Shift + wheel down = a tenth of the step",
@@ -2356,7 +2423,7 @@ def main():
     api.exec(f"{CL}.nodeInspector.commitParams({{'gain-r': 1.25}}, 'Set Gain R'); return true;"); t.idle()
     f = t.rect("gain_r", f"{CL}.nodeInspector")
     t.click(f[0] + f[2] / 2, f[1] + f[3] / 2)
-    xd("key", "ctrl+a"); xd("type", "1.4"); xd("key", "Return"); time.sleep(0.5); t.idle()
+    xd("key", "ctrl+a"); xd("type", "1.4"); xd("key", "Return"); t.idle()
     p = t.grade("c1")["nodes"][0]["params"]
     check("typed R number commits", abs(p.get("gain-r", 0) - 1.4) < 1e-6, {"params": p})
     # double-click on the wheel resets lift r/g/b
@@ -2398,11 +2465,10 @@ def main():
     check("LUT file shown", t.js(f"return F({CL}.nodeInspector,'lutFileText').text").endswith("warm.cube"), {})
 
     # ---- graph editor: old serial grade, pan/zoom, thumbnails ----
-    NE = f"{CL}.nodeEditor"
     check_graph_basics(api, t, cells, NE)
 
     # ---- node move (real drag): x/y saved on release, one undo step ----
-    t.click(*cells[0]); t.idle(); time.sleep(0.3)
+    t.click(*cells[0]); t.idle()
     n2c = t.pt(f"{NE}.nodeScreenCenter('n2')")
     g0 = t.grade("c1"); n2_0 = next(n for n in g0["nodes"] if n["id"] == "n2")
     z = api.eval(f"{NE}.zoom")
@@ -2427,7 +2493,7 @@ def main():
     # ---- Ctrl+D (node enable), grade switch: live, no rebuild ----
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     s0 = G.stats(api); u0 = t.undo_count()
-    xd("key", "ctrl+d"); time.sleep(0.5); t.idle()
+    xd("key", "ctrl+d"); t.idle()
     g = t.grade("c1")
     act = (G.gnode(api, "c1", "n1") or {}).get("enabled")
     check("Ctrl+D: node disabled, live (no rebuild), one undo step",
@@ -2435,7 +2501,7 @@ def main():
           and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"], {"active": act})
     op = t.js(f"var b=F({NE},'nodeBox_n1'); return b.opacity")
     check("disabled node is dimmed", op < 0.8, {"opacity": op})
-    xd("key", "ctrl+d"); time.sleep(0.5); t.idle()
+    xd("key", "ctrl+d"); t.idle()
     check("Ctrl+D again enables it", t.grade("c1")["nodes"][0]["enabled"] is True, {})
     gs = t.rect("bypassButton", NE)
     t.click(gs[0] + gs[2] / 2, gs[1] + gs[3] / 2); t.idle()
@@ -2447,28 +2513,45 @@ def main():
     t.click(gs[0] + gs[2] / 2, gs[1] + gs[3] / 2); t.idle()
     check("grade toggled back on", t.grade("c1")["enabled"] is True, {})
 
+
+def part_graph(api, t, path):
+    NE = begin_nodes(api, t)
     check_graph_edit(api, t, NE)
-    check_resolve_ui(api, t, NE)
     check_node_drag(api, t, NE)
+    check_flush_on_timeline_switch(api, t)
+    check_app_menu(api, t)
+
+
+def part_resolve(api, t, path):
+    check_resolve_ui(api, t, begin_nodes(api, t))
+
+
+def part_controls(api, t, path):
+    NE = begin_nodes(api, t)
     check_live_monitor(api, t, NE)
     check_live_curve(api, t, NE)
     check_curve_panel(api, t, NE)
     check_point_pickers(api, t, NE)
     check_new_primaries(api, t, NE)
+
+
+def part_qualifier(api, t, path):
+    NE = begin_nodes(api, t)
     check_qualifier_window(api, t, NE)
     check_window_points(api, t, NE)
     check_key_ui(api, t, NE)
     check_picker_highlight(api, t, NE)
-    check_flush_on_timeline_switch(api, t)
-    check_app_menu(api, t)
 
+
+def part_leave(api, t, path):
+    NE = begin_nodes(api, t)
     # screenshot of a graded clip
     api.exec(f'{CL}.nodeInspector.commitParams({{"lift-r": 0.06, "lift-b": -0.04, "gain-r": 1.18, "gain-b": 0.9, "saturation": 1.25}}, "x"); return true;')
-    t.idle(); time.sleep(0.8)
+    t.idle(True)
     if SHOT:
-        api.exec(f"{E}.seek(5000); return true;"); t.idle(); time.sleep(0.8)
+        api.exec(f"{E}.seek(5000); return true;"); t.idle(True)
         api.exec(f"{CL}.scopePanel.viewA.kind = 'parade'; return true;")
-        time.sleep(1.0)
+        settle(True)
         api.screenshot(SHOT)
         api.exec(f"{CL}.scopePanel.viewA.kind = 'waveform'; return true;")
         api.exec(f"{E}.seek(1000); return true;"); t.idle()
@@ -2476,47 +2559,40 @@ def main():
     # reset grade: "No" keeps it, "Yes" removes it (confirmation dialog)
     mb = t.rect("moreButton", f"{CL}.nodeEditor")
     u0 = t.undo_count()
-    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); settle()
     menu_click(api, t, f"{NE}.moreMenu", "Reset grade")
     t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
-    api.exec(f"{CL}.nodeEditor.resetDialog.reject(); return true;"); time.sleep(0.4)
+    api.exec(f"{CL}.nodeEditor.resetDialog.reject(); return true;"); settle()
     check("Reset grade: 'No' keeps the grade", t.grade("c1") is not None and t.undo_count() == u0, {})
-    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); time.sleep(0.4)
+    t.click(mb[0] + mb[2] / 2, mb[1] + mb[3] / 2); settle()
     menu_click(api, t, f"{NE}.moreMenu", "Reset grade")
     t.wait(f"{CL}.nodeEditor.resetDialog.visible", 5, "reset dialog")
-    api.exec(f"{CL}.nodeEditor.resetDialog.accept(); return true;"); time.sleep(0.5); t.idle()
+    api.exec(f"{CL}.nodeEditor.resetDialog.accept(); return true;"); t.idle()
     check("Reset grade: 'Yes' removes the grade (one undo step)", t.grade("c1") is None and t.undo_count() == u0 + 1, {})
     ids = [d["id"] for d in G.debug(api, "c1")]
     check("engine chain empty after reset", ids == [], {"ids": ids})
     api.exec(f"{P}.undo(); return true;"); t.idle()
     check("undo of the reset brings the grade back", t.grade("c1") is not None, {})
 
-    # no QML errors from the colour files
-    if APP_LOG:
-        text = R.log_tail_since(log0)
-        errs = [l for l in text.splitlines() if "qrc:/ui/colour" in l or "ColourLayout" in l and "Error" in l]
-        errs = [l for l in errs if "ClipThumbnailer" not in l]
-        check("no QML errors/warnings from the colour files", not errs, {"lines": errs[:5]})
-
     # ------------------------------------------------------- back to Editing
     api.exec('root.currentWorkspace = "Editing"; return true;')
     t.wait(f'{WS}.layoutMode === "editing"', 10, "editing layout")
-    time.sleep(1)
+    settle(True)
     check("node thumbnails switched off when the Colour tab is left", api.eval(f"{E}.gradeNodeThumbsClip()") == "", {})
     rev_t = (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0)
-    api.exec(f"{E}.seek(2500); return true;"); t.idle(); time.sleep(0.8)
-    api.exec(f"{E}.seek(1500); return true;"); t.idle(); time.sleep(0.8)
+    api.exec(f"{E}.seek(2500); return true;"); t.idle(True)
+    api.exec(f"{E}.seek(1500); return true;"); t.idle()
     check("no thumbnail atlases produced while the tab is hidden",
           (api.eval(f"{E}.gradeNodeThumbsInfo('c1')") or {}).get("rev", 0) == rev_t, {"rev": rev_t})
     # Colour-only shortcuts do nothing in Editing
     api.exec(f'{P}.selectOnly("c3"); return true;'); t.idle()
     u0 = t.undo_count()
-    xd("key", "alt+s"); xd("key", "alt+p"); xd("key", "alt+l"); xd("key", "ctrl+d"); time.sleep(0.6)
+    xd("key", "alt+s"); xd("key", "alt+p"); xd("key", "alt+l"); xd("key", "ctrl+d"); settle()
     check("Editing tab: Alt+S / Alt+P / Alt+L / Ctrl+D do nothing", t.grade("c3") is None and t.undo_count() == u0, {"undo": [u0, t.undo_count()]})
     pc, uc = api.eval("Scopes.pollCount"), api.eval("Scopes.updateCount")
     check("scopes: engine inactive while the Colour tab is hidden", api.eval("Scopes.active") is False
           and api.eval("Scopes.polling") is False, {})
-    api.exec(f"{E}.seek(7000); return true;"); time.sleep(1.0)
+    api.exec(f"{E}.seek(7000); return true;"); settle(True)
     check("scopes: no scope work (polls/updates) while hidden",
           api.eval("Scopes.pollCount") == pc and api.eval("Scopes.updateCount") == uc, {})
     check("Editing: timeline visible again, monitor back in its slot",
@@ -2526,12 +2602,44 @@ def main():
     check("Editing: timeline engine still works (seek)", abs(t.pos() - 4000) < 100, {"pos": t.pos()})
     # fx badge: a grade-only clip (c2) has none; a clip with a list effect does
     api.exec(f"{P}.setClipEffects('c3', [{{id:'e1', type:'gamma', name:'g', enabled:true, params:{{gamma:1.1}}}}], true); return true;")
-    t.idle(); time.sleep(0.5)
+    t.idle()
     badges = t.js(f"var o=FA({P},'fxBadge',[]); return o.filter(function(b){{return b.visible}}).length")
     check("fx badge: only the clip with a list effect lights up (grade-only c2 and c1 do not)", badges == 1,
           {"visible badges": badges})
     api.exec(f"{P}.undo(); return true;"); t.idle()
+
+
+PARTS = {"scopes": part_scopes, "strip": part_strip, "nodes": part_nodes, "graph": part_graph,
+         "resolve": part_resolve, "controls": part_controls, "qualifier": part_qualifier, "leave": part_leave}
+
+
+def main():
+    global API
+    names = sys.argv[1:] or list(PARTS)
+    unknown = [n for n in names if n not in PARTS]
+    if unknown:
+        print(f"unknown part {unknown}, known: {' '.join(PARTS)}"); return 2
+    api = API = GcsApi(timeout=90)
+    t = T(api)
+    path, n = make_project(os.path.join(WORK, "proj"))
+    R.load(api, path, n)
+    gl = api.eval(f"{E}.glMode")
+    print(json.dumps({"glMode": gl}), flush=True)
+    devs = api.eval("JSON.stringify(Backend.gpuDevices.map(function(d){return [d.name, d.details || '']}))")
+    print(json.dumps({"gpuDevices": json.loads(devs)}), flush=True)
+    log0 = R.log_pos()
+    for name in names:
+        t0 = time.monotonic()
+        PARTS[name](api, t, path)
+        print(json.dumps({"part": name, "seconds": round(time.monotonic() - t0, 1)}), flush=True)
+    # no QML errors from the colour files
+    if APP_LOG:
+        text = R.log_tail_since(log0)
+        errs = [l for l in text.splitlines() if "qrc:/ui/colour" in l or "ColourLayout" in l and "Error" in l]
+        errs = [l for l in errs if "ClipThumbnailer" not in l]
+        check("no QML errors/warnings from the colour files", not errs, {"lines": errs[:5]})
     print(json.dumps({"alive": api.eval("1+1") == 2}), flush=True)
+    print(json.dumps({"settle": SETTLE}), flush=True)
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1
 

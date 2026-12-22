@@ -64,7 +64,7 @@ def wait_until(pred, timeout, what):
                 return
         except Exception:
             pass
-        time.sleep(0.2)
+        time.sleep(0.02)   # for results outside the app too (files); in the app use api.wait_for()
     raise TimeoutError(what)
 
 
