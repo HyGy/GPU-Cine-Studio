@@ -131,11 +131,14 @@ Rectangle {
     property string curveChannel: "m"
     // Resolve's curve gang (the chain before Y R G B): on (default) = the plot edits the Y curve, which the
     // engine applies to R, G and B together, once, on top of their own curves (gstgradecommon.h step 12);
-    // clicking a channel button ungangs and edits that one curve alone
+    // clicking a channel button ungangs and edits that one curve alone. The chain itself is a switch:
+    // off = only Y stays lit, on = all four again (Y edited either way)
     property bool curveGang: true
-    // Soft Clip gang (Resolve: on by default): on = R, G and B change together
+    function toggleCurveGang() { curveEditor.selectedIndex = -1; curveChannel = "m"; curveGang = !curveGang }
+    // Soft Clip gang (Resolve: on by default): on = R, G and B change together; the chain switches it, off = R alone
     property bool softClipGang: true
     property string softClipChannel: "r"
+    function toggleSoftClipGang() { softClipChannel = "r"; softClipGang = !softClipGang }
     function softClipParams(name, v) {
         var p = {}
         ;(softClipGang ? ["r", "g", "b"] : [softClipChannel]).forEach(function(c) { p[name + "-" + c] = v })
@@ -438,8 +441,9 @@ Rectangle {
                     Layout.fillWidth: false          // a nested layout fills by default
                     Layout.alignment: Qt.AlignTop
                     spacing: curveFlick.wide ? 6 : 1
-                    readonly property var chans: [["m", "Y", "#d9d9d9", "#1d1d1d"], ["r", "R", "#e0201c", "#ffffff"],
-                                                  ["g", "G", "#1fae2a", "#ffffff"], ["b", "B", "#1f5fe0", "#ffffff"]]
+                    // letter, label, slider / underline colour, lit button colour
+                    readonly property var chans: [["m", "Y", "#d9d9d9", "#d9d4d4"], ["r", "R", "#e0201c", "#ea1414"],
+                                                  ["g", "G", "#1fae2a", "#0ec218"], ["b", "B", "#1f5fe0", "#003cff"]]
                     // Edit: link + Y R G B (which curve the plot edits) + reset of all curves
                     RowLayout {
                         spacing: 6
@@ -447,16 +451,14 @@ Rectangle {
                         ToolButton {
                             objectName: "curveGang"
                             icon.source: "qrc:/icons/link.svg"
-                            icon.color: root.curveGang ? "#e4e6e8" : "#7d8187"
+                            icon.color: root.curveGang ? "#ffffff" : "#888888"
                             icon.width: 16; icon.height: 16
                             display: AbstractButton.IconOnly
                             implicitWidth: 24; implicitHeight: 26
-                            checkable: true
-                            checked: root.curveGang
-                            onClicked: { root.curveGang = true; curveEditor.selectedIndex = -1; root.curveChannel = "m" }
+                            onClicked: root.toggleCurveGang()
                             background: Item {}
                             ToolTip.visible: hovered; ToolTip.delay: 500
-                            ToolTip.text: root.curveGang ? "Y, R, G and B curves ganged" : "Gang Y, R, G and B curves"
+                            ToolTip.text: root.curveGang ? "Ungang Y, R, G and B curves" : "Gang Y, R, G and B curves"
                         }
                         Repeater {
                             model: curveSide.chans
@@ -468,13 +470,13 @@ Rectangle {
                                 // Resolve: ganged = all four lit (Y light, R G B in their colours); ungrouped =
                                 // only the edited curve's button lit, the others outlined
                                 readonly property bool lit: root.curveGang || on
-                                color: lit ? (modelData[0] === "m" ? "#d9d9d9" : modelData[2]) : "transparent"
+                                color: lit ? modelData[3] : "transparent"
                                 border.width: lit ? 0 : 1
-                                border.color: "#6d7177"
+                                border.color: "#9b9b9b"
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData[1]
-                                    color: parent.lit ? (modelData[0] === "m" ? "#1d1d1d" : "#ffffff") : "#b8bcc2"
+                                    color: parent.lit ? "#28282e" : "#9b9b9b"
                                     font.pixelSize: 13; font.bold: modelData[0] === "m" && parent.lit
                                 }
                                 MouseArea {
@@ -555,13 +557,13 @@ Rectangle {
                         Text { text: curveFlick.wide ? "Soft Clip" : "Clip"; color: "#e4e6e8"; font.pixelSize: curveFlick.wide ? 14 : 12; Layout.preferredWidth: curveFlick.wide ? 76 : 30 }
                         ToolButton {
                             objectName: "softClipGang"
-                            icon.source: "qrc:/icons/link.svg"; icon.color: root.softClipGang ? "#e4e6e8" : "#7d8187"; icon.width: 16; icon.height: 16
+                            icon.source: "qrc:/icons/link.svg"; icon.color: root.softClipGang ? "#ffffff" : "#888888"; icon.width: 16; icon.height: 16
                             display: AbstractButton.IconOnly
                             implicitWidth: 24; implicitHeight: 26
-                            onClicked: root.softClipGang = true
+                            onClicked: root.toggleSoftClipGang()
                             background: Item {}
                             ToolTip.visible: hovered; ToolTip.delay: 500
-                            ToolTip.text: root.softClipGang ? "R, G and B soft clip ganged" : "Gang R, G and B soft clip"
+                            ToolTip.text: root.softClipGang ? "Ungang R, G and B soft clip" : "Gang R, G and B soft clip"
                         }
                         Repeater {
                             model: curveSide.chans.slice(1)
@@ -571,9 +573,9 @@ Rectangle {
                                 objectName: "softClipChan_" + modelData[0]
                                 readonly property bool lit: root.softClipGang || root.softClipChannel === modelData[0]
                                 width: curveFlick.wide ? 30 : 24; height: curveFlick.wide ? 28 : 24; radius: 4
-                                color: lit ? modelData[2] : "transparent"
-                                border.width: lit ? 0 : 1; border.color: "#6d7177"
-                                Text { anchors.centerIn: parent; text: scChan.modelData[1]; color: scChan.lit ? "#ffffff" : "#b8bcc2"; font.pixelSize: 13 }
+                                color: lit ? modelData[3] : "transparent"
+                                border.width: lit ? 0 : 1; border.color: "#9b9b9b"
+                                Text { anchors.centerIn: parent; text: scChan.modelData[1]; color: scChan.lit ? "#28282e" : "#9b9b9b"; font.pixelSize: 13 }
                                 MouseArea { anchors.fill: parent; onClicked: { root.softClipGang = false; root.softClipChannel = scChan.modelData[0] } }
                             }
                         }

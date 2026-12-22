@@ -1840,6 +1840,16 @@ def check_live_curve(api, t, NE):
     t.click(gb[0], gb[1]); settle()
     check("curve gang: the chain button gangs again (Y edited)", t.js(f"return {ci_}.curveGang") is True
           and t.js(f"return F({ci_},'gradeCurveEditor').activeChannel") == "m", {})
+    # the chain is a switch: a second click ungangs, Y alone stays lit; a third gangs again
+    lit = lambda: t.js(f"return ['m','r','g','b'].map(function(c){{return F({ci_},'curveChan_'+c).lit}}).concat([F({ci_},'curveGang').icon.color.toString()])")  # noqa: E731
+    on1 = lit(); t.click(*gb); settle()
+    off1 = lit(); offch = t.js(f"return F({ci_},'gradeCurveEditor').activeChannel")
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_ungang.png"))
+    t.click(*gb); settle(); on2 = lit()
+    check("curve gang: the chain button is a switch - off = grey chain, only Y lit; on = white chain, all four lit",
+          on1 == on2 == [True] * 4 + ["#ffffff"] and off1 == [True, False, False, False, "#888888"] and offch == "m",
+          {"on": on1, "off": off1, "on2": on2, "channel": offch})
     G.set_grade(api, "c1", serial1({"curve-points": pts}), "curves back"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     check("Colour curves: Edit panel (Y R G B, intensity, Soft Clip) right of the plot like Resolve; R picks the red curve",
@@ -1911,6 +1921,14 @@ def check_curve_panel(api, t, NE):
     check("Soft Clip: a channel button ungangs (G alone changes), the chain gangs again",
           gang is False and p2.get("clip-low-g") == 80 and p2.get("clip-low-r", 50) == 50 and p2.get("clip-low-b", 50) == 50
           and gang2 is True, {"params": p2})
+    lit = lambda: t.js(f"return ['r','g','b'].map(function(c){{return F({ci},'softClipChan_'+c).lit}})")  # noqa: E731
+    on1 = lit(); t.click(x, y); settle(); off1 = lit()
+    t.js(f"F({ci},'softClip_clip-high').typed(40); return true"); t.idle()
+    p2b = dict(par()); t.click(x, y); settle(); on2 = lit()
+    check("Soft Clip: the chain is a switch - off = only R lit and only R changes, on = all three lit",
+          on1 == on2 == [True] * 3 and off1 == [True, False, False] and p2b.get("clip-high-r") == 40
+          and p2b.get("clip-high-g") == p2.get("clip-high-g") and p2b.get("clip-high-b") == p2.get("clip-high-b"),
+          {"on": on1, "off": off1, "on2": on2, "params": p2b})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_curvepanel.png"))
     x, y = centre("softClipReset"); t.click(x, y); t.idle(True)
