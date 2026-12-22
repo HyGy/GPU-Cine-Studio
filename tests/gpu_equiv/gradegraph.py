@@ -135,6 +135,13 @@ def graphs(cube):
     g.append(("parallel 8 (chunked)", branches(8, "parallel"), False))
     for m in MODES:
         g.append((f"layer {m} 0.5", branches(2, "layer", {"mode": m, "opacity": 0.5}), False))
+        g.append((f"composite {m}", {"nodes": [corr("n1", dict(C1, **{"composite-mode": m})), corr("n2", C2)]}, False))
+        # with the node's LUT: the mode comes after it (ClipEffects::gradeGraphJson writes this pair)
+        n = lut("n1~lut", cube, 0.8)
+        n["params"]["composite-of"] = "n1"
+        g.append((f"composite {m} + LUT", {"nodes": [corr("n1", dict(C1, **{"composite-mode": m})), n]}, False))
+    g.append(("composite overlay, neutral node", {"nodes": [corr("n1", {"composite-mode": "overlay"})]}, False))
+    g.append(("passthrough: composite normal", {"nodes": [corr("n1", {"composite-mode": "normal"})]}, True))
     g.append(("layer screen 1.0 x3", branches(3, "layer", {"mode": "screen", "opacity": 1.0}), False))
     g.append(("layer softlight 0.7 x8 (chunked)", branches(8, "layer", {"mode": "softlight", "opacity": 0.7}), False))
     lb = branches(2, "parallel")
@@ -239,6 +246,7 @@ def matte_graphs():
         windows=[win("circle", size=70, soft1=15)])
     one("Mid/Detail inside a window", **{"mid-detail": 80}, windows=[win("circle", size=50, soft1=10)])
     one("window off -> no matte", windows=[dict(win("circle", size=20), on=False)])
+    one("composite overlay inside a soft window", **{"composite-mode": "overlay"}, windows=[win("circle", size=55, soft1=12)])
     sub = {"nodes": [corr("n1", C2), corr("n2", dict(G, windows=[win("circle", size=45, soft1=10)])),
                      corr("n3", dict(C5, qualifier=qual(lum={"low": 50, "high": 100, "lsoft": 20, "hsoft": 0})))]}
     m.append(("serial: matte nodes between plain ones", sub))
@@ -614,6 +622,8 @@ def direction_cases():
          ("vs", {"gain-master": 1.6}, soft_high)),
         ("clip-low 70, clip-high 30: output levels", {**all3("clip-low", 70), **all3("clip-high", 30)}, levels(0.2, 0.8)),
         ("curve intensity 50", {"curve-points": CV, "curve-intensity-master": 50}, ("vs", {"curve-points": CV}, half)),
+        ("composite multiply, neutral node", {"composite-mode": "multiply"},
+         lambda i, o: (float(np.abs(o - i * i).max()) < 1.01 / 255, f"off x*x by max {np.abs(o - i * i).max() * 255:.2f}/255")),
         ("mid-detail +100", {"mid-detail": 100}, detail(+1)),
         ("mid-detail -100", {"mid-detail": -100}, detail(-1)),
         ("luma curve", {"curve-points": "y:0,0;0.4,0.6;1,1"}, luma_only),

@@ -1194,7 +1194,7 @@ def check_resolve_ui(api, t, NE):
     check("right-click on a mixer opens the mixer menu", api.eval(f"{NE}.mixerMenu.visible") is True, {})
     mi = t.js(f"var m={NE}.mixerMenu; var o=[]; for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.visible) o.push(it.text||'-')}} return o")
     check("mixer menu items", [x.split(" (")[0] for x in mi if x != "-"] ==
-          ["Add Node", "Lock Node", "Delete Node", "Add One Input", "Remove One Input", "Morph into Layer Mixer Node"], {"items": mi})
+          ["Add Node", "Lock Node", "Delete Node", "Add One Input", "Remove One Input", "Composite Mode", "Morph into Layer Mixer Node"], {"items": mi})
     menu_click(api, t, f"{NE}.mixerMenu", "Add One Input")
     right_click(t, mc); menu_click(api, t, f"{NE}.mixerMenu", "Add One Input")
     n3 = api.eval(f"{NE}.lay.nodes[{json.dumps(mid_)}].ins.length")
@@ -1206,9 +1206,9 @@ def check_resolve_ui(api, t, NE):
     fc = t.pt(f"{NE}.nodeScreenCenter({json.dumps(fid)})")
     right_click(t, fc)
     items = t.js(f"var m={NE}.contextMenu; var o=[]; for(var i=0;i<m.count;i++) o.push(m.itemAt(i).text||'-'); return o")
-    check("node menu items (Reset Node Grade, Label, Color, Lock, Add Node, Delete, Enable, LUT; no Composite Mode)",
+    check("node menu items (Reset Node Grade, Label, Color, Lock, Add Node, Delete, Enable, LUT, Composite Mode)",
           [x.split(" (")[0] for x in items if x != "-"] == ["Reset Node Grade", "Node Label...", "Node Color", "Lock Node", "Add Node",
-                                                           "Delete Node", "Disable Node", "LUT"], {"items": items})
+                                                           "Delete Node", "Disable Node", "LUT", "Composite Mode"], {"items": items})
     menu_click(api, t, f"{NE}.contextMenu", "Node Color", sub="Red")
     right_click(t, fc)
     menu_click(api, t, f"{NE}.contextMenu", "Node Label...")
@@ -1316,9 +1316,51 @@ def check_resolve_ui(api, t, NE):
     nd = t.grade("c1")["nodes"][0]
     check("LUT > None removes it: no lut params, engine graph back to the single corrector",
           "lut" not in nd["params"] and "lutIntensity" not in nd["params"] and [n["id"] for n in G.graph(api, "c1")["nodes"]] == ["n1"], {"node": nd})
+    check_composite(api, t, NE, fr, lut)
     shots(api, t, NE, lut)
     G.set_grade(api, "c1", serial1(), "restore"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
+def check_composite(api, t, NE, fr, lut):
+    """Node menu > Composite Mode: the node over its own input == the same picture from an explicit Layer Mixer."""
+    def mixer(params):
+        return {"id": "grade", "type": "grade", "enabled": True,
+                "nodes": [cnode("n1", params, 0, 0), {"id": "m1", "type": "layer", "enabled": True, "label": "", "x": 200, "y": 0,
+                                                      "params": {"mode": "overlay", "opacity": 1.0}}],
+                "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "m1", "port": 0},
+                          {"from": "n1", "to": "m1", "port": 1}, {"from": "m1", "to": "out", "port": 0}]}
+    G.set_grade(api, "c1", serial1({"saturation": 0}), "composite base"); t.idle()
+    g0 = G.grab(api, fr, "comp_0.rgba")
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    s0 = G.stats(api); u0 = t.undo_count()
+    right_click(t, t.pt(f"{NE}.nodeScreenCenter('n1')"))
+    menu_click(api, t, f"{NE}.contextMenu", "Composite Mode", sub="Overlay")
+    p = t.grade("c1")["nodes"][0]["params"]
+    g1 = G.grab(api, fr, "comp_1.rgba")
+    check("Composite Mode > Overlay: stored on the node, one undo step, live, the picture changes",
+          p.get("composite-mode") == "overlay" and t.undo_count() == u0 + 1
+          and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"] and G.mean_diff(g1, g0) > 1.0, {"params": p, "mean": G.mean_diff(g1, g0)})
+    tick = t.js(f"var m={NE}.contextMenu; var s=null; for(var i=0;i<m.count;i++) if(m.itemAt(i).text==='Composite Mode') s=m.itemAt(i).subMenu;"
+                " var o=[]; for(var k=0;k<s.count;k++) if(s.itemAt(k).checked) o.push(s.itemAt(k).text); return o")
+    check("the current composite mode is ticked, only that", tick == ["Overlay"], {"ticked": tick})
+    G.set_grade(api, "c1", mixer({"saturation": 0}), "composite as mixer"); t.idle()
+    d = G.max_diff(G.grab(api, fr, "comp_2.rgba"), g1)
+    check("composite mode == a Layer Mixer over the node's input", d <= 1, {"max": d})
+    L = {"saturation": 0, "lut": lut, "lutIntensity": 1.0}
+    G.set_grade(api, "c1", serial1(dict(L, **{"composite-mode": "overlay"})), "composite + lut"); t.idle()
+    g3 = G.grab(api, fr, "comp_3.rgba")
+    G.set_grade(api, "c1", mixer(L), "composite + lut as mixer"); t.idle()
+    d = G.max_diff(G.grab(api, fr, "comp_4.rgba"), g3)
+    check("composite mode of a node with a LUT works on the LUT's result", d <= 1 and G.mean_diff(g3, g1) > 0.5,
+          {"max": d, "lut_effect": G.mean_diff(g3, g1)})
+    G.set_grade(api, "c1", serial1({"saturation": 0, "composite-mode": "overlay"}), "composite again"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    right_click(t, t.pt(f"{NE}.nodeScreenCenter('n1')"))
+    menu_click(api, t, f"{NE}.contextMenu", "Composite Mode", sub="Normal")
+    p = t.grade("c1")["nodes"][0]["params"]
+    d = G.max_diff(G.grab(api, fr, "comp_5.rgba"), g0)
+    check("Composite Mode > Normal: the parameter is gone, the old picture is back", "composite-mode" not in p and d <= 1, {"params": p, "max": d})
 
 
 def shots(api, t, NE, lut):

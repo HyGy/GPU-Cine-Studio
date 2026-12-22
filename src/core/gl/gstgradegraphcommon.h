@@ -98,6 +98,16 @@
  * MD_BLUR_V, with the same taps on the GPU and the CPU), and only in nodes
  * that use it.
  *
+ * Composite mode (corrector param "composite-mode", a blend mode name,
+ * default "normal"; Resolve's node menu > Composite Mode): the node's result
+ * r is composited over the node's own input x, then the matte mixes it in:
+ *    f = blend_mode (x, r) ;  y = x + (f - x) * matte
+ * so a node set to e.g. overlay with neutral params is NOT a passthrough. A
+ * node LUT belongs to the node: ClipEffects::gradeGraphJson () marks the
+ * generated lut3d node with "composite-of": "<corrector id>"; the corrector
+ * then writes its plain result and GG_OP_COMPOSITE does the two steps above
+ * after the LUT.
+ *
  * Evaluation plan: a list of ops in dependency order. Every op reads up to
  * GG_MAX_IN "slots" and writes a new one (slot 0 = src). A mixer with more
  * inputs is split into several ops (the next op's input 0 is the previous
@@ -832,17 +842,21 @@ typedef struct
   GccLut3D *lut;                /* NULL = no usable LUT */
   gfloat intensity;
 
-  /* layer */
+  gint composite_of;            /* the corrector this LUT belongs to, or -1 */
+
+  /* layer; corrector: composite mode over its own input */
   GgBlend mode;
   gfloat opacity;
 
   /* corrector: qualifier / windows (see GgMatte) */
   GgMatte matte;
+  gboolean deferred;            /* mode and matte are applied after its LUT */
 } GgNode;
 
 typedef enum
 {
   GG_OP_CORRECTOR, GG_OP_LUT3D, GG_OP_SUM, GG_OP_LAYER,
+  GG_OP_COMPOSITE,              /* in[0] = the node's input, in[1] = result */
   /* Mid/Detail: these write grid-sized images (gg_md_grid ()) */
   GG_OP_MD_DOWN, GG_OP_MD_BLUR_H, GG_OP_MD_BLUR_V
 } GgOpKind;
@@ -939,6 +953,19 @@ gg_set_input (GgNode * n, gint port, gint from)
   n->from[port] = from;
 }
 
+static GgBlend
+gg_parse_blend (GgGraph * g, const GgNode * n, const GjVal * m)
+{
+  if (!m || m->k != GJ_STR)
+    return GG_BLEND_NORMAL;
+  for (int i = 0; i < GG_BLEND_N; i++)
+    if (strcmp (m->str, gg_blend_names[i]) == 0)
+      return (GgBlend) i;
+  g_ptr_array_add (g->warnings, g_strdup_printf ("node %s: unknown "
+          "layer mode '%s', using normal", n->id, m->str));
+  return GG_BLEND_NORMAL;
+}
+
 static void
 gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
 {
@@ -960,6 +987,7 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
           gcc_grade_set_double_by_name (&p, params->keys[i], v->num);
         }
       }
+      n->mode = gg_parse_blend (g, n, gj_get (params, "composite-mode"));
       gg_matte_parse (&n->matte, params, n->id, g->warnings);
       n->matte.win_row = g->n_win_rows;
       g->n_win_rows += n->matte.n_win;
@@ -972,6 +1000,15 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
     case GG_NODE_LUT3D:{
       const GjVal *f = gj_get (params, "lut-file");
       const GjVal *in = gj_get (params, "intensity");
+      const GjVal *of = gj_get (params, "composite-of");
+      if (of && of->k == GJ_STR) {
+        const gint c = gg_find_node (g, of->str);
+        if (c >= 0 && g->nodes[c].type == GG_NODE_CORRECTOR
+            && n->n_ports == 1 && n->from[0] == c) {
+          n->composite_of = c;
+          g->nodes[c].deferred = TRUE;
+        }
+      }
       n->intensity = 1.0f;
       /* gcclut3d's range: an out-of-range value is rejected (default 1) */
       if (in && in->k == GJ_NUM && in->num >= 0.0 && in->num <= 1.0)
@@ -988,21 +1025,8 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
       break;
     }
     case GG_NODE_LAYER:{
-      const GjVal *m = gj_get (params, "mode");
       const GjVal *o = gj_get (params, "opacity");
-      n->mode = GG_BLEND_NORMAL;
-      if (m && m->k == GJ_STR) {
-        gboolean known = FALSE;
-        for (int i = 0; i < GG_BLEND_N; i++) {
-          if (strcmp (m->str, gg_blend_names[i]) == 0) {
-            n->mode = (GgBlend) i;
-            known = TRUE;
-          }
-        }
-        if (!known)
-          g_ptr_array_add (g->warnings, g_strdup_printf ("node %s: unknown "
-                  "layer mode '%s', using normal", n->id, m->str));
-      }
+      n->mode = gg_parse_blend (g, n, gj_get (params, "mode"));
       n->opacity = 1.0f;
       if (o && o->k == GJ_NUM)
         n->opacity = (gfloat) CLAMP (o->num, 0.0, 1.0);
@@ -1085,10 +1109,26 @@ gg_emit_node (GgBuild * b, gint i)
     gint s = gg_emit (b, n->from[0]);
     gboolean pass = !n->enabled || n->type == GG_NODE_UNKNOWN;
     if (n->type == GG_NODE_CORRECTOR && n->k.neutral && !n->use_curves
-        && n->md == 0.0f)
+        && n->md == 0.0f && (n->mode == GG_BLEND_NORMAL || n->deferred))
       pass = TRUE;
     if (n->type == GG_NODE_LUT3D && (!n->lut || n->intensity <= 0.0f))
       pass = TRUE;
+    if (n->enabled && n->composite_of >= 0) {
+      const gint base = gg_emit (b, b->g->nodes[n->composite_of].from[0]);
+      if (!pass) {
+        const gint li = gg_new_op (b, GG_OP_LUT3D, i);
+        GgOp *l = &g_array_index (b->ops, GgOp, li);
+        l->n_in = 1;
+        l->in[0] = s;
+        s = l->out;
+      }
+      const gint ci = gg_new_op (b, GG_OP_COMPOSITE, n->composite_of);
+      GgOp *c = &g_array_index (b->ops, GgOp, ci);
+      c->n_in = 2;
+      c->in[0] = base;
+      c->in[1] = s;
+      return c->out;
+    }
     if (pass)
       return s;
     gint blur = -1;
@@ -1220,6 +1260,7 @@ gg_graph_new (const gchar * json)
     const GjVal *en = gj_get (nv, "enabled");
     GgNode *n = &g->nodes[i];
     n->curve_row = -1;
+    n->composite_of = -1;
     n->id = g_strdup (id && id->k == GJ_STR ? id->str : "");
     if (!n->id[0] || strcmp (n->id, "src") == 0 || strcmp (n->id, "out") == 0) {
       gg_fail (g, g_strdup_printf ("node %d: missing or reserved id '%s'", i,
@@ -1437,6 +1478,25 @@ gg_blend (GgBlend mode, gfloat opacity, gfloat b[3], const gfloat s[3])
       f[i] = gg_blend1 (mode, b[i], s[i]);
   for (int i = 0; i < 3; i++)
     b[i] = b[i] + (f[i] - b[i]) * opacity;
+}
+
+/* A corrector's last steps: its result y over its input x (composite mode),
+ * limited by the matte. GLSL twin: gg_finish () */
+G_GNUC_UNUSED static inline void
+gg_node_finish (const GgNode * n, gboolean matte, const gfloat x[3],
+    gfloat y[3], gfloat px, gfloat py, gfloat ar)
+{
+  if (n->mode != GG_BLEND_NORMAL) {
+    gfloat b[3] = { x[0], x[1], x[2] };
+    gg_blend (n->mode, 1.0f, b, y);
+    for (int i = 0; i < 3; i++)
+      y[i] = b[i];
+  }
+  if (matte) {
+    const gfloat k = gg_matte_at (&n->matte, x, px, py, ar);
+    for (int i = 0; i < 3; i++)
+      y[i] = x[i] + (y[i] - x[i]) * k;
+  }
 }
 
 /* ------------------------------------------------------------------ */

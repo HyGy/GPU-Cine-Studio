@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "GradeGraph.js" as GG
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "../editing"
@@ -642,10 +643,8 @@ Rectangle {
                     objectName: "layerModeCombo"
                     Layout.preferredWidth: 180
                     implicitHeight: 26
-                    readonly property var modes: ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
-                                                  "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
-                    model: ["Normal", "Add", "Subtract", "Multiply", "Screen", "Overlay", "Soft light", "Hard light",
-                            "Difference", "Lighten", "Darken", "Color", "Luminosity"]
+                    readonly property var modes: GG.BLEND_MODES
+                    model: GG.BLEND_NAMES
                     currentIndex: Math.max(0, modes.indexOf(root.strVal("mode", "normal")))
                     onActivated: root.commitParams({ mode: modes[currentIndex] }, "Set layer mode")
                 }

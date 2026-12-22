@@ -250,7 +250,8 @@ static void
 op_corrector (GgNode * n, const gfloat * src, const gfloat * in, gfloat * out,
     gint w, gfloat v, gfloat ar)
 {
-  const gboolean matte = gg_matte_active (&n->matte);
+  const gboolean matte = gg_matte_active (&n->matte) && !n->deferred;
+  const gboolean finish = matte || (n->mode != GG_BLEND_NORMAL && !n->deferred);
   const gfloat *t = corrector_table (n);
   const gfloat sat = n->k.saturation;
   const gboolean mid = n->k.use_lummix > 0.5f || n->k.use_tonal > 0.5f
@@ -309,12 +310,13 @@ op_corrector (GgNode * n, const gfloat * src, const gfloat * in, gfloat * out,
       g = gcc_grade_clip (&n->k, 1, g, cg);
       b = gcc_grade_clip (&n->k, 2, b, cb);
     }
-    if (matte) {
-      const gfloat k = gg_matte_at (&n->matte, src,
-          ((gfloat) x + 0.5f) / (gfloat) w, v, ar);
-      r = src[0] + (r - src[0]) * k;
-      g = src[1] + (g - src[1]) * k;
-      b = src[2] + (b - src[2]) * k;
+    if (finish) {
+      gfloat y[3] = { r, g, b };
+      gg_node_finish (n, matte, src, y, ((gfloat) x + 0.5f) / (gfloat) w, v,
+          ar);
+      r = y[0];
+      g = y[1];
+      b = y[2];
     }
     out[0] = r;
     out[1] = g;
@@ -333,6 +335,21 @@ op_lut (const GgNode * n, const gfloat * in, gfloat * out, gint w)
     for (int c = 0; c < 3; c++)
       out[c] = in[c] + (o[c] - in[c]) * k;
     out[3] = in[3];
+  }
+}
+
+/* A corrector's composite mode and matte after its LUT */
+static void
+op_composite (const GgNode * n, const gfloat * src, const gfloat * in,
+    gfloat * out, gint w, gfloat v, gfloat ar)
+{
+  const gboolean matte = gg_matte_active (&n->matte);
+  for (gint x = 0; x < w; x++, src += 4, in += 4, out += 4) {
+    for (int c = 0; c < 3; c++)
+      out[c] = in[c];
+    out[3] = src[3];
+    gg_node_finish (n, matte, src, out, ((gfloat) x + 0.5f) / (gfloat) w, v,
+        ar);
   }
 }
 
@@ -577,6 +594,10 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
             op_lut (n, rin[0], rout, w);
           else
             memcpy (rout, rin[0], sizeof (gfloat) * w * 4);
+          break;
+        case GG_OP_COMPOSITE:
+          op_composite (n, rin[0], rin[1], rout, w,
+              ((gfloat) y + 0.5f) / (gfloat) h, (gfloat) w / (gfloat) h);
           break;
         default:
           op_mix (op, n, rin, rout, w);

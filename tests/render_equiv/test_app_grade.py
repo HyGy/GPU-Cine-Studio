@@ -118,7 +118,7 @@ def grades(lut):
         "c1": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
             # a corrector with its own LUT (params.lut): corrector -> lut3d in the engine graph only
             corrector("n1", {"lift-master": 0.04, "gain-r": 1.15, "saturation": 1.3, "contrast": 1.2,
-                             "lut": lut, "lutIntensity": 0.7}),
+                             "lut": lut, "lutIntensity": 0.7, "composite-mode": "multiply"}),
             # + a matte (E1): soft luminance qualifier x soft circle window - only that part is corrected
             corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95", "saturation": 0.4,
                              "qualifier": MATTE_Q, "windows": [MATTE_CIRCLE]}),
@@ -131,6 +131,7 @@ def grades(lut):
             # + the Resolve-style adjustment controls (hue, lum mix, color boost, shadows/highlights)
             corrector("n1", {"temperature": 0.6, "gamma-master": 0.2, "hue": 25, "lum-mix": 100,
                              "color-boost": 40, "shadows": 30, "highlights": -30,
+                             "mid-detail": 40, "composite-mode": "softlight",
                              # + an inverted soft star (polygon) window: everything but the star
                              "windows": [MATTE_STAR]}),
             {"id": "n2", "type": "lut3d", "enabled": True, "params": {"lut-file": lut, "intensity": 0.8}},

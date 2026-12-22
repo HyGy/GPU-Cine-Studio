@@ -533,6 +533,25 @@ function identityCurves(str) {
     return true
 }
 
+// The blend modes of the layer mixer ("mode") and of a corrector ("composite-mode").
+var BLEND_MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
+                   "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
+var BLEND_NAMES = ["Normal", "Add", "Subtract", "Multiply", "Screen", "Overlay", "Soft light", "Hard light",
+                   "Difference", "Lighten", "Darken", "Color", "Luminosity"]
+function blendParam(n) { return n && n.type === "layer" ? "mode" : "composite-mode" }
+function blendOf(n) { return (n && n.params && n.params[blendParam(n)]) || "normal" }
+function setBlend(g, id, mode) {
+    var n = nodeById(g, id)
+    if (!n || (n.type !== "corrector" && n.type !== "layer") || BLEND_MODES.indexOf(mode) < 0) return false
+    if (n.locked) return "the node is locked"
+    if (blendOf(n) === mode) return false
+    var p = {}
+    for (var k in (n.params || {})) if (k !== "composite-mode") p[k] = n.params[k]
+    if (n.type === "layer" || mode !== "normal") p[blendParam(n)] = mode
+    n.params = p
+    return true
+}
+
 function tools(n) {
     var t = { wheels: false, curves: false, lut: false }
     if (!n) return t

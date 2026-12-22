@@ -366,6 +366,26 @@ Rectangle {
         MenuItem { text: "Layer (Alt+L)"; onTriggered: root.addBranch("layer") }
     }
 
+    // "Composite Mode >" of a corrector or a layer mixer; the current one is ticked
+    component CompositeMenu : Menu {
+        id: compositeMenu
+        title: "Composite Mode"
+        Repeater {
+            model: GG.BLEND_MODES
+            delegate: MenuItem {
+                required property string modelData
+                required property int index
+                text: GG.BLEND_NAMES[index]
+                checkable: true
+                checked: GG.blendOf(root.selNode) === modelData
+                onTriggered: {
+                    root.ops.setNodeBlend(root.selectedNodeId, modelData)
+                    checked = Qt.binding(function() { return GG.blendOf(root.selNode) === modelData })   // the click broke it
+                }
+            }
+        }
+    }
+
     // right-click on a corrector / LUT node (acts on the selection)
     property string menuLinkKey: ""
     Menu {
@@ -411,8 +431,10 @@ Rectangle {
             MenuSeparator {}
             MenuItem { text: "None"; onTriggered: root.ops.setNodeLut(root.selectedNodeId, "") }
         }
-        // Resolve's "Composite Mode >" is left out: the grade engine has no
-        // per-node composite mode (only the layer mixer blends).
+        CompositeMenu {
+            objectName: "nodeCompositeMenu"
+            enabled: !!ctxMenu.sel && ctxMenu.sel.type === "corrector" && !root.selLocked
+        }
     }
 
     // right-click on a mixer
@@ -428,6 +450,10 @@ Rectangle {
         MenuItem { text: "Add One Input"; enabled: !!mixerMenu.sel && !root.selLocked; onTriggered: root.ops.addMixerInput(root.selectedNodeId) }
         MenuItem { text: "Remove One Input"; enabled: !!mixerMenu.sel && !root.selLocked && GG.canRemoveInput(root.grade, root.selectedNodeId)
                    onTriggered: root.ops.removeMixerInput(root.selectedNodeId) }
+        CompositeMenu {
+            objectName: "mixerCompositeMenu"
+            enabled: !!mixerMenu.sel && mixerMenu.sel.type === "layer" && !root.selLocked
+        }
         MenuItem { text: "Morph into Layer Mixer Node"; visible: !!mixerMenu.sel && mixerMenu.sel.type === "parallel"
                    height: visible ? implicitHeight : 0; enabled: !root.selLocked; onTriggered: root.ops.morph(root.selectedNodeId, "layer") }
         MenuItem { text: "Morph into Parallel Mixer Node"; visible: !!mixerMenu.sel && mixerMenu.sel.type === "layer"

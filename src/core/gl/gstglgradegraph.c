@@ -120,6 +120,7 @@ G_DEFINE_TYPE (GstGLGradeGraph, gst_gl_grade_graph, GST_TYPE_GL_FILTER)
 #define OPV_COPY 4.0f
 #define OPV_MD_DOWN 5.0f
 #define OPV_MD_BLUR 6.0f
+#define OPV_COMPOSITE 7.0f
 
 static const gchar *graph_frag_body =
     "uniform sampler2D tex;\n"
@@ -404,6 +405,12 @@ static const gchar *graph_frag_body =
     "        + TEX2D (tex, v_texcoord - md_step * float (i)).r) * md_w[i];\n"
     "  return s;\n"
     "}\n"
+    "vec3 gg_finish (vec3 x, vec3 y)\n"
+    "{\n"
+    "  if (mode > 0.5) y = gg_layer (x, y);\n"
+    "  if (m_on > 0.5) y = x + (y - x) * gg_matte (x, v_texcoord);\n"
+    "  return y;\n"
+    "}\n"
     "void main (void)\n"
     "{\n"
     "  vec4 c0 = TEX2D (tex, v_texcoord);\n"
@@ -411,7 +418,7 @@ static const gchar *graph_frag_body =
     "  if (op < 0.5) {\n"
     "    if (nin > 1.5) y = gg_middetail (y, TEX2D (in1, v_texcoord).r);\n"
     "    y = gg_corrector (y);\n"
-    "    if (m_on > 0.5) y = c0.rgb + (y - c0.rgb) * gg_matte (c0.rgb, v_texcoord);\n"
+    "    y = gg_finish (c0.rgb, y);\n"
     "  } else if (op < 1.5) {\n"
     "#ifdef HAVE_LUT\n"
     "    if (lutok > 0.5) {\n"
@@ -435,6 +442,8 @@ static const gchar *graph_frag_body =
     "    if (nin > 3.5) y = gg_layer (y, TEX2D (in3, v_texcoord).rgb);\n"
     "    if (nin > 4.5) y = gg_layer (y, TEX2D (in4, v_texcoord).rgb);\n"
     "    if (nin > 5.5) y = gg_layer (y, TEX2D (in5, v_texcoord).rgb);\n"
+    "  } else if (op > 6.5) {\n"
+    "    y = gg_finish (c0.rgb, TEX2D (in1, v_texcoord).rgb);\n"
     "  } else if (op > 5.5) {\n"
     "    y = vec3 (gg_md_blur (c0.r));\n"
     "  } else if (op > 4.5) {\n"
@@ -724,6 +733,44 @@ gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self,
   return TRUE;
 }
 
+/* gg_finish (): the corrector's composite mode and matte; on = FALSE: neither
+ * (they come after the node's LUT) */
+static void
+gst_gl_grade_graph_set_finish_uniforms (GstGLGradeGraph * self,
+    const GstGLFuncs * gl, const GgNode * n, gboolean on)
+{
+  GstGLShader *sh = self->shader;
+  const GgMatte *m = &n->matte;
+  const gboolean win = m->n_win > 0 && self->matte_rows > 0;
+  const GstVideoInfo *oi = &GST_GL_FILTER (self)->out_info;
+  gst_gl_shader_set_uniform_1f (sh, "m_on", on && (m->qual > 0 || win) ?
+      1.0f : 0.0f);
+  gst_gl_shader_set_uniform_1f (sh, "m_qual", (gfloat) m->qual);
+  gst_gl_shader_set_uniform_1f (sh, "m_inv", m->invert ? 1.0f : 0.0f);
+  gst_gl_shader_set_uniform_4fv (sh, "m_r0", 1, m->row[0].r);
+  gst_gl_shader_set_uniform_4fv (sh, "m_r1", 1, m->row[1].r);
+  gst_gl_shader_set_uniform_4fv (sh, "m_r2", 1, m->row[2].r);
+  gst_gl_shader_set_uniform_3f (sh, "m_rowon",
+      m->row[0].on ? 1.0f : 0.0f, m->row[1].on ? 1.0f : 0.0f,
+      m->row[2].on ? 1.0f : 0.0f);
+  gst_gl_shader_set_uniform_2f (sh, "m_clip", m->clip_lo, m->clip_k);
+  gst_gl_shader_set_uniform_1f (sh, "m_nwin", win ? (gfloat) m->n_win :
+      0.0f);
+  gst_gl_shader_set_uniform_1f (sh, "m_row0", (gfloat) m->win_row);
+  gst_gl_shader_set_uniform_1f (sh, "m_texh",
+      (gfloat) MAX (self->matte_rows, 1));
+  gst_gl_shader_set_uniform_1f (sh, "m_ar",
+      (gfloat) GST_VIDEO_INFO_WIDTH (oi) /
+      (gfloat) MAX (GST_VIDEO_INFO_HEIGHT (oi), 1));
+  if (win) {
+    gl->ActiveTexture (GL_TEXTURE8);
+    gl->BindTexture (GL_TEXTURE_2D, self->matte_tex);
+    gst_gl_shader_set_uniform_1i (sh, "mwin", 8);
+  }
+  gst_gl_shader_set_uniform_1f (sh, "mode", on ? (gfloat) n->mode : 0.0f);
+  gst_gl_shader_set_uniform_1f (sh, "opacity", 1.0f);
+}
+
 static void
 gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
     const GstGLFuncs * gl, GgGraph * g, const GgOp * op, gfloat opv)
@@ -766,35 +813,7 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "saturation", k->saturation);
       gcc_grade_set_uniforms (sh, k);
       gst_gl_shader_set_uniform_1f (sh, "md_k", n->md);
-      {
-        const GgMatte *m = &n->matte;
-        const gboolean win = m->n_win > 0 && self->matte_rows > 0;
-        const GstVideoInfo *oi = &GST_GL_FILTER (self)->out_info;
-        gst_gl_shader_set_uniform_1f (sh, "m_on", m->qual > 0 || win ?
-            1.0f : 0.0f);
-        gst_gl_shader_set_uniform_1f (sh, "m_qual", (gfloat) m->qual);
-        gst_gl_shader_set_uniform_1f (sh, "m_inv", m->invert ? 1.0f : 0.0f);
-        gst_gl_shader_set_uniform_4fv (sh, "m_r0", 1, m->row[0].r);
-        gst_gl_shader_set_uniform_4fv (sh, "m_r1", 1, m->row[1].r);
-        gst_gl_shader_set_uniform_4fv (sh, "m_r2", 1, m->row[2].r);
-        gst_gl_shader_set_uniform_3f (sh, "m_rowon",
-            m->row[0].on ? 1.0f : 0.0f, m->row[1].on ? 1.0f : 0.0f,
-            m->row[2].on ? 1.0f : 0.0f);
-        gst_gl_shader_set_uniform_2f (sh, "m_clip", m->clip_lo, m->clip_k);
-        gst_gl_shader_set_uniform_1f (sh, "m_nwin", win ? (gfloat) m->n_win :
-            0.0f);
-        gst_gl_shader_set_uniform_1f (sh, "m_row0", (gfloat) m->win_row);
-        gst_gl_shader_set_uniform_1f (sh, "m_texh",
-            (gfloat) MAX (self->matte_rows, 1));
-        gst_gl_shader_set_uniform_1f (sh, "m_ar",
-            (gfloat) GST_VIDEO_INFO_WIDTH (oi) /
-            (gfloat) MAX (GST_VIDEO_INFO_HEIGHT (oi), 1));
-        if (win) {
-          gl->ActiveTexture (GL_TEXTURE8);
-          gl->BindTexture (GL_TEXTURE_2D, self->matte_tex);
-          gst_gl_shader_set_uniform_1i (sh, "mwin", 8);
-        }
-      }
+      gst_gl_grade_graph_set_finish_uniforms (self, gl, n, !n->deferred);
       break;
     }
     case GG_OP_LUT3D:{
@@ -817,6 +836,9 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1fv (sh, "w", GG_MAX_IN, w);
       gst_gl_shader_set_uniform_1f (sh, "mode", (gfloat) n->mode);
       gst_gl_shader_set_uniform_1f (sh, "opacity", n->opacity);
+      break;
+    case GG_OP_COMPOSITE:
+      gst_gl_grade_graph_set_finish_uniforms (self, gl, n, TRUE);
       break;
     case GG_OP_MD_DOWN:
       gst_gl_shader_set_uniform_2f (sh, "md_step", 1.0f / (gfloat) self->md_w,
@@ -1144,6 +1166,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       case GG_OP_CORRECTOR: opv = OPV_CORRECTOR; break;
       case GG_OP_LUT3D: opv = OPV_LUT; break;
       case GG_OP_SUM: opv = OPV_SUM; break;
+      case GG_OP_COMPOSITE: opv = OPV_COMPOSITE; break;
       case GG_OP_MD_DOWN: opv = OPV_MD_DOWN; break;
       case GG_OP_MD_BLUR_H:
       case GG_OP_MD_BLUR_V: opv = OPV_MD_BLUR; break;

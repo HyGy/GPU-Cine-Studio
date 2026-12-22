@@ -962,6 +962,11 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 if (!m.isEmpty()) return bad(m);
                 continue;
             }
+            if (type == QLatin1String("corrector") && it.key() == QLatin1String("composite-mode")) {
+                if (!kModes.contains(it.value().toString()))
+                    return bad(QStringLiteral("node %1: composite-mode must be one of %2.").arg(id, kModes.join(QStringLiteral(", "))));
+                continue;
+            }
             if (type == QLatin1String("corrector") && it.key() == QLatin1String("lutIntensity")) {
                 const double o = it.value().toDouble(-1);
                 if (!it.value().isDouble() || o < 0.0 || o > 1.0)
@@ -999,6 +1004,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 if (r == kRanges.constEnd()) {
                     QStringList names = kRanges.keys();
                     names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity")
+                          << QStringLiteral("composite-mode")
                           << QStringLiteral("qualifier") << QStringLiteral("windows");
                     names.sort();
                     return bad(QStringLiteral("node %1: unknown corrector parameter %2 (known: %3).")

@@ -152,6 +152,11 @@ QtObject {
         return !!n && !!n.locked
     }
 
+    // Composite Mode of a corrector (over its own input) or of a layer mixer.
+    function setNodeBlend(nodeId, mode) {
+        return edit("Set composite mode", function(g) { return GG.setBlend(g, nodeId, mode) })
+    }
+
     // The node's LUT (corrector: params.lut / lutIntensity; the engine graph
     // gets a lut3d behind it, ClipEffects::gradeGraphJson). "" = none.
     function setNodeLut(nodeId, path, intensity) {
