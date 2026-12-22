@@ -1,170 +1,111 @@
-# UI tests
+# Tests
 
-Automated end-to-end tests that drive the real, built app (`build/gpu-cine-studio`)
-through AT-SPI (accessibility) + `xdotool`, the same way a user would click
-and type. They catch things unit tests can't - freezes, wrong clicks, UI
-regressions - by actually running the app and checking it stays responsive.
+One command runs them and shows a table (which passed, which failed, how long
+each took):
 
-Two ways to get a test: **hand-write** one as a Python script, or **record**
-yourself doing it once and replay it later. Both end up runnable the same way.
+```
+tests/run_tests.sh
+```
+
+It builds what it needs into `build-tests/` (never `build/`), makes its own
+silent test media, and runs on invisible virtual displays with the sound going
+to a null sink and a throwaway settings folder. You can keep working while it
+runs; your settings, projects and videos are not used.
+
+## Choosing what to run
+
+```
+tests/run_tests.sh --list                        all groups and tests
+tests/run_tests.sh                               the main tests
+tests/run_tests.sh colour                        one group
+tests/run_tests.sh unit windows                  several groups
+tests/run_tests.sh esc-windows                   one test
+tests/run_tests.sh colour-tab:cpu                one test, CPU timeline only
+tests/run_tests.sh --mode gl                     everything, GL timeline only
+tests/run_tests.sh grade-graph-match/compat      one sub-test
+tests/run_tests.sh edit-operations/effects       one edit scenario
+tests/run_tests.sh unit-time-format/<function>   one QtTest function
+tests/run_tests.sh --all                         also the long ones
+```
+
+Tests that matter in both timeline modes run twice, as `name:gl` and
+`name:cpu`. Other options: `-j N` (tests at once, default 3), `--repeat N`
+(for a test that fails only sometimes), `--no-build`, `--help`.
+
+## Watching a test
+
+```
+tests/run_tests.sh --watch esc-windows       (same as --show)
+```
+
+The app appears in a window on your desktop while the test works in it. It is
+still a separate display with its own mouse and keyboard, and sound stays off.
+**Do not move the mouse over that window or click in it** - that can make
+checks fail. Tests run one at a time and every check is printed as it happens
+(`-v` prints the checks without the window). Needs `xserver-xephyr`. Unit and
+GPU-comparison tests have no window.
+
+Ctrl+C stops the run, ends what it started and still prints the table.
+
+## Results
+
+Every run gets its own folder, `test_results/<date>_<time>/` (not in git,
+never deleted automatically):
+
+- `summary.txt` (the table) and `summary.json`
+- `<test>.log` - the full output; for a failure the error summary is at the top
+- `<test>/` - the app's own log and screenshots of that test
+- `build-*.log` - build output
+
+Results: `PASS`, `FAIL`, `TIMEOUT`, `SKIP` (something is missing on this
+computer; the reason says what to install), `STOPPED` / `NOT RUN` (Ctrl+C).
+The exit code is 0 only when nothing failed.
 
 ## One-time setup
 
 ```
-sudo apt install xserver-xephyr openbox xdotool python3-pyatspi python3-xlib \
-    imagemagick xsel
+sudo apt install xvfb openbox xdotool imagemagick ffmpeg pulseaudio-utils \
+    python3-pyatspi python3-numpy dbus
 ```
 
-Build the app first (`build/gpu-cine-studio` must exist and be up to date).
+GStreamer must be built in `gstreamer/install/` (`scripts/build-gstreamer.sh`);
+the system GStreamer is never used. A git worktree without its own copy uses the
+main checkout's.
 
-## Running tests
+## Adding a test
 
-Everything goes through `tests/run_tests.sh` (the whole suite) or
-`tests/ui/run_ui_test.sh` (a single script). Both require picking a mode:
+Add one entry to `tests/manifest.py` (its header explains the fields). The
+scripts themselves stay where they are:
 
-- `--virtual` - spins up a throwaway Xephyr + openbox display, so nothing
-  touches your real desktop/mouse. Safe to run while you keep working.
-- `--real` - reuses your actual, current `$DISPLAY`. The app window really
-  appears and steals mouse/keyboard focus while the test drives it - needed
-  for `record.py` (it has to watch you click for real), and generally more
-  representative of your actual screen (DPI scaling etc.) than the virtual
-  display.
+| Folder | What is in it |
+|---|---|
+| `unit/` | QtTest programs |
+| `ui/` | tests that drive the app (test API and AT-SPI), golden files |
+| `render_equiv/` | tests run inside the app; preview against render |
+| `mcp/` | the AI control (MCP) tests |
+| `gpu_equiv/`, `wipe_equiv/` | GPU against CPU, pixel by pixel |
+| `uaf_canary/` | checks whether a GStreamer crash workaround is still needed |
+| `runner/` | the runner itself |
 
-```
-# whole suite, virtual display
-tests/run_tests.sh --virtual
+## Running one script by hand
 
-# whole suite, your real desktop
-tests/run_tests.sh --real
+`tests/ui/run_ui_test.sh <script>` still runs a single UI script against
+`build/`; `--real` shows it on your own screen, `GCS_TEST_XSERVER=Xephyr` in a
+window. The header of the script lists its environment variables.
 
-# just one test
-tests/ui/run_ui_test.sh --real test_add_video_to_timeline.py
-```
+### Recording a UI test
 
-`run_tests.sh` with no test names discovers every `tests/ui/test_*.py` and
-runs them in order, sharing one display across all of them (starting /
-tearing down Xephyr+openbox once, not per test). Pass specific filenames to
-run only those:
+Instead of writing a script, you can record yourself:
 
 ```
-tests/run_tests.sh --virtual test_transition_unlink_drag.py
+tests/ui/run_ui_test.sh --real record.py <name>      # Ctrl+Alt+R stops
+tests/ui/run_ui_test.sh --real replay.py <name> --dry-run
+tests/ui/run_ui_test.sh --real replay.py <name>
 ```
 
-Only one `gpu-cine-studio` process may be running anywhere on the system
-while a test runs (AT-SPI lookups aren't scoped to a single display, so a
-second instance would make element lookups ambiguous) - close any manually
-running copy first.
-
-On failure, a screenshot is saved to `/tmp/ui_test_failure.png` and the
-app's own log to `/tmp/ui_test_app.log`.
-
-## Hand-written tests (`tests/ui/test_*.py`)
-
-Plain Python scripts using the helpers in `tests/ui/atspi_helpers.py`
-(`click`, `double_click`, `right_click`, `drag_to`, `type_text`, `find_one`,
-`find_all`, `wait_until`, `assert_responsive`, `dump_tree`, ...). Elements
-are found by their accessible name/role (set via `Accessible.name` /
-`Accessible.role` in the QML), not pixel coordinates, so they keep working
-regardless of window size, position, or display scaling.
-
-Use `test_transition_unlink_drag.py` or `test_add_video_to_timeline.py` as
-a starting template. If an element you need isn't findable, it probably
-just needs `Accessible.name`/`Accessible.role` added to its QML - see the
-existing ones for the pattern.
-
-Good for: precise, deliberate checks (e.g. "assert the clip's left edge is
-within 60px of the track start").
-
-## Recorded tests (`tests/ui/recordings/*.json`)
-
-For flows that are tedious to hand-write selectors for, record yourself
-doing it once instead:
-
-```
-tests/ui/run_ui_test.sh --real record.py <recording-name>
-```
-
-This launches the app and starts watching your input. Interact with the
-app normally - click, type, drag. When you're done, press **Ctrl+Alt+R**
-anywhere (no need to switch windows) to stop and save to
-`tests/ui/recordings/<recording-name>.json`. Switching to the terminal and
-typing `done` + Enter still works as a fallback, but those keystrokes get
-seen by the recorder too - it trims a trailing "done" automatically, but
-Ctrl+Alt+R avoids the issue entirely.
-
-What gets recorded, as an accessible element (name + role + position
-inside it) rather than a raw screen point - so replay keeps working even
-if the window moved, resized, or the display scale changed:
-
-- **Click** - a single click on a widget.
-- **Double-click** - two quick clicks (<400ms) on the same widget.
-- **Drag** - press, move, release; recorded from wherever you pressed to
-  wherever you released.
-- **Typing** - a run of plain characters (a word, a path, ...) is recorded
-  as one `type_text` action, not one `key` action per character. Replay
-  sets the whole string via a single AT-SPI call (`EditableText.
-  setTextContents`) on the field it was typed into, instead of N
-  synthetic keystrokes - besides being faster, N keystrokes also fire N
-  Qt accessibility text-change notifications, which measurably bogs down
-  the app's main thread for longer text (confirmed: the delay before the
-  next AT-SPI lookup scaled with how much text was typed).
-- **Other key presses**, including chords (`Ctrl+A`, `Return`, arrow
-  keys, ...), are recorded individually as `key` actions.
-- **Paste** (`Ctrl+V`) - the clipboard's actual text content is captured
-  and saved as a `paste_text` action (same one-shot AT-SPI replay as
-  typing), so replay doesn't depend on the clipboard still holding the
-  same thing later.
-- **Alt+Tab / Alt+Shift+Tab are NOT recorded** - switching to another
-  window (e.g. to copy a string before pasting it back) is fine; only the
-  resulting paste is captured, not the window switch itself.
-
-Only input that actually targets the app is recorded at all: clicks
-elsewhere on your desktop/other windows are ignored outright, and key
-presses are only recorded while an app window has keyboard focus.
-
-If a click doesn't land on an actual widget (missed by a few pixels), you
-get a loud warning right in the terminal - click the real target again
-instead of leaving the bad one in. Replaying a click that never resolved
-to a specific widget is how an earlier version of this tool ended up
-clicking into an unrelated window on the real desktop; `replay.py` now
-refuses those by default (see below) as a second safety net, but it's
-better to just not record them in the first place.
-
-Scrolling a long list (e.g. the Media Browser's file list) doesn't resolve
-to one element the way a click does, so prefer typing/pasting a path
-directly into the path field, or the arrow keys, over the mouse wheel when
-navigating lists during a recording.
-
-Replay it with:
-
-```
-tests/ui/run_ui_test.sh --real replay.py <recording-name>
-```
-
-This re-finds every recorded element fresh by name/role and replays the
-clicks/keys/drags/pastes against it - same robustness to window size and
-display scale as the hand-written tests.
-
-Before trusting a replay (especially the first time for a given
-recording), preview it without touching the mouse/keyboard:
-
-```
-tests/ui/run_ui_test.sh --real replay.py <recording-name> --dry-run
-```
-
-This prints exactly which element (or raw point) each action resolves to
-and where, without clicking or typing anything. If the recording has any
-click/drag endpoint that never resolved to a named widget, the real replay
-refuses to run by default (`--dry-run` still shows it) - pass
-`--allow-raw-points` once you've confirmed with `--dry-run` that those
-points land where you expect, on this app's own window.
-
-Good for: quickly capturing an end-to-end flow (e.g. "create a project,
-import a file, drop it on the timeline") without writing selector code for
-every step.
-
-## Media used by tests
-
-`tests/sourceFiles/` holds real sample video files the tests import/drag
-into projects. `tests/testProjects/` is where test-created `.gpucs`
-projects get saved - safe to delete its contents between runs.
+Clicks, double clicks, drags, typing and paste are stored by the widget's
+accessible name (not by pixel position) in `tests/ui/recordings/<name>.json`.
+If the recorder warns that a click did not hit a widget, click again; replay
+refuses such points unless given `--allow-raw-points`. Widgets need
+`Accessible.name` / `Accessible.role` in the QML to be found. Recordings are not
+part of `tests/run_tests.sh`.

@@ -22,10 +22,10 @@
 #   1   with --with-workaround: it crashed anyway
 #   2   inconclusive: harness error, or a crash outside libges
 #
-# Isolation: own Xephyr display + openbox, PulseAudio null sink (silent media
+# Isolation: own Xvfb display + openbox, PulseAudio null sink (silent media
 # anyway), throwaway XDG_CONFIG_HOME (your crash.log and recent projects are
 # not touched), no core dumps (GCS_CRASH_NO_CORE=1). It only runs the existing build, it never
-# builds. Needs: Xephyr, openbox, ffmpeg (libx264), pactl, python3.
+# builds. Needs: Xvfb, openbox, ffmpeg (libx264), pactl, python3.
 #
 # Environment: GCS_BUILD_DIR, GCS_GST_PREFIX (as run_new_gstreamer.sh),
 #              GCS_CANARY_DISPLAY (default :97), GCS_CANARY_KEEP=1 keeps the
@@ -71,7 +71,7 @@ trap cleanup EXIT
 echo "=== Generating test media and project in $WORK ==="
 python3 "$SCRIPT_DIR/uaf_canary.py" mkproj "$WORK/proj" || { echo "FAIL: mkproj" >&2; exit 2; }
 
-Xephyr "$DISPLAY_NUM" -screen 1600x900 >"$WORK/xephyr.log" 2>&1 &
+Xvfb "$DISPLAY_NUM" -screen 0 1600x900x24 -nolisten tcp >"$WORK/xvfb.log" 2>&1 &
 XEPHYR_PID=$!
 sleep 1
 DISPLAY="$DISPLAY_NUM" openbox >"$WORK/openbox.log" 2>&1 &

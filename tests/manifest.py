@@ -1,0 +1,239 @@
+"""The list of all tests known to tests/run_tests.sh. Adding a test = adding
+one T(...) entry below; the runner needs nothing else.
+
+T(id, group, title, description, steps, ...)
+  id        short name typed on the command line (also the log file name)
+  group     subject; `run_tests.sh <group>` runs all of them
+  title     descriptive name, shown by --list and in the log header
+  steps     what to run, one or more of:
+              app(script, *args, env={})    tests/render_equiv script in the app (run_app.sh)
+              api(script, *args)            tests/ui script that only uses the test API
+              atspi(script, *args)          tests/ui script that drives the UI through AT-SPI
+              mcp(script, *args)            tests/mcp script (run_mcp_test.sh)
+              unit(program)                 tests/unit QtTest program
+              sh(program, *args, env={})    any other command (path from the repo root)
+            A dict {"gl": [...], "cpu": [...]} gives different steps per mode.
+  modes     ("gl", "cpu"): run twice, with GCS_GL_TIMELINE=1 and =0.
+            "gl" (default) or "none" (no app timeline involved): run once.
+  timeout   seconds per run
+  alone     True: timing sensitive (or needs the machine to itself), never
+            runs next to another test
+  default   False: only when asked for by name (or --all)
+  parts     {sub-test: arguments that replace the step's arguments}
+            "functions": the sub-test is passed on as a QtTest function name
+  needs     extra prerequisites: gpu, hw-egl, numpy (see runner.py)
+  build     extra things to build: equiv, wipe, ges (the app is implied)
+
+In arguments and env values: {root} repo, {media} generated test media,
+{work} this run's work folder, {hwegl} gpu-nvidia or gpu-mesa.
+"""
+import glob
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _step(kind, script, args, env=None):
+    return {"kind": kind, "script": script, "args": list(args), "env": dict(env or {})}
+
+
+def app(script, *args, env=None):
+    return _step("app", script, args, env)
+
+
+def api(script, *args, env=None):
+    return _step("api", script, args, env)
+
+
+def atspi(script, *args, env=None):
+    return _step("atspi", script, args, env)
+
+
+def mcp(script, *args, env=None):
+    return _step("mcp", script, args, env)
+
+
+def unit(program):
+    return _step("unit", program, [])
+
+
+def sh(program, *args, env=None):
+    return _step("sh", program, args, env)
+
+
+TESTS = []
+
+
+def T(id, group, title, description, steps, modes="gl", timeout=900, alone=False,
+      default=True, parts=None, needs=(), build=()):
+    TESTS.append(dict(id=id, group=group, title=title, description=description,
+                      steps=steps, modes=(modes,) if isinstance(modes, str) else tuple(modes),
+                      timeout=timeout, alone=alone, default=default, parts=parts or {},
+                      needs=tuple(needs), build=tuple(build)))
+
+
+# Other spellings accepted for a group name.
+ALIASES = {"proxy": "proxy-cache", "cache": "proxy-cache", "color": "colour",
+           "mcp": "ai-mcp", "ai": "ai-mcp", "render": "render-export",
+           "export": "render-export", "gpu": "gpu-cpu-match"}
+
+BOTH = ("gl", "cpu")
+BACKENDS = ("gpu-gles", "gpu-nvidia", "gpu-mesa", "llvmpipe")
+
+# -- unit --------------------------------------------------------------------
+for _id, _prog, _title, _desc in (
+        ("unit-mcp-common", "tst_mcpcommon", "Shared MCP message helpers", "MCP server / relay common code"),
+        ("unit-mcp-session", "tst_mcpsession", "MCP session protocol", "initialize, tool listing, errors"),
+        ("unit-schema-check", "tst_schemacheck", "Tool argument schema checker", "JSON schemas of the AI tools"),
+        ("unit-time-format", "tst_timefmt", "Time and timecode formatting", "seconds / frames / timecode"),
+        ("unit-timeline-compact", "tst_timelinecompact", "Compact timeline JSON", "what get_timeline returns"),
+        ("unit-undo-stack", "tst_undostack", "Undo / redo stack", "UndoStack steps and labels"),
+        ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
+    T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
+
+# -- edit --------------------------------------------------------------------
+_CASES = sorted(os.path.basename(p)[:-5] for p in glob.glob(os.path.join(HERE, "ui", "golden", "*.json")))
+T("edit-operations", "edit", "Edit operations give the recorded timeline",
+  "split, delete, trim, transitions, effects, tracks against golden files (UI and AI tool path)",
+  [api("test_edit_golden.py", "--path", "both")],
+  parts={c: ["--path", "both", "--case", c] for c in _CASES})
+T("add-clip-drag", "edit", "New project, drag a clip onto the timeline",
+  "drives the real UI: New Project, Media Browser, drag to V1, save",
+  [atspi("test_add_video_to_timeline.py")], alone=True)
+T("add-two-clips", "edit", "Two clips dragged back to back",
+  "drives the real UI: two files into the bin and onto V1 without overlap",
+  [atspi("test_add_two_clips.py")], alone=True)
+T("add-two-clips-api", "edit", "Two clips back to back (quick set-up)",
+  "project set up through the test API, the two drags done in the UI",
+  [atspi("test_add_two_clips_api.py")], alone=True)
+T("delete-linked-tracks", "edit", "Deleting a track takes its linked tracks",
+  "warning dialog names the linked tracks; one undo step",
+  [atspi("test_delete_linked_tracks_api.py")], alone=True)
+T("unlink-transition-drag", "edit", "Dragging an unlinked transition clip does not freeze",
+  "add transition, unlink audio/video, drag rapidly",
+  [atspi("test_transition_unlink_drag.py")], alone=True)
+
+# -- timeline ------------------------------------------------------------------
+T("timelines", "timeline", "Several timelines in one project",
+  "switch, duplicate, rename, delete, save and load", [app("test_app_timelines.py")], modes=BOTH)
+T("timeline-pan", "timeline", "Grab and drag scrolling of the timeline",
+  "real mouse drags, throw scroll, clip drag, playback", [app("test_app_timeline_pan.py")], alone=True)
+T("filmstrip", "timeline", "Thumbnails on timeline clips",
+  "filmstrip appears, length text, fast zoom, on/off switch",
+  [app("test_app_timeline_filmstrip.py")], modes=BOTH)
+
+# -- colour ------------------------------------------------------------------
+# To split it later: add parts={"<name>": [<arguments of the script>]} - they run as
+# colour-tab/<name> - or one T() entry per part to have each in the default run.
+T("colour-tab", "colour", "Colour workspace: layout, nodes, wheels, curves, scopes",
+  "real mouse and keyboard in the Colour tab", [app("test_app_colour_tab.py")], modes=BOTH, timeout=1500)
+T("grade", "colour", "Colour grade is applied, kept and exported",
+  "node graph built from a clip's grade; other edits keep it", [app("test_app_grade.py")], modes=BOTH)
+
+# -- effects -----------------------------------------------------------------
+T("effects-noflash", "effects", "Editing effects never flashes a black frame",
+  "every frame handed to the monitor is checked during effect edits",
+  [app("test_app_effects_noflash.py")], modes=BOTH, alone=True, needs=("numpy",))
+T("gpu-effects", "effects", "Colour balance and gamma run on the right path",
+  "GPU chain, wrapped CPU chain and CPU timeline; live edits and keyframes",
+  {"gl": [app("test_app_gpufx.py", "--expect", "gpu"),
+          app("test_app_gpufx.py", "--expect", "wrapped",
+              env={"GCS_GPU_EFFECTS": "-colorbalance,-gamma"})],
+   "cpu": [app("test_app_gpufx.py", "--expect", "cpu")]}, modes=BOTH, needs=("numpy",))
+T("image-overlay", "effects", "Image overlay: GPU, wrapped and CPU versions",
+  "keyframes and live edits; GPU and wrapped pictures must be identical",
+  {"gl": [app("test_app_overlay.py", "--expect", "gpu", env={"GCS_RENDER_EQUIV_OUT": "{work}/ov-gpu"}),
+          app("test_app_overlay.py", "--expect", "wrapped",
+              env={"GCS_RENDER_EQUIV_OUT": "{work}/ov-wrapped", "GCS_GPU_EFFECTS": "-imageoverlay"}),
+          sh("tests/render_equiv/compare_overlay.py",
+             "{work}/ov-gpu/app-x-gl1/grabs", "{work}/ov-wrapped/app-x-gl1/grabs")],
+   "cpu": [app("test_app_overlay.py", "--expect", "cpu")]}, modes=BOTH, needs=("numpy",))
+T("preview-scale", "effects", "Half / Quarter preview looks like Full",
+  "every scene grabbed at Full, Half, Quarter and compared", [app("test_app_preview_scale.py")],
+  needs=("numpy",))
+
+# -- transitions -------------------------------------------------------------
+T("wipe-preview", "transitions", "Wipes look the same in preview and render",
+  "preview grabs and render taps inside three transitions", [app("test_app_wipe.py", "probe")],
+  needs=("numpy",), parts={w: ["probe", w] for w in ("crossfade", "bar-wipe-lr", "clock-cw12")})
+T("wipe-params", "transitions", "Wipe softness and direction edited in place",
+  "parameter edits change the running transition", [app("test_app_wipe.py", "params")], needs=("numpy",))
+T("wipe-live", "transitions", "Seek, play and change the type across a wipe",
+  "scrub, step, play, fade -> wipe -> wipe, undo", [app("test_app_wipe.py", "live")], needs=("numpy",))
+
+# -- proxy and cache ---------------------------------------------------------
+T("proxy-variants", "proxy-cache", "Proxy sets: add, generate, switch, delete",
+  "several resolution / format sets, saved and reloaded", [app("test_app_proxy_variants.py")], timeout=1500)
+T("proxy-prompt", "proxy-cache", "Missing proxies question on project open",
+  "Later / Resume / Disable, and the per-project pause setting", [app("test_app_proxy_prompt.py")])
+T("proxy-pause-playback", "proxy-cache", "Proxy generation pauses during playback",
+  "the running encode is suspended and continued", [app("test_app_proxy_playback_pause.py")], alone=True)
+T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
+  "sizes per kind, empty one kind, nothing outside is deleted", [app("test_app_cache_tab.py")])
+
+# -- windows -----------------------------------------------------------------
+T("esc-windows", "windows", "Esc closes every window like Cancel",
+  "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])
+T("settings-guard", "windows", "Unsaved changes question in Project Settings",
+  "Cancel / X / Esc ask only when something changed", [app("test_app_settings_guard.py")])
+T("canvas-surround", "windows", "Canvas edge visible on a black picture",
+  "monitor surround colour and the dashed frame option", [app("test_app_canvas_surround.py")],
+  needs=("numpy",))
+
+# -- render and export -------------------------------------------------------
+T("render-preview-match", "render-export", "Rendered file looks like the preview",
+  "preview grabs against files from x264 and the hardware encoders", [app("test_app_render.py", "equiv")],
+  modes=BOTH, timeout=1500, needs=("numpy",))
+T("render-stress", "render-export", "Repeated renders with cancel while playing",
+  "several render jobs, one cancelled; output checked", [app("test_app_render.py", "stress")],
+  timeout=1800, default=False, needs=("numpy",), alone=True)
+T("render-gl-backends", "render-export", "GL rendering on every graphics backend",
+  "GStreamer Editing Services renders on NVIDIA, Mesa and software GL (no app)",
+  [sh("tests/render_equiv/run_ges.sh", env={"GCS_RENDER_EQUIV_OUT": "{work}/ges"})], timeout=1800,
+  needs=("numpy",), build=("ges",), parts={b: [b] for b in ("gpu-nvidia", "gpu-mesa", "llvmpipe")})
+
+# -- GPU against CPU ---------------------------------------------------------
+T("grade-match", "gpu-cpu-match", "Grade corrector: GPU result equals CPU result",
+  "about 65 parameter points on two inputs", [sh("tests/gpu_equiv/grade.sh", "gpu")],
+  needs=("gpu",), build=("equiv",), parts={b: [b] for b in BACKENDS})
+T("grade-graph-match", "gpu-cpu-match", "Grade node graph: GPU result equals CPU result",
+  "node graphs, old-format compatibility, defaults, direction of each control",
+  [sh("tests/gpu_equiv/gradegraph.py", "gpu", "all")], timeout=1800, needs=("gpu",), build=("equiv",),
+  parts={p: ["gpu", p] for p in ("graphs", "matte", "compat", "defaults", "direction")})
+T("node-thumbnails", "gpu-cpu-match", "Node thumbnails of the Colour tab",
+  "thumbnails from the GPU and CPU grade elements",
+  [sh("tests/gpu_equiv/run.sh", "gpu", env={"GCS_EQUIV_BIN": "thumbs"})], needs=("gpu",), build=("equiv",),
+  parts={b: [b] for b in BACKENDS})
+T("wipe-mask-match", "gpu-cpu-match", "GPU wipes equal the CPU wipes, all 64 types",
+  "gccwipe against smptealpha, pixel by pixel", [sh("tests/wipe_equiv/run.sh", "{hwegl}")],
+  modes="none", timeout=1800, needs=("hw-egl",), build=("wipe",),
+  parts={b: [b] for b in ("gpu-nvidia", "gpu-mesa", "llvmpipe")})
+
+# -- AI control (MCP) ---------------------------------------------------------
+for _id, _script, _title, _desc, _kw in (
+        ("mcp-transport", "transport", "AI connection: relay and per-window server",
+         "start-up, discovery, stale files, several windows", {"alone": True}),
+        ("mcp-approval", "approval", "Asking before an AI client may connect",
+         "allow, deny, queueing, no focus stealing", {}),
+        ("mcp-pause", "pause", "Pausing the AI", "pause button stops every tool except get_status", {}),
+        ("mcp-settings", "settings", "Settings, AI page", "real clicks on every control", {}),
+        ("mcp-read", "read", "AI read tools", "checked against the app's own data, with speed limits",
+         {"alone": True}),
+        ("mcp-timeline", "timeline", "AI get_timeline tool", "compact timeline, filters, paging, speed",
+         {"alone": True}),
+        ("mcp-timelines", "timelines", "AI tools for several timelines", "create, switch, rename, delete", {}),
+        ("mcp-edits", "edits", "AI edit tools", "typed edits, playhead, keyframes, busy guard", {"timeout": 1500}),
+        ("mcp-import", "import_clip", "AI import media and add clips", "import_media, add_clip(s), remove",
+         {"timeout": 1500}),
+        ("mcp-keyframe-gestures", "keyframe_gestures", "Keyframe editor mouse gestures",
+         "one undo step per gesture, snapping, axis lock", {}),
+        ("mcp-preview", "preview", "AI preview frames", "preview_frame pixels, timing, playhead restore",
+         {"modes": BOTH}),
+        ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",
+         {"modes": BOTH})):
+    T(_id, "ai-mcp", _title, _desc, [mcp("test_mcp_%s.py" % _script)], **_kw)
+
+# -- stability ---------------------------------------------------------------
+T("uaf-canary", "stability", "Is the GStreamer crash workaround still needed?",
+  "runs the app without the workaround and expects the known crash (long; see the script header)",
+  [sh("tests/uaf_canary/uaf_canary.sh")], timeout=6000, alone=True, default=False)

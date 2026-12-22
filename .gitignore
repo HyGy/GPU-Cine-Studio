@@ -74,3 +74,6 @@ macro_keyboard_12key/
 externalExamples/
 /external_libs/
 /runtime_tests/whisper_eval/out/
+
+# Output of tests/run_tests.sh, one folder per run
+test_results/

@@ -1,11 +1,12 @@
 #!/bin/bash
 # Runs a single AT-SPI based UI regression test against a freshly built app.
-# By default it uses an isolated virtual display (Xephyr) so it doesn't
-# touch your real desktop/mouse. Prints PASS/FAIL and exits 0 on success,
+# By default it uses an isolated virtual display (Xvfb, invisible) so it
+# doesn't touch your real desktop/mouse. Prints PASS/FAIL and exits 0 on success,
 # non-zero otherwise.
 #
 # Usage: tests/ui/run_ui_test.sh [--real|--virtual] [test_script.py [args...]]
-#   --virtual (default): spin up a throwaway Xephyr + openbox display.
+#   --virtual (default): spin up a throwaway Xvfb + openbox display
+#                        (GCS_TEST_XSERVER=Xephyr shows it in a window).
 #   --real:              reuse your existing $DISPLAY (your actual X11
 #                        session) instead of a virtual one.
 #   test_script.py defaults to test_transition_unlink_drag.py; a path with a
@@ -19,7 +20,7 @@
 # display the orchestrator already set up instead of starting/stopping its
 # own Xephyr+openbox for every single test.
 #
-# Requires (one-time setup): xvfb-or-xserver-xephyr, openbox, xdotool,
+# Requires (one-time setup): xvfb (or xserver-xephyr), openbox, xdotool,
 # python3-pyatspi, imagemagick (for debug screenshots on failure).
 #
 # Isolation (every run): a throwaway XDG_CONFIG_HOME (your settings, recent
@@ -33,6 +34,10 @@
 #   GCS_BUILD_DIR         build dir holding gpu-cine-studio (default ./build)
 #   GCS_TEST_DISPLAY      virtual display number (default :97); refuses to
 #                         start if it is already in use
+#   GCS_TEST_HOST_DISPLAY  show the virtual display as a window (Xephyr) on this
+#                         display, e.g. your desktop's :0, to watch the test
+#                         (GCS_TEST_HOST_XAUTHORITY, GCS_TEST_WINDOW_TITLE)
+#   GCS_TEST_SCREEN       size of the virtual display (default 1600x900)
 #   GCS_TEST_OUT_DIR      where the app log, Xephyr/openbox logs and the
 #                         failure screenshot go (default /tmp; the app log is
 #                         $GCS_TEST_OUT_DIR/ui_test_app.log, exported to the
@@ -44,6 +49,9 @@
 #   GCS_TEST_NO_ATSPI=1   API-only test: skips the "another instance is
 #                         running" refusal (that only matters for AT-SPI,
 #                         whose lookups are not display-scoped)
+#   GCS_TEST_PRIVATE_BUS=1  the caller gave the test its own D-Bus session
+#                         (dbus-run-session), so AT-SPI cannot see other
+#                         instances: skips the same refusal
 #   GCS_TEST_NO_APP=1     do not launch the app: the test starts (and quits)
 #                         its own instances (tests/mcp/mcp_env.py)
 #   GCS_TEST_MCP=1        MCP tests: an isolated XDG_RUNTIME_DIR ($RUN_DIR/rt,
@@ -114,6 +122,7 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+trap 'exit 143' TERM INT HUP
 
 if [ ! -x "$BUILD_DIR/gpu-cine-studio" ]; then
     echo "FAIL: $BUILD_DIR/gpu-cine-studio not found - build the project first." >&2
@@ -128,7 +137,8 @@ fi
 # API-only tests (GCS_TEST_NO_ATSPI=1) talk to their own per-run socket and
 # are not affected, so they may run next to another instance.
 EXISTING_PIDS=$(pgrep -f '/gpu-cine-studio$' || true)
-if [ -n "$EXISTING_PIDS" ] && [ "${GCS_TEST_NO_ATSPI:-0}" != 1 ]; then
+if [ -n "$EXISTING_PIDS" ] && [ "${GCS_TEST_NO_ATSPI:-0}" != 1 ] \
+        && [ "${GCS_TEST_PRIVATE_BUS:-0}" != 1 ]; then
     echo "FAIL: another gpu-cine-studio instance is already running (PID(s): $EXISTING_PIDS)." >&2
     echo "      Close it first - AT-SPI lookups are not display-scoped and would be ambiguous." >&2
     echo "      (API-only tests can run anyway with GCS_TEST_NO_ATSPI=1.)" >&2
@@ -147,7 +157,16 @@ else
         exit 1
     fi
     echo "=== Starting virtual display $DISPLAY_NUM ==="
-    Xephyr "$DISPLAY_NUM" -screen 1600x900 >"$OUT_DIR/ui_test_xephyr.log" 2>&1 &
+    XSERVER="${GCS_TEST_XSERVER:-$(command -v Xvfb >/dev/null && echo Xvfb || echo Xephyr)}"
+    if [ -n "${GCS_TEST_HOST_DISPLAY:-}" ]; then
+        DISPLAY="$GCS_TEST_HOST_DISPLAY" XAUTHORITY="${GCS_TEST_HOST_XAUTHORITY:-${XAUTHORITY:-}}" \
+            Xephyr "$DISPLAY_NUM" -screen "${GCS_TEST_SCREEN:-1600x900}" -no-host-grab -nolisten tcp \
+            -title "${GCS_TEST_WINDOW_TITLE:-GPU Cine Studio test}" >"$OUT_DIR/ui_test_xserver.log" 2>&1 &
+    elif [ "$XSERVER" = Xvfb ]; then
+        Xvfb "$DISPLAY_NUM" -screen 0 "${GCS_TEST_SCREEN:-1600x900}x24" -nolisten tcp >"$OUT_DIR/ui_test_xserver.log" 2>&1 &
+    else
+        "$XSERVER" "$DISPLAY_NUM" -screen "${GCS_TEST_SCREEN:-1600x900}" >"$OUT_DIR/ui_test_xserver.log" 2>&1 &
+    fi
     XEPHYR_PID=$!
     sleep 1
 
