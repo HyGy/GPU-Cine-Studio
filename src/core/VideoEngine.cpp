@@ -258,6 +258,7 @@ void VideoEngine::pause() {
     if (!m_pipeline) {
         return;
     }
+    updatePosition();   // where it stops, not the last 100 ms tick
 
     gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
     m_playing = false;
@@ -279,13 +280,29 @@ void VideoEngine::stop() {
 }
 
 void VideoEngine::seek(qint64 positionMs) {
+    seekWithFlags(positionMs, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT);
+}
+
+void VideoEngine::seekExact(qint64 positionMs) {
+    seekWithFlags(positionMs, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE);
+}
+
+bool VideoEngine::isBusy() const {
+    if (!m_pipeline) {
+        return false;
+    }
+    GstState state = GST_STATE_NULL, pending = GST_STATE_VOID_PENDING;
+    return gst_element_get_state(m_pipeline, &state, &pending, 0) == GST_STATE_CHANGE_ASYNC;
+}
+
+void VideoEngine::seekWithFlags(qint64 positionMs, int flags) {
     if (!m_pipeline) {
         return;
     }
 
     gint64 position_ns = positionMs * GST_MSECOND;
     if (!gst_element_seek_simple(m_pipeline, GST_FORMAT_TIME,
-                                   (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT),
+                                   (GstSeekFlags)flags,
                                    position_ns)) {
         qWarning() << "Seek failed";
     } else {

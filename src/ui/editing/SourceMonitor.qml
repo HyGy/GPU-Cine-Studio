@@ -20,7 +20,7 @@ Rectangle {
 
     // Leaving the workspace must not leave the clip playing (the Logging
     // workspace has its own, separate engine).
-    onVisibleChanged: if (!visible) clipVideoEngine.pause()
+    onVisibleChanged: if (!visible) { seekBar.reset(); clipVideoEngine.pause() }
 
     // Video engine for clip monitor
     VideoEngine {
@@ -40,6 +40,8 @@ Rectangle {
             clipVideoEngine.setDecoderPreference(Backend.preferredDecoder)
         }
     }
+
+    readonly property bool isStill: /\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(clipVideoEngine.currentFile)
 
     // ------------------------------------------------------------------
     // Clip Information: which thing the panel describes
@@ -68,8 +70,8 @@ Rectangle {
     readonly property int infoMinH: 60
     readonly property int videoMinH: 110
     // Largest box height that leaves the video area its minimum
-    // (header 25 + controls 40 + bar + video min + 8 px of net spacing).
-    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 40 + barH + videoMinH + 8))
+    // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
+    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + barH + videoMinH + 13))
     readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
@@ -452,6 +454,16 @@ Rectangle {
             }
         }
 
+        // Position in the loaded clip (source time) / its length; drag to seek
+        MonitorSeekBar {
+            id: seekBar
+            objectName: "clipMonitorSeekBar"
+            Layout.fillWidth: true
+            visible: !sourceMonitor.isStill
+            engine: clipVideoEngine
+            formatTime: function(ms) { return sourceMonitor.tc(ms / 1000.0) }
+        }
+
         // Playback controls for clip monitor
         Rectangle {
             Layout.fillWidth: true
@@ -526,32 +538,6 @@ Rectangle {
                     onClicked: clipVideoEngine.stop()
                 }
 
-                Rectangle {
-                    width: 1; height: 30; color: "#555555"
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                // Position in the loaded clip (source time) / its length,
-                // like the Project Monitor's timecode.
-                Text {
-                    objectName: "clipMonitorTimecode"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: clipVideoEngine.currentFile ? sourceMonitor.tc(clipVideoEngine.position / 1000.0)
-                                                      : sourceMonitor.tc(0)
-                    color: clipVideoEngine.currentFile ? "#4a9eff" : "#666666"
-                    font.pixelSize: 14
-                    font.family: "Monospace"
-                    font.bold: true
-                }
-                Text {
-                    objectName: "clipMonitorDuration"
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: clipVideoEngine.currentFile && clipVideoEngine.duration > 0
-                    text: "/ " + sourceMonitor.tc(clipVideoEngine.duration / 1000.0)
-                    color: "#888888"
-                    font.pixelSize: 12
-                    font.family: "Monospace"
-                }
             }
         }
 
