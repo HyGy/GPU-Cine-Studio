@@ -211,3 +211,16 @@ Take the installed copy from `meson install --destdir <dir>`, which removes the
 build tree RUNPATH.
 
 Test: `tests/run_tests.sh render-gl-backends`.
+
+## nle-nested-seek.patch  (gst-editing-services, plugins/nle)
+
+Three upstream fixes of `nlecomposition` backported (the commits are listed at
+the top of the patch; in main, not in 1.28.x up to 1.28.10). Without them a
+timeline inside a timeline (`gessrc`) stopped on seeks: the inner composition
+asked the outer one whether an initial seek would come, and was told yes after
+it had already been sent. Drop the patch when moving to a GStreamer that has
+all three.
+
+Rebuild and install only this plugin (atomically, see above):
+
+    ninja -C build subprojects/gst-editing-services/plugins/nle/libgstnle.so
