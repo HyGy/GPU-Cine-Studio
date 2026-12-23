@@ -775,6 +775,9 @@ ApplicationWindow {
         var tp = ws.timelinePanel
         var eng = ws.timelineEngine
         switch (id) {
+        case "mark_in": ws.sourceMonitor.markIn(); break
+        case "mark_out": ws.sourceMonitor.markOut(); break
+        case "clear_in_out": ws.sourceMonitor.clearMarks(); break
         case "play_pause": ws.projectMonitor.togglePlayPause(); break
         case "frame_back": if (eng) eng.stepSeek(eng.position - ws.projectFrameMs()); break
         case "frame_fwd": if (eng) eng.stepSeek(eng.position + ws.projectFrameMs()); break

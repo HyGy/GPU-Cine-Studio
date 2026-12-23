@@ -60,7 +60,9 @@ DropArea {
             var md = drag.source.Drag.mimeData
             if (md["application/x-video-clip"]) {
                 var cd = JSON.parse(md["application/x-video-clip"])
-                previewDuration = timeline.durationToSeconds(cd.duration)
+                // (the Clip Monitor drags a part of the source)
+                previewDuration = cd.durationSeconds !== undefined ? cd.durationSeconds
+                                                                   : timeline.durationToSeconds(cd.duration)
                 previewName = cd.itemName || "Clip"
                 // Live lookup instead of the drag-start snapshot (cd.hasAudio) -
                 // that snapshot is captured right when the drag begins, which
@@ -262,6 +264,9 @@ DropArea {
 
         // Only accept if preview was valid
         if (!previewIsValid) {
+            if (drop.source.Drag.keys.indexOf("project-bin-clip") >= 0
+                    && String(drop.source.Drag.mimeData["application/x-video-clip"] || "").indexOf('"fromMonitor":true') >= 0)
+                timeline.showTimelineNotice("Cannot insert the clip there.")
             drop.accepted = false
             return
         }
@@ -289,8 +294,9 @@ DropArea {
                 videoTrackId: previewVideoTrackId,
                 audioTrackId: previewAudioTrackId,
                 startTime: dropTime,
-                durationSeconds: timeline.durationToSeconds(cd.duration),
-                sourceOffset: 0,
+                durationSeconds: cd.durationSeconds !== undefined ? cd.durationSeconds
+                                                                  : timeline.durationToSeconds(cd.duration),
+                sourceOffset: cd.sourceOffset || 0,
                 hasAudio: cd.hasAudio,
                 hasVideo: cd.hasVideo,
                 logKind: "drop"

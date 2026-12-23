@@ -44,6 +44,99 @@ Rectangle {
     readonly property bool isStill: /\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(clipVideoEngine.currentFile)
 
     // ------------------------------------------------------------------
+    // The loaded bin item, its In / Out and the way to the timeline
+    //
+    // In / Out are frames of the SOURCE (the Out frame included), one pair per
+    // bin item, kept in Backend for the run of the program.
+    // ------------------------------------------------------------------
+    property var workspaceRoot: null
+    property string loadedItemId: ""
+    property int marksRev: 0
+
+    function openPath(itemId, path, autoPlay) {
+        clipVideoEngine.loadVideo(path, autoPlay)
+        loadedItemId = itemId
+    }
+    Connections {
+        target: clipVideoEngine
+        function onCurrentFileChanged() {
+            sourceMonitor.loadedItemId = Backend.projectBinModel.itemIdForPath(clipVideoEngine.currentFile)
+        }
+    }
+    Connections {
+        target: Backend
+        function onBinMarksChanged() { sourceMonitor.marksRev++ }
+    }
+
+    readonly property var marks: {
+        var _ = marksRev
+        return loadedItemId !== "" ? Backend.binMarks(loadedItemId) : [-1, -1]
+    }
+    readonly property bool canMark: loadedItemId !== "" && !isStill && clipVideoEngine.currentFile !== ""
+    readonly property real sourceFps: {
+        var _ = binRev
+        var s = binValue(loadedItemId, ProjectBinModel.FrameRateRole)
+        var v = parseFloat(s)
+        if (!(v > 0)) {
+            var p = String(Backend.getSetting("project/fps", "30")).split("/")
+            v = parseFloat(p[0]) / (p.length > 1 ? parseFloat(p[1]) : 1)
+        }
+        if (!(v > 0)) return 30
+        // "29.97" stands for 30000/1001 (see FrameRate.h)
+        var n = [24, 30, 48, 60, 120]
+        for (var i = 0; i < n.length; i++)
+            if (Math.abs(v - n[i] * 1000 / 1001) < 0.0105) return n[i] * 1000 / 1001
+        return v
+    }
+    // Whole length as a bin drag takes it (5 s when unknown).
+    readonly property real wholeSeconds: {
+        var _ = binRev
+        var s = parseDurationSec(binValue(loadedItemId, ProjectBinModel.DurationRole))
+        return s > 0 ? s : 5
+    }
+    readonly property int sourceFrames: Math.max(1, Math.floor(
+        (clipVideoEngine.duration > 0 ? clipVideoEngine.duration / 1000 : wholeSeconds) * sourceFps + 0.5))
+
+    // +1 ms: positions are whole milliseconds, cut down from the frame's time
+    function frameAt(ms) {
+        return Math.max(0, Math.min(sourceFrames - 1, Math.floor((ms + 1) * sourceFps / 1000)))
+    }
+    function positionFrame() {
+        return frameAt(clipVideoEngine.playing ? clipVideoEngine.currentPosition() : clipVideoEngine.position)
+    }
+    function setMarkIn(f) {
+        if (!canMark) return
+        Backend.setBinMarks(loadedItemId, f, marks[1] >= 0 && f > marks[1] ? -1 : marks[1])
+    }
+    function setMarkOut(f) {
+        if (!canMark) return
+        Backend.setBinMarks(loadedItemId, marks[0] >= 0 && f < marks[0] ? -1 : marks[0], f)
+    }
+    function markIn() { if (visible) setMarkIn(positionFrame()) }
+    function markOut() { if (visible) setMarkOut(positionFrame()) }
+    function clearMarks() { if (visible && canMark) Backend.setBinMarks(loadedItemId, -1, -1) }
+
+    // {offset, duration} in seconds of what goes to the timeline.
+    function sourcePart() {
+        var i = canMark ? marks[0] : -1, o = canMark ? marks[1] : -1
+        var from = i >= 0 ? i / sourceFps : 0
+        var to = o >= 0 ? (o + 1) / sourceFps : Math.max(wholeSeconds, from + 1 / sourceFps)
+        return { offset: from, duration: to - from }
+    }
+    readonly property bool canPlace: loadedItemId !== "" && clipVideoEngine.currentFile !== ""
+    function placeOptions() {
+        var m = Backend.projectBinModel
+        var idx = m.indexFromItemId(loadedItemId)
+        var part = sourcePart()
+        return { sourceItemId: loadedItemId, itemName: m.data(idx, ProjectBinModel.NameRole),
+                 itemPath: m.data(idx, ProjectBinModel.PathRole),
+                 sourceOffset: part.offset, durationSeconds: part.duration }
+    }
+    function insertAtPlayhead() {
+        if (canPlace && timelinePanel) timelinePanel.insertAtPlayhead(placeOptions())
+    }
+
+    // ------------------------------------------------------------------
     // Clip Information: which thing the panel describes
     //
     // The most recent selection wins. A timeline clip selection (also a
@@ -70,8 +163,8 @@ Rectangle {
     readonly property int infoMinH: 60
     readonly property int videoMinH: 110
     // Largest box height that leaves the video area its minimum
-    // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
-    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + barH + videoMinH + 13))
+    // (header 25 + seek bar 31 + controls 40 + marks 28 + bar + video min + 18 px of net spacing).
+    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + 28 + barH + videoMinH + 18))
     readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
@@ -452,6 +545,86 @@ Rectangle {
                 color: "#888888"
                 z: 1
             }
+
+            // Dragging the picture drags the In-Out part onto a track, with
+            // the same payload and drop code as a bin item.
+            MouseArea {
+                objectName: "clipMonitorPictureDrag"
+                anchors.fill: parent
+                z: 2
+                enabled: sourceMonitor.canPlace && sourceMonitor.workspaceRoot !== null
+                preventStealing: true
+                property point pressAt
+                function move(mouse) {
+                    var p = mapToItem(sourceMonitor.workspaceRoot, mouse.x, mouse.y)
+                    pictureProxy.x = p.x - (pictureProxy.width - 100)
+                    pictureProxy.y = p.y - pictureProxy.height / 2
+                }
+                onPressed: function(mouse) {
+                    pressAt = Qt.point(mouse.x, mouse.y)
+                    move(mouse)
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    move(mouse)
+                    if (!pictureProxy.dragging && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) > 5) {
+                        var o = sourceMonitor.placeOptions()
+                        pictureProxy.label = o.itemName
+                        pictureProxy.payload = JSON.stringify({
+                            itemId: o.sourceItemId, itemName: o.itemName, itemPath: o.itemPath,
+                            clipKind: "", sourceOffset: o.sourceOffset, durationSeconds: o.durationSeconds,
+                            hasAudio: Backend.projectBinModel.itemHasAudio(o.sourceItemId),
+                            hasVideo: Backend.projectBinModel.itemHasVideo(o.sourceItemId),
+                            fromMonitor: true
+                        })
+                        pictureProxy.dragging = true
+                        pictureProxy.Drag.start()
+                    }
+                }
+                onReleased: {
+                    if (pictureProxy.dragging) {
+                        pictureProxy.Drag.drop()
+                        pictureProxy.dragging = false
+                    }
+                }
+                onCanceled: {
+                    if (pictureProxy.dragging) pictureProxy.Drag.cancel()
+                    pictureProxy.dragging = false
+                }
+            }
+            Item {
+                id: pictureProxy
+                property bool dragging: false
+                property string payload: ""
+                property string label: ""
+                parent: sourceMonitor.workspaceRoot ? sourceMonitor.workspaceRoot : videoArea
+                visible: dragging
+                width: 800          // as the bin's drag proxy
+                height: 40
+                z: 10000
+                Drag.dragType: Drag.Internal
+                Drag.supportedActions: Qt.CopyAction
+                Drag.keys: ["project-bin-clip"]
+                Drag.hotSpot.x: width - 100
+                Drag.hotSpot.y: height / 2
+                Drag.mimeData: { "application/x-video-clip": payload }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: 200
+                    height: parent.height
+                    color: "#4a9eff"
+                    opacity: (sourceMonitor.workspaceRoot && sourceMonitor.workspaceRoot.timelineDropActive) ? 0 : 0.7
+                    radius: 4
+                    Text {
+                        anchors.centerIn: parent
+                        width: parent.width - 10
+                        text: pictureProxy.label
+                        color: "white"
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                }
+            }
         }
 
         // Position in the loaded clip (source time) / its length; drag to seek
@@ -462,6 +635,25 @@ Rectangle {
             visible: !sourceMonitor.isStill
             engine: clipVideoEngine
             formatTime: function(ms) { return sourceMonitor.tc(ms / 1000.0) }
+            snapFrames: true
+            frameMs: 1000 / sourceMonitor.sourceFps
+            markStart: sourceMonitor.canMark && sourceMonitor.marks[0] >= 0
+                       ? sourceMonitor.marks[0] * 1000 / sourceMonitor.sourceFps : -1
+            markEnd: sourceMonitor.canMark && sourceMonitor.marks[1] >= 0
+                     ? (sourceMonitor.marks[1] + 1) * 1000 / sourceMonitor.sourceFps : -1
+            extraText: markStart >= 0 || markEnd >= 0
+                       ? "In-Out " + sourceMonitor.tc(sourceMonitor.sourcePart().duration) : ""
+            onMarkStartDragged: function(ms) {
+                var f = sourceMonitor.frameAt(ms)
+                sourceMonitor.setMarkIn(f)
+                seekTo(f * frameMs)
+            }
+            // the handle sits after the Out frame
+            onMarkEndDragged: function(ms) {
+                var f = Math.max(0, Math.min(sourceMonitor.sourceFrames, Math.round(ms * sourceMonitor.sourceFps / 1000)) - 1)
+                sourceMonitor.setMarkOut(f)
+                seekTo(f * frameMs)
+            }
         }
 
         // Playback controls for clip monitor
@@ -516,7 +708,7 @@ Rectangle {
                             var idx = Backend.projectBinModel.indexFromItemId(Backend.selectedProjectBinItemId)
                             if (idx.valid) {
                                 var path = Backend.projectBinModel.data(idx, ProjectBinModel.PathRole)
-                                if (path) clipVideoEngine.loadVideo(path)
+                                if (path) sourceMonitor.openPath(Backend.selectedProjectBinItemId, path, true)
                             }
                         }
                     }
@@ -538,6 +730,53 @@ Rectangle {
                     onClicked: clipVideoEngine.stop()
                 }
 
+            }
+        }
+
+        // In / Out and "Insert at playhead"
+        RowLayout {
+            id: marksRow
+            Layout.fillWidth: true
+            Layout.preferredHeight: 28
+            spacing: 4
+            component MarkButton: Button {
+                property string tip: ""
+                property string shortcutId: ""
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: 28
+                font.pixelSize: 11
+                padding: 2
+                focusPolicy: Qt.NoFocus
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: tip + (shortcutId !== "" && Backend.shortcuts.revision >= 0 && Backend.shortcuts.displayText(shortcutId)
+                                     ? " (" + Backend.shortcuts.displayText(shortcutId) + ")" : "")
+            }
+            MarkButton {
+                objectName: "markInButton"
+                text: "Mark In"; tip: "Start of the part at this frame"; shortcutId: "mark_in"
+                enabled: sourceMonitor.canMark
+                onClicked: sourceMonitor.markIn()
+            }
+            MarkButton {
+                objectName: "markOutButton"
+                text: "Mark Out"; tip: "This frame is the last one of the part"; shortcutId: "mark_out"
+                enabled: sourceMonitor.canMark
+                onClicked: sourceMonitor.markOut()
+            }
+            MarkButton {
+                objectName: "clearMarksButton"
+                text: "Clear"; tip: "Clear In and Out"; shortcutId: "clear_in_out"
+                enabled: sourceMonitor.canMark && (sourceMonitor.marks[0] >= 0 || sourceMonitor.marks[1] >= 0)
+                onClicked: sourceMonitor.clearMarks()
+            }
+            MarkButton {
+                objectName: "insertAtPlayheadButton"
+                text: "Insert"; tip: "Insert at playhead, on the active track"
+                enabled: sourceMonitor.canPlace
+                onClicked: sourceMonitor.insertAtPlayhead()
             }
         }
 

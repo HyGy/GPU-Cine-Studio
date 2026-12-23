@@ -89,6 +89,9 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("zoom_in",     "Zoom timeline in",                "View",       "editing", true,  {"+", "="});
     add("zoom_out",    "Zoom timeline out",               "View",       "editing", true,  {"-"});
     add("zoom_fit",    "Zoom to fit",                     "View",       "editing", false, {"Shift+Z"});
+    add("mark_in",     "Mark In (Clip Monitor)",          "Clip Monitor", "editing", false, {"I"});
+    add("mark_out",    "Mark Out (Clip Monitor)",         "Clip Monitor", "editing", false, {"O"});
+    add("clear_in_out", "Clear In / Out (Clip Monitor)",  "Clip Monitor", "editing", false, {"Alt+X"});
     add("new_project", "New project",                     "File",       "app",     false, {"Ctrl+N"});
     add("save",        "Save project",                    "File",       "app",     false, {"Ctrl+S"});
     add("save_as",     "Save project as",                 "File",       "app",     false, {"Ctrl+Shift+S"});

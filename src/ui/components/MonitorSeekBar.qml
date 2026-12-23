@@ -12,6 +12,7 @@ Column {
     property real rangeStart: 0
     property real rangeEnd: -1              // exclusive; -1 = the whole file
     property real frameMs: 40               // the last reachable position is rangeEnd - frameMs
+    property bool snapFrames: false         // seek to frame starts only
     property var formatTime: function(ms) { return (ms / 1000).toFixed(2) }
     // In / Out marks (source ms, markEnd exclusive; -1 = not set), see handles
     property real markStart: -1
@@ -42,7 +43,11 @@ Column {
 
     function seekTo(ms) {
         if (!engine || engine.currentFile === "") return
-        lastMs = wantMs = clampMs(ms)
+        ms = clampMs(ms)
+        // the start of the frame there, rounded up: the picture and the frame
+        // computed from the position then always agree
+        if (snapFrames) ms = Math.ceil(Math.floor(ms / frameMs + 1e-6) * frameMs - 1e-6)
+        lastMs = wantMs = ms
         step()
     }
     function reset() { wantMs = lastMs = -1; resume = false; pump.stop() }

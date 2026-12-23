@@ -664,6 +664,7 @@ Item {
                                 timelinePanel: timelinePanel
                                 timelineEngine: timelineEngine
                                 formatTimecode: editingWorkspace.formatTimecode
+                                workspaceRoot: editingWorkspace
                             }
                         }
                         Item {
@@ -894,6 +895,7 @@ Item {
         id: projectBinPanel
         workspaceRoot: editingWorkspace
         clipVideoEngine: sourceMonitor.videoEngine
+        clipMonitor: sourceMonitor
         onItemPicked: sourceMonitor.showBinInfo()
         editingItemId: editingWorkspace.editingItemId
         onEditingItemIdChanged: editingWorkspace.editingItemId = editingItemId

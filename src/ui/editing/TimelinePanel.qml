@@ -2450,6 +2450,43 @@ Rectangle {
         return res
     }
 
+    // Room for a clip the Clip Monitor inserts at `start`: the one place that
+    // decides it (the Push planner plugs in here).
+    function hasRoomForInsert(videoTrackId, audioTrackId, start, duration) {
+        var ids = [videoTrackId, audioTrackId]
+        for (var i = 0; i < ids.length; i++)
+            if (ids[i] && (isTrackLocked(ids[i]) || hasOverlapInRange(ids[i], start + 1e-6, start + duration - 1e-6, null)))
+                return false
+        return true
+    }
+
+    // "Insert at playhead" of the Clip Monitor: onto the active track, with
+    // the linked audio as for a bin drop. o: placeBinClip options without
+    // tracks and start time. Returns false (with a notice) when refused.
+    function insertAtPlayhead(o) {
+        var track = activeTrackId
+        var type = getTrackType(track)
+        var hasVideo = Backend.projectBinModel.itemHasVideo(o.sourceItemId)
+        if (type !== (hasVideo ? "video" : "audio")) {
+            showTimelineNotice("Make " + (hasVideo ? "a video" : "an audio") + " track active to insert this clip.")
+            return false
+        }
+        var audio = hasVideo && Backend.projectBinModel.itemHasAudio(o.sourceItemId)
+                    ? (getCorrespondingAudioTrack(track) || "") : ""
+        var fps = projectFps()
+        var start = Math.round((timelineEngine ? timelineEngine.position : 0) / 1000.0 * fps) / fps
+        if (!hasRoomForInsert(track, audio, start, o.durationSeconds)) {
+            showTimelineNotice("Cannot insert the clip: no free room at the playhead.")
+            return false
+        }
+        o.videoTrackId = track
+        o.audioTrackId = audio
+        o.startTime = start
+        o.logKind = "drop"
+        placeBinClip(o)
+        return true
+    }
+
     // MCP add_clips: several placeBinClip() calls as ONE undo step ("Add
     // clips"), one engine update and one neighbour check at the end (not N).
     // items: array of placeBinClip option objects. Returns the results in

@@ -14,6 +14,7 @@ Rectangle {
 
     // Properties
     property var clipVideoEngine: null
+    property var clipMonitor: null          // SourceMonitor: what loads bin items
     property string editingItemId: ""
     property var workspaceRoot: null  // Reference to EditingWorkspace root
 
@@ -30,8 +31,8 @@ Rectangle {
         // and single-image sources fine, not just video - restricting this
         // to "video" left double-click doing nothing for audio/image items.
         console.log("Loading to Clip Monitor:", itemPath)
-        if (projectBinPanel.clipVideoEngine)
-            projectBinPanel.clipVideoEngine.loadVideo(itemPath, itemType !== "image")
+        if (projectBinPanel.clipMonitor)
+            projectBinPanel.clipMonitor.openPath(Backend.selectedProjectBinItemId, itemPath, itemType !== "image")
         projectBinPanel.itemDoubleClicked(itemPath)
     }
 
@@ -649,8 +650,8 @@ Rectangle {
                             // starts playback. Folders/titles/pseudo-groups
                             // have nothing to preview.
                             if ((treeDelegate.itemType === "video" || treeDelegate.itemType === "audio" || treeDelegate.itemType === "image")
-                                    && treeDelegate.itemPath && projectBinPanel.clipVideoEngine) {
-                                projectBinPanel.clipVideoEngine.loadVideo(treeDelegate.itemPath, false)
+                                    && treeDelegate.itemPath && projectBinPanel.clipMonitor) {
+                                projectBinPanel.clipMonitor.openPath(treeDelegate.itemId, treeDelegate.itemPath, false)
                             }
                         }
 

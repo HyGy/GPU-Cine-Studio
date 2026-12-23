@@ -295,6 +295,11 @@ bool VideoEngine::isBusy() const {
     return gst_element_get_state(m_pipeline, &state, &pending, 0) == GST_STATE_CHANGE_ASYNC;
 }
 
+qint64 VideoEngine::currentPosition() {
+    updatePosition();
+    return m_position;
+}
+
 void VideoEngine::seekWithFlags(qint64 positionMs, int flags) {
     if (!m_pipeline) {
         return;

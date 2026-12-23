@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE void seekExact(qint64 positionMs);
     // True while a state change or a flushing seek is still in flight.
     Q_INVOKABLE bool isBusy() const;
+    // The pipeline's position now (position() is at most 100 ms old).
+    Q_INVOKABLE qint64 currentPosition();
     Q_INVOKABLE void setWindowId(qulonglong windowId);
     // Mirrors TimelineEngine::clearWindowId() - without this, a
     // destroyed native window (VideoOutput::releaseResources(), which
