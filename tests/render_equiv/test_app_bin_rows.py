@@ -46,7 +46,7 @@ def main():
     for r in range(ROUNDS):
         api.exec(f"""
             root.quitConfirmed = true;
-            editingWorkspaceLoader.active = false; editingWorkspaceLoader.active = true;
+            root.unloadPage(editingWorkspaceLoader); editingWorkspaceLoader.asynchronous = true; editingWorkspaceLoader.active = true;
             Backend.setSetting("project/fileName", "bin.gpucs"); Backend.setSetting("project/location", {json.dumps(d)});
             Backend.setSetting("project/name", "bin");
             newProjectWindow.isNewProject = true; newProjectWindow.accepted(); return true;""")

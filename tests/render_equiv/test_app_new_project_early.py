@@ -31,7 +31,7 @@ def main():
     api.wait_for("!!editingWorkspaceLoader.item", 60)
     # reload the page and create the project in the same call: the page cannot be ready yet
     early = api.exec(f"""
-        editingWorkspaceLoader.active = false; editingWorkspaceLoader.active = true;
+        root.unloadPage(editingWorkspaceLoader); editingWorkspaceLoader.asynchronous = true; editingWorkspaceLoader.active = true;
         var loading = !editingWorkspaceLoader.item;
         Backend.setSetting("project/fileName", "early.gpucs"); Backend.setSetting("project/location", {json.dumps(d)});
         Backend.setSetting("project/name", "early");
@@ -60,7 +60,7 @@ def main():
     # quitting while the page is loading (unloadPage() in main.qml): dropped half-made it crashed the app
     done = 0
     for wait_ms in (0, 30, 80, 150, 300, 600):
-        api.exec("editingWorkspaceLoader.active = false; editingWorkspaceLoader.asynchronous = true; "
+        api.exec("root.unloadPage(editingWorkspaceLoader); editingWorkspaceLoader.asynchronous = true; "
                  "editingWorkspaceLoader.active = true; return true;")
         time.sleep(wait_ms / 1000)          # how far the load has got is what is tested
         done += api.exec("var l = editingWorkspaceLoader.status === Loader.Loading; root.unloadPage(editingWorkspaceLoader); "

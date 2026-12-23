@@ -255,7 +255,7 @@ Window {
     // there now: reload what it has open when that file came back / moved.
     function reloadSourceMonitor(relinkMap) {
         if (!workspace || !workspace.sourceMonitor) return
-        var eng = workspace.sourceMonitor.clipVideoEngine
+        var eng = workspace.sourceMonitor.videoEngine
         if (!eng || !eng.currentFile || eng.playing) return
         var cur = mav.localPath(String(eng.currentFile))
         var target = cur
