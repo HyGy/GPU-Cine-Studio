@@ -377,6 +377,12 @@ Rectangle {
         var R = ProjectBinModel
         var ref = itemId ? Backend.projectBinModel.virtualClip(itemId) : ({})
         if (ref.clipId) return timelineClipRows(ref)
+        if (itemId && binValue(itemId, R.TypeRole) === "timeline")
+            return [
+                { l: "Timeline:", v: binValue(itemId, R.NameRole) },
+                { l: "Duration:", v: binValue(itemId, R.DurationRole) },
+                { l: "Clips:", v: "" + Backend.projectBinModel.data(Backend.projectBinModel.indexFromItemId(itemId), R.ClipRefRole).clipCount }
+            ]
         return [
             fileRow(clipVideoEngine.currentFile),
             { l: "Duration:", v: binValue(itemId, R.DurationRole) },

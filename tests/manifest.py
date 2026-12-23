@@ -190,6 +190,8 @@ T("clipboard", "timeline", "Cut / Copy / Paste of clips and Paste Attributes",
   "tracks, transitions, other timeline, refusals, keys, menu, dialog", [app("test_app_clipboard.py")])
 T("push", "timeline", "Push: paste and bin drag move clips",
   "button, modes, P key, paste, bin drag", [app("test_app_push.py")])
+T("drop-magnet", "timeline", "A bin drag near a clip's edge goes onto it",
+  "start and end edge, near and a little over, Push off and on", [app("test_app_drop_magnet.py")])
 T("clipboard-areas", "timeline", "Copy / Paste in effect stack, keyframe editor, bin, Colour",
   "the keys follow the area clicked last", [app("test_app_clipboard_areas.py")])
 T("history", "timeline", "Edit menu, History window and tab, history kept after exit",
