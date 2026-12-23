@@ -613,6 +613,8 @@ private:
     qint64 m_nextSeek;              // Elhalasztott seek pozíció (-1 ha nincs)
     bool m_nextSeekFast = false;    // Az elhalasztott seek fast(KEY_UNIT) kérés volt-e
     void seekImpl(qint64 positionMs, bool fast, bool scrub, bool queuedReplay = false);
+    bool sendSeek(qint64 positionMs, GstSeekFlags flags, bool scrub);
+    guint32 m_sentSeek = GST_SEQNUM_INVALID;   // seqnum of the seek whose ASYNC_DONE is awaited
     bool m_nextSeekScrub = false;   // The queued seek is a frame step (arm the audio scrub tap when it runs)
     bool m_refreshSeekAfterCommit = false;   // live effect toggle while paused: re-seek once its commit lands
     bool tryApplyLiveEffectChanges(const QVariantList &clips);
