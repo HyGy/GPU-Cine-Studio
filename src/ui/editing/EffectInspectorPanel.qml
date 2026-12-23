@@ -152,6 +152,8 @@ Rectangle {
         return none
     }
 
+    readonly property var clipboard: timelinePanel ? timelinePanel.clipboard : null
+
     // the lock that keeps the selected clip's effects from being edited, or ""
     readonly property string lockedTrack: timelinePanel && timelinePanel.lockRevision >= 0 && selectedClipId !== ""
                                           ? timelinePanel.lockedTrackOfClip(selectedClipId) : ""
@@ -314,7 +316,56 @@ Rectangle {
                 height: headerRow.height + paramsCol.height + 10
                 color: "#2d2d2d"
                 radius: 3
-                border.color: "#1d1d1d"
+                readonly property bool isPicked: !!root.clipboard && root.clipboard.area !== "timeline"
+                                                 && root.clipboard.area !== "bin"
+                                                 && root.clipboard.stackEffectId === effectData.id
+                border.color: isPicked ? "#3daee9" : "#1d1d1d"
+
+                function pick() {
+                    root.clipboard.stackEffectId = effectData.id
+                    root.clipboard.area = "stack"
+                }
+
+                // A press anywhere picks the card (Copy / Cut / Paste act on
+                // it) and goes on to the control underneath; right click: menu.
+                MouseArea {
+                    anchors.fill: parent
+                    z: 100
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPressed: function(mouse) {
+                        if (!root.clipboard) { mouse.accepted = false; return }
+                        effectDelegate.pick()
+                        if (mouse.button === Qt.RightButton) effectMenu.popup()
+                        else mouse.accepted = false
+                    }
+                }
+                Menu {
+                    id: effectMenu
+                    objectName: "effectCardMenu"
+                    width: 200
+                    function keyed(label, id) {
+                        var t = Backend.shortcuts.revision >= 0 ? Backend.shortcuts.displayText(id) : ""
+                        return t ? label + "\t" + t : label
+                    }
+                    MenuItem {
+                        objectName: "effectCopy"
+                        text: effectMenu.keyed("Copy", "copy")
+                        onTriggered: { effectDelegate.pick(); root.clipboard.copyEffect(false) }
+                    }
+                    MenuItem {
+                        objectName: "effectCut"
+                        text: effectMenu.keyed("Cut", "cut")
+                        enabled: root.lockedTrack === ""
+                        onTriggered: { effectDelegate.pick(); root.clipboard.copyEffect(true) }
+                    }
+                    MenuItem {
+                        objectName: "effectPaste"
+                        text: effectMenu.keyed("Paste", "paste")
+                        enabled: root.lockedTrack === "" && !!root.clipboard && !!root.clipboard.content
+                                 && root.clipboard.content.kind === "effect"
+                        onTriggered: root.clipboard.pasteEffect()
+                    }
+                }
 
                 ColumnLayout {
                     id: contentCol
@@ -695,6 +746,7 @@ Rectangle {
                                     }
 
                                     EffectKeyframeEditor {
+                                        effectType: effectDelegate.effectData.type
                                         Layout.fillWidth: true
                                         visible: paramItem.expanded
                                         timelinePanel: root.timelinePanel

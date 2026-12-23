@@ -3202,6 +3202,9 @@ Rectangle {
             // reinstates the pre-split id and drops both fragment ids).
             pruneStaleSelection()
 
+            // the Effect Stack and its keyframe editors read the rows anew
+            effectsRevision++
+
             // Index + window refilter - same sequence loadProjectJSON()
             // relies on: rebuild the per-track index, let the window
             // refilter create delegates for the new rows, then have each
@@ -4899,6 +4902,18 @@ Rectangle {
                 Layout.alignment: Qt.AlignRight
                 onClicked: splitBlockedWindow.visible = false
             }
+        }
+    }
+
+    // Which area was clicked last (the clipboard keys act on it); the press
+    // goes on to whatever is underneath.
+    MouseArea {
+        anchors.fill: parent
+        z: 100000
+        acceptedButtons: Qt.AllButtons
+        onPressed: function(mouse) {
+            clipClipboard.area = "timeline"
+            mouse.accepted = false
         }
     }
 }

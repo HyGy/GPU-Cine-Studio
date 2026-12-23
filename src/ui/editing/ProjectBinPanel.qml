@@ -520,6 +520,15 @@ Rectangle {
                     Menu {
                         id: proxyContextMenu
                         MenuItem {
+                            objectName: "binCopy"
+                            text: "Copy"
+                            onTriggered: {
+                                var cb = projectBinPanel.workspaceRoot.timelinePanel.clipboard
+                                Backend.selectedProjectBinItemId = treeDelegate.itemId
+                                cb.copyBinItem()
+                            }
+                        }
+                        MenuItem {
                             text: "Generate Proxy"
                             visible: treeDelegate.itemType === "video"
                             enabled: treeDelegate.proxyStatus !== "pending" && treeDelegate.proxyStatus !== "generating"
@@ -629,8 +638,8 @@ Rectangle {
                             projectBinTree.forceActiveFocus()
 
                             if (mouse.button === Qt.RightButton) {
-                                // Menu items are video-only; don't pop an empty menu.
-                                if (treeDelegate.itemType === "video")
+                                // no menu for folders and the top-level groups
+                                if (!treeDelegate.itemIsFolder && !Backend.projectBinModel.isPseudoItem(treeDelegate.itemId))
                                     proxyContextMenu.popup()
                                 return
                             }
@@ -952,6 +961,18 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // Which area was clicked last (the clipboard keys act on it); the press
+    // goes on to whatever is underneath.
+    MouseArea {
+        anchors.fill: parent
+        z: 100000
+        acceptedButtons: Qt.AllButtons
+        onPressed: function(mouse) {
+            if (projectBinPanel.workspaceRoot) projectBinPanel.workspaceRoot.timelinePanel.clipboard.area = "bin"
+            mouse.accepted = false
         }
     }
 }
