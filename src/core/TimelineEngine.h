@@ -798,11 +798,6 @@ private:
     void checkMediaStall();
     void setMediaStalled(bool stalled, const QString &path, bool blocked = false);
 
-    // The one GES_TYPE_TITLE_CLIP asset every title clip is extracted
-    // from. Requested lazily on the first title, then reused. Never
-    // unreffed, same reasoning as m_assetCache above.
-    GESAsset *m_titleAsset = nullptr;
-
     // === Incremental-update scaffolding (Stage 4/5 prep, Step 1) ===
     // clipId -> the GESClip* actually sitting in a layer right now.
     // Borrowed pointers only: the layer owns the clip, we never ref/unref

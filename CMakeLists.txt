@@ -95,6 +95,7 @@ set(SOURCES
     src/core/ColourMatte.cpp
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
+    src/core/ClipBuilder.cpp
     src/core/ClipEffects.cpp
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
@@ -158,6 +159,8 @@ set(HEADERS
     src/core/ColourMatte.h
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
+    src/core/ClipBuilder.h
+    src/core/TimelineClip.h
     src/core/ClipEffects.h
     src/core/NodeThumbs.h
     src/core/TitleClips.h

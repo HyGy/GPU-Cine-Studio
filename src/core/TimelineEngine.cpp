@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include "MediaAvailability.h"
 #include "FrameRate.h"
+#include "ClipBuilder.h"
 #include "ClipEffects.h"
 #include "TitleClips.h"
 #include "GesTransitions.h"
@@ -807,37 +808,20 @@ static QString wipeParamsFor(const QVariantMap &clipMap)
 
 void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuration)
 {
-    QString clipId = clipMap["clipId"].toString();
-    QString path = clipMap["itemPath"].toString();
-    QString trackId = clipMap["trackId"].toString();
-    double start = clipMap["startTime"].toDouble();
-    double duration = clipMap["durationSeconds"].toDouble();
-    double inPoint = clipMap["sourceOffset"].toDouble();
-
-    bool hasVideo = clipMap.value("hasVideo", true).toBool();
-    bool hasAudio = clipMap.value("hasAudio", true).toBool();
-    bool hasTransition = clipMap.value("hasTransition", false).toBool();
-    double transitionDuration = clipMap.value("transitionDuration", 0.0).toDouble();
-    QString transitionType = clipMap.value("transitionType", "").toString();
-
-    const QString clipKind = clipMap.value("clipKind", "").toString();
+    const ClipBuilder::Clip c = ClipBuilder::fromMap(clipMap);
+    const QString &clipId = c.clipId;
+    const QString path = ClipBuilder::localPath(c.itemPath);
+    const QString &trackId = c.trackId;
+    const double start = c.startTime;
+    double duration = c.durationSeconds;
+    const double inPoint = c.sourceOffset;
+    const bool hasVideo = c.hasVideo;
+    const bool hasAudio = c.hasAudio;
 
     // TITLE CLIPS - no source file at all, so this branch MUST come
     // before the media lookup below (which would otherwise reject every
     // title as "missing media").
-    //
-    // ges_asset_request(GES_TYPE_TITLE_CLIP, NULL) + ges_layer_add_asset()
-    // was VERIFIED LIVE against GES 1.24.2 in a standalone probe before
-    // being written here (project policy: never assume a GES contract):
-    // the asset is returned non-NULL, the clip lands on the layer with
-    // the requested start/duration, child properties apply, and 50
-    // add-then-remove cycles on a PAUSED pipeline ran clean (no crash,
-    // no GLib criticals). The asset itself is deliberately NOT unreffed,
-    // for exactly the reason spelled out in the "INTENTIONALLY NOT
-    // UNREFFED" block further down - and unlike the URI assets there,
-    // this one is a single process-wide GES-internal title asset, so it
-    // is requested once and cached here rather than per clip.
-    if (clipKind == QLatin1String("title")) {
+    if (c.isTitle()) {
         GESLayer *titleLayer = m_layers.value(trackId, nullptr);
         if (!titleLayer) {
             qWarning() << "TimelineEngine: unknown trackId for title clip:" << trackId;
@@ -845,31 +829,20 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
         }
         if (duration <= 0) return;
 
-        GError *titleErr = nullptr;
-        if (!m_titleAsset) {
-            m_titleAsset = ges_asset_request(GES_TYPE_TITLE_CLIP, nullptr, &titleErr);
-        }
-        if (!m_titleAsset) {
-            qWarning() << "TimelineEngine: could not request title asset:"
-                       << (titleErr ? titleErr->message : "unknown error");
-            if (titleErr) g_error_free(titleErr);
+        QString titleErr;
+        GESAsset *titleAsset = ClipBuilder::titleAsset(&titleErr);
+        if (!titleAsset) {
+            qWarning() << "TimelineEngine: could not request title asset:" << titleErr;
             emit error("Could not create title clip");
             return;
         }
-        if (titleErr) g_error_free(titleErr);
 
-        const TimeConv::Span titleSpan = TimeConv::span(start, duration);
-        GESClip *titleClip = ges_layer_add_asset(titleLayer, m_titleAsset,
-                                titleSpan.start, 0, titleSpan.duration,
-                                GES_TRACK_TYPE_VIDEO);
+        GESClip *titleClip = ClipBuilder::addTitle(titleLayer, titleAsset, c);
         if (!titleClip) {
             qWarning() << "TimelineEngine: layer refused title clip placement on" << trackId;
             emit error("Could not place title clip");
             return;
         }
-
-        const QString titleParams = clipMap.value("titleParams", "").toString();
-        TitleClips::applyToClip(titleClip, titleParams);
 
         qint64 titleEndMs = (start + duration) * 1000;
         if (titleEndMs > maxDuration) maxDuration = titleEndMs;
@@ -888,17 +861,13 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
             appliedFields["hasVideo"] = hasVideo;
             appliedFields["hasAudio"] = hasAudio;
             appliedFields["effects"] = QString();
-            appliedFields["clipKind"] = clipKind;
-            appliedFields["titleParams"] = titleParams;
+            appliedFields["clipKind"] = c.clipKind;
+            appliedFields["titleParams"] = c.titleParams;
             appliedFields["wipeNick"] = wipeNickFor(clipMap);
             appliedFields["wipeParams"] = wipeParamsFor(clipMap);
             m_appliedClips.insert(clipId, appliedFields);
         }
         return;
-    }
-
-    if (path.startsWith("file://")) {
-        path = path.mid(7);
     }
 
     // The asset must already have been resolved off the main thread by
@@ -933,17 +902,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
     }
 
     GESTrackType trackType;
-    if (hasVideo && hasAudio) {
-        trackType = (GESTrackType)(GES_TRACK_TYPE_VIDEO | GES_TRACK_TYPE_AUDIO);
-    } else if (hasVideo) {
-        trackType = GES_TRACK_TYPE_VIDEO;
-    } else if (hasAudio) {
-        trackType = GES_TRACK_TYPE_AUDIO;
-    } else {
-        return;
-    }
-
-    if (path.startsWith("file://")) path = path.mid(7);
+    if (!ClipBuilder::trackTypeOf(c, &trackType)) return;
 
     // m_assetCache (filled by the AssetLoader results) is keyed by file
     // path; the returned asset pointer is never released (see the
@@ -976,15 +935,11 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
 
         if (duration > 0) {
             qDebug() << "Adding clip:" << path << "trackId:" << trackId << "start:" << start
-                     << "duration:" << duration << "inPoint:" << inPoint << "hasTransition:" << hasTransition
-                     << "transitionDuration:" << transitionDuration << "transitionType:" << transitionType;
+                     << "duration:" << duration << "inPoint:" << inPoint << "hasTransition:" << c.hasTransition
+                     << "transitionDuration:" << c.transitionDuration << "transitionType:" << c.transitionType;
 
             const TimeConv::Span clipSpan = TimeConv::span(start, duration);
-            GESClip *addedClip = ges_layer_add_asset(targetLayer, asset,
-                                clipSpan.start,
-                                TimeConv::secToNs(inPoint),
-                                clipSpan.duration,
-                                trackType);
+            GESClip *addedClip = ClipBuilder::addMedia(targetLayer, asset, c, trackType);
 
             if (!addedClip) {
                 // The layer refused the placement (e.g. a conflicting
@@ -1043,7 +998,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                     appliedFields["sourceOffset"] = inPoint;
                     appliedFields["hasVideo"] = hasVideo;
                     appliedFields["hasAudio"] = hasAudio;
-                    QString effectsJson = clipMap.value("effects", "").toString();
+                    const QString &effectsJson = c.effects;
                     appliedFields["effects"] = effectsJson;
                     appliedFields["wipeNick"] = wipeNickFor(clipMap);
                     appliedFields["wipeParams"] = wipeParamsFor(clipMap);
@@ -1103,7 +1058,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
 
 void TimelineEngine::invalidateAssetCache()
 {
-    // m_titleAsset is deliberately NOT cleared - title clips are never
+    // ClipBuilder::titleAsset() is deliberately NOT cleared - title clips are never
     // URI-asset-backed (ges_asset_request(GES_TYPE_TITLE_CLIP, ...), not
     // ges_uri_clip_asset_request_sync()) and can never be proxied, so
     // there is nothing for this reload to pick up for them.
@@ -2334,21 +2289,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     for (GList *tmp = tracks; tmp; tmp = tmp->next) {
         GESTrack *track = GES_TRACK(tmp->data);
         if (track->type == GES_TRACK_TYPE_VIDEO) {
-            GstCaps *caps = gst_caps_new_simple("video/x-raw",
-                                                "width", G_TYPE_INT, width,
-                                                "height", G_TYPE_INT, height,
-                                                "framerate", GST_TYPE_FRACTION, fpsN, fpsD,
-                                                NULL);
-            // RGBA canvas in both modes, like the render
-            // (RenderEngine.cpp): in CPU mode the compositor output, and with
-            // it the frame the render encodes, is the same RGBA image as on
-            // screen (YUV->YUV conversion would ignore a full/limited range
-            // difference, see there).
-            gst_caps_set_simple(caps, "format", G_TYPE_STRING, "RGBA", NULL);
-            if (m_glMode) {
-                // Frames stay in GLMemory from the decoder to the sink.
-                gst_caps_set_features_simple(caps, gst_caps_features_new("memory:GLMemory", NULL));
-            }
+            // RGBA canvas in both modes, exactly the render's (RenderEngine.cpp).
+            GstCaps *caps = ClipBuilder::canvasCaps(width, height, fpsN, fpsD, m_glMode);
             ges_track_set_restriction_caps(track, caps);
             gst_caps_unref(caps);
         }
@@ -2425,23 +2367,7 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     // EGYETLEN g_object_set hívással a transition asset-jét is cseréli
     // (GES 1.24 ges_transition_clip_update_vtype_internal() ellenőrizve),
     // nincs szükség külön asset-keresésre/beállításra.
-    {
-        QVector<GesTransitions::PendingTransition> pending;
-        for (const QVariant &clipVar : clips) {
-            QVariantMap cm = clipVar.toMap();
-            if (!cm.value("hasTransition").toBool()) continue;
-            QString type = cm.value("transitionType").toString();
-            if (type.isEmpty() || type == QLatin1String("crossfade") || type == QLatin1String("dissolve")) continue;
-            double startSec = cm.value("startTime").toDouble();
-            double durSec = cm.value("durationSeconds").toDouble();
-            GstClockTime endNs = TimeConv::secToNs(startSec + durSec);
-            pending.append({ cm.value("trackId").toString(), endNs, type,
-                             (uint) qMax(0, cm.value("transitionBorder", 0).toInt()),
-                             cm.value("transitionInvert", false).toBool() });
-        }
-        GesTransitions::applyTransitionTypes(m_layers, pending);
-        GesTransitions::applyTransitionParams(m_layers, pending);
-    }
+    ClipBuilder::applyTransitions(m_layers, ClipBuilder::fromList(clips));
 
     } // end if (!tookIncrementalFastPath) - full teardown+rebuild path
 
@@ -5303,25 +5229,9 @@ void TimelineEngine::ensureLayers(const QStringList &trackIds)
 {
     if (!m_timeline) return;
 
-    // Szétválogatjuk video (V*) és audio (A*) trackId-kat
-    QStringList videoIds, audioIds;
-    for (const QString &id : trackIds) {
-        if (id.startsWith("V")) videoIds.append(id);
-        else if (id.startsWith("A")) audioIds.append(id);
-    }
-
-    // Video: csökkenő szám = alacsonyabb priority (felül van)
-    // pl. V3(pri=0), V2(pri=1), V1(pri=2)
-    std::sort(videoIds.begin(), videoIds.end(), [](const QString &a, const QString &b) {
-        return a.mid(1).toInt() > b.mid(1).toInt();
-    });
-    // Audio: növekvő szám = növekvő priority (video alatt)
-    // pl. A1(pri=3), A2(pri=4), A3(pri=5)
-    std::sort(audioIds.begin(), audioIds.end(), [](const QString &a, const QString &b) {
-        return a.mid(1).toInt() < b.mid(1).toInt();
-    });
-
-    QStringList orderedIds = videoIds + audioIds;
+    // Video: csökkenő szám = alacsonyabb priority (felül van), pl. V3(pri=0),
+    // V2(pri=1), V1(pri=2). Audio: növekvő szám = növekvő priority (video alatt).
+    const QStringList orderedIds = ClipBuilder::orderedTrackIds(trackIds);
 
     // Felesleges layerek törlése (amelyek nincsenek az orderedIds-ben)
     QStringList toRemove;

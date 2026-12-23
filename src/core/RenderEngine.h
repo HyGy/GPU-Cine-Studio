@@ -12,6 +12,7 @@
 #include <QList>
 #include <gst/gst.h>
 #include <glib.h>
+#include "TimelineClip.h"
 
 class RenderEngine;
 struct RangeSeek;
@@ -34,28 +35,7 @@ class RenderJob : public QObject {
 public:
     enum State { Queued, Running, Finished, Failed, Cancelled };
 
-    struct Clip {
-        QString itemPath;
-        QString trackId;
-        double startTime;
-        double durationSeconds;
-        double sourceOffset;
-        bool hasVideo;
-        bool hasAudio;
-        double trackVolume = 1.0;   // linear track gain, 1.0 = unchanged
-        double trackPan = 0.0;      // -1 left .. +1 right, 0.0 = unchanged
-        bool hasTransition;
-        double transitionDuration;
-        QString transitionType;
-        uint transitionBorder = 0;      // wipe softness (GES "border")
-        bool transitionInvert = false;  // wipe direction (GES "invert")
-        QString effects;
-        // "" / "media" = file-backed clip; "title" = generated text clip
-        // (no itemPath at all). titleParams is a JSON object string of
-        // GES title-source child properties - see TitleClips.h.
-        QString clipKind;
-        QString titleParams;
-    };
+    using Clip = TimelineClip;
 
     RenderJob(int id, const QString &outputPath, const QVariantMap &settings, QObject *parent = nullptr);
     ~RenderJob();

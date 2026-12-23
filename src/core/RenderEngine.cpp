@@ -7,8 +7,6 @@
 #include "FrameRate.h"
 #include "ClipEffects.h"
 #include "GlTimeline.h"
-#include "TitleClips.h"
-#include "GesTransitions.h"
 #include "TimeConv.h"
 #include "GstElementDiscovery.h"
 #include <QDebug>
@@ -29,6 +27,7 @@
 #undef signals
 #endif
 #include <ges/ges.h>
+#include "ClipBuilder.h"
 #define signals Q_SIGNALS
 
 namespace {
@@ -835,46 +834,18 @@ bool RenderJob::start()
         g_object_get(track, "track-type", &type, nullptr);
         g_object_set(track, "mixing", TRUE, nullptr);
         if (type == GES_TRACK_TYPE_VIDEO) {
-            // format=RGBA pins the mixer output to RGB. GStreamer's YUV->YUV
-            // conversion (videoconvert, compositor pad converters) ignores a
-            // full/limited RANGE difference and merely relabels the caps, so
-            // a full-range source (yuvj420p, e.g. drone/phone footage) used
-            // to reach the encoder unsqueezed and mislabelled limited -
-            // over-contrasty - whenever the mixer happened to stay in YUV
-            // (single opaque layer). With an alpha overlay the mixer already
-            // switched to RGBA and the range was converted correctly, so the
-            // background changed look while the overlay was present. RGB
-            // conversion honours the range, so always going through RGBA
-            // makes the result independent of the overlay.
-            // GL mode: exactly the preview's caps (TimelineEngine::setClips()).
-            GstCaps *caps = gst_caps_new_simple("video/x-raw",
-                                                "format", G_TYPE_STRING, "RGBA",
-                                                "width", G_TYPE_INT, mixWidth,
-                                                "height", G_TYPE_INT, mixHeight,
-                                                "framerate", GST_TYPE_FRACTION, fpsNum, fpsDen,
-                                                nullptr);
-            if (glRender)
-                gst_caps_set_features_simple(caps, gst_caps_features_new("memory:GLMemory", nullptr));
+            // Exactly the preview's caps (TimelineEngine::setClips()).
+            GstCaps *caps = ClipBuilder::canvasCaps(mixWidth, mixHeight, fpsNum, fpsDen, glRender);
             ges_track_set_restriction_caps(track, caps);
             gst_caps_unref(caps);
         }
     }
     g_list_free_full(tracks, gst_object_unref);
 
-    QStringList videoIds, audioIds;
-    for (const Clip &clip : clips) {
-        const QString &id = clip.trackId;
-        if (id.startsWith("V") && !videoIds.contains(id)) videoIds.append(id);
-        else if (id.startsWith("A") && !audioIds.contains(id)) audioIds.append(id);
-    }
-    std::sort(videoIds.begin(), videoIds.end(), [](const QString &a, const QString &b) {
-        return a.mid(1).toInt() > b.mid(1).toInt();
-    });
-    std::sort(audioIds.begin(), audioIds.end(), [](const QString &a, const QString &b) {
-        return a.mid(1).toInt() < b.mid(1).toInt();
-    });
-
-    const QStringList orderedIds = videoIds + audioIds;
+    QStringList trackIds;
+    for (const Clip &clip : clips)
+        if (!trackIds.contains(clip.trackId)) trackIds.append(clip.trackId);
+    const QStringList orderedIds = ClipBuilder::orderedTrackIds(trackIds);
     QMap<QString, GESLayer*> layers;
     for (int i = 0; i < orderedIds.size(); i++) {
         GESLayer *layer = ges_timeline_append_layer(timeline);
@@ -882,10 +853,8 @@ bool RenderJob::start()
         layers[orderedIds[i]] = layer;
     }
 
-    GESAsset *titleAsset = nullptr;
     for (const Clip &clip : clips) {
-        QString filePath = clip.itemPath;
-        if (filePath.startsWith("file://")) filePath = filePath.mid(7);
+        const QString filePath = ClipBuilder::localPath(clip.itemPath);
 
         GESLayer *targetLayer = layers.value(clip.trackId, nullptr);
         if (!targetLayer) {
@@ -895,35 +864,18 @@ bool RenderJob::start()
 
         // Title clips - export parity with TimelineEngine::addClipToGES().
         // Must come before the URI-asset path: a title has no file.
-        if (clip.clipKind == QLatin1String("title")) {
-            GError *titleErr = nullptr;
-            if (!titleAsset) titleAsset = ges_asset_request(GES_TYPE_TITLE_CLIP, nullptr, &titleErr);
-            if (!titleAsset) {
-                qWarning() << "Render: could not request title asset:"
-                           << (titleErr ? titleErr->message : "unknown error");
-                if (titleErr) g_error_free(titleErr);
-                continue;
-            }
-            if (titleErr) g_error_free(titleErr);
-            const TimeConv::Span titleSpan = TimeConv::span(clip.startTime, clip.durationSeconds);
-            GESClip *addedTitle = ges_layer_add_asset(targetLayer, titleAsset,
-                titleSpan.start, 0, titleSpan.duration,
-                GES_TRACK_TYPE_VIDEO);
-            if (addedTitle) TitleClips::applyToClip(addedTitle, clip.titleParams);
-            else qWarning() << "Render: layer refused title clip on" << clip.trackId;
+        if (clip.isTitle()) {
+            QString titleErr;
+            GESAsset *titleAsset = ClipBuilder::titleAsset(&titleErr);
+            if (!titleAsset)
+                qWarning() << "Render: could not request title asset:" << titleErr;
+            else if (!ClipBuilder::addTitle(targetLayer, titleAsset, clip))
+                qWarning() << "Render: layer refused title clip on" << clip.trackId;
             continue;
         }
 
         GESTrackType trackType;
-        if (clip.hasVideo && clip.hasAudio) {
-            trackType = (GESTrackType)(GES_TRACK_TYPE_VIDEO | GES_TRACK_TYPE_AUDIO);
-        } else if (clip.hasVideo) {
-            trackType = GES_TRACK_TYPE_VIDEO;
-        } else if (clip.hasAudio) {
-            trackType = GES_TRACK_TYPE_AUDIO;
-        } else {
-            continue;
-        }
+        if (!ClipBuilder::trackTypeOf(clip, &trackType)) continue;
 
         gchar *uri = gst_filename_to_uri(filePath.toUtf8().constData(), nullptr);
         GError *gerr = nullptr;
@@ -963,12 +915,7 @@ bool RenderJob::start()
                 return false;
             }
 
-            const TimeConv::Span clipSpan = TimeConv::span(clip.startTime, clip.durationSeconds);
-            GESClip *addedClip = ges_layer_add_asset(targetLayer, renderAsset,
-                clipSpan.start,
-                TimeConv::secToNs(clip.sourceOffset),
-                clipSpan.duration,
-                trackType);
+            GESClip *addedClip = ClipBuilder::addMedia(targetLayer, renderAsset, clip, trackType);
             // Unref what was actually REQUESTED, not whatever ended up
             // used - get_proxy_target() is transfer-none, so unreffing
             // `target` instead would be a use-after-free on the asset
@@ -984,59 +931,16 @@ bool RenderJob::start()
                 ClipEffects::applyToClip(addedClip, clip.effects, m_projectDir, glRender,
                                          ClipEffects::DisabledEffects::AddInactive);
 
-                // Track-level gain: the render builds its own GES timeline, so
-                // the preview's per-track volume has to be applied here too.
-                // Title clips have no audio source.
-                if (clip.clipKind != QLatin1String("title")
-                        && qAbs(clip.trackVolume - 1.0) > 0.0005) {
-                    GList *elems = ges_clip_find_track_elements(addedClip, NULL,
-                        GES_TRACK_TYPE_AUDIO, GES_TYPE_AUDIO_SOURCE);
-                    for (GList *e = elems; e; e = e->next) {
-                        ges_timeline_element_set_child_properties(
-                            GES_TIMELINE_ELEMENT(e->data), "volume", clip.trackVolume, NULL);
-                    }
-                    g_list_free_full(elems, gst_object_unref);
-                }
-
-                // Track pan (stage C3): audiopanorama applied AFTER the
-                // user's clip effects, same order as in the preview.
-                // "panorama" is a gfloat property. Title clips have no audio.
-                if (clip.clipKind != QLatin1String("title")
-                        && qAbs(clip.trackPan) > 0.0005) {
-                    GESEffect *panFx = ges_effect_new("audiopanorama name=gcspan method=simple");
-                    if (panFx) {
-                        ges_timeline_element_set_child_properties(
-                            GES_TIMELINE_ELEMENT(panFx), "panorama",
-                            (gfloat) clip.trackPan, NULL);
-                        GError *perr = nullptr;
-                        if (!ges_clip_add_top_effect(addedClip, GES_BASE_EFFECT(panFx), 0, &perr)) {
-                            qWarning() << "RenderEngine: pan effect could not be added:"
-                                       << (perr ? perr->message : "unknown error");
-                            if (perr) g_error_free(perr);
-                            g_object_ref_sink(panFx);
-                            g_object_unref(panFx);
-                        }
-                        // On success the floating ref is sunk by GES.
-                    }
-                }
+                // Track volume and pan: the render builds its own GES timeline,
+                // so the preview's live track settings are applied here too.
+                ClipBuilder::applyTrackAudio(addedClip, clip);
             }
         }
         if (gerr) g_error_free(gerr);
         g_free(uri);
     }
 
-    {
-        QVector<GesTransitions::PendingTransition> pending;
-        for (const Clip &clip : clips) {
-            if (!clip.hasTransition) continue;
-            const QString &type = clip.transitionType;
-            if (type.isEmpty() || type == QLatin1String("crossfade") || type == QLatin1String("dissolve")) continue;
-            GstClockTime endNs = TimeConv::secToNs(clip.startTime + clip.durationSeconds);
-            pending.append({ clip.trackId, endNs, type, clip.transitionBorder, clip.transitionInvert });
-        }
-        GesTransitions::applyTransitionTypes(layers, pending);
-        GesTransitions::applyTransitionParams(layers, pending);
-    }
+    ClipBuilder::applyTransitions(layers, clips);
 
     if (!ges_timeline_commit_sync(timeline)) {
         gst_object_unref(timeline);
@@ -1552,31 +1456,10 @@ int RenderEngine::startRender(const QString &outputPath,
 {
     Q_UNUSED(totalDuration);
 
-    QList<RenderJob::Clip> clips;
+    const QList<RenderJob::Clip> clips = ClipBuilder::fromList(clipList);
     double calculatedDuration = 0.0;
-    for (const QVariant &clipVar : clipList) {
-        const QVariantMap m = clipVar.toMap();
-        RenderJob::Clip clip;
-        clip.itemPath = m.value("itemPath").toString();
-        clip.trackId = m.value("trackId").toString();
-        clip.startTime = m.value("startTime").toDouble();
-        clip.durationSeconds = m.value("durationSeconds").toDouble();
-        clip.sourceOffset = m.value("sourceOffset", 0.0).toDouble();
-        clip.hasVideo = m.value("hasVideo", true).toBool();
-        clip.hasAudio = m.value("hasAudio", true).toBool();
-        clip.trackVolume = m.value("trackVolume", 1.0).toDouble();
-        clip.trackPan = m.value("trackPan", 0.0).toDouble();
-        clip.hasTransition = m.value("hasTransition", false).toBool();
-        clip.transitionDuration = m.value("transitionDuration", 0.0).toDouble();
-        clip.transitionType = m.value("transitionType", "").toString();
-        clip.transitionBorder = (uint) qMax(0, m.value("transitionBorder", 0).toInt());
-        clip.transitionInvert = m.value("transitionInvert", false).toBool();
-        clip.effects = m.value("effects", "").toString();
-        clip.clipKind = m.value("clipKind", "").toString();
-        clip.titleParams = m.value("titleParams", "").toString();
-        clips.append(clip);
+    for (const RenderJob::Clip &clip : clips)
         calculatedDuration = qMax(calculatedDuration, clip.startTime + clip.durationSeconds);
-    }
 
     if (clips.isEmpty()) { emit error("No clips to render"); return -1; }
     if (calculatedDuration <= 0.0) { emit error("Total duration is zero"); return -1; }
