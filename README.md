@@ -66,7 +66,7 @@ it (the selection also follows the playhead).
   Tint and a Curves page; a *LUT* node loads a `.cube` file with an intensity
   slider. The corrector's engine also has DaVinci Resolve's other Primaries
   adjustment controls (parameters `hue`, `lum-mix`, `color-boost`,
-  `shadows`, `highlights`; formulas in `src/core/gl/gstgradecommon.h`):
+  `shadows`, `highlights`, the Log wheels `log-*`; formulas in `src/core/gl/gstgradecommon.h`):
   *Hue* rotates all hues around the luma axis (degrees, -180..180; Resolve's
   0..100 knob is (value - 50) * 3.6), *Lum Mix* (0..100) makes the
   per-channel adjustments (white balance, the R/G/B wheel parts) keep the

@@ -75,8 +75,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
   if (k.use_lummix > 0.5f)
     for (int i = 0; i < 256; i++)
       ref[i] = gcc_grade_ref (&k, (gfloat) i / 255.0f);
-  const gboolean mid = k.use_lummix > 0.5f || k.use_tonal > 0.5f
-      || k.use_hue > 0.5f;
+  const gboolean mid = gcc_grade_has_mid (&k);
   const gboolean boost = k.use_boost > 0.5f;
   const gboolean clip = k.use_clip > 0.5f;
 

@@ -50,21 +50,15 @@ Rectangle {
     property bool gesturing: false
     onNodeDataChanged: { rev++ }
 
-    // Log wheels page, UI-first round: its own values (log-*) are kept here per clip + node for this run,
-    // not in the grade - the picture does not change yet. Offset and the other fields are the node's.
-    property var logValues: new Map()
-    function isLog(name) { return name.indexOf("log-") === 0 }
-    function logKey(name) { return clipId + "/" + nodeId + "/" + name }
-    function setLog(name, v) {
-        // the two range borders cannot cross
-        if (name === "log-low-range") v = Math.min(v, val("log-high-range", 0.55))
-        if (name === "log-high-range") v = Math.max(v, val("log-low-range", 0.333))
-        logValues.set(logKey(name), v)
+    // Low Range and High Range of the Log wheels cannot cross
+    function limited(name, v) {
+        if (name === "log-low-range") return Math.min(v, val("log-high-range", 0.55))
+        if (name === "log-high-range") return Math.max(v, val("log-low-range", 0.333))
+        return v
     }
 
     function val(name, def) {
         rev
-        if (isLog(name)) { var lv = logValues.get(logKey(name)); return lv === undefined ? def : lv }
         if (gesturing && live[name] !== undefined) return live[name]
         var p = nodeData && nodeData.params ? nodeData.params[name] : undefined
         return typeof p === "number" ? p : def
@@ -84,8 +78,7 @@ Rectangle {
     }
     function liveParam(name, value) {
         if (!gesturing) return
-        if (isLog(name)) { setLog(name, value); rev++; return }
-        live[name] = value
+        live[name] = limited(name, value)
         rev++
         pushLiveGrade({})
         liveRefresh.request()
@@ -121,8 +114,7 @@ Rectangle {
     // A non-gesture edit (typed number, double-click reset): one undo step.
     function commitParams(params, label) {
         if (!ops || nodeId === "") return
-        var logs = Object.keys(params).filter(isLog)
-        if (logs.length) { logs.forEach(function(k) { setLog(k, params[k]) }); rev++; return }
+        for (var k in params) params[k] = limited(k, params[k])
         ops.setNodeParams(nodeId, params, label)
         liveRefresh.flush()
     }
@@ -315,7 +307,6 @@ Rectangle {
                     implicitHeight: 22
                     font.pixelSize: 11
                     onClicked: {
-                        Array.from(root.logValues.keys()).forEach(function(k) { if (k.indexOf(root.logKey("")) === 0) root.logValues.delete(k) })
                         root.ops.resetNode(root.nodeId)
                         root.rev++
                     }

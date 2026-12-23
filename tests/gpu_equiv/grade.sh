@@ -36,6 +36,8 @@ for pt in "" \
   "color-boost=100" "color-boost=-100" "color-boost=50,saturation=1.3" \
   "shadows=100" "shadows=-100" "highlights=100" "highlights=-100" "shadows=-50,highlights=50,contrast=1.4" \
   "shadows=60,highlights=-40,hue=20,color-boost=40,lum-mix=80,gain-b=1.2,contrast=1.3" \
+  "log-shadow-master=0.2" "log-midtone-master=0.2" "log-highlight-master=0.2" "log-shadow-r=-0.5,log-midtone-g=-0.6,log-highlight-b=-1" \
+  "log-shadow-master=2,log-midtone-master=2,log-highlight-r=1,log-low-range=0.7,log-high-range=0.3,gain-r=1.2,saturation=1.3" \
   "clip-high-soft-r=60,clip-high-soft-g=60,clip-high-soft-b=60,gain-master=1.8" \
   "clip-low-r=70,clip-high-g=20,clip-low-soft-b=100,offset-master=-0.1" \
   "clip-low-r=100,clip-high-r=0,clip-low-soft-r=50,clip-high-soft-r=50,clip-high-g=80,clip-high-soft-g=100,clip-low-b=20,clip-low-soft-b=40,contrast=2" \

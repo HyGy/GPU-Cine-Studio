@@ -254,8 +254,7 @@ op_corrector (GgNode * n, const gfloat * src, const gfloat * in, gfloat * out,
   const gboolean finish = matte || (n->mode != GG_BLEND_NORMAL && !n->deferred);
   const gfloat *t = corrector_table (n);
   const gfloat sat = n->k.saturation;
-  const gboolean mid = n->k.use_lummix > 0.5f || n->k.use_tonal > 0.5f
-      || n->k.use_hue > 0.5f;
+  const gboolean mid = gcc_grade_has_mid (&n->k);
   const gboolean boost = n->k.use_boost > 0.5f;
   const gboolean clip = n->k.use_clip > 0.5f;
   const gfloat *rt = n->k.use_lummix > 0.5f ? ref_table (n) : NULL;
