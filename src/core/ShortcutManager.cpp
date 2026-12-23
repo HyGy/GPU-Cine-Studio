@@ -83,6 +83,7 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("delete_clip", "Delete selected clip",            "Editing",    "editing", false, {"Del"});
     add("toggle_ripple", "Ripple edit on/off",            "Editing",    "editing", false, {"R"});
     add("toggle_ripple_all_tracks", "Ripple all tracks on/off", "Editing", "editing", false, {"Shift+R"});
+    add("toggle_push", "Push on/off",                     "Editing",    "editing", false, {"P"});
     add("toggle_split_mode", "Split one / Split all tracks", "Editing",  "editing", false, {"Shift+S"});
     add("cut",         "Cut",                             "Clipboard",  "editing", false, {"Ctrl+X"});
     add("copy",        "Copy",                            "Clipboard",  "editing", false, {"Ctrl+C"});

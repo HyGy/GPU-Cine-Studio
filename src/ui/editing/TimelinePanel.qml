@@ -1828,9 +1828,19 @@ Rectangle {
     ClipClipboard { id: clipClipboard; timeline: timelineContainer }
 
     // Push: Paste and the bin drop may move clips to make room.
-    property bool pushEnabled: false
-    property string pushMode: "all"              // "all" (whole timeline) | "next" (next clip only)
+    // Both are remembered app-wide.
+    property bool pushEnabled: String(Backend.getSetting("editing/push", "off")) === "on"
+    property string pushMode: String(Backend.getSetting("editing/pushMode", "all"))   // "all" (whole timeline) | "next" (next clip only)
     readonly property string activePushMode: pushEnabled ? pushMode : "off"
+
+    function setPushEnabled(on) {
+        pushEnabled = on
+        Backend.setSetting("editing/push", on ? "on" : "off")
+    }
+    function setPushMode(mode) {
+        pushMode = mode
+        Backend.setSetting("editing/pushMode", mode)
+    }
 
     function openPasteAttributes() { pasteAttributesDialog.present() }
     PasteAttributesDialog {

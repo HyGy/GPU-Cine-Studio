@@ -798,6 +798,7 @@ ApplicationWindow {
         case "trim_start": tp.trimStartToPlayhead(); break
         case "trim_end": tp.trimEndToPlayhead(); break
         case "delete_clip": tp.deleteSelectedClip(); break
+        case "toggle_push": tp.setPushEnabled(!tp.pushEnabled); break
         case "cut":
         case "copy":
         case "paste":

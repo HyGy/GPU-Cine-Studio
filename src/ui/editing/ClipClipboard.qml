@@ -188,6 +188,19 @@ QtObject {
         })
     }
 
+    // A Project Bin placement that needs Push: the shifts and the new clip
+    // are ONE undo step. `o` as for TimelinePanel.placeBinClip().
+    function placeWithPlan(o, plan) {
+        timeline.beginUndoableEdit()
+        applyShifts(plan)
+        o.deferEngine = true
+        var res = timeline.placeBinClip(o)
+        if (timeline.updateTimelineEngine) timeline.updateTimelineEngine()
+        Qt.callLater(timeline.checkAllClipNeighbors)
+        timeline.commitUndoableEdit("Add clip")
+        return res
+    }
+
     function playheadSeconds() {
         var t = timeline.timelineEngine ? timeline.timelineEngine.position / 1000.0 : 0
         var fps = timeline.projectFps()

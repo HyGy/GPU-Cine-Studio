@@ -188,6 +188,8 @@ T("track-lock", "timeline", "Locked tracks cannot be edited",
   "padlock, every writer and AI tool refuses, multi-clip operations skip, saved", [app("test_app_lock.py")])
 T("clipboard", "timeline", "Cut / Copy / Paste of clips and Paste Attributes",
   "tracks, transitions, other timeline, refusals, keys, menu, dialog", [app("test_app_clipboard.py")])
+T("push", "timeline", "Push: paste and bin drag move clips",
+  "button, modes, P key, paste, bin drag", [app("test_app_push.py")])
 T("history", "timeline", "Edit menu, History window and tab, history kept after exit",
   "menu items and keys, jump to a version, filter, files in the cache", [app("test_app_history.py")])
 

@@ -4,6 +4,7 @@ import VideoEditor 1.0
 
 DropArea {
     id: dropArea
+    objectName: "timelineDropArea"
 
     property var timeline
     property var clips
@@ -22,6 +23,10 @@ DropArea {
     property bool previewHasAudio: true
     property bool previewHasVideo: true
     property string lockedTrack: ""   // the lock that refuses the hovered place
+    // Push: the plan of the hovered place when it only fits by moving clips.
+    property var pushPlan: null
+    property real pushStart: 0
+    readonly property string pushLabel: pushPlan && pushPlan.shift > 0 ? "+" + timecode(pushPlan.shift) : ""
 
     // Store last drag position for recalculation during scroll
     property real lastDragX: 0
@@ -103,6 +108,7 @@ DropArea {
         var dropX = Math.max(0, contentX)
         var targetTrackId = timeline.getTrackIdFromY(dragY)
         lockedTrack = ""
+        pushPlan = null
 
         if (!targetTrackId) {
             previewIsValid = false
@@ -164,10 +170,48 @@ DropArea {
             if (workspace) {
                 workspace.timelineDropActive = true
             }
+        } else if (timeline.pushEnabled && planPush(dropX, targetTrackId, audioTrackId)) {
+            previewX = pushStart * timeline.pixelsPerSecond
+            previewIsValid = true
+            if (workspace) {
+                workspace.timelineDropActive = true
+            }
         } else {
             previewIsValid = false
             hidePreviewShowProxy()
         }
+    }
+
+    // The dragged item's left edge, put on a clip edge of the target track
+    // when one is within a few pixels, and what has to move for it there.
+    function planPush(leftX, trackId, audioTrackId) {
+        var at = leftX / timeline.pixelsPerSecond
+        var best = 8 / timeline.pixelsPerSecond
+        var snapped = at
+        var all = timeline.clipboard.planClips()
+        for (var i = 0; i < all.length; i++) {
+            if (all[i].trackId !== trackId) continue
+            var edges = [all[i].startTime, all[i].startTime + all[i].durationSeconds]
+            for (var k = 0; k < 2; k++)
+                if (Math.abs(edges[k] - at) < best) { best = Math.abs(edges[k] - at); snapped = edges[k] }
+        }
+        var pieces = [{ trackId: trackId, start: snapped, end: snapped + previewDuration }]
+        if (previewHasVideo && previewHasAudio && audioTrackId)
+            pieces.push({ trackId: audioTrackId, start: snapped, end: snapped + previewDuration })
+        var plan = timeline.clipboard.planFor(pieces)
+        if (!plan.ok) return false
+        pushPlan = plan
+        pushStart = snapped + plan.offset
+        return true
+    }
+
+    function timecode(seconds) {
+        var rate = timeline.projectFps()
+        var fps = Math.max(1, Math.round(rate))
+        var frames = Math.round(seconds * rate)
+        var s = Math.floor(frames / fps)
+        function two(n) { return n < 10 ? "0" + n : "" + n }
+        return two(Math.floor(s / 3600)) + ":" + two(Math.floor(s / 60) % 60) + ":" + two(s % 60) + ":" + two(frames % fps)
     }
 
     onPositionChanged: function(drag) {
@@ -292,7 +336,7 @@ DropArea {
             // audio, ONE undo step "Add clip") lives in
             // TimelinePanel.placeBinClip() - shared with the MCP add_clip
             // tool, so the drop and the tool can never diverge.
-            timeline.placeBinClip({
+            var placement = {
                 sourceItemId: cd.itemId || "",
                 itemName: cd.itemName,
                 itemPath: cd.itemPath,
@@ -306,8 +350,33 @@ DropArea {
                 hasAudio: cd.hasAudio,
                 hasVideo: cd.hasVideo,
                 logKind: "drop"
-            })
+            }
+            if (pushPlan) timeline.clipboard.placeWithPlan(placement, pushPlan)
+            else timeline.placeBinClip(placement)
             drop.accept(Qt.CopyAction)
+        }
+    }
+
+    // How far Push will move clips for the hovered place
+    Rectangle {
+        objectName: "pushShiftLabel"
+        visible: (videoPreview.visible || audioPreview.visible) && dropArea.pushLabel !== ""
+        x: headerWidth + previewX - (flickable ? flickable.contentX : 0)
+        y: videoPreview.visible ? videoPreview.y : audioPreview.y
+        z: 50
+        width: shiftText.implicitWidth + 10
+        height: shiftText.implicitHeight + 4
+        color: "#e0202326"
+        border.color: "#3daee9"
+        radius: 3
+        Text {
+            id: shiftText
+            objectName: "pushShiftText"
+            anchors.centerIn: parent
+            text: dropArea.pushLabel
+            color: "white"
+            font.pixelSize: 11
+            font.family: "monospace"
         }
     }
 

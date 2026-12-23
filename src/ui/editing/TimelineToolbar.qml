@@ -328,6 +328,76 @@ Row {
         }
     }
 
+    // Push: Paste and the Project Bin drop may move clips to make room
+    Row {
+        spacing: 1
+        Button {
+            objectName: "pushButton"
+            focusPolicy: Qt.NoFocus
+            text: timeline.pushEnabled ? "Push: ON" : "Push: OFF"
+            height: 25
+            width: 70
+            checkable: true
+            checked: timeline.pushEnabled
+            onClicked: timeline.setPushEnabled(!timeline.pushEnabled)
+            ToolTip.visible: hovered
+            ToolTip.text: "Paste and Project Bin drop move clips to make room ("
+                          + (timeline.pushMode === "next" ? "next clip only" : "whole timeline") + ")"
+                          + toolbar.keyHint("toggle_push")
+            background: Rectangle { color: parent.checked ? "#4a9eff" : "#555"; radius: 2 }
+            contentItem: Text {
+                text: parent.text
+                color: "white"
+                font.pixelSize: 10
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        Button {
+            id: pushModeButton
+            objectName: "pushModeButton"
+            focusPolicy: Qt.NoFocus
+            text: "▾"
+            height: 25
+            width: 18
+            onClicked: pushModeMenu.popup(pushModeButton, 0, pushModeButton.height)
+            ToolTip.visible: hovered && !pushModeMenu.visible
+            ToolTip.text: "What Push moves"
+            background: Rectangle { color: "#555"; radius: 2 }
+            contentItem: Text {
+                text: parent.text
+                color: "white"
+                font.pixelSize: 10
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            Menu {
+                id: pushModeMenu
+                objectName: "pushModeMenu"
+                MenuItem {
+                    objectName: "pushModeAll"
+                    text: "Whole timeline"
+                    checkable: true
+                    checked: timeline.pushMode === "all"
+                    onTriggered: {
+                        timeline.setPushMode("all")
+                        checked = Qt.binding(function() { return timeline.pushMode === "all" })
+                    }
+                }
+                MenuItem {
+                    objectName: "pushModeNext"
+                    text: "Next clip only"
+                    checkable: true
+                    checked: timeline.pushMode === "next"
+                    onTriggered: {
+                        timeline.setPushMode("next")
+                        checked = Qt.binding(function() { return timeline.pushMode === "next" })
+                    }
+                }
+            }
+        }
+    }
+
     Item { width: 20; height: 1 }
 
     // Zoom: Fit to Window
