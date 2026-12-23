@@ -187,7 +187,10 @@ QtObject {
         var times = kfTimes
         var rest = keysOf(kfTarget).filter(function(k) { return !isKeySelected(times, k.t) })
         kfTimes = []
-        Backend.logOperation("kf_delete", { clipId: kfTarget.clipId, param: kfTarget.param, count: gone.length, remaining: rest.length })
+        for (var i = 0; i < gone.length; i++)
+            Backend.logOperation("kf_delete", { clipId: kfTarget.clipId, effectId: kfTarget.effectId, param: kfTarget.param,
+                                                oldT: gone[i].t, oldV: gone[i].v, remaining: rest.length,
+                                                lastKeyframe: rest.length === 0 })
         // the last one gone: the parameter is a plain number again
         if (!rest.length) return writeKeys(gone[0].v, label || "Remove animation")
         return writeKeys({ kf: rest }, label || (gone.length > 1 ? "Remove " + gone.length + " keyframes" : "Remove keyframe"))
