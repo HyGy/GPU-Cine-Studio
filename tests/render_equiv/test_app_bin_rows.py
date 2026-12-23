@@ -16,7 +16,7 @@ check, WORK = R.check, R.WORK
 ROUNDS = int(os.environ.get("GCS_BIN_ROUNDS", "6"))
 FIND = """
     function tree(o) {
-        if (o.columnWidthProvider !== undefined && o.ensureGroupsExpanded) return o;
+        if (o.columnWidthProvider !== undefined && o.treeRowCount) return o;
         for (var i = 0; o.children && i < o.children.length; i++) { var r = tree(o.children[i]); if (r) return r; }
         return null;
     }

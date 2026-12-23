@@ -77,7 +77,7 @@ struct BinInfo {
 bool binInfo(ProjectBinModel *bin, const QString &id, BinInfo *out)
 {
     const QModelIndex ix = bin->indexFromItemId(id);
-    if (!ix.isValid()) return false;
+    if (!ix.isValid() || bin->data(ix, ProjectBinModel::SyntheticRole).toBool()) return false;
     auto role = [&](int r) { return bin->data(ix, r); };
     out->id = id;
     out->name = role(ProjectBinModel::NameRole).toString();
@@ -100,6 +100,7 @@ QHash<QString, QString> binPathIndex(ProjectBinModel *bin)
     std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
         for (int r = 0; r < bin->rowCount(parent); ++r) {
             const QModelIndex ix = bin->index(r, 0, parent);
+            if (bin->data(ix, ProjectBinModel::SyntheticRole).toBool()) continue;   // a timeline's clip, no bin item
             if (bin->data(ix, ProjectBinModel::IsFolderRole).toBool()) {
                 walk(ix);
                 continue;
@@ -540,7 +541,7 @@ void MediaTools::importMedia(const QJsonObject &a, const CallContext &c, std::fu
     QString folderId = a.value(S("folderId")).toString();
     if (!folderId.isEmpty()) {
         const QModelIndex fx = b->indexFromItemId(folderId);
-        if (!fx.isValid()) { done(err(S("not_found"), S("No bin folder %1 (list_bin_items shows the ids).").arg(folderId))); return; }
+        if (!fx.isValid() || b->data(fx, ProjectBinModel::SyntheticRole).toBool()) { done(err(S("not_found"), S("No bin folder %1 (list_bin_items shows the ids).").arg(folderId))); return; }
         if (!b->data(fx, ProjectBinModel::IsFolderRole).toBool()) {
             done(invalidArg(S("folderId %1 is not a folder.").arg(folderId)));
             return;

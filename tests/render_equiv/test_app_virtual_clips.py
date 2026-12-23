@@ -36,6 +36,8 @@ DUMP = ("(function(start){var m=Backend.projectBinModel;function D(i){var out=[]
         "var c=m.index(r,0,i);out.push([m.data(c,ProjectBinModel.IdRole),m.data(c,ProjectBinModel.NameRole),"
         "m.data(c,ProjectBinModel.DurationRole),D(c)])}return out}"
         "var s=m.indexFromItemId(start);return s.valid?D(s):null})")
+TABS = ("(function(){function G(o){if(!o)return null;if(o.objectName==='binTabs')return o;var c=o.children||[];"
+        "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null} return G(editingWorkspaceLoader.item)})()")
 # the delegate of an item in the Editing bin
 ROW = ("function G(o){if(!o)return null;if(o.itemId===ID&&o.itemName!==undefined)return o;var c=o.children||[];"
        "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}")
@@ -83,8 +85,26 @@ def shown(api, item):
     """Rows of the Editing bin's view: [row index or -1, expanded]."""
     return api.eval("(function(){function G(o){if(!o)return null;if(o.rowAtIndex&&o.isExpanded)return o;"
                     "var c=o.children||[];for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}"
-                    f" var t=G({WS}); var r=t.rowAtIndex(Backend.projectBinModel.indexFromItemId({json.dumps(item)}));"
+                    f" var t=G({WS}); var r=t.rowAtIndex(t.model.indexFromItemId({json.dumps(item)}));"
                     " return [r, r>=0 && t.isExpanded(r), t.contentY]})()")
+
+
+def tab(api):
+    return api.eval(TABS + ".section")
+
+
+def click_tab(api, name, ws=None):
+    x, y, w, h = api.eval("(function(){function G(o){if(!o)return null;if(o.objectName===%s)return o;"
+                          "var c=o.children||[];for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}"
+                          " var d=G(%s); var p=d.mapToGlobal(0,0); return [p.x,p.y,d.width,d.height]})()" % (json.dumps(name), ws or WS))
+    C.click(api, x + w / 2, y + h / 2)
+    settle()
+
+
+def delete_enabled(api):
+    return api.eval("(function(){function G(o){if(!o)return null;if(o.text==='Delete'&&o.clicked)return o;"
+                    "var c=o.children||[];for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}"
+                    f" return G({WS}).enabled}})()")
 
 
 def selected(api):
@@ -109,13 +129,19 @@ def check_mirror(api, path):
                             ["Day 1", [["bars.mp4", [["bars.mp4", "00:00:04.00"]]]]]]],
             ["Short", [["full.mp4", [["full.mp4", "00:00:04.00"]]], ["rot.mp4", [["rot.mp4", "00:00:02.00"]]]]]]
     check("two timelines, the bin's folders, source folders, linked pair as one row", t == want, {"tree": t})
-    check("closed at first", shown(api, "vtc")[1] is False and shown(api, "vtc")[0] >= 0, {"row": shown(api, "vtc")})
+    check("starts on the Files tab: the files, not the timelines", tab(api) == "files"
+          and shown(api, "item_pic.mp4")[0] >= 0 and shown(api, "vtc:tl1")[0] == -1, {"tab": tab(api)})
+    click_tab(api, "binTabTimelines")
+    check("Timelines tab: one closed row per timeline, no files",
+          [shown(api, i)[:2] for i in ("vtc:tl1", "vtc:tl2", "item_pic.mp4")] == [[0, False], [1, False], [-1, False]],
+          {"rows": [shown(api, i) for i in ("vtc:tl1", "vtc:tl2", "item_pic.mp4")]})
+    click_tab(api, "binTabFiles")
     bin_json = api.eval("Backend.projectBinModel.toJson()")
     api.exec("Backend.projectBinModel.setTimelineClips('[]'); return true;")
     plain = api.eval("Backend.projectBinModel.toJson()")
     gone = dump(api)
     api.exec(f"Backend.projectBinModel.setTimelineClips({S}.virtualClipData()); return true;")
-    check("the bin's JSON is byte identical with and without the mirror", bin_json == plain and gone is None
+    check("the bin's JSON is byte identical with and without the mirror", bin_json == plain and not gone
           and "vtc" not in bin_json and names(dump(api)) == want, {"len": [len(bin_json), len(plain)]})
     ids = api.eval("Backend.projectBinModel.videoItemIds()")
     check("not video items, not found by path", len(ids) == 5 and not any(i.startswith("vtc") for i in ids)
@@ -129,17 +155,27 @@ def check_mirror(api, path):
     api.exec("root.saveProject(); return true;")
     settle()
     wait_until(lambda: api.eval("root.hasUnsavedChanges()") is False, 30, "saved")
-    check("not in the saved file", "vtc" not in open(path).read() and "Timeline clips" not in open(path).read(), {})
+    check("not in the saved file", "vtc" not in open(path).read() and "Timelines" not in open(path).read(), {})
 
 
 def check_edits(api):
     api.exec(f"var w={WS}; w.revealInBin('vtc:tl1:c:c2'); return true;")
     settle()
     sel = "vtc:tl1:c:c2"
-    opened = [shown(api, i)[1] for i in ("vtc", "vtc:tl1", "vtc:tl1:f:folder_day1", "vtc:tl1:s:item_bars.mp4")]
-    check("reveal opens the folders above and selects", opened == [True] * 4 and selected(api) == sel
+    opened = [shown(api, i)[1] for i in ("vtc:tl1", "vtc:tl1:f:folder_day1", "vtc:tl1:s:item_bars.mp4")]
+    check("reveal: Timelines tab, opens the folders above and selects", opened == [True] * 3 and tab(api) == "timelines" and selected(api) == sel
           and shown(api, sel)[0] >= 0, {"opened": opened, "selected": selected(api)})
 
+    click_tab(api, "binTabFiles")
+    off = shown(api, sel)[0] == -1 and delete_enabled(api) is False
+    if os.environ.get("RE_SCREENSHOT"):
+        C.snap("bin_files.png")
+    click_tab(api, "binTabTimelines")
+    opened = [shown(api, i)[1] for i in ("vtc:tl1", "vtc:tl1:f:folder_day1", "vtc:tl1:s:item_bars.mp4")]
+    check("another tab and back: the folders are open again; what is not in view cannot be deleted",
+          opened == [True] * 3 and off, {"opened": opened, "off": off})
+    if os.environ.get("RE_SCREENSHOT"):
+        C.snap("bin_timelines.png")
     before = rows(api)
     api.exec(f"{E}.seek(1500); return true;")
     api.wait_for(f"Math.abs({E}.position - 1500) < 100")
@@ -149,8 +185,8 @@ def check_edits(api):
     new = sorted(k for k in after if k not in before)
     check("split (two new clip ids): one more row, lengths follow", len(new) == 2 and "c1" not in after
           and [after[k][2] for k in new] == ["00:00:01.50", "00:00:02.50"], {"new": [(k, after[k]) for k in new]})
-    still = [shown(api, i)[1] for i in ("vtc", "vtc:tl1", "vtc:tl1:s:item_bars.mp4")]
-    check("expanded folders and the selection stay", still == [True] * 3 and selected(api) == sel
+    still = [shown(api, i)[1] for i in ("vtc:tl1", "vtc:tl1:s:item_bars.mp4")]
+    check("expanded folders and the selection stay", still == [True] * 2 and selected(api) == sel
           and shown(api, sel)[0] >= 0, {"still": still, "selected": selected(api)})
     api.exec(f"{P}.undo(); return true;")
     settle()
@@ -237,14 +273,12 @@ def check_row(api):
     check("Play at the end starts from In", C.pos(api) < 2000, {"position": C.pos(api)})
     wait_until(lambda: api.eval(f"{CE}.playing") is False, 10, "stops again")
     C.idle(api)
-    enabled = api.eval("(function(){function G(o){if(!o)return null;if(o.text==='Delete'&&o.clicked)return o;"
-                       "var c=o.children||[];for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}"
-                       f" return G({WS}).enabled}})()")
+    enabled = delete_enabled(api)
     api.exec(f"var m=Backend.projectBinModel; m.removeItem({json.dumps(row)}); m.renameItem({json.dumps(row)},'x');"
              "m.removeItem('vtc'); m.renameItem('vtc','x'); return true;")
     synced(api)
     check("not deletable, not renamable", enabled is False and "s2" in rows(api)
-          and names(dump(api, "__virtual__"))[0][0] == "Timeline clips", {"delete": enabled})
+          and api.eval("Backend.projectBinModel.sectionOf('vtc')") == "timelines", {"delete": enabled})
 
     # drag the row onto the other timeline
     api.exec(TLFIND + "f.contentX = 0; f.contentY = 0; return true;")
@@ -288,11 +322,12 @@ def check_jumps(api):
     api.exec(f"{P}.menuClipId = 'c4'; return true;")     # the audio half of the linked pair
     check("Show Source in Project Bin", menu(api, "menuShowSource", True) is True, {})
     settle()
-    check("... selects the source file", selected(api) == "item_pic_a.mp4" and shown(api, "item_pic_a.mp4")[0] >= 0,
+    check("... selects the source file", selected(api) == "item_pic_a.mp4" and shown(api, "item_pic_a.mp4")[0] >= 0
+          and tab(api) == "files",
           {"selected": selected(api)})
     menu(api, "menuShowVirtual", True)
     settle()
-    check("Show in Virtual: the pair's row", selected(api) == "vtc:tl1:c:c3" and shown(api, "vtc:tl1:c:c3")[0] >= 0,
+    check("Show in Timelines Tab: the pair's row", tab(api) == "timelines" and selected(api) == "vtc:tl1:c:c3" and shown(api, "vtc:tl1:c:c3")[0] >= 0,
           {"selected": selected(api)})
     api.exec(f"{P}.menuClipId = 'c2'; return true;")
     api.exec(f"{P}.clipsModel.setProperty({P}.findClipRowById('c2'), 'sourceOffset', 1.0);"
@@ -314,6 +349,31 @@ def check_jumps(api):
     api.exec(f"{P}.menuClipId = {json.dumps(tid)}; return true;")
     en = [menu(api, n) for n in ("menuShowSource", "menuShowVirtual", "menuOpenSource")]
     check("title: no source to show or open", en == [False, True, False], {"enabled": en})
+
+
+def check_logging(api):
+    """The Logging bin has the same three tabs, with its own shown tab and open folders."""
+    api.exec("root.currentWorkspace = 'Logging'; return true;")
+    api.wait_for("!!loggingWorkspaceLoader.item && loggingWorkspaceLoader.item.visible", 30)
+    settle()
+    names_ = ("function T(o){if(!o)return null;if(o.rowAtIndex&&o.isExpanded&&o.model&&o.model.section!==undefined)return o;"
+              "var c=o.children||[];for(var i=0;i<c.length;i++){var r=T(c[i]);if(r)return r}return null}")
+    state = lambda: api.eval("(function(){" + names_ + "var t=T(loggingWorkspaceLoader.item), o=[];"
+                             "for(var i=0;i<t.rows;i++) o.push(t.model.data(t.modelIndex(0,i), ProjectBinModel.NameRole));"
+                             "return [t.model.section, o]})()")
+    files = state()
+    click_tab(api, "binTabTimelines", "loggingWorkspaceLoader.item")
+    tls = state()
+    if os.environ.get("RE_SCREENSHOT"):
+        C.snap("bin_logging.png")
+    click_tab(api, "binTabVirtual", "loggingWorkspaceLoader.item")
+    virt = state()
+    click_tab(api, "binTabFiles", "loggingWorkspaceLoader.item")
+    check("Logging bin: Files, Timelines, Virtual tabs", files[0] == "files" and "pic.mp4" in files[1]
+          and tls[0] == "timelines" and "Timeline 1" in tls[1] and "pic.mp4" not in tls[1]
+          and virt == ["virtual", ["Head"]] and state() == files, {"files": files, "timelines": tls, "virtual": virt})
+    api.exec("root.currentWorkspace = 'Editing'; return true;")
+    settle()
 
 
 def check_speed(api):
@@ -367,6 +427,7 @@ def main():
     check_edits(api)
     check_row(api)
     check_jumps(api)
+    check_logging(api)
     check_speed(api)
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0

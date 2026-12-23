@@ -22,6 +22,7 @@
 #include "core/ScopeEngine.h"
 #include "core/ColourMatte.h"
 #include "core/ProjectBinModel.h"
+#include "core/BinSectionModel.h"
 #include "core/BackendManager.h"
 #include "core/GpuLoadMonitor.h"
 #include "core/Theme.h"
@@ -537,6 +538,7 @@ int main(int argc, char *argv[]) {
     // undefined even with Q_ENUM(Roles) in the C++ class (confirmed live:
     // every SourceMonitor.qml metadata field was reading back role 0 /
     // Qt::DisplayRole instead, i.e. showing the filename for every field).
+    qmlRegisterType<BinSectionModel>("VideoEditor", 1, 0, "BinSectionModel");
     qmlRegisterUncreatableType<ProjectBinModel>("VideoEditor", 1, 0, "ProjectBinModel",
         "ProjectBinModel is only accessible via Backend.projectBinModel");
 

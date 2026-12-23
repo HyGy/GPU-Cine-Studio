@@ -229,8 +229,8 @@ Rectangle {
     readonly property int infoMinH: 60
     readonly property int videoMinH: 110
     // Largest box height that leaves the video area its minimum
-    // (header 25 + seek bar 31 + controls 40 + marks 28 + bar + video min + 18 px of net spacing).
-    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + 28 + barH + videoMinH + 18))
+    // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
+    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + barH + videoMinH + 13))
     readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
@@ -756,8 +756,10 @@ Rectangle {
             color: palette.window
 
             Row {
-                anchors.centerIn: parent
-                spacing: 10
+                // in the middle; a narrow panel moves it left, clear of the marks
+                x: Math.max(0, Math.min((parent.width - width) / 2, marksRow.x - width - 8))
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: parent.width < 270 ? 2 : 10
 
                 Button {
                     icon.source: "qrc:/icons/media-skip-start.svg"
@@ -822,54 +824,59 @@ Rectangle {
                     enabled: clipVideoEngine.currentFile
                     onClicked: sourceMonitor.stop()
                 }
+            }
 
-            }
-        }
-
-        // In / Out and "Insert at playhead"
-        RowLayout {
-            id: marksRow
-            Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            spacing: 4
-            component MarkButton: Button {
-                property string tip: ""
-                property string shortcutId: ""
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.minimumWidth: 0
-                Layout.preferredHeight: 28
-                font.pixelSize: 11
-                padding: 2
-                focusPolicy: Qt.NoFocus
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                ToolTip.text: tip + (shortcutId !== "" && Backend.shortcuts.revision >= 0 && Backend.shortcuts.displayText(shortcutId)
-                                     ? " (" + Backend.shortcuts.displayText(shortcutId) + ")" : "")
-            }
-            MarkButton {
-                objectName: "markInButton"
-                text: "Mark In"; tip: "Start of the part at this frame"; shortcutId: "mark_in"
-                enabled: sourceMonitor.canMark
-                onClicked: sourceMonitor.markIn()
-            }
-            MarkButton {
-                objectName: "markOutButton"
-                text: "Mark Out"; tip: "This frame is the last one of the part"; shortcutId: "mark_out"
-                enabled: sourceMonitor.canMark
-                onClicked: sourceMonitor.markOut()
-            }
-            MarkButton {
-                objectName: "clearMarksButton"
-                text: "Clear"; tip: "Clear In and Out"; shortcutId: "clear_in_out"
-                enabled: sourceMonitor.canMark && (sourceMonitor.marks[0] >= 0 || sourceMonitor.marks[1] >= 0)
-                onClicked: sourceMonitor.clearMarks()
-            }
-            MarkButton {
-                objectName: "insertAtPlayheadButton"
-                text: "Insert"; tip: "Insert at playhead, on the active track"
-                enabled: sourceMonitor.canPlace
-                onClicked: sourceMonitor.insertAtPlayhead()
+            // In / Out and "Insert at playhead"
+            Row {
+                id: marksRow
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                component MarkButton: Button {
+                    property string tip: ""
+                    property string shortcutId: ""
+                    width: 30
+                    height: 30
+                    padding: 4
+                    icon.color: enabled ? "#eff0f1" : "#6d6f73"
+                    icon.width: 18
+                    icon.height: 18
+                    display: AbstractButton.IconOnly
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: tip
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: tip + (shortcutId !== "" && Backend.shortcuts.revision >= 0 && Backend.shortcuts.displayText(shortcutId)
+                                         ? " (" + Backend.shortcuts.displayText(shortcutId) + ")" : "")
+                }
+                MarkButton {
+                    objectName: "markInButton"
+                    icon.source: "qrc:/icons/mark-in.svg"
+                    tip: "Mark In: the part starts at this frame"; shortcutId: "mark_in"
+                    enabled: sourceMonitor.canMark
+                    onClicked: sourceMonitor.markIn()
+                }
+                MarkButton {
+                    objectName: "markOutButton"
+                    icon.source: "qrc:/icons/mark-out.svg"
+                    tip: "Mark Out: this frame is the last one of the part"; shortcutId: "mark_out"
+                    enabled: sourceMonitor.canMark
+                    onClicked: sourceMonitor.markOut()
+                }
+                MarkButton {
+                    objectName: "clearMarksButton"
+                    icon.source: "qrc:/icons/mark-clear.svg"
+                    tip: "Clear In and Out"; shortcutId: "clear_in_out"
+                    enabled: sourceMonitor.canMark && (sourceMonitor.marks[0] >= 0 || sourceMonitor.marks[1] >= 0)
+                    onClicked: sourceMonitor.clearMarks()
+                }
+                MarkButton {
+                    objectName: "insertAtPlayheadButton"
+                    icon.source: "qrc:/icons/insert-at-playhead.svg"
+                    tip: "Insert at playhead, on the active track"
+                    enabled: sourceMonitor.canPlace
+                    onClicked: sourceMonitor.insertAtPlayhead()
+                }
             }
         }
 

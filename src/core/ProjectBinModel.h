@@ -61,7 +61,7 @@ public:
     bool isPseudo() const { return m_pseudo; }
     void setPseudo(bool pseudo) { m_pseudo = pseudo; }
 
-    // An item of "Virtual > Timeline clips": built from the timelines, never
+    // An item of the "Timelines" group: built from the timelines, never
     // saved, not editable, not a source file for anything.
     bool isSynthetic() const { return m_synthetic; }
     void setSynthetic() { m_synthetic = m_pseudo = true; }
@@ -202,7 +202,7 @@ public:
         // True while the item's source file is known not to be on disk
         // (see setMissingItems()).
         MissingRole,
-        // True for everything under "Virtual > Timeline clips".
+        // True for everything under the "Timelines" group.
         SyntheticRole,
         // That subtree's clip rows: virtualClip()'s map, else an empty one.
         ClipRefRole
@@ -341,7 +341,11 @@ public:
     // and re-validate their metadata.
     Q_INVOKABLE void mediaBecameAvailable(const QStringList &ids);
 
-    // ---- "Virtual > Timeline clips" ----
+    // The bin's tabs ("files" | "virtual" | "timelines"), see BinSectionModel.
+    QModelIndex sectionRoot(const QString &section) const;
+    Q_INVOKABLE QString sectionOf(const QString &itemId) const;     // "" = no such item
+
+    // ---- the "Timelines" group ----
     // Mirrors the timelines, as JSON (much cheaper to pass for thousands of
     // clips than a list): [{id, name, clips: [{clipId, name, sourcePath, src,
     // track, start, dur, off, v, a, link, clipKind, titleParams}]}]. Rows are updated by
@@ -396,6 +400,7 @@ private:
     ProjectBinItem *m_fsRoot = nullptr;
     // "Virtual": parent of every generator item (titles today).
     ProjectBinItem *m_virtualRoot = nullptr;
+    ProjectBinItem *m_timelinesRoot = nullptr;
     // Appended to generateId()'s timestamp component to guarantee
     // uniqueness - the millisecond timestamp alone collides for any two
     // items created in the same millisecond, trivially reachable by a

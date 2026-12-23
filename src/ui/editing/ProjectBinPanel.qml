@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../components"
 import VideoEditor 1.0
 
 Rectangle {
@@ -27,11 +28,10 @@ Rectangle {
     // Opens the folders above the item, selects it and scrolls it into view.
     function reveal(itemId) {
         var m = Backend.projectBinModel
+        binTabs.showItem(itemId)
         var above = m.ancestorIds(itemId)
-        for (var i = 0; i < above.length; i++) {
-            var row = projectBinTree.rowAtIndex(m.indexFromItemId(above[i]))
-            if (row >= 0 && !projectBinTree.isExpanded(row)) projectBinTree.expand(row)
-        }
+        for (var i = 0; i < above.length; i++) Backend.setItemExpanded("editing", above[i], true)
+        binTabs.restoreSoon()
         Backend.selectedProjectBinItemId = itemId
         projectBinPanel.itemPicked()
         binRevealTimer.targetId = itemId
@@ -56,17 +56,16 @@ Rectangle {
     }
 
     // Enter on the selected bin item: what a double-click does for media and
-    // titles; a folder toggles open/closed instead of starting a rename (the
-    // top-level groups always stay open).
+    // titles; a folder toggles open/closed instead of starting a rename.
     function activateItem(itemId) {
         if (!itemId) return
         itemPicked()
         var m = Backend.projectBinModel
         var idx = m.indexFromItemId(itemId)
         if (!idx.valid) return
-        var row = projectBinTree.rowAtIndex(idx)
-        if (m.data(idx, ProjectBinModel.IsFolderRole) || m.data(idx, ProjectBinModel.PseudoRole)) {
-            if (row >= 0 && projectBinTree.depth(row) > 0) projectBinTree.toggleExpanded(row)
+        if (m.data(idx, ProjectBinModel.IsFolderRole)) {
+            var row = projectBinTree.rowAtIndex(binTabs.binModel.indexFromItemId(itemId))
+            if (row >= 0) projectBinTree.toggleExpanded(row)
             return
         }
         var type = m.data(idx, ProjectBinModel.TypeRole)
@@ -128,18 +127,28 @@ Rectangle {
             }
         }
 
+        BinTabs {
+            id: binTabs
+            objectName: "binTabs"
+            Layout.fillWidth: true
+            view: "editing"
+            tree: projectBinTree
+        }
+
         // Toolbar
         Row {
             Layout.fillWidth: true
             spacing: 5
+            visible: binTabs.section !== "timelines"
 
             Button {
+                visible: binTabs.section === "files"
                 text: "+ Folder"
                 width: 80
                 height: 28
                 onClicked: {
                     var m = Backend.projectBinModel
-                    var target = Backend.selectedProjectBinItemId
+                    var target = binTabs.holdsItem(Backend.selectedProjectBinItemId) ? Backend.selectedProjectBinItemId : ""
                     // A file selected: create the folder next to it, in its own folder
                     if (target !== "" && !m.data(m.indexFromItemId(target), ProjectBinModel.IsFolderRole))
                         target = m.parentFolderId(target)
@@ -165,6 +174,7 @@ Rectangle {
                 width: 70
                 height: 28
                 enabled: Backend.selectedProjectBinItemId !== ""
+                             && binTabs.holdsItem(Backend.selectedProjectBinItemId)   // never one that is not in view
                              && !Backend.projectBinModel.isPseudoItem(Backend.selectedProjectBinItemId)
                 onClicked: {
                     if (Backend.selectedProjectBinItemId) {
@@ -184,8 +194,9 @@ Rectangle {
             // Empty state background text
             Text {
                 anchors.centerIn: parent
-                visible: Backend.projectBinModel.rowCount() === 0
-                text: "Project Bin\n(add folders and media)"
+                visible: projectBinTree.rows === 0
+                text: binTabs.section === "files" ? "Project Bin\n(add folders and media)"
+                      : binTabs.section === "virtual" ? "No titles yet" : "No timelines"
                 color: "#888888"
                 horizontalAlignment: Text.AlignHCenter
                 z: 0
@@ -194,7 +205,7 @@ Rectangle {
             TreeView {
                 id: projectBinTree
                 anchors.fill: parent
-                model: Backend.projectBinModel
+                model: binTabs.binModel
                 clip: true
                 z: 1
                 focus: true
@@ -234,11 +245,11 @@ Rectangle {
                 }
                 function rowOfItem(itemId) {
                     if (!itemId) return -1
-                    return projectBinTree.rowAtIndex(Backend.projectBinModel.indexFromItemId(itemId))
+                    return projectBinTree.rowAtIndex(binTabs.binModel.indexFromItemId(itemId))
                 }
                 function itemIdAtRow(row) {
                     var idx = projectBinTree.modelIndex(0, row)   // (column, row) on Qt 6.4.2 - see above
-                    return idx.valid ? Backend.projectBinModel.data(idx, ProjectBinModel.IdRole) : ""
+                    return idx.valid ? binTabs.binModel.data(idx, ProjectBinModel.IdRole) : ""
                 }
                 function stepSelection(dir) {
                     if (projectBinTree.rows <= 0) return
@@ -285,53 +296,19 @@ Rectangle {
                 // ("TableView::forceLayout(): Cannot do an immediate re-layout")
                 onWidthChanged: Qt.callLater(forceLayout)
 
-                // The two synthetic group folders are always kept open:
-                // they are the tree's structure, not content, and the
-                // delegate's own MouseArea swallows the clicks that
-                // would otherwise reach TreeView's expand indicator, so
-                // the user could never open them by hand. Every DEPTH-0
-                // row is such a group (the model guarantees the true
-                // root has exactly these two children), which is why
-                // this needs no id/role lookup.
-                //
-                // (Previously, syncAllExpandStates()/onExpanded/onCollapsed
-                // below called modelIndex(row, 0) - Qt 6.4.2's
-                // TableView::modelIndex() takes (column, row), not
-                // (row, column), so that was silently invalid for every
-                // row > 0: expand/collapse state only ever persisted
-                // correctly for whatever happened to be the FIRST visible
-                // row. Confirmed live against a real, deeply-nested
-                // Kdenlive-imported project (20231029/100-indulás, 8
-                // items; 20231029/200-menetkozben, 12 items) - those
-                // subfolders wouldn't visually expand at all. Fixed by
-                // swapping the argument order to modelIndex(0, row)
-                // everywhere in this file, re-verified against the same
-                // project: expand/collapse now works and persists at any
-                // depth, not just row 0.)
-                onRowsChanged: Qt.callLater(ensureGroupsExpanded)
-                function ensureGroupsExpanded() {
-                    for (var row = 0; row < projectBinTree.rows; row++) {
-                        if (projectBinTree.depth(row) === 0 && !projectBinTree.isExpanded(row))
-                            projectBinTree.expand(row)
-                    }
-                }
-                // onRowsChanged alone is not enough: expanding an EMPTY
-                // group is a no-op in TreeView, so the first item added
-                // to a still-empty group (the usual case for "Virtual")
-                // changes no view row and would stay hidden behind a
-                // collapsed arrow.
+                // (modelIndex() takes (column, row) on Qt 6.4.2)
                 Connections {
-                    target: Backend.projectBinModel
-                    function onRowsInserted() { Qt.callLater(projectBinTree.ensureGroupsExpanded); binLayoutCheck.begin() }
+                    target: binTabs.binModel
+                    function onRowsInserted() { binLayoutCheck.begin() }
                     function onRowsRemoved() { binLayoutCheck.begin() }
-                    function onModelReset() { Qt.callLater(projectBinTree.ensureGroupsExpanded); binLayoutCheck.begin() }
+                    function onModelReset() { binLayoutCheck.begin() }
                 }
                 // Qt 6.4.2: rows that arrive while the view is still doing its
                 // first layout (files added while this page loads) are lost for
                 // the layout: "rows" and the drawn rows stay behind the tree.
                 // Compare the two after a change and lay out again if needed.
                 function treeRowCount() {
-                    var m = Backend.projectBinModel, idx = m.index(m.rowCount() - 1, 0), row = -1
+                    var m = binTabs.binModel, idx = m.index(m.rowCount() - 1, 0), row = -1
                     while (idx.valid) {
                         row = projectBinTree.rowAtIndex(idx)
                         if (row < 0 || !projectBinTree.isExpanded(row)) break
@@ -354,31 +331,13 @@ Rectangle {
                     }
                 }
 
-                function syncAllExpandStates() {
-                    // Sync all expanded items from Backend
-                    var expandedIds = Backend.expandedItemIds("editing")
-                    for (var row = 0; row < projectBinTree.rows; row++) {
-                        var idx = projectBinTree.modelIndex(0, row)
-                        if (idx.valid) {
-                            var itemId = Backend.projectBinModel.data(idx, ProjectBinModel.IdRole)
-                            var shouldBeExpanded = expandedIds.includes(itemId)
-                            var isCurrentlyExpanded = projectBinTree.isExpanded(row)
-
-                            if (shouldBeExpanded && !isCurrentlyExpanded) {
-                                projectBinTree.expand(row)
-                            } else if (!shouldBeExpanded && isCurrentlyExpanded) {
-                                projectBinTree.collapse(row)
-                            }
-                        }
-                    }
-                }
-
                 Timer {
                     id: binRevealTimer
                     property string targetId: ""
                     interval: 80
                     onTriggered: {
-                        var r = projectBinTree.rowAtIndex(Backend.projectBinModel.indexFromItemId(targetId))
+                        if (binTabs.restoring) { restart(); return }     // its folders are still being opened
+                        var r = projectBinTree.rowAtIndex(binTabs.binModel.indexFromItemId(targetId))
                         if (r >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
                     }
                 }
@@ -392,7 +351,7 @@ Rectangle {
                         for (var row = 0; row < projectBinTree.rows; row++) {
                             var idx = projectBinTree.modelIndex(0, row)
                             if (idx.valid) {
-                                var treeItemId = Backend.projectBinModel.data(idx, ProjectBinModel.IdRole)
+                                var treeItemId = binTabs.binModel.data(idx, ProjectBinModel.IdRole)
                                 if (treeItemId === itemId) {
                                     if (expanded && !projectBinTree.isExpanded(row)) {
                                         projectBinTree.expand(row)
@@ -406,17 +365,12 @@ Rectangle {
                     }
                 }
 
-                // Initialize: expand all items that are in Backend.expandedItemIds("editing")
-                Component.onCompleted: {
-                    syncAllExpandStates()
-                    ensureGroupsExpanded()
-                    binLayoutCheck.begin()
-                }
+                Component.onCompleted: binLayoutCheck.begin()
 
                 // Re-sync when workspace becomes visible
                 onVisibleChanged: {
                     if (visible) {
-                        Qt.callLater(syncAllExpandStates)
+                        binTabs.restoreSoon()
                         binLayoutCheck.begin()
                     }
                 }
@@ -425,7 +379,7 @@ Rectangle {
                 onExpanded: function(row, depth) {
                     var modelIndex = projectBinTree.modelIndex(0, row)
                     if (modelIndex.valid) {
-                        var itemId = Backend.projectBinModel.data(modelIndex, ProjectBinModel.IdRole)
+                        var itemId = binTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
                         Backend.setItemExpanded("editing", itemId, true)
                     }
                 }
@@ -433,7 +387,7 @@ Rectangle {
                 onCollapsed: function(row, depth) {
                     var modelIndex = projectBinTree.modelIndex(0, row)
                     if (modelIndex.valid) {
-                        var itemId = Backend.projectBinModel.data(modelIndex, ProjectBinModel.IdRole)
+                        var itemId = binTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
                         Backend.setItemExpanded("editing", itemId, false)
                     }
                 }

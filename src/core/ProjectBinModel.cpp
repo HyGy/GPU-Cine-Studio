@@ -198,7 +198,9 @@ ProjectBinModel::~ProjectBinModel()
     delete m_rootItem;
 }
 
-// The two pseudo folders are REAL ProjectBinItem nodes (children of the
+static const QString kTimelineClipsId = QStringLiteral("vtc");
+
+// The pseudo folders (one per tab of the bin) are REAL ProjectBinItem nodes (children of the
 // invisible true root), not faked-up QModelIndexes: index()/parent()/
 // rowCount()/data() are therefore completely unchanged and keep walking
 // one single, ordinary tree - which is what makes this safe. Everything
@@ -228,12 +230,35 @@ void ProjectBinModel::buildSkeleton()
     m_virtualRoot->setPseudo(true);
     m_virtualRoot->setExpanded(true);
     m_rootItem->appendChild(m_virtualRoot);
+
+    // mirrors the timelines' clips (syncVirtualClips())
+    m_timelinesRoot = new ProjectBinItem(kTimelineClipsId, QStringLiteral("Timelines"), true, QString(), m_rootItem);
+    m_timelinesRoot->setSynthetic();
+    m_timelinesRoot->setExpanded(true);
+    m_rootItem->appendChild(m_timelinesRoot);
+}
+
+QModelIndex ProjectBinModel::sectionRoot(const QString &section) const
+{
+    return indexFromItem(section == QLatin1String("virtual") ? m_virtualRoot
+                         : section == QLatin1String("timelines") ? m_timelinesRoot : m_fsRoot);
+}
+
+QString ProjectBinModel::sectionOf(const QString &itemId) const
+{
+    ProjectBinItem *item = itemId.isEmpty() ? nullptr : m_rootItem->findItemById(itemId);
+    for (ProjectBinItem *p = item; p; p = p->parentItem()) {
+        if (p == m_fsRoot) return QStringLiteral("files");
+        if (p == m_virtualRoot) return QStringLiteral("virtual");
+        if (p == m_timelinesRoot) return QStringLiteral("timelines");
+    }
+    return QString();
 }
 
 bool ProjectBinModel::isUnderVirtual(ProjectBinItem *item) const
 {
     for (ProjectBinItem *p = item; p; p = p->parentItem()) {
-        if (p == m_virtualRoot) return true;
+        if (p == m_virtualRoot || p == m_timelinesRoot) return true;
     }
     return false;
 }
@@ -878,7 +903,6 @@ QString ProjectBinModel::toJson() const
         binArray.append(itemToJson(m_fsRoot->child(i)));
     }
     for (int i = 0; i < m_virtualRoot->childCount(); ++i) {
-        if (m_virtualRoot->child(i)->isSynthetic()) continue;
         binArray.append(itemToJson(m_virtualRoot->child(i)));
     }
 
@@ -1600,7 +1624,7 @@ void ProjectBinModel::onCacheItemStatusChanged(const QString &itemId, const QStr
 }
 
 // ============================================================================
-// "Virtual > Timeline clips"
+// The "Timelines" group
 // ============================================================================
 
 struct ProjectBinModel::VirtualNode {
@@ -1611,8 +1635,6 @@ struct ProjectBinModel::VirtualNode {
 };
 
 namespace {
-const QString kTimelineClipsId = QStringLiteral("vtc");
-
 // The bin's duration format (MetadataExtractor): "HH:MM:SS.cc".
 QString binDuration(double seconds)
 {
@@ -1753,17 +1775,8 @@ void ProjectBinModel::syncVirtualClips()
         timelines.append(folder);
     }
 
-    QList<VirtualNode> top;
-    if (!timelines.isEmpty()) {
-        VirtualNode root;
-        root.id = kTimelineClipsId;
-        root.name = QStringLiteral("Timeline clips");
-        root.folder = true;
-        root.children = timelines;
-        top.append(root);
-    }
     QStringList gone;
-    syncChildren(m_virtualRoot, top, 0, gone);
+    syncChildren(m_timelinesRoot, timelines, 0, gone);
     // (drops a selection that points at a removed row)
     if (!gone.isEmpty()) emit itemRemoved(gone.first());
 }

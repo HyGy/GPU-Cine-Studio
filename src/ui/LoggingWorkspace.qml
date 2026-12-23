@@ -545,6 +545,7 @@ Item {
                                     function addSelectionToBinUnder(targetParentId) {
                                         if (selectedUrls.length === 0) return
 
+                                        projectBinTabs.currentIndex = 0      // files land in this tab
                                         var parentId = targetParentId || ""
                                         if (parentId !== "" && Backend.projectBinModel.isPseudoItem(parentId))
                                             parentId = ""
@@ -609,6 +610,7 @@ Item {
                                         if (row.itemIsDir) {
                                             folderModel.folder = row.itemUrl
                                         } else {
+                                            projectBinTabs.currentIndex = 0
                                             Backend.projectBinModel.addFile(row.itemUrl, Backend.loggingSelectedBinItemId)
                                         }
                                     }
@@ -1080,6 +1082,7 @@ Item {
                                                     // File double-clicked - add to Project Bin (don't load video)
                                                     console.log("Adding to Project Bin (double click):", itemUrl)
                                                     // Add to C++ model (will automatically update TreeView)
+                                                    projectBinTabs.currentIndex = 0
                                                     Backend.projectBinModel.addFile(itemUrl, Backend.loggingSelectedBinItemId)
                                                     console.log("File added to Project Bin, NOT loading to video engine")
                                                 }
@@ -1174,24 +1177,31 @@ Item {
                     anchors.margins: 5
                     spacing: 0
                     
-                    // Tab bar
-                    TabBar {
-                        id: projectBinTabs
+                    Text {
                         Layout.fillWidth: true
-                        
-                        TabButton {
-                            text: "Project Bin"
-                        }
+                        Layout.preferredHeight: 26
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: "Project Bin"
+                        color: "white"
+                        font.pixelSize: 13
+                        font.bold: true
                     }
-                    
-                    // Tab content
-                    StackLayout {
+                    BinTabs {
+                        id: projectBinTabs
+                        objectName: "loggingBinTabs"
+                        Layout.fillWidth: true
+                        view: "logging"
+                        tree: projectBinTree
+                    }
+
+                    // the shown tab's content
+                    Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        currentIndex: projectBinTabs.currentIndex
-                        
-                        // Project Bin tab content
+
                         Rectangle {
+                            anchors.fill: parent
                             color: palette.base
 
                             ColumnLayout {
@@ -1203,14 +1213,16 @@ Item {
                                 Row {
                                     Layout.fillWidth: true
                                     spacing: 5
+                                    visible: projectBinTabs.section !== "timelines"
 
                                     Button {
+                                        visible: projectBinTabs.section === "files"
                                         text: "+ Folder"
                                         width: 80
                                         height: 28
                                         onClicked: {
                                             var m = Backend.projectBinModel
-                                            var target = Backend.loggingSelectedBinItemId
+                                            var target = projectBinTabs.holdsItem(Backend.loggingSelectedBinItemId) ? Backend.loggingSelectedBinItemId : ""
                                             // A file selected: create the folder next to it, in its own folder
                                             if (target !== "" && !m.data(m.indexFromItemId(target), ProjectBinModel.IsFolderRole))
                                                 target = m.parentFolderId(target)
@@ -1236,6 +1248,7 @@ Item {
                                         width: 70
                                         height: 28
                                         enabled: Backend.loggingSelectedBinItemId !== ""
+                                                 && projectBinTabs.holdsItem(Backend.loggingSelectedBinItemId)   // never one that is not in view
                                                  && !Backend.projectBinModel.isPseudoItem(Backend.loggingSelectedBinItemId)
                                         onClicked: {
                                             if (Backend.loggingSelectedBinItemId) {
@@ -1246,6 +1259,7 @@ Item {
                                     }
 
                                     Button {
+                                        visible: projectBinTabs.section === "files"
                                         text: "Refresh"
                                         width: 70
                                         height: 28
@@ -1270,8 +1284,9 @@ Item {
                                     // Empty state background text
                                     Text {
                                         anchors.centerIn: parent
-                                        visible: Backend.projectBinModel.rowCount() === 0
-                                        text: "Project Bin\n(drag files from Media Browser)"
+                                        visible: projectBinTree.rows === 0
+                                        text: projectBinTabs.section === "files" ? "Project Bin\n(drag files from Media Browser)"
+                                              : projectBinTabs.section === "virtual" ? "No titles yet" : "No timelines"
                                         color: "#888888"
                                         horizontalAlignment: Text.AlignHCenter
                                         z: 0
@@ -1314,7 +1329,7 @@ Item {
                                     TreeView {
                                         id: projectBinTree
                                         anchors.fill: parent
-                                        model: Backend.projectBinModel
+                                        model: projectBinTabs.binModel
                                         clip: true
                                         // Without this, the single column
                                         // auto-sizes to its content's
@@ -1329,29 +1344,6 @@ Item {
                                         z: 1
 
                                         ScrollBar.vertical: ScrollBar { id: binVBar; policy: ScrollBar.AsNeeded; z: 10 }  // TableView delegates have z=1; keep the bar above them
-
-                                        // Always keep the two synthetic
-                                        // group folders (= every depth-0
-                                        // row) open - see the longer
-                                        // comment on the same handler in
-                                        // ProjectBinPanel.qml.
-                                        onRowsChanged: Qt.callLater(ensureGroupsExpanded)
-                                        function ensureGroupsExpanded() {
-                                            for (var r = 0; r < projectBinTree.rows; r++) {
-                                                if (projectBinTree.depth(r) === 0 && !projectBinTree.isExpanded(r))
-                                                    projectBinTree.expand(r)
-                                            }
-                                        }
-                                        // See the same block in
-                                        // ProjectBinPanel.qml: expanding
-                                        // an empty group is a no-op, so
-                                        // the model's own insert/reset
-                                        // signals are needed too.
-                                        Connections {
-                                            target: Backend.projectBinModel
-                                            function onRowsInserted() { Qt.callLater(projectBinTree.ensureGroupsExpanded) }
-                                            function onModelReset() { Qt.callLater(projectBinTree.ensureGroupsExpanded) }
-                                        }
 
                                         // Which bin folder a media-browser
                                         // drop on visual row `row` should
@@ -1404,31 +1396,13 @@ Item {
                                             return Backend.projectBinModel.parentFolderId(itemId)
                                         }
 
-                                        function syncAllExpandStates() {
-                                            // Sync all expanded items from Backend
-                                            var expandedIds = Backend.expandedItemIds("logging")
-                                            for (var row = 0; row < projectBinTree.rows; row++) {
-                                                var idx = projectBinTree.modelIndex(0, row)
-                                                if (idx.valid) {
-                                                    var itemId = Backend.projectBinModel.data(idx, ProjectBinModel.IdRole)
-                                                    var shouldBeExpanded = expandedIds.includes(itemId)
-                                                    var isCurrentlyExpanded = projectBinTree.isExpanded(row)
-
-                                                    if (shouldBeExpanded && !isCurrentlyExpanded) {
-                                                        projectBinTree.expand(row)
-                                                    } else if (!shouldBeExpanded && isCurrentlyExpanded) {
-                                                        projectBinTree.collapse(row)
-                                                    }
-                                                }
-                                            }
-                                        }
-
                                         Timer {
                                             id: binRevealTimer
                                             property string targetId: ""
                                             interval: 80
                                             onTriggered: {
-                                                var r = projectBinTree.rowAtIndex(Backend.projectBinModel.indexFromItemId(targetId))
+                                                if (projectBinTabs.restoring) { restart(); return }     // its folders are still being opened
+                                                var r = projectBinTree.rowAtIndex(projectBinTabs.binModel.indexFromItemId(targetId))
                                                 if (r >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
                                             }
                                         }
@@ -1442,7 +1416,7 @@ Item {
                                                 for (var row = 0; row < projectBinTree.rows; row++) {
                                                     var idx = projectBinTree.modelIndex(0, row)
                                                     if (idx.valid) {
-                                                        var treeItemId = Backend.projectBinModel.data(idx, ProjectBinModel.IdRole)
+                                                        var treeItemId = projectBinTabs.binModel.data(idx, ProjectBinModel.IdRole)
                                                         if (treeItemId === itemId) {
                                                             if (expanded && !projectBinTree.isExpanded(row)) {
                                                                 projectBinTree.expand(row)
@@ -1456,16 +1430,10 @@ Item {
                                             }
                                         }
 
-                                        // Initialize: expand all items that are in Backend.expandedItemIds("logging")
-                                        Component.onCompleted: {
-                                            syncAllExpandStates()
-                                            ensureGroupsExpanded()
-                                        }
-
                                         // Re-sync when workspace becomes visible
                                         onVisibleChanged: {
                                             if (visible) {
-                                                Qt.callLater(syncAllExpandStates)
+                                                projectBinTabs.restoreSoon()
                                             }
                                         }
 
@@ -1473,7 +1441,7 @@ Item {
                                         onExpanded: function(row, depth) {
                                             var modelIndex = projectBinTree.modelIndex(0, row)
                                             if (modelIndex.valid) {
-                                                var itemId = Backend.projectBinModel.data(modelIndex, ProjectBinModel.IdRole)
+                                                var itemId = projectBinTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
                                                 Backend.setItemExpanded("logging", itemId, true)
                                             }
                                         }
@@ -1481,7 +1449,7 @@ Item {
                                         onCollapsed: function(row, depth) {
                                             var modelIndex = projectBinTree.modelIndex(0, row)
                                             if (modelIndex.valid) {
-                                                var itemId = Backend.projectBinModel.data(modelIndex, ProjectBinModel.IdRole)
+                                                var itemId = projectBinTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
                                                 Backend.setItemExpanded("logging", itemId, false)
                                             }
                                         }
