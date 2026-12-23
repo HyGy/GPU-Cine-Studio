@@ -518,7 +518,37 @@ Rectangle {
     property string menuClipId: ""
     Menu {
         id: clipContextMenu
+        objectName: "clipContextMenu"
+        width: 260
+        function keyed(label, id) {
+            var t = Backend.shortcuts.revision >= 0 ? Backend.shortcuts.displayText(id) : ""
+            return t ? label + "\t" + t : label
+        }
         readonly property bool editable: timelineContainer.lockRevision >= 0 && !timelineContainer.isClipLocked(timelineContainer.menuClipId)
+        MenuItem {
+            objectName: "ctxCut"
+            text: clipContextMenu.keyed("Cut", "cut")
+            enabled: clipContextMenu.editable
+            onTriggered: clipClipboard.run("cut")
+        }
+        MenuItem {
+            objectName: "ctxCopy"
+            text: clipContextMenu.keyed("Copy", "copy")
+            onTriggered: clipClipboard.run("copy")
+        }
+        MenuItem {
+            objectName: "ctxPaste"
+            text: clipContextMenu.keyed("Paste", "paste")
+            enabled: clipClipboard.json !== ""
+            onTriggered: clipClipboard.run("paste")
+        }
+        MenuItem {
+            objectName: "ctxPasteAttributes"
+            text: clipContextMenu.keyed("Paste Attributes...", "paste_attributes")
+            enabled: clipContextMenu.editable && clipClipboard.hasClips
+            onTriggered: clipClipboard.run("paste_attributes")
+        }
+        MenuSeparator {}
         MenuItem {
             text: "Split"
             enabled: clipContextMenu.editable
@@ -1793,6 +1823,25 @@ Rectangle {
         // selectionAnchorClipId deliberately untouched - see comment above.
     }
 
+    // === CLIPBOARD / PUSH ===
+    property alias clipboard: clipClipboard
+    ClipClipboard { id: clipClipboard; timeline: timelineContainer }
+
+    // Push: Paste and the bin drop may move clips to make room.
+    property bool pushEnabled: false
+    property string pushMode: "all"              // "all" (whole timeline) | "next" (next clip only)
+    readonly property string activePushMode: pushEnabled ? pushMode : "off"
+
+    function openPasteAttributes() { pasteAttributesDialog.present() }
+    PasteAttributesDialog {
+        id: pasteAttributesDialog
+        clipboard: clipClipboard
+        readonly property var mainWin: timelineContainer.Window.window
+        transientParent: mainWin
+        x: mainWin ? mainWin.x + (mainWin.width - width) / 2 : 100
+        y: mainWin ? mainWin.y + (mainWin.height - height) / 2 : 100
+    }
+
     // === UNDO/REDO ===
     // A step stores the OPERATION: what the edit changed, both ways. No edit
     // describes its own inverse (the model's invariants are cross-row:
@@ -2967,6 +3016,7 @@ Rectangle {
     // Undoing across a project switch would restore the previous
     // project's clips into the new one - every timeline's history goes.
     function clearUndoHistory() {
+        clipClipboard.clear()          // another project: its clips are not ours
         undoHistory.clearAll()
     }
 

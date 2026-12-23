@@ -84,6 +84,10 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("toggle_ripple", "Ripple edit on/off",            "Editing",    "editing", false, {"R"});
     add("toggle_ripple_all_tracks", "Ripple all tracks on/off", "Editing", "editing", false, {"Shift+R"});
     add("toggle_split_mode", "Split one / Split all tracks", "Editing",  "editing", false, {"Shift+S"});
+    add("cut",         "Cut",                             "Clipboard",  "editing", false, {"Ctrl+X"});
+    add("copy",        "Copy",                            "Clipboard",  "editing", false, {"Ctrl+C"});
+    add("paste",       "Paste",                           "Clipboard",  "editing", false, {"Ctrl+V"});
+    add("paste_attributes", "Paste Attributes",           "Clipboard",  "editing", false, {"Ctrl+Shift+V"});
     add("undo",        "Undo",                            "Editing",    "app",     true,  {"Ctrl+Z"});
     add("redo",        "Redo",                            "Editing",    "app",     true,  {"Ctrl+Shift+Z", "Ctrl+Y"});
     add("zoom_in",     "Zoom timeline in",                "View",       "editing", true,  {"+", "="});
@@ -472,7 +476,8 @@ bool ShortcutManager::handleKeyPress(QKeyEvent *ke)
             || (colourScope && m_editingScopeActive && m_navigationOnly)
             || (!colourScope && m_editingScopeActive
                 && (!m_navigationOnly || a->category == QLatin1String("Playback")
-                    || a->category == QLatin1String("Navigation"))))
+                    || a->category == QLatin1String("Navigation")
+                    || a->category == QLatin1String("Clipboard"))))
             ids << id;
     }
     if (ids.isEmpty()) return false;

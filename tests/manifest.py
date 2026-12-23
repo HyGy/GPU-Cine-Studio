@@ -89,6 +89,7 @@ for _id, _prog, _title, _desc in (
         ("unit-time-format", "tst_timefmt", "Time and timecode formatting", "seconds / frames / timecode"),
         ("unit-timeline-compact", "tst_timelinecompact", "Compact timeline JSON", "what get_timeline returns"),
         ("unit-undo-stack", "tst_undostack", "Undo / redo stack", "UndoStack steps and labels"),
+        ("unit-push-planner", "tst_pushplanner", "Push planner", "PushPlanner.js: table and random timelines"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 
@@ -185,6 +186,8 @@ T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
 
 T("track-lock", "timeline", "Locked tracks cannot be edited",
   "padlock, every writer and AI tool refuses, multi-clip operations skip, saved", [app("test_app_lock.py")])
+T("clipboard", "timeline", "Cut / Copy / Paste of clips and Paste Attributes",
+  "tracks, transitions, other timeline, refusals, keys, menu, dialog", [app("test_app_clipboard.py")])
 T("history", "timeline", "Edit menu, History window and tab, history kept after exit",
   "menu items and keys, jump to a version, filter, files in the cache", [app("test_app_history.py")])
 

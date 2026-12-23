@@ -1,0 +1,188 @@
+// Cases of tst_pushplanner.cpp. Each returns "" or what was wrong.
+
+function clip(id, track, start, dur, extra) {
+    var c = { clipId: id, trackId: track, startTime: start, durationSeconds: dur,
+              isLinked: false, linkedClipId: "", hasTransition: false, transitionOriginalBId: "" }
+    for (var k in (extra || {})) c[k] = extra[k]
+    return c
+}
+function linked(a, b) { a.isLinked = b.isLinked = true; a.linkedClipId = b.clipId; b.linkedClipId = a.clipId; return [a, b] }
+function trans(a, b) { a.hasTransition = true; a.transitionOriginalBId = b.clipId; return [a, b] }
+function piece(track, start, dur) { return { trackId: track, start: start, end: start + dur } }
+function shiftsText(r) {
+    var out = []
+    r.shifts.forEach(function(v, k) { if (v) out.push(k + "+" + Math.round(v * 1000) / 1000) })
+    return out.sort().join(" ")
+}
+// want: true/false = ok; shifts: "a+2 b+2"; reason: part of the refusal
+function expect(r, ok, shifts, reason) {
+    if (r.ok !== ok) return "ok=" + r.ok + " (" + r.reason + ") " + shiftsText(r)
+    if (ok && shiftsText(r) !== (shifts || "")) return "shifts '" + shiftsText(r) + "', expected '" + (shifts || "") + "'"
+    if (!ok && reason && r.reason.indexOf(reason) < 0) return "reason: " + r.reason
+    return ""
+}
+function all(list) { return list.filter(function(x) { return x !== "" }).join("; ") }
+var MODES = ["off", "all", "next"]
+
+var cases = {
+    "fits": function() {
+        var c = [clip("a", "V1", 0, 2), clip("b", "V1", 6, 2)]
+        return all(MODES.map(function(m) { return expect(plan([piece("V1", 3, 2)], c, [], m, 25), true) }))
+    },
+    "exact touch": function() {
+        var c = [clip("a", "V1", 0, 2), clip("b", "V1", 4, 2)]
+        return all(MODES.map(function(m) { return expect(plan([piece("V1", 2, 2)], c, [], m, 25), true) }))
+    },
+    "meets an edge within half a frame": function() {
+        var c = [clip("a", "V1", 0, 2.001)]
+        var r = plan([piece("V1", 2, 2)], c, [], "off", 25)
+        return all([expect(r, true), Math.abs(r.offset - 0.001) < 1e-9 ? "" : "offset " + r.offset])
+    },
+    "inside a clip": function() {
+        var c = [clip("a", "V1", 0, 4)]
+        return all(MODES.map(function(m) { return expect(plan([piece("V1", 2, 1)], c, [], m, 25), false, "", "split") }))
+    },
+    "inside a transition": function() {
+        var c = trans(clip("a", "V1", 0, 3), clip("b", "V1", 2, 3))
+        return all(MODES.map(function(m) { return expect(plan([piece("V1", 2.5, 1)], c, [], m, 25), false, "", "split") }))
+    },
+    "T inside a clip on the other track": function() {
+        var c = [clip("a", "V1", 0, 4), clip("b", "A1", 5, 1)]
+        return expect(plan([piece("A1", 1, 5), piece("V1", 4, 2)], c, [], "all", 25), false, "", "split")
+    },
+    "off refuses": function() {
+        return expect(plan([piece("V1", 0, 3)], [clip("a", "V1", 2, 2)], [], "off", 25), false, "", "turn on Push")
+    },
+    "transition chain moves whole": function() {
+        var a = clip("a", "V1", 2, 3), b = clip("b", "V1", 4, 3), c = clip("c", "V1", 6, 2)
+        trans(a, b); trans(b, c)
+        return all(["all", "next"].map(function(m) {
+            return expect(plan([piece("V1", 0, 4)], [a, b, c], [], m, 25), true, "a+2 b+2 c+2") }))
+    },
+    "J-cut pair across T stays": function() {
+        var p = linked(clip("v", "V1", 3, 2), clip("x", "A1", 1, 4))
+        return expect(plan([piece("V1", 2, 2)], p, [], "all", 25), false, "", "does not move")
+    },
+    "music bed stays and gaps preserved": function() {
+        var c = [clip("music", "A1", 0, 20), clip("a", "V1", 2, 2), clip("b", "V1", 5, 1), clip("t", "V2", 3, 1)]
+        return expect(plan([piece("V1", 1, 2)], c, [], "all", 25), true, "a+1 b+1 t+1")
+    },
+    "next clip with enough space": function() {
+        var p = linked(clip("a", "V1", 2, 2), clip("x", "A1", 2, 2))
+        var c = p.concat([clip("b", "V1", 8, 2), clip("y", "A1", 6, 1), clip("t", "V2", 2, 2)])
+        return expect(plan([piece("V1", 0, 3), piece("A1", 0, 3)], c, [], "next", 25), true, "a+1 x+1")
+    },
+    "next clip with too little space": function() {
+        var c = [clip("a", "V1", 2, 2), clip("b", "V1", 4.5, 1)]
+        return expect(plan([piece("V1", 0, 3)], c, [], "next", 25), false, "", "cannot move far enough")
+    },
+    "next clip: the partner has no space": function() {
+        var c = linked(clip("a", "V1", 2, 2), clip("x", "A1", 2, 2)).concat([clip("y", "A1", 4, 1)])
+        return expect(plan([piece("V1", 0, 3)], c, [], "next", 25), false, "", "cannot move far enough")
+    },
+    "locked track stays": function() {
+        var c = [clip("a", "V1", 2, 2), clip("l", "V2", 2, 2)]
+        return expect(plan([piece("V1", 0, 3)], c, ["V2"], "all", 25), true, "a+1")
+    },
+    "unit with a locked half never moves": function() {
+        var c = linked(clip("a", "V1", 2, 2), clip("x", "A1", 2, 2))
+        return all(["all", "next"].map(function(m) { return expect(plan([piece("V1", 0, 3)], c, ["A1"], m, 25), false) }))
+    },
+    "piece on a locked track": function() {
+        return expect(plan([piece("V1", 0, 3)], [], ["V1"], "all", 25), false, "", "locked")
+    },
+    "two pieces on two tracks": function() {
+        var c = [clip("a", "V1", 4, 2), clip("x", "A1", 3, 2)]
+        return all([expect(plan([piece("V1", 0, 5), piece("A1", 0, 5)], c, [], "all", 25), true, "a+2 x+2"),
+                    expect(plan([piece("V1", 0, 5), piece("A1", 0, 5)], c, [], "next", 25), true, "a+1 x+2")])
+    },
+    "whole frames at 25": function() {
+        var r = plan([piece("V1", 0, 3.01)], [clip("a", "V1", 2, 2)], [], "all", 25)
+        return all([expect(r, true, "a+1.04")])
+    },
+    "whole frames at 29.97": function() {
+        var fps = 30000 / 1001
+        var r = plan([piece("V1", 0, 3)], [clip("a", "V1", 2, 2)], [], "all", fps)
+        var frames = r.shifts.get("a") * fps
+        return r.ok && Math.abs(frames - Math.round(frames)) < 1e-6 && Math.round(frames) === 30 ? "" : "frames " + frames
+    }
+}
+
+// Random timelines: never a new overlap, never a changed clip, linked pairs and
+// transitions keep their distance.
+function randomTimelines(count) {
+    var seed = 12345
+    function rnd() { seed = (seed * 48271) % 2147483647; return seed / 2147483647 }
+    var tracks = ["V2", "V1", "A1", "A2"]
+    var fpsList = [25, 30000 / 1001]
+    var moved = 0, refusedCount = 0
+    for (var n = 0; n < count; n++) {
+        var fps = fpsList[n % 2], frame = 1 / fps
+        var clips = [], end = { V2: 0, V1: 0, A1: 0, A2: 0 }, id = 0
+        for (var i = 0; i < 14; i++) {
+            var t = tracks[Math.floor(rnd() * 4)]
+            var start = end[t] + Math.floor(rnd() * 80) * frame, dur = (10 + Math.floor(rnd() * 90)) * frame
+            var a = clip("c" + (id++), t, start, dur)
+            clips.push(a)
+            end[t] = start + dur
+            var roll = rnd()
+            if (roll < 0.25 && t.charAt(0) === "V") {
+                var other = "A" + t.charAt(1)
+                var s2 = Math.max(end[other], start + Math.floor(rnd() * 10 - 5) * frame)
+                var x = clip("c" + (id++), other, s2, dur)
+                clips.push(x)
+                linked(a, x)
+                end[other] = s2 + dur
+            } else if (roll < 0.4) {
+                var b = clip("c" + (id++), t, start + dur - 5 * frame, (20 + Math.floor(rnd() * 40)) * frame)
+                clips.push(b)
+                trans(a, b)
+                end[t] = b.startTime + b.durationSeconds
+            }
+        }
+        var locked = rnd() < 0.3 ? [tracks[Math.floor(rnd() * 4)]] : []
+        var at = Math.floor(rnd() * 300) * frame
+        var len = (1 + Math.floor(rnd() * 120)) * frame
+        var pieces = [piece("V1", at, len)]
+        if (rnd() < 0.5) pieces.push(piece("A1", at + Math.floor(rnd() * 20) * frame, len))
+        var mode = MODES[1 + (n >> 1) % 2]
+        var before = JSON.stringify(clips)
+        var r = plan(pieces, clips, locked, mode, fps)
+        if (JSON.stringify(clips) !== before) return "#" + n + " the input was changed"
+        if (!r.ok) { refusedCount++; continue }
+        var after = clips.map(function(c) {
+            var d = r.shifts.get(c.clipId) || 0
+            return clip(c.clipId, c.trackId, c.startTime + d, c.durationSeconds)
+        })
+        var where = {}
+        after.forEach(function(c, k) { where[c.clipId] = k })
+        for (var p = 0; p < clips.length; p++) {
+            var c0 = clips[p], c1 = after[p], d = c1.startTime - c0.startTime
+            if (d < -1e-9) return "#" + n + " a clip moved left"
+            if (d > 1e-9) moved++
+            if (d > 1e-9 && locked.indexOf(c0.trackId) >= 0) return "#" + n + " a locked clip moved"
+            var tied = [c0.isLinked ? c0.linkedClipId : "", c0.hasTransition ? c0.transitionOriginalBId : ""]
+            for (var q = 0; q < tied.length; q++) {
+                if (tied[q] === "") continue
+                var o = where[tied[q]]
+                if (Math.abs((after[o].startTime - clips[o].startTime) - d) > 1e-9) return "#" + n + " a pair came apart"
+            }
+            for (var m = p + 1; m < clips.length; m++) {
+                if (clips[m].trackId !== c0.trackId) continue
+                var was = Math.max(0, Math.min(c0.startTime + c0.durationSeconds, clips[m].startTime + clips[m].durationSeconds)
+                                      - Math.max(c0.startTime, clips[m].startTime))
+                var is = Math.min(c1.startTime + c1.durationSeconds, after[m].startTime + after[m].durationSeconds)
+                         - Math.max(c1.startTime, after[m].startTime)
+                if (is > was + 1e-5) return "#" + n + " new overlap on " + c0.trackId
+            }
+            for (var s = 0; s < pieces.length; s++) {
+                if (pieces[s].trackId !== c0.trackId) continue
+                var over = Math.min(c1.startTime + c1.durationSeconds, pieces[s].end + r.offset)
+                           - Math.max(c1.startTime, pieces[s].start + r.offset)
+                if (over > 1e-5) return "#" + n + " a piece overlaps " + c0.clipId
+            }
+        }
+    }
+    // the draw must really exercise both outcomes
+    return moved > 100 && refusedCount > 20 ? "" : "weak draw: moved " + moved + " refused " + refusedCount
+}

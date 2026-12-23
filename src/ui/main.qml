@@ -731,6 +731,13 @@ ApplicationWindow {
         return t ? label + "\t" + t : label
     }
 
+    // Cut / Copy / Paste as the toolbar and the Edit menu show them (what
+    // they act on: ClipClipboard.can).
+    function canClipboard(verb) {
+        var p = root.timelinePanelRef
+        return root.isProjectOpen && root.shortcutEditingScope && !!p && p.clipboard.can(verb)
+    }
+
     // The single entry point of every registry shortcut.
     function runAction(id) {
         switch (id) {
@@ -791,6 +798,10 @@ ApplicationWindow {
         case "trim_start": tp.trimStartToPlayhead(); break
         case "trim_end": tp.trimEndToPlayhead(); break
         case "delete_clip": tp.deleteSelectedClip(); break
+        case "cut":
+        case "copy":
+        case "paste":
+        case "paste_attributes": tp.clipboard.run(id); break
         case "toggle_ripple": tp.rippleEditEnabled = !tp.rippleEditEnabled; break
         case "toggle_ripple_all_tracks": tp.rippleAllTracks = !tp.rippleAllTracks; break
         case "toggle_split_mode": tp.splitAllTracksMode = !tp.splitAllTracksMode; break
@@ -2608,6 +2619,33 @@ ApplicationWindow {
             MenuSeparator {}
 
             MenuItem {
+                objectName: "menuCut"
+                text: root.shortcutMenuText("Cut", "cut")
+                enabled: root.canClipboard("cut")
+                onTriggered: root.runAction("cut")
+            }
+            MenuItem {
+                objectName: "menuCopy"
+                text: root.shortcutMenuText("Copy", "copy")
+                enabled: root.canClipboard("copy")
+                onTriggered: root.runAction("copy")
+            }
+            MenuItem {
+                objectName: "menuPaste"
+                text: root.shortcutMenuText("Paste", "paste")
+                enabled: root.canClipboard("paste")
+                onTriggered: root.runAction("paste")
+            }
+            MenuItem {
+                objectName: "menuPasteAttributes"
+                text: root.shortcutMenuText("Paste Attributes...", "paste_attributes")
+                enabled: root.canClipboard("paste_attributes")
+                onTriggered: root.runAction("paste_attributes")
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
                 objectName: "menuSplit"
                 text: root.shortcutMenuText("Split at Playhead", "split")
                 enabled: editMenu.cutting && !editMenu.activeLocked
@@ -3047,7 +3085,6 @@ ApplicationWindow {
                 // Cut button
                 ToolButton {
                     id: cutBtn
-                    enabled: isProjectOpen
                     opacity: enabled ? 1.0 : 0.3
                     icon.source: "qrc:/icons/edit-cut.svg"
                     icon.color: "#eff0f1"
@@ -3056,8 +3093,10 @@ ApplicationWindow {
                     text: "Cut"
                     display: AbstractButton.TextBesideIcon
                     ToolTip.visible: hovered
-                    ToolTip.text: "Cut"
-                    onClicked: console.log("Cut clicked")
+                    ToolTip.text: "Cut" + root.shortcutHint("cut")
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.canClipboard("cut")
+                    onClicked: root.runAction("cut")
 
                     background: Rectangle {
                         radius: 3
@@ -3075,7 +3114,6 @@ ApplicationWindow {
                 // Copy button
                 ToolButton {
                     id: copyBtn
-                    enabled: isProjectOpen
                     opacity: enabled ? 1.0 : 0.3
                     icon.source: "qrc:/icons/edit-copy.svg"
                     icon.color: "#eff0f1"
@@ -3084,8 +3122,10 @@ ApplicationWindow {
                     text: "Copy"
                     display: AbstractButton.TextBesideIcon
                     ToolTip.visible: hovered
-                    ToolTip.text: "Copy"
-                    onClicked: console.log("Copy clicked")
+                    ToolTip.text: "Copy" + root.shortcutHint("copy")
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.canClipboard("copy")
+                    onClicked: root.runAction("copy")
 
                     background: Rectangle {
                         radius: 3
@@ -3103,7 +3143,6 @@ ApplicationWindow {
                 // Paste button
                 ToolButton {
                     id: pasteBtn
-                    enabled: isProjectOpen
                     opacity: enabled ? 1.0 : 0.3
                     icon.source: "qrc:/icons/edit-paste.svg"
                     icon.color: "#eff0f1"
@@ -3112,8 +3151,10 @@ ApplicationWindow {
                     text: "Paste"
                     display: AbstractButton.TextBesideIcon
                     ToolTip.visible: hovered
-                    ToolTip.text: "Paste"
-                    onClicked: console.log("Paste clicked")
+                    ToolTip.text: "Paste" + root.shortcutHint("paste")
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.canClipboard("paste")
+                    onClicked: root.runAction("paste")
 
                     background: Rectangle {
                         radius: 3

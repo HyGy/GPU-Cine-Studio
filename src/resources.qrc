@@ -38,6 +38,9 @@
         <file>ui/editing/ProjectMonitor.qml</file>
         <file>ui/editing/TimelinePanel.qml</file>
         <file>ui/editing/TimelineStore.qml</file>
+        <file>ui/editing/ClipClipboard.qml</file>
+        <file>ui/editing/PasteAttributesDialog.qml</file>
+        <file>ui/editing/PushPlanner.js</file>
         <file>ui/editing/TimelineClip.qml</file>
         <file>ui/editing/TimelineTransition.qml</file>
         <file>ui/editing/TimelineTrackHeader.qml</file>
