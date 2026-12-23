@@ -170,6 +170,8 @@ def check_kept(api, path, n1, n2):
     reopen(api, path)
     check("open again: the same steps, times and redo", T.history(api) == want and T.stored(api) == ["tl2"],
           {"want": want, "is": T.history(api), "stored": T.stored(api)})
+    settle()
+    check("no history warning for an unchanged file", api.eval("historyRefusedDialog.visible") is False, {})
     T.steps(api, "undo", 1)
     a = bright(api, "c2")
     T.steps(api, "redo", 3)
@@ -254,6 +256,19 @@ def check_kept(api, path, n1, n2):
         json.dump(d, f)
     reopen(api, path)
     check("a file changed by something else gets no history", T.labels(api) == [[], []], {"labels": T.labels(api)})
+    wait_until(lambda: api.eval("historyRefusedDialog.opened") is True, 10, "the warning")
+    if os.environ.get("RE_SCREENSHOT"):
+        snap("history_refused.png")
+    names = api.eval("historyRefusedDialog.names")
+    api.exec("historyRefusedDialog.close(); return true;")
+    wait_until(lambda: api.eval("historyRefusedDialog.visible") is False, 10, "the warning to close")
+    settle()
+    check("... and a warning names the timeline, once", names == ["Timeline 1"] and api.eval("historyRefusedDialog.visible") is False,
+          {"names": names})
+    save(api)
+    reopen(api, path)
+    settle()
+    check("saved again: no warning at the next opening", api.eval("historyRefusedDialog.visible") is False, {})
 
     # setting off
     T.write_fx(api, "c2", 0.25, "Forgotten")

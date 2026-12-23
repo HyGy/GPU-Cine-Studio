@@ -252,7 +252,8 @@ def test_colour():
 
 
 def test_main_dialogs():
-    for name, d in (("Version", "projectVersionDialog"), ("Decoder missing", "decoderUnavailableDialog")):
+    for name, d in (("Version", "projectVersionDialog"), ("Decoder missing", "decoderUnavailableDialog"),
+                    ("Undo history not loaded", "historyRefusedDialog")):
         open_popup(d)
         esc()
         check(f"{name}: Esc closes", not opened(d), {})

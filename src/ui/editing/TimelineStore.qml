@@ -82,15 +82,21 @@ QtObject {
         }
     }
     // After a project was loaded (the active timeline is in the panel).
+    // Returns the names of the timelines whose kept history was refused: it
+    // was written for another state than the one in the project file.
     function loadHistories(variant) {
-        var h = undoHistory()
-        if (!h || !keepHistory() || Backend.cacheManager.historyDir() === "") return
+        var h = undoHistory(), refused = []
+        if (!h || !keepHistory() || Backend.cacheManager.historyDir() === "") return refused
         for (var i = 0; i < order.length; i++) {
             var id = order[i], live = id === activeId
             if (!/^[A-Za-z0-9_-]+$/.test(id)) continue           // from the project file: never a path
-            h.loadFile(historyFile(variant, id), live ? "" : id,
-                       live ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state))
+            var file = historyFile(variant, id)
+            if (!h.loadFile(file, live ? "" : id,
+                            live ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state))
+                    && Backend.fileExists(file))
+                refused.push(items.get(id).name)
         }
+        return refused
     }
 
     // Every timeline's steps for the History tab of Project Settings, newest

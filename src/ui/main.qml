@@ -53,6 +53,8 @@ ApplicationWindow {
     // missing-media dialog (if anything is missing) comes first and the
     // proxy-backfill prompt follows once it is closed.
     property bool awaitingMissingAtLoad: false
+    // Timelines whose kept undo history did not match the project file at the last load.
+    property var historyRefused: []
     property string mediaStatusText: ""
     Timer { id: mediaStatusTimer; interval: 6000; onTriggered: root.mediaStatusText = "" }
 
@@ -89,6 +91,12 @@ ApplicationWindow {
     // Called when the loading dialog has closed after an open/import.
     function afterLoadMediaCheck() {
         if (!root.isProjectOpen) return
+        if (root.historyRefused.length > 0) {      // its close continues here
+            historyRefusedDialog.names = root.historyRefused
+            root.historyRefused = []
+            historyRefusedDialog.open()
+            return
+        }
         if (Backend.mediaAvailability.checking) {
             root.awaitingMissingAtLoad = true
             return
@@ -1470,6 +1478,58 @@ ApplicationWindow {
         }
     }
 
+    // --- The project file is not the one the kept undo history was saved with ---
+    Dialog {
+        id: historyRefusedDialog
+        title: "Undo history not loaded"
+        modal: true
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape
+        onClosed: Qt.callLater(root.afterLoadMediaCheck)
+
+        property var names: []
+
+        ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.preferredWidth: 440
+                wrapMode: Text.WordWrap
+                color: "#eff0f1"
+                text: "The project file was changed outside this copy of the program since its undo history was saved, so the old steps no longer fit and were not loaded."
+            }
+            Label {
+                Layout.preferredWidth: 440
+                wrapMode: Text.WordWrap
+                color: "#eff0f1"
+                text: (historyRefusedDialog.names.length === 1 ? "Timeline: " : "Timelines: ") + historyRefusedDialog.names.join(", ")
+            }
+            Label {
+                Layout.preferredWidth: 440
+                wrapMode: Text.WordWrap
+                color: "#a0a4a8"
+                font.pixelSize: 12
+                text: "The project itself opened normally. The next save replaces the old history."
+            }
+        }
+        footer: Item {
+            implicitHeight: historyRefusedOk.implicitHeight + 24
+            Shortcut {
+                sequences: ["Return", "Enter"]
+                enabled: historyRefusedDialog.visible
+                onActivated: historyRefusedDialog.close()
+            }
+            Button {
+                id: historyRefusedOk
+                objectName: "historyRefusedOk"
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                y: 4
+                text: "OK"
+                onClicked: historyRefusedDialog.close()
+            }
+        }
+    }
+
     // --- Unsaved-changes prompt (quit / project switch) (plan_autosave.md 5a) ---
     Dialog {
         id: unsavedDialog
@@ -1925,7 +1985,7 @@ ApplicationWindow {
             }
 
             if (editingWorkspaceLoader.item)
-                editingWorkspaceLoader.item.timelineStore.loadHistories(contentPath !== filePath ? "autosave" : "saved")
+                root.historyRefused = editingWorkspaceLoader.item.timelineStore.loadHistories(contentPath !== filePath ? "autosave" : "saved")
 
             var projName = Backend.getSetting("project/name", filePath.split('/').pop())
             Backend.addToRecentProjects(filePath, projName)
