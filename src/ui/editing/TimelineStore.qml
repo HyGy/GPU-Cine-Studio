@@ -373,6 +373,27 @@ QtObject {
         return out
     }
 
+    // ---- "Virtual > Timeline clips" (ProjectBinModel.setTimelineClips()) ------
+    function virtualClipData() {
+        var p = timelinePanel(), out = []
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i], it = items.get(id)
+            // while a switch loads, the panel still shows the other timeline
+            var live = id === activeId && !suppressCapture && p
+            var n = live ? p.clipsModel.count : ((it.state && it.state.clips) || []).length
+            var clips = []
+            for (var k = 0; k < n; k++) {
+                var c = live ? p.clipsModel.get(k) : it.state.clips[k]
+                clips.push({ clipId: c.clipId, name: c.itemName, sourcePath: c.itemPath || "", src: c.sourceItemId || "",
+                             track: c.trackId, start: c.startTime, dur: c.durationSeconds,
+                             off: c.sourceOffset || 0, v: c.hasVideo === true, a: c.hasAudio === true,
+                             link: c.linkedClipId || "", clipKind: c.clipKind || "", titleParams: c.titleParams || "" })
+            }
+            out.push({ id: id, name: it.name, clips: clips })
+        }
+        return JSON.stringify(out)
+    }
+
     // ---- source files of the stored (non-active) timelines --------------------
 
     function forEachStoredClip(fn) {

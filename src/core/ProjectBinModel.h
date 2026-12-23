@@ -3,6 +3,9 @@
 
 #include <QAbstractItemModel>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -19,6 +22,7 @@ public:
 
     // Tree structure
     void appendChild(ProjectBinItem *child);
+    void insertChild(int row, ProjectBinItem *child);
     void removeChild(ProjectBinItem *child);
     ProjectBinItem *child(int row);
     int childCount() const;
@@ -56,6 +60,14 @@ public:
     // destroyed by the user, and cannot be renamed.
     bool isPseudo() const { return m_pseudo; }
     void setPseudo(bool pseudo) { m_pseudo = pseudo; }
+
+    // An item of "Virtual > Timeline clips": built from the timelines, never
+    // saved, not editable, not a source file for anything.
+    bool isSynthetic() const { return m_synthetic; }
+    void setSynthetic() { m_synthetic = m_pseudo = true; }
+    // For a clip's row: what it mirrors (ProjectBinModel::virtualClip()).
+    const QJsonObject &clipRef() const { return m_clipRef; }
+    void setClipRef(const QJsonObject &ref) { m_clipRef = ref; }
 
     // Folder expand state
     bool isExpanded() const { return m_expanded; }
@@ -142,6 +154,8 @@ private:
     QString m_kind;              // "" = ordinary file/folder, "title" = generator
     QString m_generatorParams;   // JSON blob, generator items only
     bool m_pseudo = false;       // "Filesystem"/"Virtual" grouping folders
+    bool m_synthetic = false;    // "Timeline clips" subtree
+    QJsonObject m_clipRef;
 };
 
 class ProjectBinModel : public QAbstractItemModel
@@ -187,7 +201,11 @@ public:
         PseudoRole,
         // True while the item's source file is known not to be on disk
         // (see setMissingItems()).
-        MissingRole
+        MissingRole,
+        // True for everything under "Virtual > Timeline clips".
+        SyntheticRole,
+        // That subtree's clip rows: virtualClip()'s map, else an empty one.
+        ClipRefRole
     };
     // Without this, "Backend.projectBinModel.DurationRole" etc. are
     // undefined from QML (the enum exists in C++ but was never
@@ -323,6 +341,22 @@ public:
     // and re-validate their metadata.
     Q_INVOKABLE void mediaBecameAvailable(const QStringList &ids);
 
+    // ---- "Virtual > Timeline clips" ----
+    // Mirrors the timelines, as JSON (much cheaper to pass for thousands of
+    // clips than a list): [{id, name, clips: [{clipId, name, sourcePath, src,
+    // track, start, dur, off, v, a, link, clipKind, titleParams}]}]. Rows are updated by
+    // difference (ids from timeline id + clip id): no reset, the view keeps its
+    // expanded folders, selection and scroll position.
+    Q_INVOKABLE void setTimelineClips(const QString &json);
+    // What a clip row mirrors: {timelineId, timeline, clipId, track, start,
+    // dur, off, sourceItemId, sourcePath, hasVideo, hasAudio, clipKind,
+    // titleParams, name}; empty for any other item.
+    Q_INVOKABLE QVariantMap virtualClip(const QString &itemId) const;
+    // Id of the row of that clip (or of its linked partner), "" if none.
+    Q_INVOKABLE QString virtualClipItemId(const QString &timelineId, const QString &clipId) const;
+    // The folders above an item, outermost first (to reveal it in a tree).
+    Q_INVOKABLE QStringList ancestorIds(const QString &itemId) const;
+
     // CacheManager integration
     void setCacheManager(CacheManager *cacheManager);
 
@@ -421,6 +455,17 @@ private:
     // Non-recursive per-item body of revalidateTree().
     void revalidateItem(ProjectBinItem *item);
     QSet<QString> m_missingIds;
+
+    struct VirtualNode;                 // the wanted tree of "Timeline clips"
+    QJsonArray m_timelineClips;         // the last setTimelineClips()
+    QHash<QString, QString> m_partnerRows;  // "tl/clipId" of a linked audio half -> its row id
+    bool m_virtualSyncPending = false;
+    // The bin changed (names, folders, items): rebuild the mirror soon.
+    void scheduleVirtualSync();
+    void syncVirtualClips();
+    void syncChildren(ProjectBinItem *parent, const QList<VirtualNode> &wanted, int firstRow,
+                      QStringList &gone);
+    ProjectBinItem *createVirtualItem(const VirtualNode &node, ProjectBinItem *parent) const;
 
     // JSON serialization helpers
     QJsonObject itemToJson(ProjectBinItem *item) const;

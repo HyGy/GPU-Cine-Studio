@@ -203,6 +203,19 @@ public:
     QString selectedProjectBinItemId() const { return m_selectedProjectBinItemId; }
     void setSelectedProjectBinItemId(const QString &itemId);
 
+    // Clip Monitor In / Out of a bin item, in frames of its source (Out is
+    // the last frame shown, -1 = not set). For the run of the program only:
+    // not saved, not an edit.
+    Q_INVOKABLE QVariantList binMarks(const QString &itemId) const {
+        const auto m = m_binMarks.value(itemId, {-1, -1});
+        return {m.first, m.second};
+    }
+    Q_INVOKABLE void setBinMarks(const QString &itemId, int in, int out) {
+        if (itemId.isEmpty()) return;
+        m_binMarks.insert(itemId, {in, out});
+        emit binMarksChanged(itemId);
+    }
+
     // The Logging workspace's own bin selection (the Editing bin uses
     // selectedProjectBinItemId); kept here so it survives the workspace
     // Loader destroying/recreating a workspace.
@@ -374,6 +387,7 @@ public:
 signals:
     void debugLoggingEnabledChanged();
     void selectedProjectBinItemIdChanged(const QString &itemId);
+    void binMarksChanged(const QString &itemId);
     void loggingSelectedBinItemIdChanged(const QString &itemId);
     void itemExpandStateChanged(const QString &view, const QString &itemId, bool expanded);
     void availableDecodersChanged();
@@ -493,6 +507,7 @@ private:
 
     void connectCacheAndWaveform();
     QString m_selectedProjectBinItemId;
+    QHash<QString, QPair<int, int>> m_binMarks;
     QString m_loggingSelectedBinItemId;
     QHash<QString, QStringList> m_expandedItemIds;
     QStringList m_availableDecoders;

@@ -60,15 +60,19 @@ DropArea {
             var md = drag.source.Drag.mimeData
             if (md["application/x-video-clip"]) {
                 var cd = JSON.parse(md["application/x-video-clip"])
-                previewDuration = timeline.durationToSeconds(cd.duration)
+                // (the Clip Monitor drags a part of the source)
+                previewDuration = cd.durationSeconds !== undefined ? cd.durationSeconds
+                                                                   : timeline.durationToSeconds(cd.duration)
                 previewName = cd.itemName || "Clip"
                 // Live lookup instead of the drag-start snapshot (cd.hasAudio) -
                 // that snapshot is captured right when the drag begins, which
                 // can race ahead of MetadataExtractor's async audio-codec probe
                 // for a file just added moments earlier, wrongly reporting "no
                 // audio" for files that do have an audio track.
-                previewHasAudio = cd.itemId ? Backend.projectBinModel.itemHasAudio(cd.itemId) : (cd.hasAudio !== false)
-                previewHasVideo = cd.itemId ? Backend.projectBinModel.itemHasVideo(cd.itemId) : (cd.hasVideo !== false)
+                // (ownStreams: a timeline clip's row or part, with its own)
+                var live = cd.itemId && !cd.ownStreams
+                previewHasAudio = live ? Backend.projectBinModel.itemHasAudio(cd.itemId) : (cd.hasAudio !== false)
+                previewHasVideo = live ? Backend.projectBinModel.itemHasVideo(cd.itemId) : (cd.hasVideo !== false)
                 showPreview = true
                 console.log("TimelineDropArea: Preview enabled, duration:", previewDuration, "name:", previewName, "hasVideo:", previewHasVideo, "hasAudio:", previewHasAudio)
             }
@@ -262,6 +266,9 @@ DropArea {
 
         // Only accept if preview was valid
         if (!previewIsValid) {
+            if (drop.source.Drag.keys.indexOf("project-bin-clip") >= 0
+                    && String(drop.source.Drag.mimeData["application/x-video-clip"] || "").indexOf('"fromMonitor":true') >= 0)
+                timeline.showTimelineNotice("Cannot insert the clip there.")
             drop.accepted = false
             return
         }
@@ -287,10 +294,11 @@ DropArea {
                 clipKind: cd.clipKind || "",
                 titleParams: cd.titleParams || "",
                 videoTrackId: previewVideoTrackId,
-                audioTrackId: previewAudioTrackId,
+                audioTrackId: cd.ownStreams && !cd.hasAudio ? "" : previewAudioTrackId,
                 startTime: dropTime,
-                durationSeconds: timeline.durationToSeconds(cd.duration),
-                sourceOffset: 0,
+                durationSeconds: cd.durationSeconds !== undefined ? cd.durationSeconds
+                                                                  : timeline.durationToSeconds(cd.duration),
+                sourceOffset: cd.sourceOffset || 0,
                 hasAudio: cd.hasAudio,
                 hasVideo: cd.hasVideo,
                 logKind: "drop"

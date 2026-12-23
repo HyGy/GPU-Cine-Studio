@@ -539,6 +539,49 @@ Rectangle {
             // RightButton branch) - deleteSelectedClip() reads that.
             onTriggered: timelineContainer.deleteSelectedClip()
         }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "menuShowSource"
+            text: "Show Source in Project Bin"
+            enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
+            onTriggered: timelineContainer.workspace.revealInBin(
+                             timelineContainer.sourceItemOf(timelineContainer.menuClipId))
+        }
+        MenuItem {
+            objectName: "menuShowVirtual"
+            text: "Show in Virtual"
+            onTriggered: timelineContainer.workspace.showClipInVirtual(timelineContainer.menuClipId)
+        }
+        MenuItem {
+            objectName: "menuOpenSource"
+            text: "Open Source in Clip Monitor"
+            enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
+            onTriggered: timelineContainer.workspace.openSourceOfClip(timelineContainer.menuClipId)
+        }
+    }
+
+    // The bin item of a clip's source file, "" for a title or an unknown one.
+    function sourceItemOf(clipId) {
+        var row = clipId === "" ? -1 : findClipRowById(clipId)
+        if (row < 0) return ""
+        var c = clipsModel.get(row), m = Backend.projectBinModel
+        if (c.clipKind === "title") return ""
+        if (c.sourceItemId && m.indexFromItemId(c.sourceItemId).valid) return c.sourceItemId
+        return m.itemIdForPath(c.itemPath || "")
+    }
+
+    // Select the clip, put the playhead on its start and scroll it into view.
+    function revealClip(clipId) {
+        var row = findClipRowById(clipId)
+        if (row < 0) return
+        var c = clipsModel.get(row)
+        selectOnly(clipId)
+        if (timelineEngine) timelineEngine.seek(Math.ceil(c.startTime * 1000 - 1e-6))
+        ensureTrackRowVisible(getTrackIndexFromId(c.trackId))
+        var f = tracksContentFlickable
+        var x = c.startTime * pixelsPerSecond
+        if (x < f.contentX || x > f.contentX + f.width * 0.8)
+            f.contentX = Math.max(0, x - f.width * 0.2)
     }
 
     // === DRAG STATE ===
@@ -2448,6 +2491,43 @@ Rectangle {
         }
         commitUndoableEdit("Add clip")
         return res
+    }
+
+    // Room for a clip the Clip Monitor inserts at `start`: the one place that
+    // decides it (the Push planner plugs in here).
+    function hasRoomForInsert(videoTrackId, audioTrackId, start, duration) {
+        var ids = [videoTrackId, audioTrackId]
+        for (var i = 0; i < ids.length; i++)
+            if (ids[i] && (isTrackLocked(ids[i]) || hasOverlapInRange(ids[i], start + 1e-6, start + duration - 1e-6, null)))
+                return false
+        return true
+    }
+
+    // "Insert at playhead" of the Clip Monitor: onto the active track, with
+    // the linked audio as for a bin drop. o: placeBinClip options without
+    // tracks and start time. Returns false (with a notice) when refused.
+    function insertAtPlayhead(o) {
+        var track = activeTrackId
+        var type = getTrackType(track)
+        var hasVideo = o.ownStreams ? o.hasVideo : Backend.projectBinModel.itemHasVideo(o.sourceItemId)
+        if (type !== (hasVideo ? "video" : "audio")) {
+            showTimelineNotice("Make " + (hasVideo ? "a video" : "an audio") + " track active to insert this clip.")
+            return false
+        }
+        var audio = hasVideo && (o.ownStreams ? o.hasAudio : Backend.projectBinModel.itemHasAudio(o.sourceItemId))
+                    ? (getCorrespondingAudioTrack(track) || "") : ""
+        var fps = projectFps()
+        var start = Math.round((timelineEngine ? timelineEngine.position : 0) / 1000.0 * fps) / fps
+        if (!hasRoomForInsert(track, audio, start, o.durationSeconds)) {
+            showTimelineNotice("Cannot insert the clip: no free room at the playhead.")
+            return false
+        }
+        o.videoTrackId = track
+        o.audioTrackId = audio
+        o.startTime = start
+        o.logKind = "drop"
+        placeBinClip(o)
+        return true
     }
 
     // MCP add_clips: several placeBinClip() calls as ONE undo step ("Add

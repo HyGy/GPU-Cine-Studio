@@ -19,7 +19,7 @@ Item {
 
     // A hidden workspace must not keep its Clip Monitor audio running
     // (the Editing workspace has its own, separate engine).
-    onVisibleChanged: if (!visible) videoEngine.pause()
+    onVisibleChanged: if (!visible) { videoEngine.pause(); seekBarRef.reset() }
 
     // Video player engine
     VideoEngine {
@@ -1959,68 +1959,21 @@ Item {
                             anchors.margins: 5
                             spacing: 5
 
-                            // File name and time info
-                            Row {
+                            Text {
+                                text: videoEngine.currentFile ? videoEngine.currentFile.split('/').pop() : ""
+                                color: "#cccccc"
+                                font.pixelSize: 12
+                                elide: Text.ElideMiddle
                                 width: parent.width
-                                spacing: 10
-
-                                Text {
-                                    text: videoEngine.currentFile ? videoEngine.currentFile.split('/').pop() : ""
-                                    color: "#cccccc"
-                                    font.pixelSize: 12
-                                    elide: Text.ElideMiddle
-                                    width: parent.width - timeInfo.width - 10
-                                }
-
-                                Text {
-                                    id: timeInfo
-                                    text: formatTime(videoEngine.position) + " / " + formatTime(videoEngine.duration)
-                                    color: "#cccccc"
-                                    font.pixelSize: 12
-                                }
                             }
 
-                            // Seek bar
-                            Slider {
-                                id: seekSlider
+                            MonitorSeekBar {
+                                id: seekBarRef
+                                objectName: "loggingSeekBar"
                                 width: parent.width
-                                from: 0
-                                to: videoEngine.duration
-                                value: videoEngine.position
-
-                                onMoved: {
-                                    videoEngine.seek(value)
-                                }
-                                WheelStep { step: 1000 }   // one second per wheel notch (the range is milliseconds)
-
-                                background: Rectangle {
-                                    x: seekSlider.leftPadding
-                                    y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                                    implicitWidth: 200
-                                    implicitHeight: 4
-                                    width: seekSlider.availableWidth
-                                    height: implicitHeight
-                                    radius: 2
-                                    color: "#555555"
-
-                                    Rectangle {
-                                        width: seekSlider.visualPosition * parent.width
-                                        height: parent.height
-                                        color: "#4a9eff"
-                                        radius: 2
-                                    }
-                                }
-
-                                handle: Rectangle {
-                                    x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
-                                    y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                                    implicitWidth: 12
-                                    implicitHeight: 12
-                                    radius: 6
-                                    color: seekSlider.pressed ? "#ffffff" : "#4a9eff"
-                                    border.color: "#ffffff"
-                                    border.width: 1
-                                }
+                                engine: videoEngine
+                                formatTime: loggingWorkspace.formatTime
+                                visible: !loggingWorkspace.isImageFile(videoEngine.currentFile)
                             }
                         }
                     }

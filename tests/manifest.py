@@ -186,6 +186,14 @@ T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
 T("history", "timeline", "Edit menu, History window and tab, history kept after exit",
   "menu items and keys, jump to a version, filter, files in the cache", [app("test_app_history.py")])
 
+T("clip-monitor", "timeline", "Clip Monitor: playback bar, In / Out, to the timeline",
+  "click and drag on the bar (Editing and Logging), mark keys and handles, placing the marked part",
+  [app("test_app_clip_monitor.py")])
+
+T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
+  "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
+  [app("test_app_virtual_clips.py")])
+
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])

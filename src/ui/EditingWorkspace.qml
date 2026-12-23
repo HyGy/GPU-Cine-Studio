@@ -664,6 +664,7 @@ Item {
                                 timelinePanel: timelinePanel
                                 timelineEngine: timelineEngine
                                 formatTimecode: editingWorkspace.formatTimecode
+                                workspaceRoot: editingWorkspace
                             }
                         }
                         Item {
@@ -894,6 +895,7 @@ Item {
         id: projectBinPanel
         workspaceRoot: editingWorkspace
         clipVideoEngine: sourceMonitor.videoEngine
+        clipMonitor: sourceMonitor
         onItemPicked: sourceMonitor.showBinInfo()
         editingItemId: editingWorkspace.editingItemId
         onEditingItemIdChanged: editingWorkspace.editingItemId = editingItemId
@@ -983,4 +985,58 @@ Item {
         id: timelineStore
         workspace: editingWorkspace
     }
+
+    // ---- between the timeline, the Project Bin and the Clip Monitor ----
+    function showClipOnTimeline(timelineId, clipId) {
+        if (timelineStore.activeId !== timelineId) {
+            var r = timelineStore.switchTo(timelineId, null)
+            if (!r.ok) { timelinePanel.showTimelineNotice("Cannot switch timeline: " + r.message); return }
+        }
+        root.currentWorkspace = "Editing"
+        // after the switch restored the timeline's own view
+        Qt.callLater(timelinePanel.revealClip, clipId)
+    }
+    function revealInBin(itemId) {
+        if (itemId === "") return
+        root.currentWorkspace = "Editing"
+        edBinSlot.setCollapsed(false)
+        projectBinPanel.reveal(itemId)
+    }
+    function showClipInVirtual(clipId) {
+        Backend.projectBinModel.setTimelineClips(timelineStore.virtualClipData())
+        revealInBin(Backend.projectBinModel.virtualClipItemId(timelineStore.activeId, clipId))
+    }
+    function openSourceOfClip(clipId) {
+        var itemId = timelinePanel.sourceItemOf(clipId)
+        var row = timelinePanel.findClipRowById(clipId)
+        if (itemId === "" || row < 0) return
+        var c = timelinePanel.clipsModel.get(row), m = Backend.projectBinModel
+        root.currentWorkspace = "Editing"
+        clipMonSlot.setCollapsed(false)
+        sourceMonitor.openSource(itemId, m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole),
+                                 c.sourceOffset || 0, c.durationSeconds)
+    }
+
+    // "Virtual > Timeline clips" mirrors the timelines: one update after the
+    // changes of an edit (a drag changes the model all the time: after it).
+    Timer {
+        id: virtualClipsTimer
+        interval: 60
+        onTriggered: Backend.projectBinModel.setTimelineClips(timelineStore.virtualClipData())
+    }
+    Connections {
+        target: timelinePanel.clipsModel
+        function onDataChanged() { virtualClipsTimer.restart() }
+        function onRowsInserted() { virtualClipsTimer.restart() }
+        function onRowsRemoved() { virtualClipsTimer.restart() }
+        function onRowsMoved() { virtualClipsTimer.restart() }
+        function onModelReset() { virtualClipsTimer.restart() }
+    }
+    Connections {
+        target: timelineStore
+        function onRevisionChanged() { virtualClipsTimer.restart() }
+        function onActiveIdChanged() { virtualClipsTimer.restart() }
+        function onSuppressCaptureChanged() { virtualClipsTimer.restart() }
+    }
+    Component.onDestruction: Backend.projectBinModel.setTimelineClips("[]")
 }

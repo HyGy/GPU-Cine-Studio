@@ -14,6 +14,7 @@ Rectangle {
 
     // Properties
     property var clipVideoEngine: null
+    property var clipMonitor: null          // SourceMonitor: what loads bin items
     property string editingItemId: ""
     property var workspaceRoot: null  // Reference to EditingWorkspace root
 
@@ -23,15 +24,34 @@ Rectangle {
     // it to switch back to describing the bin item.
     signal itemPicked()
 
+    // Opens the folders above the item, selects it and scrolls it into view.
+    function reveal(itemId) {
+        var m = Backend.projectBinModel
+        var above = m.ancestorIds(itemId)
+        for (var i = 0; i < above.length; i++) {
+            var row = projectBinTree.rowAtIndex(m.indexFromItemId(above[i]))
+            if (row >= 0 && !projectBinTree.isExpanded(row)) projectBinTree.expand(row)
+        }
+        Backend.selectedProjectBinItemId = itemId
+        projectBinPanel.itemPicked()
+        binRevealTimer.targetId = itemId
+        binRevealTimer.restart()
+    }
+
     // Double-click / Enter on a media item: load it into the Clip Monitor.
     function loadIntoClipMonitor(itemType, itemPath) {
+        // a "Timeline clips" row: its part of the source only
+        if (projectBinPanel.clipMonitor && Backend.projectBinModel.virtualClip(Backend.selectedProjectBinItemId).clipId) {
+            projectBinPanel.clipMonitor.openClip(Backend.selectedProjectBinItemId)
+            return
+        }
         if (!((itemType === "video" || itemType === "audio" || itemType === "image") && itemPath)) return
         // playbin (behind loadVideo(), despite the name) decodes audio-only
         // and single-image sources fine, not just video - restricting this
         // to "video" left double-click doing nothing for audio/image items.
         console.log("Loading to Clip Monitor:", itemPath)
-        if (projectBinPanel.clipVideoEngine)
-            projectBinPanel.clipVideoEngine.loadVideo(itemPath, itemType !== "image")
+        if (projectBinPanel.clipMonitor)
+            projectBinPanel.clipMonitor.openPath(Backend.selectedProjectBinItemId, itemPath, itemType !== "image")
         projectBinPanel.itemDoubleClicked(itemPath)
     }
 
@@ -439,6 +459,9 @@ Rectangle {
                     required property string titleParams
                     required property bool itemIsPseudo
                     required property bool itemMissing
+                    // "Virtual > Timeline clips": the mirrored clip, else {}
+                    required property var clipRef
+                    readonly property bool isClipRow: !!clipRef && clipRef.clipId !== undefined
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: "Project bin " + (itemIsFolder ? "folder " : "item ") + itemName
@@ -467,7 +490,18 @@ Rectangle {
                         Drag.keys: ["project-bin-clip"]
                         Drag.hotSpot.x: width - 100  // 800 - 100 = 700
                         Drag.hotSpot.y: height / 2
-                        Drag.mimeData: {
+                        // a timeline clip's row: the same part of the source
+                        function clipData() {
+                            var r = treeDelegate.clipRef, m = Backend.projectBinModel
+                            return { "text/plain": r.sourcePath, "application/x-video-clip": JSON.stringify({
+                                itemId: r.sourceItemId && m.indexFromItemId(r.sourceItemId).valid ? r.sourceItemId : "",
+                                itemName: r.name, itemPath: r.sourcePath,
+                                clipKind: r.clipKind || "", titleParams: r.titleParams || "",
+                                sourceOffset: r.off, durationSeconds: r.dur,
+                                ownStreams: true, hasAudio: r.hasAudio, hasVideo: r.hasVideo
+                            }) }
+                        }
+                        Drag.mimeData: treeDelegate.isClipRow ? clipData() : {
                             "text/plain": treeDelegate.itemPath,
                             "application/x-video-clip": JSON.stringify({
                                 itemId: treeDelegate.itemId,
@@ -543,6 +577,15 @@ Rectangle {
                                 for (var i = 0; i < sets.length; i++)
                                     Backend.cacheManager.cancelProxyGeneration(treeDelegate.itemId, sets[i].resolution, sets[i].format)
                             }
+                        }
+                    }
+
+                    Menu {
+                        id: clipRowMenu
+                        MenuItem {
+                            text: "Show on Timeline"
+                            onTriggered: projectBinPanel.workspaceRoot.showClipOnTimeline(
+                                             treeDelegate.clipRef.timelineId, treeDelegate.clipRef.clipId)
                         }
                     }
 
@@ -629,8 +672,12 @@ Rectangle {
                             projectBinTree.forceActiveFocus()
 
                             if (mouse.button === Qt.RightButton) {
+                                if (treeDelegate.isClipRow) {
+                                    clipRowMenu.popup()
+                                    return
+                                }
                                 // Menu items are video-only; don't pop an empty menu.
-                                if (treeDelegate.itemType === "video")
+                                if (treeDelegate.itemType === "video" && !treeDelegate.itemIsFolder)
                                     proxyContextMenu.popup()
                                 return
                             }
@@ -644,13 +691,17 @@ Rectangle {
                             }
 
                             console.log("Selected item:", treeDelegate.itemName, "id:", treeDelegate.itemId)
+                            if (treeDelegate.isClipRow) {
+                                if (projectBinPanel.clipMonitor) projectBinPanel.clipMonitor.openClip(treeDelegate.itemId)
+                                return
+                            }
                             // Preview the first frame (paused) on a single
                             // click - double-click (below) is what actually
                             // starts playback. Folders/titles/pseudo-groups
                             // have nothing to preview.
                             if ((treeDelegate.itemType === "video" || treeDelegate.itemType === "audio" || treeDelegate.itemType === "image")
-                                    && treeDelegate.itemPath && projectBinPanel.clipVideoEngine) {
-                                projectBinPanel.clipVideoEngine.loadVideo(treeDelegate.itemPath, false)
+                                    && treeDelegate.itemPath && projectBinPanel.clipMonitor) {
+                                projectBinPanel.clipMonitor.openPath(treeDelegate.itemId, treeDelegate.itemPath, false)
                             }
                         }
 
@@ -665,7 +716,9 @@ Rectangle {
                                 projectBinTree.toggleExpanded(treeDelegate.row)
                                 return
                             }
-                            if (treeDelegate.itemIsPseudo) {
+                            if (treeDelegate.isClipRow) {
+                                projectBinPanel.loadIntoClipMonitor(treeDelegate.itemType, treeDelegate.itemPath)
+                            } else if (treeDelegate.itemIsPseudo) {
                                 // Synthetic group folder: not renameable.
                                 return
                             } else if (treeDelegate.itemType === "title") {

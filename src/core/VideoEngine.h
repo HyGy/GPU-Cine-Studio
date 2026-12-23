@@ -41,6 +41,13 @@ public:
     Q_INVOKABLE void pause();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void seek(qint64 positionMs);
+    // Frame-exact flushing seek (the clip monitor: the picture must be the
+    // frame at that time, In / Out are set from it).
+    Q_INVOKABLE void seekExact(qint64 positionMs);
+    // True while a state change or a flushing seek is still in flight.
+    Q_INVOKABLE bool isBusy() const;
+    // The pipeline's position now (position() is at most 100 ms old).
+    Q_INVOKABLE qint64 currentPosition();
     Q_INVOKABLE void setWindowId(qulonglong windowId);
     // Mirrors TimelineEngine::clearWindowId() - without this, a
     // destroyed native window (VideoOutput::releaseResources(), which
@@ -120,6 +127,7 @@ private:
 
     void setupPipeline();
     void updateDuration();
+    void seekWithFlags(qint64 positionMs, int flags);
     void updateMetadata();
     static gboolean busCallback(GstBus *bus, GstMessage *msg, gpointer data);
 };
