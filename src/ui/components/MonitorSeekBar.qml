@@ -57,7 +57,7 @@ Column {
         if (!engine) { reset(); return }
         // (a seek that never completes must not block the bar for good)
         var loading = engine.duration <= 0
-        if ((loading || engine.isBusy()) && Date.now() - sentAt < (loading ? 3000 : 1000)) { pump.start(); return }
+        if ((loading || engine.isBusy()) && Date.now() - sentAt < (loading ? 10000 : 1000)) { pump.start(); return }
         if (wantMs >= 0) {
             engine.seekExact(Math.round(wantMs))
             sentAt = Date.now()
