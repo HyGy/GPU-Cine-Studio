@@ -998,11 +998,14 @@ Item {
     }
 
     // ---- between the timeline, the Project Bin and the Clip Monitor ----
+    function openTimeline(timelineId) {
+        if (timelineStore.activeId === timelineId) return true
+        var r = timelineStore.switchTo(timelineId, null)
+        if (!r.ok) timelinePanel.showTimelineNotice("Cannot switch timeline: " + r.message)
+        return r.ok
+    }
     function showClipOnTimeline(timelineId, clipId) {
-        if (timelineStore.activeId !== timelineId) {
-            var r = timelineStore.switchTo(timelineId, null)
-            if (!r.ok) { timelinePanel.showTimelineNotice("Cannot switch timeline: " + r.message); return }
-        }
+        if (!openTimeline(timelineId)) return
         root.currentWorkspace = "Editing"
         // after the switch restored the timeline's own view
         Qt.callLater(timelinePanel.revealClip, clipId)

@@ -582,7 +582,7 @@ Rectangle {
         }
         MenuItem {
             objectName: "menuShowVirtual"
-            text: "Show in Timelines Tab"
+            text: "Show in Virtual"
             onTriggered: timelineContainer.workspace.showClipInVirtual(timelineContainer.menuClipId)
         }
         MenuItem {

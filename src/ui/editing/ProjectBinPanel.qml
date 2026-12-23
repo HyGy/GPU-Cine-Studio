@@ -55,6 +55,12 @@ Rectangle {
         projectBinPanel.itemDoubleClicked(itemPath)
     }
 
+    // A row of the Timelines tab: that timeline comes up in the editor.
+    function openTimeline(itemId) {
+        var m = Backend.projectBinModel
+        workspaceRoot.openTimeline(m.data(m.indexFromItemId(itemId), ProjectBinModel.ClipRefRole).timelineId)
+    }
+
     // Enter on the selected bin item: what a double-click does for media and
     // titles; a folder toggles open/closed instead of starting a rename.
     function activateItem(itemId) {
@@ -69,6 +75,10 @@ Rectangle {
             return
         }
         var type = m.data(idx, ProjectBinModel.TypeRole)
+        if (type === "timeline") {
+            openTimeline(itemId)
+            return
+        }
         if (type === "title") {
             if (projectBinPanel.workspaceRoot) projectBinPanel.workspaceRoot.layoutMode = "effects"
             return
@@ -196,7 +206,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: projectBinTree.rows === 0
                 text: binTabs.section === "files" ? "Project Bin\n(add folders and media)"
-                      : binTabs.section === "virtual" ? "No titles yet" : "No timelines"
+                      : binTabs.section === "virtual" ? "No titles or timeline clips yet" : "No timelines"
                 color: "#888888"
                 horizontalAlignment: Text.AlignHCenter
                 z: 0
@@ -416,6 +426,7 @@ Rectangle {
                     // "Virtual > Timeline clips": the mirrored clip, else {}
                     required property var clipRef
                     readonly property bool isClipRow: !!clipRef && clipRef.clipId !== undefined
+                    readonly property bool isTimelineRow: itemType === "timeline"
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: "Project bin " + (itemIsFolder ? "folder " : "item ") + itemName
@@ -544,6 +555,14 @@ Rectangle {
                     }
 
                     Menu {
+                        id: timelineRowMenu
+                        MenuItem {
+                            text: "Open Timeline"
+                            onTriggered: projectBinPanel.openTimeline(treeDelegate.itemId)
+                        }
+                    }
+
+                    Menu {
                         id: clipRowMenu
                         MenuItem {
                             text: "Show on Timeline"
@@ -595,7 +614,7 @@ Rectangle {
                         }
 
                         onPositionChanged: function(mouse) {
-                            if (!treeDelegate.itemIsFolder && pressed) {
+                            if (!treeDelegate.itemIsFolder && !treeDelegate.isTimelineRow && pressed) {
                                 // Update drag proxy position
                                 var globalPos = mapToItem(projectBinPanel.workspaceRoot, mouse.x, mouse.y)
                                 dragProxy.x = globalPos.x - (dragProxy.width - 100)
@@ -637,6 +656,10 @@ Rectangle {
                             if (mouse.button === Qt.RightButton) {
                                 if (treeDelegate.isClipRow) {
                                     clipRowMenu.popup()
+                                    return
+                                }
+                                if (treeDelegate.isTimelineRow) {
+                                    timelineRowMenu.popup()
                                     return
                                 }
                                 // no menu for folders and the top-level groups
@@ -681,6 +704,8 @@ Rectangle {
                             }
                             if (treeDelegate.isClipRow) {
                                 projectBinPanel.loadIntoClipMonitor(treeDelegate.itemType, treeDelegate.itemPath)
+                            } else if (treeDelegate.isTimelineRow) {
+                                projectBinPanel.openTimeline(treeDelegate.itemId)
                             } else if (treeDelegate.itemIsPseudo) {
                                 // Synthetic group folder: not renameable.
                                 return
@@ -766,12 +791,14 @@ Rectangle {
                                       : treeDelegate.itemType === "video" ? "🎞"
                                       : treeDelegate.itemType === "audio" ? "♪"
                                       : treeDelegate.itemType === "image" ? "▣"
-                                      : treeDelegate.itemType === "title" ? "T" : "▫"
+                                      : treeDelegate.itemType === "title" ? "T"
+                                      : treeDelegate.itemType === "timeline" ? "☰" : "▫"
                                 color: treeDelegate.itemIsFolder ? "#e0c46c"
                                        : treeDelegate.itemType === "video" ? "#6cc06c"
                                        : treeDelegate.itemType === "audio" ? "#6cb0e0"
                                        : treeDelegate.itemType === "image" ? "#c08ce0"
-                                       : treeDelegate.itemType === "title" ? "#e0a050" : "#777777"
+                                       : treeDelegate.itemType === "title" ? "#e0a050"
+                                       : treeDelegate.itemType === "timeline" ? "#4a9eff" : "#777777"
                                 font.bold: treeDelegate.itemType === "title"
                                 font.pixelSize: 18
                                 HoverHandler { id: typeIconHover }
@@ -781,7 +808,8 @@ Rectangle {
                                               : treeDelegate.itemType === "video" ? "Video"
                                               : treeDelegate.itemType === "audio" ? "Audio"
                                               : treeDelegate.itemType === "image" ? "Image"
-                                              : treeDelegate.itemType === "title" ? "Title" : "File"
+                                              : treeDelegate.itemType === "title" ? "Title"
+                                              : treeDelegate.itemType === "timeline" ? "Timeline" : "File"
                             }
 
                         // Thumbnail (if available)

@@ -109,8 +109,9 @@ def hover(api, start, name, seconds, row_clip="c3"):
     settle()
     # the drag's hot spot is not the pointer: correct by what the drop area saw
     seen = api.eval(f"({AREA}.lastDragX - {AREA}.headerWidth) / {pps}")
-    goal[0] = int(round(goal[0] + (seconds - seen) * pps))
-    xdo("mousemove", "--sync", goal[0], goal[1])
+    x = int(round(goal[0] + (seconds - seen) * pps))
+    if x != goal[0]:        # (--sync waits 15 s for a move that is none)
+        xdo("mousemove", "--sync", x, goal[1])
     settle()
     return api.eval(f"(function(){{var a={AREA}; return [a.showPreview && a.previewIsValid, a.previewX / {pps}, a.pushLabel]}})()")
 

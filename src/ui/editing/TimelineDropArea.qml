@@ -28,6 +28,9 @@ DropArea {
     property real pushStart: 0
     readonly property string pushLabel: pushPlan && pushPlan.shift > 0 ? "+" + timecode(pushPlan.shift) : ""
 
+    // An edge this close to a neighbour's (in pixels) goes onto it.
+    readonly property real magnet: 10
+
     // Store last drag position for recalculation during scroll
     property real lastDragX: 0
     property real lastDragY: 0
@@ -190,7 +193,7 @@ DropArea {
     // when one is within a few pixels, and what has to move for it there.
     function planPush(leftX, trackId, audioTrackId) {
         var at = leftX / timeline.pixelsPerSecond
-        var best = 8 / timeline.pixelsPerSecond
+        var best = magnet / timeline.pixelsPerSecond
         var snapped = at
         var all = timeline.clipboard.planClips()
         for (var i = 0; i < all.length; i++) {
@@ -259,14 +262,23 @@ DropArea {
         if (finalX < leftWall) finalX = leftWall
         if (finalX + clipWidth > rightWall) finalX = rightWall - clipWidth
 
-        var startSec = finalX / timeline.pixelsPerSecond
-        var endSec = (finalX + clipWidth) / timeline.pixelsPerSecond
-        var videoOverlap = timeline.hasOverlapInRange(videoTrackId, startSec, endSec, null)
-        var audioOverlap = previewHasAudio && audioTrackId &&
-              timeline.hasOverlapInRange(audioTrackId, startSec, endSec, null)
-        var isValid = finalX >= 0 && !videoOverlap && !audioOverlap
+        function free(x) {
+            // (touching is no overlap, whatever the pixel rounding says)
+            var startSec = x / timeline.pixelsPerSecond + 1e-6
+            var endSec = (x + clipWidth) / timeline.pixelsPerSecond - 1e-6
+            return x >= 0 && !timeline.hasOverlapInRange(videoTrackId, startSec, endSec, null)
+                   && !(previewHasAudio && audioTrackId
+                        && timeline.hasOverlapInRange(audioTrackId, startSec, endSec, null))
+        }
 
-        return { valid: isValid, x: finalX }
+        // Magnet: the start onto the left neighbour's end (or the timeline's
+        // start), the end onto the right neighbour's start; the nearer one.
+        var toLeft = finalX - leftWall, toRight = rightWall - (finalX + clipWidth)
+        if (Math.min(toLeft, toRight) <= magnet) {
+            var onEdge = toLeft <= toRight ? leftWall : rightWall - clipWidth
+            if (free(onEdge)) finalX = onEdge
+        }
+        return { valid: free(finalX), x: finalX }
     }
 
     function findTrackWalls(suggestedX, clipWidth, trackId, excludeClipId) {

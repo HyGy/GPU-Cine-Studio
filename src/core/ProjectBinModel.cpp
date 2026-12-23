@@ -231,8 +231,8 @@ void ProjectBinModel::buildSkeleton()
     m_virtualRoot->setExpanded(true);
     m_rootItem->appendChild(m_virtualRoot);
 
-    // mirrors the timelines' clips (syncVirtualClips())
-    m_timelinesRoot = new ProjectBinItem(kTimelineClipsId, QStringLiteral("Timelines"), true, QString(), m_rootItem);
+    // one row per timeline of the project (syncVirtualClips())
+    m_timelinesRoot = new ProjectBinItem(QStringLiteral("__timelines__"), QStringLiteral("Timelines"), true, QString(), m_rootItem);
     m_timelinesRoot->setSynthetic();
     m_timelinesRoot->setExpanded(true);
     m_rootItem->appendChild(m_timelinesRoot);
@@ -903,6 +903,7 @@ QString ProjectBinModel::toJson() const
         binArray.append(itemToJson(m_fsRoot->child(i)));
     }
     for (int i = 0; i < m_virtualRoot->childCount(); ++i) {
+        if (m_virtualRoot->child(i)->isSynthetic()) continue;
         binArray.append(itemToJson(m_virtualRoot->child(i)));
     }
 
@@ -1624,7 +1625,7 @@ void ProjectBinModel::onCacheItemStatusChanged(const QString &itemId, const QStr
 }
 
 // ============================================================================
-// The "Timelines" group
+// "Virtual > Timeline clips" and the "Timelines" group
 // ============================================================================
 
 struct ProjectBinModel::VirtualNode {
@@ -1679,6 +1680,7 @@ void ProjectBinModel::syncVirtualClips()
 
     m_partnerRows.clear();
     QList<VirtualNode> timelines;
+    QList<VirtualNode> whole;       // the "Timelines" group: the timelines themselves
     for (const QJsonValue &tv : std::as_const(m_timelineClips)) {
         const QJsonObject tl = tv.toObject();
         const QString tlId = tl.value(QLatin1String("id")).toString();
@@ -1773,10 +1775,32 @@ void ProjectBinModel::syncVirtualClips()
             folder.children.append(sourceFolder(path, extractFileName(path)));
         folder.children.append(titles);
         timelines.append(folder);
+
+        double end = 0;
+        for (const auto &entry : std::as_const(list))
+            end = qMax(end, entry.first + entry.second.value(QLatin1String("dur")).toDouble());
+        VirtualNode tn;
+        tn.id = QStringLiteral("timeline:") + tlId;
+        tn.name = folder.name;
+        tn.kind = QStringLiteral("timeline");
+        tn.duration = binDuration(end);
+        tn.ref.insert(QLatin1String("timelineId"), tlId);
+        tn.ref.insert(QLatin1String("clipCount"), clips.size());
+        whole.append(tn);
     }
 
+    QList<VirtualNode> top;
+    if (!timelines.isEmpty()) {
+        VirtualNode root;
+        root.id = kTimelineClipsId;
+        root.name = QStringLiteral("Timeline clips");
+        root.folder = true;
+        root.children = timelines;
+        top.append(root);
+    }
     QStringList gone;
-    syncChildren(m_timelinesRoot, timelines, 0, gone);
+    syncChildren(m_virtualRoot, top, 0, gone);
+    syncChildren(m_timelinesRoot, whole, 0, gone);
     // (drops a selection that points at a removed row)
     if (!gone.isEmpty()) emit itemRemoved(gone.first());
 }

@@ -1286,7 +1286,7 @@ Item {
                                         anchors.centerIn: parent
                                         visible: projectBinTree.rows === 0
                                         text: projectBinTabs.section === "files" ? "Project Bin\n(drag files from Media Browser)"
-                                              : projectBinTabs.section === "virtual" ? "No titles yet" : "No timelines"
+                                              : projectBinTabs.section === "virtual" ? "No titles or timeline clips yet" : "No timelines"
                                         color: "#888888"
                                         horizontalAlignment: Text.AlignHCenter
                                         z: 0
@@ -1555,12 +1555,14 @@ Item {
                                                               : treeDelegate.itemType === "video" ? "🎞"
                                                               : treeDelegate.itemType === "audio" ? "♪"
                                                               : treeDelegate.itemType === "image" ? "▣"
-                                                              : treeDelegate.itemType === "title" ? "T" : "▫"
+                                                              : treeDelegate.itemType === "title" ? "T"
+                                      : treeDelegate.itemType === "timeline" ? "☰" : "▫"
                                                         color: treeDelegate.itemIsFolder ? "#e0c46c"
                                                                : treeDelegate.itemType === "video" ? "#6cc06c"
                                                                : treeDelegate.itemType === "audio" ? "#6cb0e0"
                                                                : treeDelegate.itemType === "image" ? "#c08ce0"
-                                                               : treeDelegate.itemType === "title" ? "#e0a050" : "#777777"
+                                                               : treeDelegate.itemType === "title" ? "#e0a050"
+                                       : treeDelegate.itemType === "timeline" ? "#4a9eff" : "#777777"
                                                         font.bold: treeDelegate.itemType === "title"
                                                         font.pixelSize: 18
                                                         HoverHandler { id: typeIconHover }
@@ -1570,7 +1572,8 @@ Item {
                                                                       : treeDelegate.itemType === "video" ? "Video"
                                                                       : treeDelegate.itemType === "audio" ? "Audio"
                                                                       : treeDelegate.itemType === "image" ? "Image"
-                                                                      : treeDelegate.itemType === "title" ? "Title" : "File"
+                                                                      : treeDelegate.itemType === "title" ? "Title"
+                                              : treeDelegate.itemType === "timeline" ? "Timeline" : "File"
                                                     }
 
                                                 // Thumbnail (if available)
