@@ -16,9 +16,11 @@ Checks (one JSON line each):
   4. save -> load keeps every timeline and the active one;
   5. delete refuses the last timeline; rename works;
   6. a legacy (`editing` key) file is refused with a clear message;
-  7. every timeline has its own undo / redo history (check_undo_per_timeline).
+  7. every timeline has its own undo / redo history (check_undo_per_timeline);
+  8. a media relink reaches every timeline (check_relink_all_timelines).
 """
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -540,8 +542,14 @@ def write_fx(api, cid, value, label):
     settle()
 
 
-def load_fixture(api, sub):
+def load_fixture(api, sub, edit=None):
+    """edit(text) -> text: changes the project file before it is opened."""
     path, n1, n2 = make_project(os.path.join(WORK, sub))
+    if edit:
+        with open(path) as f:
+            text = edit(f.read())
+        with open(path, "w") as f:
+            f.write(text)
     api.exec(f"root.loadProject({json.dumps(path)}); return true;")
     wait_until(lambda: api.eval(f"!!(root.isProjectOpen && {P} && !loadingDialog.visible"
                                 f" && Backend.getSetting('project/location','') === {json.dumps(os.path.dirname(path))}"
@@ -721,6 +729,62 @@ def check_undo_per_timeline(api):
           and api.eval(f"{P}.clipsModel.count") == 0, {"labels": labels(api), "stored": stored(api)})
 
 
+def check_relink_all_timelines(api):
+    """Missing media > Relink re-points the clips and undo steps of EVERY timeline."""
+    S, M = "root.timelineStoreRef", "missingMediaDialog"
+    old, new = os.path.join(WORK, "old place"), os.path.join(WORK, "new place")     # `old` never exists
+    os.makedirs(new, exist_ok=True)
+    names = ["bars.mp4", "full.mp4"]                                               # c2 on tl1, s1 on tl2
+    for n in names:
+        shutil.copy(os.path.join(MEDIA, n), new)
+
+    def moved(text):
+        for n in names:
+            text = text.replace(os.path.join(MEDIA, n), os.path.join(old, n))
+        return text
+
+    path, n1, n2 = load_fixture(api, "proj5", moved)
+    wait_until(lambda: api.eval(f"{M}.visible") is True, 30, "missing media dialog at load")
+    api.exec(f"{M}.close(); return true;")
+    switch(api, "tl2", n2)
+    api.exec(f"return {P}.deleteClipById('s1', true);")                             # only an undo step holds s1 now
+    settle()
+    steps(api, "undo", 1)
+    write_fx(api, "s2", 0.5, "Edit R")
+    switch(api, "tl1", n1)
+    api.exec("root.openMissingMediaDialog(); return true;")
+    wait_until(lambda: api.eval(f"{M}.visible && !Backend.mediaAvailability.checking") is True, 30, "dialog open")
+    settle()
+    use = api.eval("Backend.mediaAvailability.missing.map(function(m) { return [m.fileName, m.clipCount] })")
+    check("the dialog counts the clips of every timeline", sorted(use) == [["bars.mp4", 1], ["full.mp4", 1]], {"missing": use})
+    api.exec(f"{M}.startSearch({json.dumps(new)}); return true;")
+    wait_until(lambda: api.eval(f"{M}.step") == "confirm", 30, "search done")
+    api.exec(f"{M}.applyRelink(); return true;")
+    wait_until(lambda: api.eval(f"{M}.visible") is False, 30, "nothing missing, dialog closed")
+    settle()
+
+    def path_of(cid):
+        return api.eval(f"{P}.clipsArray().filter(function(c) {{ return c.clipId === {json.dumps(cid)} }})[0].itemPath")
+
+    live = path_of("c2")
+    switch(api, "tl2", n2)
+    settle()
+    wait_until(lambda: api.eval(f"{E}.previewSettled()") is True, 60, "engine idle")
+    other = path_of("s1")
+    check("relink re-points the clips of the active and of the other timeline",
+          live == os.path.join(new, "bars.mp4") and other == os.path.join(new, "full.mp4"), {"tl1": live, "tl2": other})
+    check("the engine plays both clips of the other timeline", len(engine_layout(api)) >= 2
+          and api.eval(f"(function() {{ for (var i = 0; i < {P}.clipsModel.count; i++) if ({P}.clipsModel.get(i).mediaMissing)"
+                       " return true; return false })()") is False, {"layout": engine_layout(api)})
+    steps(api, "undo", 1)
+    check("undo there does not bring the old path back", path_of("s1") == other, {"path": path_of("s1")})
+    api.exec("root.saveProject(); return true;")
+    settle()
+    with open(path) as f:
+        text = f.read()
+    check("the saved file holds no old path", old not in text and new in text, {})
+
+
 def clip_count(api, tid):
     return len(item(api, tid)["state"]["clips"])
 
@@ -843,6 +907,7 @@ def main():
 
     check_timelines_wiring(api)
     check_undo_per_timeline(api)
+    check_relink_all_timelines(api)
 
     check("no seek of the whole run was left without an answer (watchdog never needed)",
           api.eval(f"{E}.commitStats().asyncTimeouts") == 0, api.eval(f"{E}.commitStats()"))

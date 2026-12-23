@@ -189,14 +189,14 @@ Item {
         timelineEngine.retryUnavailableMedia(buildClipsList())
     }
 
-    // Every non-title timeline clip's source path with how often it is used.
+    // {itemPath, clipKind} of every clip of EVERY timeline (missing-media check).
     function timelineMediaPaths() {
         var out = []
         for (var i = 0; i < timelinePanel.clipsModel.count; i++) {
             var c = timelinePanel.clipsModel.get(i)
             out.push({ itemPath: c.itemPath || "", clipKind: c.clipKind || "" })
         }
-        return out
+        return out.concat(timelineStore.storedMediaPaths())
     }
 
     function getProjectJSON() {

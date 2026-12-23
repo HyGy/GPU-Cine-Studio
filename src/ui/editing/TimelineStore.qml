@@ -305,6 +305,38 @@ QtObject {
         return out
     }
 
+    // ---- source files of the stored (non-active) timelines --------------------
+
+    function forEachStoredClip(fn) {
+        for (var i = 0; i < order.length; i++) {
+            if (order[i] === activeId) continue
+            var st = items.get(order[i]).state
+            var clips = (st && st.clips) ? st.clips : []
+            for (var k = 0; k < clips.length; k++) fn(clips[k])
+        }
+    }
+    function storedMediaPaths() {
+        var out = []
+        forEachStoredClip(function(c) { out.push({ itemPath: c.itemPath || "", clipKind: c.clipKind || "" }) })
+        return out
+    }
+    // Relink (TimelinePanel.relinkSourcePaths()): the clips whose path, in any
+    // spelling, is a key of oldToNew. The old spellings found are added to
+    // `spellings` for the undo snapshots. Returns the number of clips changed.
+    function relinkStoredClips(oldToNew, spellings) {
+        var n = 0
+        forEachStoredClip(function(c) {
+            if (!c.itemPath) return
+            var plain = Backend.mediaAvailability.localPath(c.itemPath)
+            if (!oldToNew.has(plain)) return
+            spellings.set(c.itemPath, oldToNew.get(plain))
+            c.itemPath = oldToNew.get(plain)
+            n++
+        })
+        if (n > 0) revision++
+        return n
+    }
+
     // The default tracks a brand-new project has (TimelinePanel.tracksModel's
     // ListElement defaults: V2, V1, A1, A2). Matches what EditingWorkspace.
     // getProjectJSON() serializes for an empty timeline.

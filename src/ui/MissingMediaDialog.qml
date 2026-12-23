@@ -232,12 +232,12 @@ Window {
             if (foundMatches[i].byName) byName++
         }
         var binIds = Backend.projectBinModel.relinkItems(obj)
-        var clips = workspace ? workspace.timelinePanel.relinkSourcePaths(mp) : 0
-        if (clips > 0) workspace.retryMedia()
+        var clips = workspace ? workspace.timelinePanel.relinkSourcePaths(mp) : { live: 0, stored: 0 }
+        if (clips.live > 0) workspace.retryMedia()
         else Backend.refreshProxyInstallations()
         reloadSourceMonitor(mp)
         Backend.logOperation("media_relink", { files: foundMatches.length, binItems: binIds.length,
-                                               clips: clips, foundByName: byName, folder: searchRoot })
+                                               clips: clips.live + clips.stored, foundByName: byName, folder: searchRoot })
         relinkedCount += foundMatches.length
         // Check what is left (the relinked files were verified by the search).
         var remaining = []

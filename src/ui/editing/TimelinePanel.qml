@@ -2969,10 +2969,11 @@ Rectangle {
     // spelling - plain or file:// URL - that normalises to a key) and
     // rewrites the undo/redo SNAPSHOT strings the same way
     // rebaseWaveformPaths() does, so an undo/redo never brings an old path
-    // back. This is not an undo step itself. Returns the number of clips
-    // changed.
+    // back. The other timelines' stored clips are re-pointed too. This is not
+    // an undo step itself. Returns {live, stored}: the number of clips changed
+    // on the active timeline / on the others.
     function relinkSourcePaths(oldToNew) {
-        if (!oldToNew || oldToNew.size === 0) return 0
+        if (!oldToNew || oldToNew.size === 0) return { live: 0, stored: 0 }
         var n = 0
         // Every spelling of an old path that may appear (rows or snapshots) ->
         // the new plain path.
@@ -2992,6 +2993,7 @@ Rectangle {
                 n++
             }
         }
+        var stored = workspace.timelineStore.relinkStoredClips(oldToNew, spellings)
         // One regex over the exact quoted JSON tokens (quotes included, so
         // /a/x.mp4 never rewrites inside "/a/x.mp4.bak").
         var tokens = []
@@ -3007,8 +3009,8 @@ Rectangle {
         }
         undoHistory.rewriteSnapshots(rewrite)
         if (n > 0) undoHistory.bumpRevision()
-        console.log("relinkSourcePaths:", n, "clip(s) relinked")
-        return n
+        console.log("relinkSourcePaths:", n, "clip(s) relinked,", stored, "on other timelines")
+        return { live: n, stored: stored }
     }
 
     // Restore for undo/redo only - deliberately NOT loadProjectJSON()'s
