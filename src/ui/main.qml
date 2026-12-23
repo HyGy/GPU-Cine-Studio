@@ -151,6 +151,7 @@ ApplicationWindow {
     Component.onCompleted: {
         Backend.checkStartupWarnings()
         Qt.callLater(root.maybeShowCodecDialog)
+        Updates.checkAtStart()
         Backend.shortcuts.attachWindow(root)
         var av = Backend.getSetting("autosave/enabled", true)
         root.autosaveEnabled = (av === true || String(av) === "true")
@@ -1363,6 +1364,7 @@ ApplicationWindow {
 
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
+    UpdateDialog { id: updateDialog; transientParent: root }
     HistoryWindow {
         id: historyWindow
         transientParent: root
@@ -2758,6 +2760,11 @@ ApplicationWindow {
                 onTriggered: gpuInfoDialog.show()
             }
 
+            MenuItem {
+                objectName: "menuCheckUpdates"
+                text: "Check for Updates..."
+                onTriggered: updateDialog.present(true)
+            }
         }
     }
 
@@ -2765,6 +2772,43 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+
+        // A newer release was found (UpdateChecker): one line, never a window
+        // that pops up over the work.
+        Rectangle {
+            objectName: "updateNotice"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            visible: Updates.notice
+            color: "#1d3b4d"
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    color: "#eff0f1"
+                    font.pixelSize: 12
+                    text: "GPU Cine Studio " + Updates.version.replace(/^v/, "") + " is available. You have " + Backend.appVersion + "."
+                }
+                Button {
+                    objectName: "updateDetails"
+                    implicitHeight: 24
+                    focusPolicy: Qt.NoFocus
+                    text: "What's New..."
+                    onClicked: updateDialog.present(false)
+                }
+                Button {
+                    objectName: "updateLater"
+                    implicitHeight: 24
+                    focusPolicy: Qt.NoFocus
+                    text: "Later"
+                    onClicked: Updates.later()
+                }
+            }
+        }
 
         // Toolbar
         ToolBar {

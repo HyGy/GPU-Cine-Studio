@@ -208,6 +208,8 @@ T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and fr
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])
+T("update-notice", "windows", "Notice about a newer release",
+  "local fake release list: newest wins, skip, later, off, once a day, no network", [app("test_app_update_notice.py")])
 T("new-project-early", "windows", "New project right after the start keeps its edits",
   "project created while the Editing page still loads: timeline made, clips saved",
   [app("test_app_new_project_early.py")])

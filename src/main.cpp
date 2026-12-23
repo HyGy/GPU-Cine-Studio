@@ -23,6 +23,7 @@
 #include "core/ColourMatte.h"
 #include "core/ProjectBinModel.h"
 #include "core/BinSectionModel.h"
+#include "core/UpdateChecker.h"
 #include "core/BackendManager.h"
 #include "core/GpuLoadMonitor.h"
 #include "core/Theme.h"
@@ -574,6 +575,10 @@ int main(int argc, char *argv[]) {
     // the "missing codecs" dialog and Settings > Codecs.
     CodecCheck codecCheck;
     qmlRegisterSingletonInstance<CodecCheck>("VideoEditor", 1, 0, "Codecs", &codecCheck);
+
+    // Notice about a newer release on GitHub (Help > Check for Updates).
+    UpdateChecker updateChecker;
+    qmlRegisterSingletonInstance<UpdateChecker>("VideoEditor", 1, 0, "Updates", &updateChecker);
 
     // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
     // history per TimelinePanel, edits as QML singleton "Edit".

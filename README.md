@@ -47,6 +47,9 @@ codecs where available.
 - Kdenlive project import (a subset: clips, tracks, common transitions and
   effects; unsupported items are listed in the import dialog)
 - Undo/redo, autosave with crash recovery
+- Notice about new releases: reads the public release list on GitHub at most
+  once a day, sends nothing about you, downloads nothing; can be switched off
+  in Settings > Updates
 
 ## Colour tab
 

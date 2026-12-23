@@ -79,6 +79,7 @@ set(SOURCES
     src/core/Exporter.cpp
     src/core/ProjectBinModel.cpp
     src/core/BinSectionModel.cpp
+    src/core/UpdateChecker.cpp
     src/core/MetadataExtractor.cpp
     src/core/BackendManager.cpp
     src/core/RenderEngine.cpp
@@ -143,6 +144,7 @@ set(HEADERS
     src/core/Exporter.h
     src/core/ProjectBinModel.h
     src/core/BinSectionModel.h
+    src/core/UpdateChecker.h
     src/core/MetadataExtractor.h
     src/core/BackendManager.h
     src/core/RenderEngine.h
