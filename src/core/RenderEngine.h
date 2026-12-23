@@ -2,6 +2,7 @@
 #define RENDERENGINE_H
 
 #include <QObject>
+#include <memory>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -13,6 +14,7 @@
 #include <glib.h>
 
 class RenderEngine;
+struct RangeSeek;
 
 // ---------------------------------------------------------------------------
 // RenderJob - ONE export. Owns its own GESTimeline + GESPipeline + bus watch +
@@ -68,7 +70,10 @@ public:
     int progress() const { return m_progress; }
 
     QList<Clip> clips;
-    double totalDuration = 0.0;
+    double totalDuration = 0.0;     // of what is rendered (the range, if any)
+    // Render only [rangeStart, rangeEnd) of the timeline; rangeEnd 0 = all of it.
+    double rangeStart = 0.0;
+    double rangeEnd = 0.0;
 
     bool start();   // builds + starts the pipeline; false => already failed
     void cancel();
@@ -84,6 +89,8 @@ private slots:
 
 private:
     void destroyPipeline();
+    bool installRangeSeek(void *gesTimeline);
+    Q_INVOKABLE void sendRangeSeek();
     void complete(bool success, const QString &errorMessage);
     static gboolean busCallback(GstBus *bus, GstMessage *msg, gpointer data);
 
@@ -95,6 +102,7 @@ private:
     State m_state = Queued;
 
     GstElement *m_pipeline = nullptr;
+    std::shared_ptr<RangeSeek> m_rangeSeek;
     QTimer *m_timer = nullptr;
 
     int m_progress = 0;

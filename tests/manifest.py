@@ -204,6 +204,8 @@ T("canvas-surround", "windows", "Canvas edge visible on a black picture",
 T("render-preview-match", "render-export", "Rendered file looks like the preview",
   "preview grabs against files from x264 and the hardware encoders", [app("test_app_render.py", "equiv")],
   modes=BOTH, timeout=1500, needs=("numpy",))
+T("render-range", "render-export", "Export of a part, and of any timeline",
+  "From - to frames and sound against the whole export; not active timelines", [app("test_app_render_range.py")], modes=BOTH)
 T("render-stress", "render-export", "Repeated renders with cancel while playing",
   "several render jobs, one cancelled; output checked", [app("test_app_render.py", "stress")],
   timeout=1800, default=False, needs=("numpy",), alone=True)

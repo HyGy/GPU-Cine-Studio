@@ -93,8 +93,10 @@ Rectangle {
         console.log("Starting render to:", outputPath)
         var mainWindow = renderSettings.Window.window
         if (!mainWindow) return;
-        var clips = mainWindow.getTimelineClipsForRender()
-        var totalDuration = mainWindow.getTimelineDurationForRender()
+        refreshLength()
+        if (rangeError !== "") return
+        var clips = mainWindow.getTimelineClipsForRender(exportTimelineId)
+        var totalDuration = mainWindow.getTimelineDurationForRender(exportTimelineId)
         if (!clips || clips.length === 0) { console.log("Error: No clips"); return }
         var gpuEncoderType = backendKey()
         var te = mainWindow.timelineEngineRef
@@ -113,23 +115,23 @@ Rectangle {
             // caps use - also when the project size is "auto"), else the
             // project setting; 0 = unknown -> the backend composites at the
             // output size.
-            "canvasWidth": (te && te.canvasWidth > 0) ? te.canvasWidth
-                           : Math.max(0, parseInt(Backend.getSetting("project/width", "auto")) || 0),
-            "canvasHeight": (te && te.canvasHeight > 0) ? te.canvasHeight
-                            : Math.max(0, parseInt(Backend.getSetting("project/height", "auto")) || 0),
+            "canvasWidth": (exportsActive && te && te.canvasWidth > 0) ? te.canvasWidth
+                           : Math.max(0, parseInt(exportSetting("width")) || 0),
+            "canvasHeight": (exportsActive && te && te.canvasHeight > 0) ? te.canvasHeight
+                            : Math.max(0, parseInt(exportSetting("height")) || 0),
             // Render on the same timeline graph as the preview (GL or CPU
             // timeline mode), so the file matches what is on screen.
             "glTimeline": !!(te && te.glMode)
         }
+        if (rangeOn) { settings.rangeStart = rangeFrom; settings.rangeEnd = rangeEnd }
         // The row is only created once the backend has accepted the
         // request and told us the job's id - creating it blindly is
         // exactly what used to make a rejected render steal the
         // running render's progress updates.
-        // Render always renders the ACTIVE timeline (the clips above); its
-        // name goes on the job row. The engine snapshots the clips, so a
+        // The timeline's name (and range) goes on the job row. The engine snapshots the clips, so a
         // timeline switch while the job runs / waits does not change it.
-        var store = mainWindow.timelineStoreRef
-        var timelineName = store ? store.activeName() : ""
+        var timelineName = !store ? "" : exportsActive ? store.activeName() : store.items.get(exportTimelineId).name
+        if (rangeOn) timelineName += "  " + toTimecode(rangeFrom) + " - " + toTimecode(rangeTo)
         var jobId = Backend.renderEngine.startRender(outputPath, clips, totalDuration, settings)
         if (jobId < 0) return
 
@@ -287,13 +289,75 @@ Rectangle {
         return list
     }
 
+    // ---- What is exported: which timeline, and which part of it -----------
+    // "" = the active timeline, whichever that is when Start is pressed.
+    property string exportTimelineId: ""
+    readonly property var store: { var w = renderSettings.Window.window; return w ? w.timelineStoreRef : null }
+    readonly property bool exportsActive: exportTimelineId === "" || !store || exportTimelineId === store.activeId
+    readonly property var timelineChoices: store
+        ? [{ id: "", label: "Active timeline (" + store.activeName() + ")" }].concat(store.comboModel()) : []
+    onTimelineChoicesChanged: {                 // the chosen one was deleted
+        for (var i = 0; i < timelineChoices.length; i++) if (timelineChoices[i].id === exportTimelineId) return
+        if (timelineChoices.length) chooseTimeline("")
+    }
+    function exportSetting(key) {
+        if (exportsActive) return Backend.getSetting("project/" + key, "auto")
+        var it = store.items.get(exportTimelineId)
+        return store.normalizeSettings(it ? it.settings : null)[key]
+    }
+    function chooseTimeline(id) {
+        exportTimelineId = id
+        resetToProjectProfile()
+    }
+
+    property bool rangeOn: false
+    property real rangeFrom: 0          // seconds, first frame
+    property real rangeTo: 0            // seconds, last frame (it is exported too)
+    property real exportLength: 0       // of the chosen timeline, see refreshLength()
+    readonly property real frameSec: { framerateSignature; return 1 / Math.max(1, parseFloat(currentFpsString())) }
+    readonly property real rangeEnd: Math.min(exportLength, rangeTo + frameSec)
+    readonly property string rangeError: !rangeOn ? ""
+        : exportLength <= 0 ? "This timeline is empty."
+        : rangeFrom >= exportLength ? "The start is after the end of the timeline."
+        : rangeTo < rangeFrom ? "The end is before the start." : ""
+    function refreshLength() {
+        var w = renderSettings.Window.window
+        var len = w && w.getTimelineDurationForRender ? w.getTimelineDurationForRender(exportTimelineId) : 0
+        if (Math.abs(len - exportLength) > 1e-6) exportLength = len
+    }
+    function resetRange() {
+        refreshLength()
+        rangeFrom = 0
+        rangeTo = Math.max(0, exportLength - frameSec)
+    }
+    function exportPlayhead() {
+        var w = renderSettings.Window.window
+        var t = exportsActive ? (w.timelineEngineRef ? w.timelineEngineRef.position / 1000 : 0)
+                              : ((store.items.get(exportTimelineId).view || {}).playhead_s || 0)
+        return Math.round(t / frameSec) * frameSec
+    }
+    // HH:MM:SS:FF like the Project Monitor: whole seconds, then frames.
+    function toTimecode(sec) {
+        var fps = 1 / frameSec, total = Math.max(0, Math.round(sec * fps))
+        var secs = Math.floor(total / fps + 1e-9), fr = Math.max(0, total - Math.ceil(secs * fps - 1e-6))
+        function p(v) { return String(v).padStart(2, "0") }
+        return p(Math.floor(secs / 3600)) + ":" + p(Math.floor(secs / 60) % 60) + ":" + p(secs % 60) + ":" + p(fr)
+    }
+    // Also "1:20" (m:s) and "80" (s); -1 = not a time.
+    function fromTimecode(text) {
+        var t = String(text).trim()
+        if (!/^\d+([:;.]\d+){0,3}$/.test(t)) return -1
+        var n = t.split(/[:;.]/).map(Number), fr = n.length === 4 ? n.pop() : 0, secs = 0, fps = 1 / frameSec
+        for (var i = 0; i < n.length; i++) secs = secs * 60 + n[i]
+        return (Math.ceil(secs * fps - 1e-6) + fr) / fps
+    }
+
     // The canvas the render list is based on: the project's numbers, or for
     // an "auto" project the first video clip's metadata (today's behaviour),
     // or 1920x1080 when nothing is known yet.
     function currentCanvas() {
-        var w = Backend.getSetting("project/width", "auto")
-        var h = Backend.getSetting("project/height", "auto")
-        var f = Backend.getSetting("project/fps", "auto")
+        var w = exportSetting("width")
+        var h = exportSetting("height")
         var W = parseInt(w), H = parseInt(h)
         if (!(W > 0 && H > 0)) {
             var meta = findFirstVideoClipMetadata()
@@ -319,12 +383,12 @@ Rectangle {
         resolutionCombo.currentIndex = idx >= 0 ? idx : 0
     }
 
-    onVisibleChanged: if (visible) { rebuildResolutionList(false); rebuildFramerateList(false); updateBitrateDefault(); rebuildQualityOptions(false) }
+    onVisibleChanged: if (visible) { refreshLength(); if (!rangeOn) resetRange(); rebuildResolutionList(false); rebuildFramerateList(false); updateBitrateDefault(); rebuildQualityOptions(false) }
     // Profile changes made in the Project Settings dialog (or an "auto"
     // profile resolving) have no change signal, so poll cheaply while visible.
     Timer {
         interval: 1000; repeat: true; running: renderSettings.visible
-        onTriggered: { renderSettings.rebuildResolutionList(false); renderSettings.rebuildFramerateList(false); renderSettings.updateBitrateDefault(); renderSettings.rebuildQualityOptions(false) }
+        onTriggered: { renderSettings.refreshLength(); renderSettings.rebuildResolutionList(false); renderSettings.rebuildFramerateList(false); renderSettings.updateBitrateDefault(); renderSettings.rebuildQualityOptions(false) }
     }
 
     // ---- Frame-rate list, built like the resolution list ------------------
@@ -337,7 +401,7 @@ Rectangle {
     // the first video clip's metadata, or "30" (what the timeline uses) when
     // nothing is known yet.
     function currentFpsString() {
-        var f = String(Backend.getSetting("project/fps", "auto"))
+        var f = String(exportSetting("fps"))
         if (!isNaN(parseFloat(f)) && parseFloat(f) > 0) return f
         var meta = findFirstVideoClipMetadata()
         var v = meta ? parseFpsString(meta.frameRate) : NaN
@@ -360,6 +424,7 @@ Rectangle {
     // rebuilt from the new active timeline's profile and their "(Project)"
     // entries selected. Codec / format / bitrate / quality stay as they are.
     function resetToProjectProfile() {
+        resetRange()
         rebuildResolutionList(true)
         resolutionCombo.currentIndex = 0
         rebuildFramerateList(true)
@@ -374,6 +439,7 @@ Rectangle {
         }
         return backendKey()
     }
+    function setBitrateForTests(mbps) { bitrateUserEdited = true; bitrateField.text = String(mbps) }
     function setOutputForTests(dir, name) { locationField.text = dir; filenameField.text = name }
     function resolutionTextForTests() { return resolutionCombo.currentText }
     function framerateTextForTests() { return framerateCombo.currentText }
@@ -572,6 +638,68 @@ Rectangle {
                             }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: colorBorder; Layout.topMargin: 10 }
+                        Label { text: "Timeline:"; color: colorLabel; font.pixelSize: 12 }
+                        ComboBox {
+                            id: timelineCombo; objectName: "renderTimelineCombo"
+                            Layout.fillWidth: true; Layout.preferredHeight: inputHeight
+                            model: renderSettings.timelineChoices; textRole: "label"
+                            currentIndex: {
+                                var c = renderSettings.timelineChoices
+                                for (var i = 0; i < c.length; i++) if (c[i].id === renderSettings.exportTimelineId) return i
+                                return 0
+                            }
+                            onActivated: function(index) { renderSettings.chooseTimeline(renderSettings.timelineChoices[index].id) }
+                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; elide: Text.ElideRight }
+                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 3 }
+                        }
+                        Label { text: "Range:"; color: colorLabel; font.pixelSize: 12 }
+                        ComboBox {
+                            id: rangeCombo; objectName: "renderRangeCombo"
+                            Layout.fillWidth: true; Layout.preferredHeight: inputHeight
+                            model: ["Whole timeline", "From - to"]
+                            currentIndex: renderSettings.rangeOn ? 1 : 0
+                            onActivated: function(index) { renderSettings.rangeOn = index === 1; renderSettings.refreshLength() }
+                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8 }
+                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 3 }
+                        }
+                        GridLayout {
+                            visible: renderSettings.rangeOn
+                            Layout.fillWidth: true
+                            columns: 3; columnSpacing: 8; rowSpacing: 6
+                            component TimeField: TextField {
+                                property real seconds: 0
+                                signal edited(real sec)
+                                Layout.fillWidth: true; Layout.preferredHeight: inputHeight
+                                color: colorText; selectByMouse: true
+                                background: Rectangle { color: colorPanel; border.color: parent.activeFocus ? colorHighlight : colorBorder; radius: 3 }
+                                function show() { text = renderSettings.toTimecode(seconds) }
+                                onSecondsChanged: show()
+                                Component.onCompleted: show()
+                                onEditingFinished: { var v = renderSettings.fromTimecode(text); if (v >= 0) edited(v); show() }
+                                Connections { target: renderSettings; function onFrameSecChanged() { show() } }
+                            }
+                            component HeadButton: Button {
+                                text: "Playhead"; Layout.preferredHeight: inputHeight
+                                ToolTip.visible: hovered; ToolTip.text: "Take the playhead position of this timeline"
+                                background: Rectangle { color: parent.down ? "#4a7ea8" : "#5e92c2"; radius: 3 }
+                                contentItem: Text { text: parent.text; color: "white"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 11 }
+                            }
+                            Label { text: "From"; color: colorLabel; font.pixelSize: 12 }
+                            TimeField { objectName: "renderFrom"; seconds: renderSettings.rangeFrom; onEdited: function(sec) { renderSettings.rangeFrom = sec } }
+                            HeadButton { onClicked: renderSettings.rangeFrom = renderSettings.exportPlayhead() }
+                            Label { text: "To"; color: colorLabel; font.pixelSize: 12 }
+                            TimeField { objectName: "renderTo"; seconds: renderSettings.rangeTo; onEdited: function(sec) { renderSettings.rangeTo = sec } }
+                            HeadButton { onClicked: renderSettings.rangeTo = renderSettings.exportPlayhead() }
+                        }
+                        Label {
+                            objectName: "renderRangeInfo"
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11
+                            color: renderSettings.rangeError !== "" ? "#f0b030" : colorLabel
+                            text: renderSettings.rangeError !== "" ? renderSettings.rangeError
+                                : "Length: " + renderSettings.toTimecode(renderSettings.rangeOn ? renderSettings.rangeEnd - renderSettings.rangeFrom : renderSettings.exportLength)
+                                  + (renderSettings.rangeOn ? "  (the To frame is included)" : "")
+                        }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: colorBorder; Layout.topMargin: 10 }
                         CheckBox { id: videoCheckbox; text: "Video Enabled"; checked: true; contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 10; font.bold: true } }
                         
                         Label { text: "Encoder Device:"; color: colorLabel; font.pixelSize: 12 }
@@ -655,6 +783,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.preferredHeight: 65; color: colorPanel
             Button {
                 anchors.centerIn: parent; width: 200; height: 40; text: "Start Render"
+                enabled: renderSettings.rangeError === ""
                 background: Rectangle { color: parent.enabled ? (parent.down ? "#2a9ad0" : colorHighlight) : "#555555"; radius: 4 }
                 contentItem: Text { text: parent.text; color: "white"; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 onClicked: {
@@ -691,7 +820,9 @@ Rectangle {
         var missingSet = new Map()
         var cur = mav.missing
         for (var i = 0; i < cur.length; i++) missingSet.set(cur[i].path, true)
-        var clips = mainWindow.getTimelineClipsForRender() || []
+        var clips = (mainWindow.getTimelineClipsForRender(exportTimelineId) || []).filter(function(c) {
+            return !rangeOn || (c.startTime < rangeEnd && c.startTime + c.durationSeconds > rangeFrom)
+        })
         var files = new Map()
         var clipCount = 0
         for (var j = 0; j < clips.length; j++) {

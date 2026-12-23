@@ -99,6 +99,22 @@ QtObject {
         return refused
     }
 
+    // A NOT active timeline for the export: {clips, masterVolume, tracks: Map
+    // trackId -> {silenced, volume, pan}} by the rules of the live timeline
+    // (hidden video, muted / not soloed audio). null = no such timeline.
+    function storedTracksOf(id) {
+        var it = items.get(id)
+        if (!it || !it.state) return null
+        var tracks = it.state.tracks || [], solo = false, map = new Map(), i, t
+        for (i = 0; i < tracks.length; i++) if (tracks[i].type === "audio" && tracks[i].solo === true) solo = true
+        for (i = 0; i < tracks.length; i++) {
+            t = tracks[i]
+            map.set(t.trackId, { silenced: t.type === "video" ? t.hidden === true : (t.muted === true || (solo && t.solo !== true)),
+                                 volume: t.volume !== undefined ? t.volume : 1.0, pan: t.pan !== undefined ? t.pan : 0.0 })
+        }
+        return { clips: it.state.clips || [], masterVolume: it.state.masterVolume !== undefined ? it.state.masterVolume : 1.0, tracks: map }
+    }
+
     // Every timeline's steps for the History tab of Project Settings, newest
     // first: HistoryList rows with the timeline's name.
     function allHistoryRows() {

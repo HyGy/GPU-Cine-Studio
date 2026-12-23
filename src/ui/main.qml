@@ -423,7 +423,10 @@ ApplicationWindow {
         loader.active = false
     }
 
-    function getTimelineClipsForRender() {
+    // The clips of a timeline as the export takes them. timelineId "" /
+    // undefined = the active one (live from the panel); any other comes from
+    // its stored state.
+    function getTimelineClipsForRender(timelineId) {
         if (!editingWorkspaceLoader.item) {
             console.log("EditingWorkspace not loaded")
             return []
@@ -434,25 +437,28 @@ ApplicationWindow {
             console.log("Timeline panel not found")
             return []
         }
+        var tp = workspace.timelinePanel, store = workspace.timelineStore
+        var stored = timelineId && timelineId !== store.activeId ? store.storedTracksOf(timelineId) : null
+        if (timelineId && timelineId !== store.activeId && !stored) return []
 
         var clips = []
-        for (var i = 0; i < workspace.timelinePanel.clipsModel.count; i++) {
-            var clip = workspace.timelinePanel.clipsModel.get(i)
+        var count = stored ? stored.clips.length : tp.clipsModel.count
+        for (var i = 0; i < count; i++) {
+            var clip = stored ? stored.clips[i] : tp.clipsModel.get(i)
+            var tr = stored ? stored.tracks.get(clip.trackId) : null
             // Hidden video tracks / muted audio tracks are excluded from
             // the EXPORT too, not just from the preview - the same thing
             // Kdenlive and Premiere do. A linked A/V pair stays decoupled
             // here as well, because the video half and the audio half are
             // separate rows on separate tracks: hiding V1 drops only V1's
             // video rows, A1's audio rows still render.
-            if (workspace.timelinePanel.isTrackSilenced
-                    && workspace.timelinePanel.isTrackSilenced(clip.trackId)) {
-                continue
-            }
+            if (stored ? (tr && tr.silenced) : tp.isTrackSilenced(clip.trackId)) continue
+            var gain = stored ? (tr ? tr.volume : 1.0) * stored.masterVolume : tp.trackVolumeOf(clip.trackId) * tp.masterVolume
             clips.push({
                 clipId: clip.clipId,
                 trackId: clip.trackId,
-                trackVolume: Math.min(10, workspace.timelinePanel.trackVolumeOf(clip.trackId) * workspace.timelinePanel.masterVolume),
-                trackPan: workspace.timelinePanel.trackPanOf(clip.trackId),
+                trackVolume: Math.min(10, gain),
+                trackPan: stored ? (tr ? tr.pan : 0.0) : tp.trackPanOf(clip.trackId),
                 itemName: clip.itemName,
                 itemPath: clip.itemPath,
                 startTime: clip.startTime,
@@ -609,10 +615,16 @@ ApplicationWindow {
         proxyBackfillPromptDialog.open()
     }
 
-    function getTimelineDurationForRender() {
+    function getTimelineDurationForRender(timelineId) {
         if (!editingWorkspaceLoader.item) return 0
         var workspace = editingWorkspaceLoader.item
         if (!workspace.timelinePanel) return 0
+        var store = workspace.timelineStore
+        if (timelineId && timelineId !== store.activeId) {
+            var st = store.storedTracksOf(timelineId), end = 0
+            for (var i = 0; st && i < st.clips.length; i++) end = Math.max(end, st.clips[i].startTime + st.clips[i].durationSeconds)
+            return end
+        }
         // contentEndSeconds (the true end of the last clip), NOT
         // totalSeconds - totalSeconds now includes 60s of scroll/ruler
         // headroom past the last clip (see TimelinePanel.qml), which

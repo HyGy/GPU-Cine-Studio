@@ -360,7 +360,7 @@ Rectangle {
                             font.pixelSize: 12
                             font.bold: true
                             elide: Text.ElideRight
-                            Layout.maximumWidth: 220
+                            Layout.maximumWidth: 380
                         }
                         Rectangle { visible: model.timelineName !== ""; width: 1; height: 12; color: "#555" }
 

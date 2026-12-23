@@ -1,4 +1,8 @@
 #include "RenderEngine.h"
+#include <atomic>
+#include <QPointer>
+#include <QCoreApplication>
+#include <vector>
 #include "GlWorkload.h"
 #include "FrameRate.h"
 #include "ClipEffects.h"
@@ -1089,6 +1093,10 @@ bool RenderJob::start()
     gst_caps_unref(restrictionCaps);
     gst_encoding_profile_set_name(GST_ENCODING_PROFILE(videoProfile), "video");
     gst_encoding_video_profile_set_pass(videoProfile, 0);
+    // The timeline's own caps already have the output frame rate, so encodebin's
+    // videorate has nothing to convert - and at EOS it repeated the last
+    // picture: every file was one frame too long. This leaves it out.
+    gst_encoding_video_profile_set_variableframerate(videoProfile, TRUE);
 
     // Pins the exact encoder factory for THIS job. encodebin skips every
     // candidate factory whose name differs from the profile's preset-name, so
@@ -1248,6 +1256,12 @@ bool RenderJob::start()
     gst_bus_add_watch(bus, busCallback, this);
     gst_object_unref(bus);
 
+    if (rangeEnd > 0.0 && !installRangeSeek(timeline)) {
+        destroyPipeline();
+        complete(false, QStringLiteral("Failed to prepare the render range."));
+        return false;
+    }
+
     if (gst_element_set_state(m_pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
         destroyPipeline();
         complete(false, QStringLiteral("Failed to start render pipeline state."));
@@ -1259,6 +1273,97 @@ bool RenderJob::start()
     emit started(m_id);
     qDebug() << "Render job" << m_id << "started ->" << m_outputPath;
     return true;
+}
+
+// ---- Rendering a part of the timeline --------------------------------------
+// The WHOLE timeline is built and seeked to the start of the range, as the
+// preview does it: transitions, fades and keyframes at the edges are the same
+// as in a full render, and nothing before the range is decoded. The first
+// buffer of each track is held back until the flushing seek replaced it, so
+// the encoder and the muxer see the range only.
+struct RangeSeek {
+    struct Track {
+        GstPad *pad = nullptr;          // own ref
+        std::atomic<bool> held{false};
+        std::atomic<bool> flushed{false};
+    };
+    std::vector<std::unique_ptr<Track>> tracks;
+    std::atomic<int> waiting{0};
+    QPointer<RenderJob> job;
+    ~RangeSeek() { for (auto &t : tracks) if (t->pad) gst_object_unref(t->pad); }
+};
+
+namespace {
+struct RangeProbe { std::shared_ptr<RangeSeek> seek; RangeSeek::Track *track; };
+
+GstPadProbeReturn rangeHoldProbe(GstPad *, GstPadProbeInfo *, gpointer data)
+{
+    auto *p = static_cast<RangeProbe *>(data);
+    if (p->track->flushed) return GST_PAD_PROBE_REMOVE;
+    if (!p->track->held.exchange(true) && --p->seek->waiting == 0) {
+        // the seek goes out from the main thread, not from a streaming thread
+        std::shared_ptr<RangeSeek> seek = p->seek;
+        QMetaObject::invokeMethod(qApp, [seek]() {
+            if (seek->job) QMetaObject::invokeMethod(seek->job.data(), "sendRangeSeek");
+        }, Qt::QueuedConnection);
+    }
+    return GST_PAD_PROBE_OK;            // blocked until the flush
+}
+
+GstPadProbeReturn rangeFlushProbe(GstPad *, GstPadProbeInfo *info, gpointer data)
+{
+    auto *p = static_cast<RangeProbe *>(data);
+    GstEvent *ev = GST_PAD_PROBE_INFO_EVENT(info);
+    if (GST_EVENT_TYPE(ev) == GST_EVENT_FLUSH_STOP && p->track->held) {
+        p->track->flushed = true;
+        return GST_PAD_PROBE_REMOVE;
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+void rangeProbeFree(gpointer data) { delete static_cast<RangeProbe *>(data); }
+} // namespace
+
+bool RenderJob::installRangeSeek(void *gesTimeline)
+{
+    GESTimeline *timeline = GES_TIMELINE(gesTimeline);
+    auto seek = std::make_shared<RangeSeek>();
+    seek->job = this;
+    GList *tracks = ges_timeline_get_tracks(timeline);
+    for (GList *t = tracks; t; t = t->next) {
+        GstPad *pad = ges_timeline_get_pad_for_track(timeline, GES_TRACK(t->data));   // transfer none
+        if (!pad) continue;
+        auto tr = std::make_unique<RangeSeek::Track>();
+        tr->pad = GST_PAD(gst_object_ref(pad));
+        seek->tracks.push_back(std::move(tr));
+    }
+    g_list_free_full(tracks, gst_object_unref);
+    if (seek->tracks.empty()) return false;
+    seek->waiting = int(seek->tracks.size());
+    for (auto &t : seek->tracks) {
+        gst_pad_add_probe(t->pad, GstPadProbeType(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER),
+                          rangeHoldProbe, new RangeProbe{seek, t.get()}, rangeProbeFree);
+        gst_pad_add_probe(t->pad, GST_PAD_PROBE_TYPE_EVENT_FLUSH,
+                          rangeFlushProbe, new RangeProbe{seek, t.get()}, rangeProbeFree);
+    }
+    m_rangeSeek = seek;
+    return true;
+}
+
+void RenderJob::sendRangeSeek()
+{
+    if (!m_pipeline || !m_rangeSeek || m_state != Running) return;
+    const GstClockTime from = TimeConv::secToNs(rangeStart), to = TimeConv::secToNs(rangeEnd);
+    qDebug() << "Render job" << m_id << "range" << rangeStart << "-" << rangeEnd << "s";
+    for (auto &t : m_rangeSeek->tracks) {
+        GstEvent *ev = gst_event_new_seek(1.0, GST_FORMAT_TIME,
+                                          GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+                                          GST_SEEK_TYPE_SET, gint64(from), GST_SEEK_TYPE_SET, gint64(to));
+        if (!gst_pad_send_event(t->pad, ev)) {
+            complete(false, QStringLiteral("Cannot seek to the start of the range."));
+            return;
+        }
+    }
 }
 
 void RenderJob::cancel()
@@ -1283,6 +1388,7 @@ void RenderJob::destroyPipeline()
         gst_element_set_state(m_pipeline, GST_STATE_NULL);
         gst_object_unref(m_pipeline);
         m_pipeline = nullptr;
+        m_rangeSeek.reset();
         --GlWorkload::renderPipelines();
     }
 }
@@ -1312,7 +1418,7 @@ void RenderJob::tick()
     gint64 position = 0;
     if (!gst_element_query_position(m_pipeline, GST_FORMAT_TIME, &position)) return;
 
-    const double positionSec = (double)position / GST_SECOND;
+    const double positionSec = qMax(0.0, (double)position / GST_SECOND - rangeStart);
     const qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
     const double timeDiffSec = (currentTime - m_lastRealTime) / 1000.0;
 
@@ -1474,10 +1580,19 @@ int RenderEngine::startRender(const QString &outputPath,
 
     if (clips.isEmpty()) { emit error("No clips to render"); return -1; }
     if (calculatedDuration <= 0.0) { emit error("Total duration is zero"); return -1; }
+    const double rangeStart = qMax(0.0, settings.value("rangeStart", 0.0).toDouble());
+    const double rangeEnd = qMin(calculatedDuration, settings.value("rangeEnd", 0.0).toDouble());
+    const bool ranged = settings.value("rangeEnd", 0.0).toDouble() > 0.0;
+    if (ranged && rangeEnd <= rangeStart) { emit error("The render range is empty"); return -1; }
 
     RenderJob *job = new RenderJob(m_nextJobId++, outputPath, settings, this);
     job->clips = clips;
     job->totalDuration = calculatedDuration;
+    if (ranged && (rangeStart > 0.0 || rangeEnd < calculatedDuration)) {
+        job->rangeStart = rangeStart;
+        job->rangeEnd = rangeEnd;
+        job->totalDuration = rangeEnd - rangeStart;
+    }
 
     connect(job, &RenderJob::started, this, &RenderEngine::jobStarted);
     connect(job, &RenderJob::progressChanged, this, &RenderEngine::jobProgress);
