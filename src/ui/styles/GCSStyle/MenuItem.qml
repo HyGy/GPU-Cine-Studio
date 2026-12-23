@@ -29,7 +29,10 @@ T.MenuItem {
         readonly property real arrowPadding: control.subMenu && control.arrow ? control.arrow.width + control.spacing : 0
         readonly property real indicatorPadding: control.checkable && control.indicator ? control.indicator.width + control.spacing : 0
         leftPadding: !control.mirrored ? indicatorPadding : arrowPadding
-        rightPadding: control.mirrored ? indicatorPadding : arrowPadding
+        // "Label<tab>Key": the key stands at the right edge, all keys in one column
+        readonly property var parts: control.text.split("\t")
+        rightPadding: (control.mirrored ? indicatorPadding : arrowPadding)
+                      + (keyText.text !== "" ? keyText.implicitWidth + 24 : 0)
 
         spacing: control.spacing
         mirrored: control.mirrored
@@ -37,9 +40,19 @@ T.MenuItem {
         alignment: Qt.AlignLeft
 
         icon: control.icon
-        text: control.text
+        text: parts[0]
         font: control.font
         color: control.enabled ? Theme.textPrimary : Theme.textDisabled
+
+        Text {
+            id: keyText
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            text: parent.parts.length > 1 ? parent.parts[1] : ""
+            font: control.font
+            color: control.enabled ? Theme.textPrimary : Theme.textDisabled
+        }
     }
 
     indicator: ColorImage {

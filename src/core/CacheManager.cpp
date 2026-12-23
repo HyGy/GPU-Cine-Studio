@@ -1532,7 +1532,7 @@ void CacheManager::finishDeleteVariant(const QString &variantKey)
 namespace {
 struct ScanDir { QString name; qint64 bytes = 0; qint64 files = 0; };
 struct ScanKind { QString name; qint64 bytes = 0; qint64 files = 0; QList<ScanDir> subs; };
-struct ScanResult { QList<ScanKind> kinds; qint64 otherBytes = 0; double freeBytes = 0; };
+struct ScanResult { QList<ScanKind> kinds; QList<ScanKind> loose; double freeBytes = 0; };   // loose: files next to the folders
 
 // Sizes a folder tree without following symlinks (a link counts as one tiny file).
 void sizeTree(const QString &path, qint64 *bytes, qint64 *files)
@@ -1554,7 +1554,7 @@ ScanResult scanCacheDir(const QString &cacheDir)
     const QFileInfoList top = root.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
                                                  QDir::Name);
     QMap<QString, ScanKind> kinds;
-    for (const char *k : {"proxies", "waveforms", "thumbs"}) { ScanKind sk; sk.name = k; kinds.insert(k, sk); }
+    for (const char *k : {"proxies", "waveforms", "thumbs", "history"}) { ScanKind sk; sk.name = k; kinds.insert(k, sk); }
     for (const QFileInfo &fi : top) {
         if (fi.isDir() && !fi.isSymLink()) {
             ScanKind sk = kinds.value(fi.fileName());
@@ -1576,11 +1576,15 @@ ScanResult scanCacheDir(const QString &cacheDir)
             }
             kinds.insert(sk.name, sk);
         } else {
-            r.otherBytes += fi.isSymLink() ? 0 : fi.size();
+            ScanKind file;
+            file.name = fi.fileName();
+            file.bytes = fi.isSymLink() ? 0 : fi.size();
+            file.files = 1;
+            r.loose.append(file);
         }
     }
     // known kinds first, in this order, then whatever else is there
-    for (const char *k : {"proxies", "waveforms", "thumbs"}) r.kinds.append(kinds.take(k));
+    for (const char *k : {"proxies", "waveforms", "thumbs", "history"}) r.kinds.append(kinds.take(k));
     for (auto it = kinds.begin(); it != kinds.end(); ++it) r.kinds.append(it.value());
     r.freeBytes = double(QStorageInfo(cacheDir).bytesAvailable());
     return r;
@@ -1598,6 +1602,13 @@ bool removeContents(const QString &path)
     }
     return ok;
 }
+}
+
+void CacheManager::clearHistoryFiles(const QString &variant)
+{
+    if (m_cacheDir.isEmpty() || !plainName(variant)) return;
+    QDir dir(historyDir() + "/" + variant);
+    for (const QString &n : dir.entryList({"*.json"}, QDir::Files | QDir::NoSymLinks)) dir.remove(n);
 }
 
 bool CacheManager::plainName(const QString &name)
@@ -1627,7 +1638,8 @@ void CacheManager::refreshCacheUsage()
                 e["kind"] = k.name;
                 e["label"] = k.name == "proxies" ? QStringLiteral("Proxy files")
                            : k.name == "waveforms" ? QStringLiteral("Waveforms")
-                           : k.name == "thumbs" ? QStringLiteral("Thumbnails") : k.name;
+                           : k.name == "thumbs" ? QStringLiteral("Thumbnails")
+                           : k.name == "history" ? QStringLiteral("Undo history") : k.name;
                 e["bytes"] = double(k.bytes);
                 e["files"] = double(k.files);
                 e["deletable"] = true;
@@ -1662,9 +1674,16 @@ void CacheManager::refreshCacheUsage()
                 e["children"] = kids;
                 list.append(e);
             }
+            for (const ScanKind &k : res.loose) {
+                // Files the cache itself needs: shown by name, not deletable here.
+                list.append(QVariantMap{{"kind", "file:" + k.name},
+                                        {"label", k.name == QLatin1String("cache_registry.json")
+                                                      ? QStringLiteral("Media index") : k.name},
+                                        {"bytes", double(k.bytes)}, {"files", double(k.files)},
+                                        {"deletable", false}, {"busy", false}, {"children", QVariantList()}});
+            }
             self->m_cacheUsage = list;
             self->m_cacheFreeBytes = res.freeBytes;
-            self->m_cacheOtherBytes = double(res.otherBytes);
             emit self->cacheUsageChanged();
             if (self->m_cacheUsageAgain) { self->m_cacheUsageAgain = false; self->refreshCacheUsage(); }
         }, Qt::QueuedConnection);

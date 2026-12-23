@@ -1,6 +1,7 @@
 #ifndef UNDOSTACK_H
 #define UNDOSTACK_H
 
+#include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -9,21 +10,21 @@
 #include <QVector>
 #include <QJSValue>
 
-// Snapshot-based undo/redo history of the timeline (one instance per
-// TimelinePanel, QML type "UndoHistory"). Takes over the JS arrays and
-// counters TimelinePanel.qml used to hold, with IDENTICAL semantics:
+// Undo/redo history of the timeline (one instance per TimelinePanel, QML type
+// "UndoHistory"). An entry stores the OPERATION, not the timeline:
 //
-//   - an entry is the full BEFORE-state of an edit (the JSON string
-//     TimelinePanel.serializeTimelineState() returns) plus its label;
+//   - commit() compares the state before and after the edit (the JSON strings
+//     TimelinePanel.serializeTimelineState() returns) and keeps only what
+//     changed, both ways: removed / added rows with their place, changed
+//     fields as from + to, a changed order. No edit has to describe its own
+//     inverse;
+//   - undo / redo apply that to the CURRENT state (stateAfter()); QML restores
+//     the result. What an operation did not touch stays as it is;
 //   - begin()/commit()/abort() nest (undoDepth); only the outermost commit
 //     pushes an entry, and a commit always clears the redo stack;
 //   - both stacks are capped at `limit` (oldest entries drop first).
 //
-// It only stores strings: serializing and restoring the timeline stay in
-// QML (TimelinePanel's beginUndoableEdit()/undo()/redo() wrappers keep
-// their old JS signatures and call in here).
-//
-// New compared to the JS version: every entry records who made it
+// Every entry records who made it
 // (source "user" | "ai" + the AI client's name; an "ai" commit gets an
 // "AI: " label prefix), and `revision` changes on every commit, undo,
 // redo and history reset (project load / new project), so a caller can
@@ -31,7 +32,7 @@
 //
 // The live stacks are the ACTIVE timeline's. The other timelines' histories
 // wait in here under their timeline id (stash() / take() on a switch); they
-// live only for this run and never reach the project file.
+// never reach the project file (saveFile() / loadFile() keep them beside it).
 class UndoStack : public QObject {
     Q_OBJECT
     Q_PROPERTY(int undoCount READ undoCount NOTIFY stacksChanged)
@@ -45,12 +46,13 @@ class UndoStack : public QObject {
 
 public:
     struct Entry {
-        QString state;
+        QByteArray ops;       // qCompress()ed JSON, see diffStates()
         QString label;
         qint64 ts = 0;
         QString source;       // "user" | "ai"
         QString clientName;   // AI client ("" for user edits)
-        QString settings;     // timeline settings JSON to restore with the state ("" = the step does not touch them)
+        QString settingsFrom; // timeline settings JSON before / after ("" = the step does not touch them)
+        QString settingsTo;
     };
 
     explicit UndoStack(QObject *parent = nullptr);
@@ -71,25 +73,38 @@ public:
     Q_INVOKABLE bool begin(const QString &beforeState);
     // Drops a leaked scope (beginUndoableGesture()'s self-heal).
     Q_INVOKABLE void resetScope();
-    Q_INVOKABLE void commit(const QString &label);
+    // afterState: only needed for the OUTERMOST scope (depth === 1).
+    Q_INVOKABLE void commit(const QString &label, const QString &afterState);
     Q_INVOKABLE void abort();
 
-    // undo()/redo() in two halves around the QML restore: peek the state
-    // to restore, and only after restoreTimelineState() succeeded move the
-    // entry to the other stack (afterState = the state just replaced).
-    Q_INVOKABLE QString peekUndoState() const { return m_undo.isEmpty() ? QString() : m_undo.last().state; }
-    Q_INVOKABLE QString peekRedoState() const { return m_redo.isEmpty() ? QString() : m_redo.last().state; }
-    Q_INVOKABLE QString peekUndoSettings() const { return m_undo.isEmpty() ? QString() : m_undo.last().settings; }
-    Q_INVOKABLE QString peekRedoSettings() const { return m_redo.isEmpty() ? QString() : m_redo.last().settings; }
-    // afterSettings: the settings just replaced, for a step that has settings.
-    Q_INVOKABLE bool completeUndo(const QString &afterState, const QString &afterSettings = QString());
-    Q_INVOKABLE bool completeRedo(const QString &afterState, const QString &afterSettings = QString());
+    // Moving through the history, in two halves around the QML restore.
+    // steps < 0: undo that many, > 0: redo that many. stateAfter() is the
+    // state to restore ("" = not possible), settingsAfter() the timeline
+    // settings to restore with it ("" = none of the steps touches them); only
+    // after the restore succeeded move() moves the entries over.
+    Q_INVOKABLE QString stateAfter(const QString &currentState, int steps) const;
+    Q_INVOKABLE QString settingsAfter(int steps) const;
+    Q_INVOKABLE bool move(int steps);
 
     // One finished step that also changes the timeline's settings (canvas
     // size, frame rate, clip fitting). storedId "" = the live history, else
     // that stored timeline's (created when it has none).
-    Q_INVOKABLE void pushSettingsStep(const QString &storedId, const QString &beforeState,
-                                      const QString &beforeSettings, const QString &label);
+    Q_INVOKABLE void pushSettingsStep(const QString &storedId, const QString &beforeState, const QString &afterState,
+                                      const QString &beforeSettings, const QString &afterSettings, const QString &label);
+
+    // The steps of a timeline ("" = the live one), oldest first, the undone
+    // ones after the done ones: [{label, ts, source, clientName, undone}].
+    Q_INVOKABLE QVariantList entriesOf(const QString &storedId) const;
+
+    // Keeping the history after exit: one file per timeline. `state` is the
+    // timeline the history belongs to; loadFile() takes a file only when it
+    // was written for exactly this state (waveform paths aside). A history
+    // without steps writes no file. storedId as above.
+    Q_INVOKABLE bool saveFile(const QString &path, const QString &storedId, const QString &state) const;
+    Q_INVOKABLE bool loadFile(const QString &path, const QString &storedId, const QString &state);
+
+    // What the operations of all timelines take (bytes).
+    Q_INVOKABLE double storedBytes() const;
 
     // Empties the live (active timeline's) stacks and any open scope.
     Q_INVOKABLE void clear();
@@ -108,8 +123,8 @@ public:
     // Ids with a stored, non-empty history (never the active timeline's).
     Q_INVOKABLE QStringList storedIds() const;
 
-    // Rewrites every snapshot (both stacks, the open scope's before-state,
-    // the other timelines' stored histories) through fn(string) -> string. Used by Save As
+    // Rewrites every operation's JSON (both stacks, the open scope's before-
+    // state, the other timelines' stored histories) through fn(string) -> string. Used by Save As
     // (waveform cache prefix) and media relink; keeps depth, order and
     // labels exactly.
     Q_INVOKABLE void rewriteSnapshots(const QJSValue &fn);
@@ -143,7 +158,7 @@ signals:
 
 private:
     void trim(QVector<Entry> &stack);
-    Entry makeEntry(const QString &state, const QString &label) const;
+    Entry makeEntry(const QString &before, const QString &after, const QString &label) const;
     void bump();
     static QVariantList entriesToVariant(const QVector<Entry> &stack);
 

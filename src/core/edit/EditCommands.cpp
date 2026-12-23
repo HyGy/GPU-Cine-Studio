@@ -1599,7 +1599,7 @@ QJsonObject EditCommands::historyStep(bool isUndo, const QString &expectLabel, c
                      QStringLiteral("The %1 step is \"%2\", not \"%3\".")
                          .arg(isUndo ? QStringLiteral("undo") : QStringLiteral("redo"), label, expectLabel),
                      QJsonObject{{QStringLiteral("expected"), expectLabel}, {QStringLiteral("actual"), label}});
-    const bool settingsStep = !(isUndo ? us->peekUndoSettings() : us->peekRedoSettings()).isEmpty();
+    const bool settingsStep = !us->settingsAfter(isUndo ? -1 : 1).isEmpty();
     const qint64 revBefore = us->revision();
     const Snapshot before = snapshot();
     QJsonObject res = run(isUndo ? "undo" : "redo", {}, ctx, before);

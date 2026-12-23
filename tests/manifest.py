@@ -183,6 +183,9 @@ T("proxy-pause-playback", "proxy-cache", "Proxy generation pauses during playbac
 T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
   "sizes per kind, empty one kind, nothing outside is deleted", [app("test_app_cache_tab.py")])
 
+T("history", "timeline", "Edit menu, History window and tab, history kept after exit",
+  "menu items and keys, jump to a version, filter, files in the cache", [app("test_app_history.py")])
+
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])

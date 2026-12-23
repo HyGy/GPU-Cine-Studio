@@ -54,7 +54,7 @@ QtObject {
 
     // ---- per-timeline undo history (UndoStack.h) ---------------------------
     // The live stacks are the active timeline's, the others wait in the same
-    // object under their id. Never saved.
+    // object under their id. Not part of the project file, see saveHistories().
     function undoHistory() {
         var p = timelinePanel()
         return (p && p.undoHistory) ? p.undoHistory : null
@@ -64,6 +64,49 @@ QtObject {
         var h = undoHistory()
         if (h) h.clearAll()
     }
+    // ---- keeping the histories after exit (Settings > Editing) ----
+    // One file per timeline in the project's cache: history/saved goes with
+    // the project file, history/autosave with its recovery copy.
+    function keepHistory() { return String(Backend.getSetting("history/keepAfterExit", true)) === "true" }
+    function historyFile(variant, id) { return Backend.cacheManager.historyDir() + "/" + variant + "/" + id + ".json" }
+    function saveHistories(variant) {
+        var h = undoHistory(), dir = Backend.cacheManager.historyDir()
+        if (!h || dir === "") return
+        Backend.cacheManager.clearHistoryFiles(variant)      // deleted timelines, histories without steps
+        if (!keepHistory()) return
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i], live = id === activeId
+            if (!/^[A-Za-z0-9_-]+$/.test(id)) continue           // from the project file: never a path
+            h.saveFile(historyFile(variant, id), live ? "" : id,
+                       live ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state))
+        }
+    }
+    // After a project was loaded (the active timeline is in the panel).
+    function loadHistories(variant) {
+        var h = undoHistory()
+        if (!h || !keepHistory() || Backend.cacheManager.historyDir() === "") return
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i], live = id === activeId
+            if (!/^[A-Za-z0-9_-]+$/.test(id)) continue           // from the project file: never a path
+            h.loadFile(historyFile(variant, id), live ? "" : id,
+                       live ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state))
+        }
+    }
+
+    // Every timeline's steps for the History tab of Project Settings, newest
+    // first: HistoryList rows with the timeline's name.
+    function allHistoryRows() {
+        var h = undoHistory(), out = []
+        if (!h) return out
+        for (var i = 0; i < order.length; i++) {
+            var id = order[i], e = h.entriesOf(id === activeId ? "" : id)
+            for (var k = 0; k < e.length; k++)
+                out.push(Object.assign({}, e[k], { pos: k + 1, current: false, timelineId: id, timeline: items.get(id).name }))
+        }
+        out.sort(function(a, b) { return b.ts - a.ts || b.pos - a.pos })
+        return out
+    }
+
     // Forgets ONE timeline's history.
     function clearHistory(id) {
         var h = undoHistory()
@@ -73,31 +116,34 @@ QtObject {
     }
     // Changed settings (canvas size, frame rate, clip fitting) are ONE undo
     // step of that timeline, active or not. Call it BEFORE its clips are
-    // rescaled: the step holds the old settings and the old transforms.
-    function pushSettingsStep(id, from, to) {
+    // rescaled; `rescale` ({oldW,oldH,newW,newH} | null) is what will be done
+    // to them: the step holds the settings and the transforms.
+    function pushSettingsStep(id, from, to, rescale) {
         var h = undoHistory()
         if (!h || !items.has(id)) return
         var size = String(from.width) !== String(to.width) || String(from.height) !== String(to.height)
         var rate = String(from.fps) !== String(to.fps)
         if (!size && !rate && JSON.stringify(from.fit) === JSON.stringify(to.fit)) return
         var active = id === activeId
-        h.pushSettingsStep(active ? "" : id,
-                           active ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state),
-                           JSON.stringify(from),
+        var before = active ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state)
+        var after = rescale ? JSON.stringify(rescaleStateTransforms(JSON.parse(before), rescale)) : before
+        h.pushSettingsStep(active ? "" : id, before, after, JSON.stringify(from), JSON.stringify(to),
                            size ? "Change timeline size" : rate ? "Change frame rate" : "Change clip fitting")
     }
-    // A stored timeline's state as an undo snapshot. A file never opened in
-    // this run may hold old waveform paths: asked again, as loading does.
+    // A stored timeline's state as TimelinePanel.serializeTimelineState()
+    // would give it. A file never opened in this run may hold old waveform
+    // paths: asked again, as loading does.
     function snapshotOfState(state) {
-        var s = JSON.parse(JSON.stringify(state || emptyState()))
-        var clips = s.clips || []
-        for (var i = 0; i < clips.length; i++)
-            if (clips[i].sourceItemId && Backend.cacheManager)
-                clips[i].waveformPath = Backend.cacheManager.getWaveformPath(clips[i].sourceItemId) || clips[i].waveformPath || ""
-        return JSON.stringify({ tracks: s.tracks || [], clips: clips })
+        var p = timelinePanel()
+        var clips = ((state && state.clips) || []).map(function(c) {
+            var o = p.clipRecord(c)
+            if (o.sourceItemId && Backend.cacheManager)
+                o.waveformPath = Backend.cacheManager.getWaveformPath(o.sourceItemId) || o.waveformPath
+            return o
+        })
+        return JSON.stringify({ tracks: ((state && state.tracks) || []).map(p.trackRecord), clips: clips })
     }
     // Undo / redo of such a step (TimelinePanel.restoreTimelineState()).
-    function liveSettingsJson() { return JSON.stringify(liveSettings()) }
     function restoreActiveSettings(st) {
         applySettingsToProject(st)
         syncActiveSettings()
@@ -694,6 +740,7 @@ QtObject {
     //   plan = {rows: [{key, id ("" for new), isNew, dupOf (a store id or ""),
     //                   name, comment, settings, vTracks, aTracks (New only), active,
     //                   rescale ({oldW,oldH,newW,newH} | null)}]}
+    //   plan.liveRescale: the live timeline's rescale, done by main.qml.
     // Returns {ok, switched, activeId}.
     function applyDialogPlan(plan) {
         if (!plan || !plan.rows || plan.rows.length === 0) return { ok: false, switched: false }
@@ -735,7 +782,8 @@ QtObject {
             if (e.name !== undefined && String(e.name).trim() !== "") it.name = String(e.name).trim()
             it.comment = e.comment || ""
             var oldSettings = (e.id === liveId && liveBefore) ? liveBefore : normalizeSettings(it.settings)
-            pushSettingsStep(e.id, oldSettings, normalizeSettings(e.settings))
+            pushSettingsStep(e.id, oldSettings, normalizeSettings(e.settings),
+                             (e.id === liveId && liveStays) ? plan.liveRescale : e.rescale)
             if (!(e.id === liveId && liveStays) && e.rescale)
                 it.state = rescaleStateTransforms(it.state, e.rescale)
             it.settings = normalizeSettings(e.settings)
@@ -1052,7 +1100,7 @@ QtObject {
         var rescaled = 0
 
         if (a.notes !== undefined) it.comment = String(a.notes)
-        pushSettingsStep(id, cur, next)
+        pushSettingsStep(id, cur, next, doRescale ? sc : null)
         if (!isActive) {
             if (doRescale) { it.state = rescaleStateTransforms(it.state, sc); rescaled = transforms }
             it.settings = next

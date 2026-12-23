@@ -77,7 +77,6 @@ class CacheManager : public QObject
     Q_PROPERTY(bool cacheUsageBusy READ cacheUsageBusy NOTIFY cacheUsageChanged)
     Q_PROPERTY(double cacheFreeBytes READ cacheFreeBytes NOTIFY cacheUsageChanged)
     // The registry file and loose files in the cache root (not deletable from the UI).
-    Q_PROPERTY(double cacheOtherBytes READ cacheOtherBytes NOTIFY cacheUsageChanged)
     Q_PROPERTY(bool proxyQueuePaused READ proxyQueuePaused WRITE setProxyQueuePaused NOTIFY proxyQueuePausedChanged)
 
 public:
@@ -99,6 +98,10 @@ public:
 
     // Cache konyvtar lekerese
     QString cacheDir() const { return m_cacheDir; }
+    // Deletes the history files of one variant ("saved" / "autosave").
+    Q_INVOKABLE void clearHistoryFiles(const QString &variant);
+    // Where the undo histories are kept ("" without a project).
+    Q_INVOKABLE QString historyDir() const { return m_cacheDir.isEmpty() ? QString() : m_cacheDir + "/history"; }
 
     // The project's list of proxy sets ("<WxH>@<format>", in list order). Part of
     // the registry, so it is on disk at once and lives with the files it names -
@@ -249,7 +252,6 @@ public:
     QVariantList cacheUsage() const { return m_cacheUsage; }
     bool cacheUsageBusy() const { return m_cacheUsageBusy; }
     double cacheFreeBytes() const { return m_cacheFreeBytes; }
-    double cacheOtherBytes() const { return m_cacheOtherBytes; }
     // Rescans the cache folders in a worker thread and emits cacheUsageChanged().
     Q_INVOKABLE void refreshCacheUsage();
     // Deletes the files of one kind ("proxies", "waveforms", "thumbs", or another folder
@@ -413,7 +415,6 @@ private:
     bool m_cacheUsageBusy = false;
     bool m_cacheUsageAgain = false;
     double m_cacheFreeBytes = 0;
-    double m_cacheOtherBytes = 0;
     static bool plainName(const QString &name);
 
     QString m_projectDir;

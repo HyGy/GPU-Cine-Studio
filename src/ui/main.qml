@@ -925,6 +925,7 @@ ApplicationWindow {
         if (key === autosaveLastWritten) return   // already written this exact state
         if (Backend.saveProjectToFile(autosavePathFor(path), json)) {
             autosaveLastWritten = key
+            if (timelineStoreRef) timelineStoreRef.saveHistories("autosave")
             autosaveStatusText = "Autosaved " + Qt.formatTime(new Date(), "HH:mm:ss")
             console.log("Autosave written:", autosavePathFor(path))
         } else {
@@ -940,9 +941,10 @@ ApplicationWindow {
         var path = currentProjectFilePath()
         if (path === "") return
         var recPath = autosavePathFor(path)
-        if (Backend.saveProjectToFile(recPath, getCompleteProjectJSON()))
+        if (Backend.saveProjectToFile(recPath, getCompleteProjectJSON())) {
+            if (timelineStoreRef) timelineStoreRef.saveHistories("autosave")
             console.log("Signal quit: recovery copy written:", recPath)
-        else
+        } else
             console.error("Signal quit: recovery copy FAILED:", recPath)
     }
 
@@ -981,6 +983,12 @@ ApplicationWindow {
         st.suppressCapture = false
     }
 
+    // The undo histories go with the project file just written.
+    function historiesSaved() {
+        if (timelineStoreRef) timelineStoreRef.saveHistories("saved")
+        Backend.cacheManager.clearHistoryFiles("autosave")
+    }
+
     function saveProject() {
         if (!isProjectOpen) return false
 
@@ -1004,6 +1012,7 @@ ApplicationWindow {
             root.autosaveLastWritten = ""
             root.autosaveStatusText = ""
             Backend.removeFile(autosavePathFor(fullPath))   // manual save makes the recovery copy redundant
+            historiesSaved()
             return true
         } else {
             console.log("Error: Failed to save project to:", fullPath)
@@ -1106,6 +1115,7 @@ ApplicationWindow {
         root.autosaveLastWritten = ""
         root.autosaveStatusText = ""
         Backend.removeFile(autosavePathFor(newFullPath))
+        historiesSaved()
         if (oldFullPath !== "") Backend.removeFile(autosavePathFor(oldFullPath))
         return ""
     }
@@ -1314,6 +1324,16 @@ ApplicationWindow {
 
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
+    HistoryWindow {
+        id: historyWindow
+        transientParent: root
+        panel: root.timelinePanelRef
+        editable: root.isProjectOpen && root.isTimelineWorkspace
+        timelineName: {
+            var s = root.timelineStoreRef
+            return (s && s.revision >= 0 && s.items.has(s.activeId)) ? s.items.get(s.activeId).name : ""
+        }
+    }
     Rectangle {
         id: timelineSwitchNotice
         objectName: "timelineSwitchNotice"
@@ -1904,6 +1924,9 @@ ApplicationWindow {
                 loadingDialog.finish()
             }
 
+            if (editingWorkspaceLoader.item)
+                editingWorkspaceLoader.item.timelineStore.loadHistories(contentPath !== filePath ? "autosave" : "saved")
+
             var projName = Backend.getSetting("project/name", filePath.split('/').pop())
             Backend.addToRecentProjects(filePath, projName)
 
@@ -2488,6 +2511,110 @@ ApplicationWindow {
 
         }
         
+        // Undo / redo and the cutting operations; every key shown is the one
+        // set in Settings > Keyboard. Off where the action does nothing.
+        Menu {
+            id: editMenu
+            objectName: "editMenu"
+            title: "&Edit"
+            width: 330
+            readonly property var panel: root.timelinePanelRef
+            // Undo works in Editing / Effects / Colour, cutting where the timeline is shown.
+            readonly property bool history: root.isProjectOpen && root.isTimelineWorkspace && !!panel
+            readonly property bool cutting: root.shortcutEditingScope && !root.isColourWorkspace && !!panel
+
+            MenuItem {
+                objectName: "menuUndo"
+                text: root.shortcutMenuText("Undo" + (enabled ? " " + editMenu.panel.undoHistory.undoLabel : ""), "undo")
+                enabled: editMenu.history && editMenu.panel.canUndo
+                onTriggered: root.runAction("undo")
+            }
+            MenuItem {
+                objectName: "menuRedo"
+                text: root.shortcutMenuText("Redo" + (enabled ? " " + editMenu.panel.undoHistory.redoLabel : ""), "redo")
+                enabled: editMenu.history && editMenu.panel.canRedo
+                onTriggered: root.runAction("redo")
+            }
+            MenuItem {
+                objectName: "menuHistory"
+                text: "History..."
+                enabled: root.isProjectOpen && !!editMenu.panel
+                onTriggered: { historyWindow.show(); historyWindow.raise() }
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "menuSplit"
+                text: root.shortcutMenuText("Split at Playhead", "split")
+                enabled: editMenu.cutting
+                onTriggered: root.runAction("split")
+            }
+            MenuItem {
+                objectName: "menuTrimStart"
+                text: root.shortcutMenuText("Trim Start to Playhead", "trim_start")
+                enabled: editMenu.cutting
+                onTriggered: root.runAction("trim_start")
+            }
+            MenuItem {
+                objectName: "menuTrimEnd"
+                text: root.shortcutMenuText("Trim End to Playhead", "trim_end")
+                enabled: editMenu.cutting
+                onTriggered: root.runAction("trim_end")
+            }
+            MenuItem {
+                objectName: "menuDeleteClip"
+                text: root.shortcutMenuText("Delete Selected Clip", "delete_clip")
+                enabled: editMenu.cutting && editMenu.panel.selectedClipId !== ""
+                onTriggered: root.runAction("delete_clip")
+            }
+            MenuItem {
+                objectName: "menuSelectAtPlayhead"
+                text: root.shortcutMenuText("Select Clip Under Playhead", "select_at_playhead")
+                enabled: editMenu.cutting
+                onTriggered: root.runAction("select_at_playhead")
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "menuSplitAll"
+                text: root.shortcutMenuText("Split All Tracks", "toggle_split_mode")
+                enabled: editMenu.cutting
+                checkable: true
+                checked: !!editMenu.panel && editMenu.panel.splitAllTracksMode
+                // a click breaks the binding: run the action, then bind again
+                onTriggered: {
+                    root.runAction("toggle_split_mode")
+                    checked = Qt.binding(function() { return !!editMenu.panel && editMenu.panel.splitAllTracksMode })
+                }
+            }
+            MenuItem {
+                objectName: "menuRipple"
+                text: root.shortcutMenuText("Ripple Edit", "toggle_ripple")
+                enabled: editMenu.cutting
+                checkable: true
+                checked: !!editMenu.panel && editMenu.panel.rippleEditEnabled
+                // a click breaks the binding: run the action, then bind again
+                onTriggered: {
+                    root.runAction("toggle_ripple")
+                    checked = Qt.binding(function() { return !!editMenu.panel && editMenu.panel.rippleEditEnabled })
+                }
+            }
+            MenuItem {
+                objectName: "menuRippleAll"
+                text: root.shortcutMenuText("Ripple All Tracks", "toggle_ripple_all_tracks")
+                enabled: editMenu.cutting
+                checkable: true
+                checked: !!editMenu.panel && editMenu.panel.rippleAllTracks
+                // a click breaks the binding: run the action, then bind again
+                onTriggered: {
+                    root.runAction("toggle_ripple_all_tracks")
+                    checked = Qt.binding(function() { return !!editMenu.panel && editMenu.panel.rippleAllTracks })
+                }
+            }
+        }
+
         Menu {
             id: timelineMenu
             objectName: "timelineMenu"

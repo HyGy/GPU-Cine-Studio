@@ -956,6 +956,36 @@ Window {
                             font.pixelSize: 11
                             text: "Length of newly added transitions. Existing transitions keep their own length; resize them by dragging their ends on the timeline or via Duration... in their menu."
                         }
+
+                        Label {
+                            Layout.topMargin: 10
+                            text: "Undo history"
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                        }
+
+                        CheckBox {
+                            id: keepHistoryCheck
+                            objectName: "keepHistoryCheck"
+                            text: "Keep the undo / redo history after exit"
+                            Component.onCompleted: checked = String(Backend.getSetting("history/keepAfterExit", true)) === "true"
+                            onToggled: Backend.setSetting("history/keepAfterExit", checked)
+                            contentItem: Label {
+                                text: keepHistoryCheck.text
+                                color: settingsWindow.colorText
+                                font.pixelSize: 12
+                                verticalAlignment: Text.AlignVCenter
+                                leftPadding: keepHistoryCheck.indicator.width + keepHistoryCheck.spacing
+                            }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                            text: "Saved together with the project, in its cache folder. When this is off, the next save deletes the kept history."
+                        }
                     }
                 }
 

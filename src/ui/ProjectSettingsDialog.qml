@@ -440,7 +440,7 @@ Window {
                         vTracks: r.vTracks, aTracks: r.aTracks, active: r.active,
                         rescale: rescaleFor[r.id] || null })
         }
-        return { rows: rows }
+        return { rows: rows, liveRescale: rescaleRequest }
     }
 
     // See loadSettings(): the project's stored project/decoder value and
@@ -1032,6 +1032,7 @@ Window {
             StyledTabButton { text: "Timelines"; objectName: "timelinesTab" }
             StyledTabButton { text: "Proxy" }
             StyledTabButton { text: "Cache" }
+            StyledTabButton { text: "History"; objectName: "historyTabButton" }
         }
 
         // TARTALOM
@@ -2108,9 +2109,8 @@ Window {
                 readonly property bool shown: projectSettingsWindow.visible && tabBar.currentIndex === 3
                 property var expanded: ({ "proxies": true })
                 readonly property var usage: Backend.cacheManager ? Backend.cacheManager.cacheUsage : []
-                readonly property double otherBytes: Backend.cacheManager ? Backend.cacheManager.cacheOtherBytes : 0
                 readonly property double totalBytes: {
-                    var t = otherBytes
+                    var t = 0
                     for (var i = 0; i < usage.length; i++) t += usage[i].bytes
                     return t
                 }
@@ -2134,7 +2134,8 @@ Window {
                 }
                 function kindColor(kind) {
                     return kind === "proxies" ? "#3d8bff" : kind === "waveforms" ? "#3fb97a"
-                         : kind === "thumbs" ? "#e0a030" : "#9a7bd6"
+                         : kind === "thumbs" ? "#e0a030" : kind === "history" ? "#d65f8a"
+                         : kind.indexOf("file:") === 0 ? "#7a7c7f" : "#9a7bd6"
                 }
                 function subLabel(kind, c) {
                     if (kind === "proxies" && c.res) {
@@ -2142,6 +2143,7 @@ Window {
                         return c.res + " \u00b7 " + (f ? f.label : c.fmt)
                     }
                     if (kind === "thumbs" && /^w\d+$/.test(c.key)) return c.key.slice(1) + " px wide"
+                    if (kind === "history") return c.key === "saved" ? "Saved with the project" : c.key === "autosave" ? "Recovery copy" : c.label
                     return c.label
                 }
                 function subActive(kind, c) {
@@ -2172,6 +2174,9 @@ Window {
                         if (key !== "" && targets.length === 0) Backend.cacheManager.emptyCache(kind, key)
                         else if (key === "") Backend.cacheManager.emptyCache(kind, "")   // legacy loose files
                     } else {
+                        // the whole history: also the steps of the open project, or the next save would write them again
+                        if (kind === "history" && key === "" && projectSettingsWindow.timelineStore)
+                            projectSettingsWindow.timelineStore.clearAllHistories()
                         Backend.cacheManager.emptyCache(kind, key)
                     }
                 }
@@ -2283,11 +2288,6 @@ Window {
                                                 color: cacheTab.kindColor(modelData.kind)
                                             }
                                         }
-                                        Rectangle {
-                                            height: parent.height
-                                            width: cacheTab.totalBytes > 0 ? parent.width * cacheTab.otherBytes / cacheTab.totalBytes : 0
-                                            color: "#7a7c7f"
-                                        }
                                     }
                                 }
                                 // legend
@@ -2301,12 +2301,6 @@ Window {
                                             Rectangle { width: 8; height: 8; radius: 4; color: cacheTab.kindColor(modelData.kind); anchors.verticalCenter: parent.verticalCenter }
                                             Label { text: modelData.label + "  " + cacheTab.bytesText(modelData.bytes); color: colorDisabled; font.pixelSize: 11 }
                                         }
-                                    }
-                                    Row {
-                                        visible: cacheTab.otherBytes > 0
-                                        spacing: 5
-                                        Rectangle { width: 8; height: 8; radius: 4; color: "#7a7c7f"; anchors.verticalCenter: parent.verticalCenter }
-                                        Label { text: "Other  " + cacheTab.bytesText(cacheTab.otherBytes); color: colorDisabled; font.pixelSize: 11 }
                                     }
                                 }
                                 // ---- the kinds: parts of the total above, so inside its card ----
@@ -2365,6 +2359,7 @@ Window {
                                                 }
                                                 Button {
                                                     objectName: "cacheKindEmpty_" + kindCard.kind
+                                                    visible: modelData.deletable
                                                     text: "\ud83d\uddd1 Empty"
                                                     enabled: modelData.bytes > 0 || modelData.files > 0
                                                     Accessible.name: "Empty " + modelData.label
@@ -2516,6 +2511,9 @@ Window {
                             color: colorText
                             text: "Empty " + confirmPopup.title + " (" + cacheTab.bytesText(confirmPopup.bytes) + ")? The files are deleted; "
                                   + (confirmPopup.kind === "waveforms" ? "the waveforms are generated again in the background."
+                                     : confirmPopup.kind === "history"
+                                       ? (confirmPopup.key === "" ? "nothing done so far can be undone any more, on any timeline."
+                                                                  : "the steps of the open project stay until you close it.")
                                      : "they can be generated again.")
                                   + (confirmPopup.active ? " Playback switches to the original media." : "")
                         }
@@ -2533,6 +2531,74 @@ Window {
                                 }
                             }
                         }
+                    }
+                }
+            }
+            // --- HISTORY TAB ---
+            // Every timeline's operations with a date range and a text filter.
+            // Restoring a version is in Edit > History...
+            Item {
+                id: historyTab
+                objectName: "historyTab"
+                readonly property bool shown: projectSettingsWindow.visible && tabBar.currentIndex === 4
+                property var allRows: []
+                onShownChanged: if (shown) reload()
+                function reload() {
+                    allRows = (!isNewProject && projectSettingsWindow.timelineStore) ? projectSettingsWindow.timelineStore.allHistoryRows() : []
+                }
+                readonly property bool filtered: historyFrom.text !== "" || historyTo.text !== "" || historySearch.text !== ""
+                readonly property var rows: {
+                    var from = historyFrom.value, to = historyTo.value
+                    var words = historySearch.text.trim().toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
+                    return allRows.filter(function(r) {
+                        var day = Qt.formatDate(new Date(r.ts), "yyyy-MM-dd")
+                        if ((from !== "" && day < from) || (to !== "" && day > to)) return false
+                        var t = (r.label + " " + r.timeline + " " + r.clientName).toLowerCase()
+                        return words.every(function(w) { return t.indexOf(w) >= 0 })
+                    })
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: "From"; color: colorDisabled; font.pixelSize: 12 }
+                        DateField { id: historyFrom; objectName: "historyFrom"; placeholder: "YYYY-MM-DD" }
+                        Label { text: "to"; color: colorDisabled; font.pixelSize: 12 }
+                        DateField { id: historyTo; objectName: "historyTo"; placeholder: "YYYY-MM-DD" }
+                        TextField {
+                            id: historySearch
+                            objectName: "historySearch"
+                            Layout.fillWidth: true
+                            placeholderText: "Search operation or timeline"
+                            color: colorText
+                            selectByMouse: true
+                            font.pixelSize: 12
+                        }
+                        Button {
+                            text: "Clear"
+                            enabled: historyTab.filtered
+                            onClicked: { historyFrom.text = ""; historyTo.text = ""; historySearch.text = "" }
+                        }
+                    }
+                    HistoryList {
+                        objectName: "historyTabList"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        showTimeline: true
+                        rows: historyTab.rows
+                        emptyText: historyTab.allRows.length > 0 ? "No operation matches the filter." : "No operations yet."
+                    }
+                    Label {
+                        objectName: "historyCount"
+                        color: colorDisabled
+                        font.pixelSize: 11
+                        text: historyTab.filtered ? historyTab.rows.length + " of " + historyTab.allRows.length + " operations"
+                                                  : historyTab.allRows.length + (historyTab.allRows.length === 1 ? " operation" : " operations")
                     }
                 }
             }

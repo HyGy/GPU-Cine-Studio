@@ -2,7 +2,11 @@
 // ORIGINAL creation timestamp across undo / redo moves (get_undo_history
 // once showed the redo time for every step). Every timeline has its own
 // history: stash / take on a switch, drop, clearAll on a project change.
+#include <QElapsedTimer>
 #include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRandomGenerator>
 #include <QtTest>
 
 #include "core/edit/UndoStack.h"
@@ -10,10 +14,27 @@
 class TstUndoStack : public QObject {
     Q_OBJECT
 private:
-    static void edit(UndoStack &s, const QString &before, const QString &label)
+    // "2 a:1 b:2" -> one track, clips a (v 1) and b (v 2); a bare word x = one clip "c" with v x.
+    static QString st(const QString &spec)
     {
-        s.begin(before);
-        s.commit(label);
+        QStringList clips;
+        for (const QString &c : spec.split(' ', Qt::SkipEmptyParts)) {
+            const QString id = c.contains(':') ? c.section(':', 0, 0) : "c", v = c.contains(':') ? c.section(':', 1) : c;
+            clips << QString("{\"clipId\":\"%1\",\"trackId\":\"V1\",\"v\":\"%2\"}").arg(id, v);
+        }
+        return QString("{\"tracks\":[{\"trackId\":\"V1\",\"type\":\"video\"}],\"clips\":[%1]}").arg(clips.join(','));
+    }
+    static QString spec(const QString &state)
+    {
+        QStringList out;
+        for (const QJsonValue &v : QJsonDocument::fromJson(state.toUtf8())["clips"].toArray())
+            out << v["clipId"].toString() + ":" + v["v"].toString();
+        return out.join(' ');
+    }
+    static void edit(UndoStack &s, const QString &before, const QString &label, const QString &after = "x")
+    {
+        s.begin(st(before));
+        s.commit(label, st(after));
     }
     static QList<qint64> stamps(const QVariantList &entries)
     {
@@ -35,33 +56,23 @@ private slots:
         QVERIFY(orig[0] < orig[1] && orig[1] < orig[2]);
 
         QTest::qWait(30);                              // any "now" stamp would differ by now
-        QVERIFY(s.completeUndo("s3"));
-        QVERIFY(s.completeUndo("s2"));
+        QVERIFY(s.move(-1));
+        QVERIFY(s.move(-1));
         QCOMPARE(stamps(s.undoEntries()), QList<qint64>{orig[0]});
         // redo list, oldest first: C (undone first) then B
         QCOMPARE(stamps(s.redoEntries()), (QList<qint64>{orig[2], orig[1]}));
 
-        QVERIFY(s.completeRedo("s1"));
-        QVERIFY(s.completeRedo("s0"));
+        QVERIFY(s.move(1));
+        QVERIFY(s.move(1));
         QCOMPARE(stamps(s.undoEntries()), orig);
         QCOMPARE(stamps(s.redoEntries()), QList<qint64>{});
         QCOMPARE(s.undoLabels(), (QStringList{"A", "B", "C"}));
-    }
-    void snapshotsStillSwapped()
-    {
-        UndoStack s;
-        edit(s, "before", "A");
-        QCOMPARE(s.peekUndoState(), QString("before"));
-        QVERIFY(s.completeUndo("after"));
-        QCOMPARE(s.peekRedoState(), QString("after"));
-        QVERIFY(s.completeRedo("before2"));
-        QCOMPARE(s.peekUndoState(), QString("before2"));
     }
     void commitClearsRedoAndBumpsRevision()
     {
         UndoStack s;
         edit(s, "s0", "A");
-        QVERIFY(s.completeUndo("s1"));
+        QVERIFY(s.move(-1));
         QCOMPARE(s.redoCount(), 1);
         const qint64 rev = s.revision();
         edit(s, "s0", "B");
@@ -75,10 +86,10 @@ private slots:
         UndoStack s;
         edit(s, "a0", "A1");
         s.setAttribution("ai", "claude");
-        edit(s, "a1", "A2");
+        edit(s, "a1", "A2", "a2");
         s.setAttribution("user", "");
-        edit(s, "a2", "A3");
-        QVERIFY(s.completeUndo("a3"));
+        edit(s, "a2", "A3", "a3");
+        QVERIFY(s.move(-1));
         const QVariantList undoA = s.undoEntries(), redoA = s.redoEntries();
         qint64 rev = s.revision();
 
@@ -99,14 +110,14 @@ private slots:
         QCOMPARE(s.undoEntries(), undoA);              // label, ts, source, clientName, order
         QCOMPARE(s.redoEntries(), redoA);
         QCOMPARE(s.undoEntries().last().toMap().value("clientName").toString(), QString("claude"));
-        QCOMPARE(s.peekUndoState(), QString("a1"));
-        QCOMPARE(s.peekRedoState(), QString("a3"));
+        QCOMPARE(spec(s.stateAfter(st("a2"), -1)), QString("c:a1"));
+        QCOMPARE(spec(s.stateAfter(st("a2"), 1)), QString("c:a3"));
 
         edit(s, "a2", "A4");                           // clears only tl1's redo
         s.stash("tl1");
         s.take("tl2");
         QCOMPARE(s.undoLabels(), QStringList{"B1"});
-        QCOMPARE(s.peekUndoState(), QString("b0"));
+        QCOMPARE(spec(s.stateAfter(st("x"), -1)), QString("c:b0"));
     }
     void clearDropAndClearAll()
     {
@@ -141,50 +152,129 @@ private slots:
         s.take("tl2");
         edit(s, "b0", "B");
         QCOMPARE(s.undoLabels(), QStringList{"B"});
-        QCOMPARE(s.peekUndoState(), QString("b0"));
+        QCOMPARE(spec(s.stateAfter(st("x"), -1)), QString("c:b0"));
     }
     void settingsStepsCarryTheSettings()
     {
         UndoStack s;
-        edit(s, "a0", "A");
-        QVERIFY(s.peekUndoSettings().isEmpty());
-        QVERIFY(s.completeUndo("a1"));
+        edit(s, "a0", "A", "a1");
+        QVERIFY(s.settingsAfter(-1).isEmpty());
+        QVERIFY(s.move(-1));
         s.setAttribution("ai", "claude");
-        s.pushSettingsStep("", "a0", "big", "Size");   // live: clears redo
+        s.pushSettingsStep("", st("a0"), st("a5"), "big", "small", "Size");   // live: clears redo
         s.setAttribution("user", "");
         QCOMPARE(s.redoCount(), 0);
         QCOMPARE(s.undoLabels(), QStringList{"AI: Size"});
-        QCOMPARE(s.peekUndoSettings(), QString("big"));
-        QVERIFY(s.completeUndo("a2", "small"));
-        QCOMPARE(s.peekRedoSettings(), QString("small"));
-        QVERIFY(s.completeRedo("a0", "big"));
-        QCOMPARE(s.peekUndoSettings(), QString("big"));
+        QCOMPARE(s.settingsAfter(-1), QString("big"));
+        QCOMPARE(spec(s.stateAfter(st("a5"), -1)), QString("c:a0"));
+        s.pushSettingsStep("", st("a5"), st("a5"), "small", "tiny", "Size");  // settings only
+        edit(s, "a5", "B", "a6");                      // a plain step never gets settings
+        QVERIFY(s.settingsAfter(-1).isEmpty());
+        QCOMPARE(s.settingsAfter(-3), QString("big")); // the oldest undone one decides
+        QVERIFY(s.move(-3));
+        QCOMPARE(s.settingsAfter(1), QString("small"));
+        QCOMPARE(s.settingsAfter(3), QString("tiny"));
+        QCOMPARE(spec(s.stateAfter(st("a0"), 3)), QString("c:a6"));
 
-        edit(s, "a3", "B");                            // a plain step never gets settings
-        QVERIFY(s.completeUndo("a4", "x"));
-        QVERIFY(s.peekRedoSettings().isEmpty());
-
-        s.pushSettingsStep("tl2", "b0", "wide", "Size"); // stored, had no history
-        QCOMPARE(s.undoLabels(), QStringList{"AI: Size"});
+        s.pushSettingsStep("tl2", st("b0"), st("b0"), "wide", "tall", "Size"); // stored, had no history
+        QCOMPARE(s.undoCount(), 0);
         QCOMPARE(s.storedIds(), QStringList{"tl2"});
         s.stash("tl1");
         s.take("tl2");
-        QCOMPARE(s.peekUndoState(), QString("b0"));
-        QCOMPARE(s.peekUndoSettings(), QString("wide"));
+        QCOMPARE(s.settingsAfter(-1), QString("wide"));
     }
     void storedHistoriesFollowRewriteAndLimit()
     {
         UndoStack s;
-        for (int i = 0; i < 4; ++i) edit(s, QString("/old/%1").arg(i), QString::number(i));
-        QVERIFY(s.completeUndo("/old/after"));
+        for (int i = 0; i < 4; ++i) edit(s, QString("/old/%1").arg(i), QString::number(i), QString("/old/%1").arg(i + 1));
+        QVERIFY(s.move(-1));
         s.stash("tl1");
         QJSEngine js;
-        s.rewriteSnapshots(js.evaluate("(function(x) { return x.replace('/old/', '/new/') })"));
+        s.rewriteSnapshots(js.evaluate("(function(x) { return x.split('/old/').join('/new/') })"));
         s.setLimit(2);
         s.take("tl1");
         QCOMPARE(s.undoLabels(), (QStringList{"1", "2"}));
-        QCOMPARE(s.peekUndoState(), QString("/new/2"));
-        QCOMPARE(s.peekRedoState(), QString("/new/after"));
+        QCOMPARE(spec(s.stateAfter(st("/new/3"), -1)), QString("c:/new/2"));
+        QCOMPARE(spec(s.stateAfter(st("/new/3"), 1)), QString("c:/new/4"));
+    }
+
+    // ---- operations
+    void operationsGoBothWays_data()
+    {
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("change") << "a:1 b:2 c:3" << "a:1 b:9 c:3";
+        QTest::newRow("remove") << "a:1 b:2 c:3 d:4" << "b:2 d:4";
+        QTest::newRow("add") << "b:2" << "a:1 b:2 c:3";
+        QTest::newRow("split") << "a:1 b:2" << "b:2 a1:1 a2:1";
+        QTest::newRow("order") << "a:1 b:2 c:3" << "c:3 a:1 b:2";
+        QTest::newRow("all") << "a:1 b:2 c:3 d:4" << "e:5 d:4 a:7 f:6";
+        QTest::newRow("empty") << "" << "a:1";
+        QTest::newRow("nothing") << "a:1" << "a:1";
+        QTest::newRow("quotes") << "a:{[,\\\"]}" << "a:]\\\\";
+        QTest::newRow("repeated id") << "a:1 a:2" << "a:2 a:3";
+    }
+    void operationsGoBothWays()
+    {
+        QFETCH(QString, before);
+        QFETCH(QString, after);
+        UndoStack s;
+        if (QByteArray(QTest::currentDataTag()) == "repeated id")
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("without a unique id"));
+        edit(s, before, "E", after);
+        const auto same = [](const QString &x, const QString &y) {
+            return QJsonDocument::fromJson(x.toUtf8()) == QJsonDocument::fromJson(y.toUtf8()) && !x.isEmpty();
+        };
+        QVERIFY(same(s.stateAfter(st(after), -1), st(before)));
+        QVERIFY(s.move(-1));
+        QVERIFY(same(s.stateAfter(st(before), 1), st(after)));
+    }
+    void randomEditsUndoAndRedoInAnyJump()
+    {
+        QRandomGenerator rnd(42);
+        UndoStack s;
+        s.setLimit(500);
+        QStringList now{"a:0", "b:0", "c:0"}, states{now.join(' ')};
+        for (int i = 0; i < 200; ++i) {
+            for (int k = rnd.bounded(1, 4); k > 0; --k) {
+                const int what = rnd.bounded(4), at = now.isEmpty() ? 0 : rnd.bounded(int(now.size()));
+                if (what == 0 || now.isEmpty()) now.insert(at, QString("n%1_%2:0").arg(i).arg(k));
+                else if (what == 1) now.removeAt(at);
+                else if (what == 2) now[at] = now[at].section(':', 0, 0) + ":" + QString::number(i);
+                else now.move(at, rnd.bounded(int(now.size())));
+            }
+            edit(s, states.last(), "E", now.join(' '));
+            states << now.join(' ');
+        }
+        int at = int(states.size()) - 1;
+        for (int i = 0; i < 100; ++i) {
+            const int to = rnd.bounded(int(states.size()));
+            if (to == at) continue;
+            QCOMPARE(spec(s.stateAfter(st(states[at]), to - at)), states[to]);
+            QVERIFY(s.move(to - at));
+            at = to;
+        }
+        QVERIFY(s.stateAfter(st(states[at]), -at - 1).isEmpty());   // more than there is
+        QVERIFY(!s.move(-at - 1));
+    }
+    void onlyTheChangeIsStored()
+    {
+        QStringList clips;
+        for (int i = 0; i < 2000; ++i) clips << QString("c%1:%2").arg(i).arg(QString(400, 'x'));
+        const QString before = clips.join(' ');
+        clips[1000] = "c1000:y";
+        UndoStack s;
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 10; ++i) edit(s, before, "E", clips.join(' '));
+        qInfo() << "10 commits of a 2000-clip timeline," << st(before).size() / 1000 << "k characters:" << t.elapsed() << "ms,"
+                << s.storedBytes() << "bytes";
+        QVERIFY(s.storedBytes() < 10 * 1000);
+        // a value changed outside any step survives an undo of another clip
+        clips[5] = "c5:later";
+        const QStringList back = spec(s.stateAfter(st(clips.join(' ')), -1)).split(' ');
+        QCOMPARE(back[5], QString("c5:later"));
+        QCOMPARE(back[1000], before.split(' ')[1000]);
     }
 };
 

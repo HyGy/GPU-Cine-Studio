@@ -1779,27 +1779,22 @@ Rectangle {
         // selectionAnchorClipId deliberately untouched - see comment above.
     }
 
-    // === UNDO/REDO (snapshot-based) ===
-    // Snapshot, not command/inverse: the model's invariants are cross-row
-    // (transitionOriginalBId/StartB/AudioTrimA on A describe B;
-    // relinkIncomingTransitionRef() rewrites third-party rows; ripple
-    // shifts an unbounded set of rows), so a wrong inverse is the
-    // dominant risk here - a snapshot has no inverse to get wrong. Cost
-    // is one O(n) JSON.stringify per COMMITTED edit, which is noise next
-    // to the setClips()/GES rebuild those same edits already pay for.
+    // === UNDO/REDO ===
+    // A step stores the OPERATION: what the edit changed, both ways. No edit
+    // describes its own inverse (the model's invariants are cross-row:
+    // transitions, linked partners, ripple): UndoStack.cpp compares the state
+    // before and after the edit and keeps the difference.
     //
-    // The stacks themselves live in C++ (src/core/edit/UndoStack.h): one
-    // UndoHistory per panel, entries {state, label, ts, source, clientName}.
-    // It shows the ACTIVE timeline's history and keeps the others' by id
-    // (TimelineStore.switchTo() swaps them).
-    // begin/commit/abort/undo/redo below keep their JS signatures and
-    // semantics; serializing and restoring stay here.
+    // The stacks live in C++ (src/core/edit/UndoStack.h): one UndoHistory per
+    // panel. It shows the ACTIVE timeline's history and keeps the others' by
+    // id (TimelineStore.switchTo() swaps them). Serializing and restoring
+    // the model stay here.
     UndoHistory {
         id: undoHistoryObj
         limit: timelineContainer.undoStackLimit
     }
     property alias undoHistory: undoHistoryObj
-    readonly property int undoStackLimit: 50
+    readonly property int undoStackLimit: 1000   // steps are small (UndoStack.h)
     readonly property int undoCount: undoHistory.undoCount
     readonly property int redoCount: undoHistory.redoCount
     readonly property string undoPendingBefore: undoHistory.pendingBefore   // BEFORE-state of the open scope
@@ -1818,33 +1813,38 @@ Rectangle {
     function clipsArray() {
         var out = []
         for (var i = 0; i < clipsModel.count; i++) {
-            var c = clipsModel.get(i)
-            var o = {
-                clipId: c.clipId, trackId: c.trackId,
-                itemName: c.itemName, itemPath: c.itemPath,
-                startTime: c.startTime, durationSeconds: c.durationSeconds,
-                sourceOffset: c.sourceOffset || 0,
-                hasVideo: c.hasVideo || false, hasAudio: c.hasAudio || false,
-                hasTransition: c.hasTransition || false,
-                transitionDuration: c.transitionDuration || 0,
-                transitionType: c.transitionType || "",
-                transitionCutOffset: c.transitionCutOffset !== undefined ? c.transitionCutOffset : (c.transitionDuration || 0) / 2.0,
-                transitionOriginalBId: c.transitionOriginalBId || "",
-                transitionOriginalStartB: c.transitionOriginalStartB || 0,
-                transitionAudioTrimA: c.transitionAudioTrimA || 0,
-                linkGroupId: c.linkGroupId || "", linkedClipId: c.linkedClipId || "",
-                isLinked: c.isLinked || false,
-                sourceItemId: c.sourceItemId || "", waveformPath: c.waveformPath || "",
-                effects: c.effects || "",
-                clipKind: c.clipKind || "", titleParams: c.titleParams || ""
-            }
-            // wipe softness/direction: only stored when not the default, so
-            // projects/snapshots without them are unchanged
-            if (c.transitionBorder) o.transitionBorder = c.transitionBorder
-            if (c.transitionInvert) o.transitionInvert = true
-            out.push(o)
+            out.push(clipRecord(clipsModel.get(i)))
         }
         return out
+    }
+
+    // One clip / track as the undo history stores it: always the same keys in
+    // the same order, from a model row or from a stored timeline's object.
+    function clipRecord(c) {
+        var o = {
+            clipId: c.clipId, trackId: c.trackId,
+            itemName: c.itemName, itemPath: c.itemPath,
+            startTime: c.startTime, durationSeconds: c.durationSeconds,
+            sourceOffset: c.sourceOffset || 0,
+            hasVideo: c.hasVideo || false, hasAudio: c.hasAudio || false,
+            hasTransition: c.hasTransition || false,
+            transitionDuration: c.transitionDuration || 0,
+            transitionType: c.transitionType || "",
+            transitionCutOffset: c.transitionCutOffset !== undefined ? c.transitionCutOffset : (c.transitionDuration || 0) / 2.0,
+            transitionOriginalBId: c.transitionOriginalBId || "",
+            transitionOriginalStartB: c.transitionOriginalStartB || 0,
+            transitionAudioTrimA: c.transitionAudioTrimA || 0,
+            linkGroupId: c.linkGroupId || "", linkedClipId: c.linkedClipId || "",
+            isLinked: c.isLinked || false,
+            sourceItemId: c.sourceItemId || "", waveformPath: c.waveformPath || "",
+            effects: c.effects || "",
+            clipKind: c.clipKind || "", titleParams: c.titleParams || ""
+        }
+        // wipe softness/direction: only stored when not the default, so
+        // projects/snapshots without them are unchanged
+        if (c.transitionBorder) o.transitionBorder = c.transitionBorder
+        if (c.transitionInvert) o.transitionInvert = true
+        return o
     }
 
     // Per-clip effects stack accessors. Stored as a JSON array string on
@@ -2697,13 +2697,15 @@ Rectangle {
     function tracksArray() {
         var out = []
         for (var i = 0; i < tracksModel.count; i++) {
-            var t = tracksModel.get(i)
-            out.push({ trackId: t.trackId, type: t.type, name: t.name || "",
-                       disabled: t.disabled || false, hidden: t.hidden || false,
-                       muted: t.muted || false, volume: (t.volume !== undefined ? t.volume : 1.0),
-                       solo: (t.solo === true), pan: (t.pan !== undefined ? t.pan : 0.0), locked: t.locked || false })
+            out.push(trackRecord(tracksModel.get(i)))
         }
         return out
+    }
+    function trackRecord(t) {
+        return { trackId: t.trackId, type: t.type, name: t.name || "",
+                 disabled: t.disabled || false, hidden: t.hidden || false,
+                 muted: t.muted || false, volume: (t.volume !== undefined ? t.volume : 1.0),
+                 solo: (t.solo === true), pan: (t.pan !== undefined ? t.pan : 0.0), locked: t.locked || false }
     }
 
     function serializeTimelineState() {
@@ -2890,7 +2892,7 @@ Rectangle {
     // Inner scopes (delete -> removeTransition) only decrement the depth;
     // the outermost one pushes the entry and clears redo (UndoStack.cpp).
     function commitUndoableEdit(label) {
-        undoHistory.commit(label || "")
+        undoHistory.commit(label || "", undoHistory.depth === 1 ? serializeTimelineState() : "")
     }
 
     function abortUndoableEdit() {
@@ -2901,28 +2903,21 @@ Rectangle {
     // Window values, ColourStaticStore) is written first, so it is undone too.
     signal aboutToUndoRedo()
 
-    function undo() {
-        aboutToUndoRedo()
-        if (!canUndo) return
-        var label = undoHistory.undoLabel
-        var afterState = serializeTimelineState()
-        var settings = undoHistory.peekUndoSettings()
-        var afterSettings = settings !== "" ? workspace.timelineStore.liveSettingsJson() : ""
-        if (!restoreTimelineState(undoHistory.peekUndoState(), settings)) return   // leave the stack intact
-        undoHistory.completeUndo(afterState, afterSettings)
-        Backend.logOperation("undo", { label: label, undoLeft: undoCount, redoLeft: redoCount })
-    }
+    function undo() { stepHistory(-1) }
+    function redo() { stepHistory(1) }
 
-    function redo() {
+    // steps < 0: undo that many, > 0: redo that many - with ONE rebuild. The
+    // History window jumps with it. false = nothing changed.
+    function stepHistory(steps) {
         aboutToUndoRedo()
-        if (!canRedo) return
-        var label = undoHistory.redoLabel
-        var afterState = serializeTimelineState()
-        var settings = undoHistory.peekRedoSettings()
-        var afterSettings = settings !== "" ? workspace.timelineStore.liveSettingsJson() : ""
-        if (!restoreTimelineState(undoHistory.peekRedoState(), settings)) return
-        undoHistory.completeRedo(afterState, afterSettings)
-        Backend.logOperation("redo", { label: label, undoLeft: undoCount, redoLeft: redoCount })
+        if (undoBusy || steps === 0 || (steps < 0 ? undoCount < -steps : redoCount < steps)) return false
+        var label = steps < 0 ? undoHistory.undoLabel : undoHistory.redoLabel
+        var target = undoHistory.stateAfter(serializeTimelineState(), steps)
+        if (target === "" || !restoreTimelineState(target, undoHistory.settingsAfter(steps))) return false   // stacks left intact
+        undoHistory.move(steps)
+        Backend.logOperation(steps < 0 ? "undo" : "redo",
+                             { label: label, steps: Math.abs(steps), undoLeft: undoCount, redoLeft: redoCount })
+        return true
     }
 
     // Called from EditingWorkspace.resetTimeline() - covers both New
@@ -3090,7 +3085,10 @@ Rectangle {
                     transitionAudioTrimA: c.transitionAudioTrimA || 0,
                     linkGroupId: c.linkGroupId || "", linkedClipId: c.linkedClipId || "",
                     isLinked: c.isLinked || false,
-                    sourceItemId: c.sourceItemId || "", waveformPath: c.waveformPath || "",
+                    sourceItemId: c.sourceItemId || "",
+                    // a known path is asked again: the step may be older than the project's folder
+                    waveformPath: (c.waveformPath && c.sourceItemId && Backend.cacheManager
+                                   && Backend.cacheManager.getWaveformPath(c.sourceItemId)) || c.waveformPath || "",
                     effects: c.effects || "",
                     clipKind: c.clipKind || "", titleParams: c.titleParams || ""
                 })

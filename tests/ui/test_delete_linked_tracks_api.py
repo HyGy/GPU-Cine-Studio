@@ -450,12 +450,15 @@ def run():
     saved_tracks = [t.get("trackId") for t in common_project.active_state(saved).get("tracks", [])]
     print(f"  saved tracks: {saved_tracks}")
     assert "V1" not in saved_tracks and "A1" not in saved_tracks, saved_tracks
-    assert undo_count(api) > 0
+    kept = undo_count(api)
+    assert kept > 0
+    # the saved history comes back with the project: emptied here, so only the load can bring it
+    api.exec("root.timelinePanelRef.undoHistory.clearAll(); return true;")
     api.exec(f"root.loadProject({json.dumps(project_file)}); return true;")
     wait_until(
         lambda: api.eval(
-            "!!(root.timelinePanelRef && !loadingDialog.visible && root.timelinePanelRef.undoCount === 0)"
-            " && root.timelinePanelRef.clipsModel.count === %d" % len(after["clips"])
+            "!!(root.timelinePanelRef && !loadingDialog.visible && root.timelinePanelRef.undoCount === %d)"
+            " && root.timelinePanelRef.clipsModel.count === %d" % (kept, len(after["clips"]))
         ) is True,
         timeout=30, description="project to reload",
     )

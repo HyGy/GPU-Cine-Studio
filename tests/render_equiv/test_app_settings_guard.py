@@ -115,8 +115,8 @@ def main():
     # 1. no change -> Cancel closes at once
     open_dialog(api)
     titles = api.eval(f"{D}.tabTitlesForTests()")
-    check("the tab bar has exactly Settings, Timelines, Proxy, Cache",
-          titles == "Settings,Timelines,Proxy,Cache", {"tabs": titles})
+    check("the tab bar has exactly Settings, Timelines, Proxy, Cache, History",
+          titles == "Settings,Timelines,Proxy,Cache,History", {"tabs": titles})
     if shot:
         time.sleep(0.5)
         subprocess.run(["import", "-display", os.environ.get("GCS_TEST_DISPLAY", ":98"), "-window", "root",

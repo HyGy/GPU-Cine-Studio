@@ -19,6 +19,9 @@
         <file>ui/SaveAsDialog.qml</file>
         <file>ui/SettingsDialog.qml</file>
         <file>ui/ImportKdenliveDialog.qml</file>
+        <file>ui/HistoryWindow.qml</file>
+        <file>ui/components/HistoryList.qml</file>
+        <file>ui/components/DateField.qml</file>
         <file>ui/components/FitControls.qml</file>
         <file>ui/components/WheelStep.qml</file>
         <file>ui/components/VideoUnavailableOverlay.qml</file>
