@@ -43,7 +43,9 @@ Column {
 
     function seekTo(ms) {
         if (!engine || engine.currentFile === "") return
-        ms = clampMs(ms)
+        // a file still loading (no duration yet) is waited for, in step()
+        if (!pump.running) sentAt = Date.now()
+        ms = hi > 0 ? clampMs(ms) : Math.max(0, ms)
         // the start of the frame there, rounded up: the picture and the frame
         // computed from the position then always agree
         if (snapFrames) ms = Math.ceil(Math.floor(ms / frameMs + 1e-6) * frameMs - 1e-6)
@@ -54,7 +56,8 @@ Column {
     function step() {
         if (!engine) { reset(); return }
         // (a seek that never completes must not block the bar for good)
-        if (engine.isBusy() && Date.now() - sentAt < 1000) { pump.start(); return }
+        var loading = engine.duration <= 0
+        if ((loading || engine.isBusy()) && Date.now() - sentAt < (loading ? 3000 : 1000)) { pump.start(); return }
         if (wantMs >= 0) {
             engine.seekExact(Math.round(wantMs))
             sentAt = Date.now()

@@ -260,6 +260,7 @@ TimelineQueries::Model TimelineQueries::model() const
         std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
             for (int r = 0; r < bin->rowCount(parent); ++r) {
                 const QModelIndex ix = bin->index(r, 0, parent);
+                if (bin->data(ix, ProjectBinModel::SyntheticRole).toBool()) continue;
                 if (bin->data(ix, ProjectBinModel::MissingRole).toBool())
                     m.missingItems.insert(bin->data(ix, ProjectBinModel::IdRole).toString());
                 walk(ix);
@@ -723,6 +724,7 @@ QJsonObject TimelineQueries::listBinItems(const QJsonObject &args) const
                                             : QJsonValue(QJsonValue::Null);
         for (int r = 0; r < bin->rowCount(parent); ++r) {
             const QModelIndex ix = bin->index(r, 0, parent);
+            if (bin->data(ix, ProjectBinModel::SyntheticRole).toBool()) continue;
             if (bin->data(ix, ProjectBinModel::PseudoRole).toBool()) { walk(ix, true); continue; }
             all.append(binItemJson(bin, ix, pid, used));
             if (descend && bin->data(ix, ProjectBinModel::IsFolderRole).toBool()) walk(ix, recursive);
@@ -812,7 +814,7 @@ QJsonObject TimelineQueries::getBinItem(const QJsonObject &args) const
                                           : QJsonValue(QJsonValue::Null));
     QJsonArray children;
     for (int r = 0; folder && r < bin->rowCount(ix); ++r)
-        children.append(bin->data(bin->index(r, 0, ix), ProjectBinModel::IdRole).toString());
+        if (!bin->data(bin->index(r, 0, ix), ProjectBinModel::SyntheticRole).toBool()) children.append(bin->data(bin->index(r, 0, ix), ProjectBinModel::IdRole).toString());
     o.insert(QStringLiteral("children"), children);
     return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("revision"), double(m_edit->revision())},
                        {QStringLiteral("item"), o}};

@@ -57,9 +57,70 @@ Rectangle {
         clipVideoEngine.loadVideo(path, autoPlay)
         loadedItemId = itemId
     }
+
+    // A row of "Virtual > Timeline clips": only the clip's part of its source.
+    // range = ProjectBinModel.virtualClip() plus the row's id, else null.
+    property var range: null
+    function openClip(rowId) {
+        var ref = Backend.projectBinModel.virtualClip(rowId)
+        if (!ref.clipId || ref.clipKind === "title" || !ref.sourcePath) return
+        openPath(ref.sourceItemId, ref.sourcePath, false)
+        ref.rowId = rowId
+        range = ref
+        seekBar.seekTo(range.off * 1000)
+    }
+    // trimmed or moved while it is shown
+    function refreshRange() {
+        if (!range) return
+        var ref = Backend.projectBinModel.virtualClip(range.rowId)
+        if (!ref.clipId) return
+        ref.rowId = range.rowId
+        range = ref
+    }
+    // (also from the other end of the bar: play from the start of the part)
+    function play() {
+        var ms = clipVideoEngine.position
+        if (range && (ms < range.off * 1000 - 1 || ms >= (range.off + range.dur) * 1000 - 1.5 * seekBar.frameMs)) {
+            seekBar.resume = true
+            seekBar.seekTo(range.off * 1000)
+        } else clipVideoEngine.play()
+    }
+    function goToStart() {
+        if (range) seekBar.seekTo(range.off * 1000)
+        else clipVideoEngine.seek(0)
+    }
+    function stop() {
+        if (!range) { clipVideoEngine.stop(); return }
+        seekBar.resume = false
+        clipVideoEngine.pause()
+        seekBar.seekTo(range.off * 1000)
+    }
+    // Playback ends at the part's end, on its last frame.
+    Timer {
+        interval: 10
+        repeat: true
+        running: sourceMonitor.range !== null && clipVideoEngine.playing
+        onTriggered: {
+            var end = (sourceMonitor.range.off + sourceMonitor.range.dur) * 1000
+            if (clipVideoEngine.currentPosition() < end - 25) return
+            clipVideoEngine.pause()
+            seekBar.seekTo(end)
+        }
+    }
+    // "Open Source in Clip Monitor" of a timeline clip: the whole source, the
+    // clip's part marked.
+    function openSource(itemId, path, offset, duration) {
+        openPath(itemId, path, false)
+        if (!isStill) {
+            var i = Math.round(offset * sourceFps)
+            Backend.setBinMarks(itemId, i, Math.max(i, Math.round((offset + duration) * sourceFps) - 1))
+            seekBar.seekTo(offset * 1000)
+        }
+    }
     Connections {
         target: clipVideoEngine
         function onCurrentFileChanged() {
+            sourceMonitor.range = null
             sourceMonitor.loadedItemId = Backend.projectBinModel.itemIdForPath(clipVideoEngine.currentFile)
         }
     }
@@ -72,7 +133,7 @@ Rectangle {
         var _ = marksRev
         return loadedItemId !== "" ? Backend.binMarks(loadedItemId) : [-1, -1]
     }
-    readonly property bool canMark: loadedItemId !== "" && !isStill && clipVideoEngine.currentFile !== ""
+    readonly property bool canMark: loadedItemId !== "" && range === null && !isStill && clipVideoEngine.currentFile !== ""
     readonly property real sourceFps: {
         var _ = binRev
         var s = binValue(loadedItemId, ProjectBinModel.FrameRateRole)
@@ -118,16 +179,21 @@ Rectangle {
 
     // {offset, duration} in seconds of what goes to the timeline.
     function sourcePart() {
+        if (range) return { offset: range.off, duration: range.dur }
         var i = canMark ? marks[0] : -1, o = canMark ? marks[1] : -1
         var from = i >= 0 ? i / sourceFps : 0
         var to = o >= 0 ? (o + 1) / sourceFps : Math.max(wholeSeconds, from + 1 / sourceFps)
         return { offset: from, duration: to - from }
     }
-    readonly property bool canPlace: loadedItemId !== "" && clipVideoEngine.currentFile !== ""
+    readonly property bool canPlace: (loadedItemId !== "" || range !== null) && clipVideoEngine.currentFile !== ""
     function placeOptions() {
         var m = Backend.projectBinModel
         var idx = m.indexFromItemId(loadedItemId)
         var part = sourcePart()
+        if (range)      // the streams of that clip, not of the whole source
+            return { sourceItemId: range.sourceItemId, itemName: range.name, itemPath: range.sourcePath,
+                     sourceOffset: part.offset, durationSeconds: part.duration,
+                     ownStreams: true, hasVideo: range.hasVideo, hasAudio: range.hasAudio }
         return { sourceItemId: loadedItemId, itemName: m.data(idx, ProjectBinModel.NameRole),
                  itemPath: m.data(idx, ProjectBinModel.PathRole),
                  sourceOffset: part.offset, durationSeconds: part.duration }
@@ -252,7 +318,9 @@ Rectangle {
     Connections {
         target: Backend.projectBinModel
         ignoreUnknownSignals: true
-        function onDataChanged() { sourceMonitor.binRev++; sourceMonitor.scheduleRecompute() }
+        function onDataChanged() { sourceMonitor.binRev++; sourceMonitor.scheduleRecompute(); sourceMonitor.refreshRange() }
+        function onRowsInserted() { sourceMonitor.binRev++; sourceMonitor.refreshRange() }
+        function onRowsRemoved() { sourceMonitor.binRev++ }
         function onModelReset() { sourceMonitor.binRev++; sourceMonitor.scheduleRecompute() }
     }
     Connections {
@@ -307,6 +375,8 @@ Rectangle {
     // Bin mode: exactly the rows the panel always showed.
     function binRows(itemId) {
         var R = ProjectBinModel
+        var ref = itemId ? Backend.projectBinModel.virtualClip(itemId) : ({})
+        if (ref.clipId) return timelineClipRows(ref)
         return [
             fileRow(clipVideoEngine.currentFile),
             { l: "Duration:", v: binValue(itemId, R.DurationRole) },
@@ -319,6 +389,26 @@ Rectangle {
             { l: "Encoder:", v: binValue(itemId, R.EncoderRole) },
             { l: "Creation Time:", v: binValue(itemId, R.CreationTimeRole) }
         ]
+    }
+
+    // ... and of a row of "Virtual > Timeline clips". Out is the last frame.
+    function timelineClipRows(ref) {
+        var fps = parseFloat(binValue(ref.sourceItemId, ProjectBinModel.FrameRateRole))
+        var rows = [
+            { l: "Timeline:", v: ref.timeline },
+            { l: "Track:", v: ref.track },
+            { l: "Start:", v: tc(ref.start) },
+        ]
+        if (ref.clipKind !== "title") {
+            var frame = fps > 0 ? 1 / fps : 0
+            rows.push({ l: "In:", v: tc(ref.off) })
+            rows.push({ l: "Out:", v: tc(Math.max(ref.off, ref.off + ref.dur - frame)) })
+        }
+        rows.push({ l: "Length:", v: tcSec(ref.dur) })
+        if (ref.clipKind !== "title") rows.push(fileRow(ref.sourcePath))
+        else rows.push({ l: "Source:", v: "Title" })
+        rows.push({ l: "Clip id:", v: ref.clipId })
+        return rows
     }
 
     // Which variant preview uses for this item: the project-wide active
@@ -573,8 +663,9 @@ Rectangle {
                         pictureProxy.payload = JSON.stringify({
                             itemId: o.sourceItemId, itemName: o.itemName, itemPath: o.itemPath,
                             clipKind: "", sourceOffset: o.sourceOffset, durationSeconds: o.durationSeconds,
-                            hasAudio: Backend.projectBinModel.itemHasAudio(o.sourceItemId),
-                            hasVideo: Backend.projectBinModel.itemHasVideo(o.sourceItemId),
+                            ownStreams: o.ownStreams === true,
+                            hasAudio: o.ownStreams ? o.hasAudio : Backend.projectBinModel.itemHasAudio(o.sourceItemId),
+                            hasVideo: o.ownStreams ? o.hasVideo : Backend.projectBinModel.itemHasVideo(o.sourceItemId),
                             fromMonitor: true
                         })
                         pictureProxy.dragging = true
@@ -636,6 +727,8 @@ Rectangle {
             engine: clipVideoEngine
             formatTime: function(ms) { return sourceMonitor.tc(ms / 1000.0) }
             snapFrames: true
+            rangeStart: sourceMonitor.range ? sourceMonitor.range.off * 1000 : 0
+            rangeEnd: sourceMonitor.range ? (sourceMonitor.range.off + sourceMonitor.range.dur) * 1000 : -1
             frameMs: 1000 / sourceMonitor.sourceFps
             markStart: sourceMonitor.canMark && sourceMonitor.marks[0] >= 0
                        ? sourceMonitor.marks[0] * 1000 / sourceMonitor.sourceFps : -1
@@ -679,7 +772,7 @@ Rectangle {
                     height: 35
                     font.pixelSize: 14
                     enabled: clipVideoEngine.currentFile
-                    onClicked: clipVideoEngine.seek(0)
+                    onClicked: sourceMonitor.goToStart()
                 }
 
                 Button {
@@ -699,7 +792,7 @@ Rectangle {
                         if (clipVideoEngine.playing) {
                             clipVideoEngine.pause()
                         } else if (clipVideoEngine.currentFile) {
-                            clipVideoEngine.play()
+                            sourceMonitor.play()
                         } else if (Backend.selectedProjectBinItemId !== "") {
                             // Nothing loaded yet - a bin item is only
                             // selected (single click), not loaded
@@ -727,7 +820,7 @@ Rectangle {
                     height: 35
                     font.pixelSize: 14
                     enabled: clipVideoEngine.currentFile
-                    onClicked: clipVideoEngine.stop()
+                    onClicked: sourceMonitor.stop()
                 }
 
             }

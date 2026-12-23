@@ -69,8 +69,10 @@ DropArea {
                 // can race ahead of MetadataExtractor's async audio-codec probe
                 // for a file just added moments earlier, wrongly reporting "no
                 // audio" for files that do have an audio track.
-                previewHasAudio = cd.itemId ? Backend.projectBinModel.itemHasAudio(cd.itemId) : (cd.hasAudio !== false)
-                previewHasVideo = cd.itemId ? Backend.projectBinModel.itemHasVideo(cd.itemId) : (cd.hasVideo !== false)
+                // (ownStreams: a timeline clip's row or part, with its own)
+                var live = cd.itemId && !cd.ownStreams
+                previewHasAudio = live ? Backend.projectBinModel.itemHasAudio(cd.itemId) : (cd.hasAudio !== false)
+                previewHasVideo = live ? Backend.projectBinModel.itemHasVideo(cd.itemId) : (cd.hasVideo !== false)
                 showPreview = true
                 console.log("TimelineDropArea: Preview enabled, duration:", previewDuration, "name:", previewName, "hasVideo:", previewHasVideo, "hasAudio:", previewHasAudio)
             }
@@ -292,7 +294,7 @@ DropArea {
                 clipKind: cd.clipKind || "",
                 titleParams: cd.titleParams || "",
                 videoTrackId: previewVideoTrackId,
-                audioTrackId: previewAudioTrackId,
+                audioTrackId: cd.ownStreams && !cd.hasAudio ? "" : previewAudioTrackId,
                 startTime: dropTime,
                 durationSeconds: cd.durationSeconds !== undefined ? cd.durationSeconds
                                                                   : timeline.durationToSeconds(cd.duration),

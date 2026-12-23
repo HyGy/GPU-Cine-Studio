@@ -9,8 +9,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QUrl>
-#include <QElapsedTimer>
+#include <algorithm>
 #include <functional>
+#include <QElapsedTimer>
 
 namespace {
 // Safety rails for importFolderTree(): a user who accidentally imports
@@ -95,6 +96,11 @@ ProjectBinItem::~ProjectBinItem()
 void ProjectBinItem::appendChild(ProjectBinItem *child)
 {
     m_childItems.append(child);
+}
+
+void ProjectBinItem::insertChild(int row, ProjectBinItem *child)
+{
+    m_childItems.insert(row, child);
 }
 
 void ProjectBinItem::removeChild(ProjectBinItem *child)
@@ -322,6 +328,10 @@ QVariant ProjectBinModel::data(const QModelIndex &index, int role) const
         return item->generatorParams();
     case MissingRole:
         return !item->isFolder() && m_missingIds.contains(item->id());
+    case SyntheticRole:
+        return item->isSynthetic();
+    case ClipRefRole:
+        return item->clipRef().toVariantMap();
     case PseudoRole:
         return item->isPseudo();
     case Qt::DecorationRole:
@@ -387,6 +397,7 @@ QVariant ProjectBinModel::data(const QModelIndex &index, int role) const
         // hasAudioStream() defaults to true until MetadataExtractor's
         // async result arrives, to avoid wrongly suppressing a real
         // audio track while unknown.
+        if (item->isSynthetic()) return item->clipRef().value(QLatin1String("hasAudio")).toBool();
         if (item->type() == "audio") return true;
         if (item->type() == "video") return item->hasAudioStream();
         return false;
@@ -395,6 +406,7 @@ QVariant ProjectBinModel::data(const QModelIndex &index, int role) const
         // report hasVideo so TimelineDropArea accepts it onto a video
         // track and rejects it on an audio one. A still image behaves the
         // same way (video-only, no audio stream).
+        if (item->isSynthetic()) return item->clipRef().value(QLatin1String("hasVideo")).toBool();
         return item->type() == "video" || item->type() == "title"
             || item->type() == "image";
     case ClipProgressRole:
@@ -439,6 +451,7 @@ bool ProjectBinModel::setData(const QModelIndex &index, const QVariant &value, i
         if (item->isPseudo()) return false;
         item->setName(value.toString());
         emit dataChanged(index, index, {NameRole, Qt::DisplayRole});
+        scheduleVirtualSync();
         return true;
     default:
         return false;
@@ -480,6 +493,8 @@ QHash<int, QByteArray> ProjectBinModel::roleNames() const
     roles[TitleParamsRole] = "titleParams";
     roles[PseudoRole] = "itemIsPseudo";
     roles[MissingRole] = "itemMissing";
+    roles[SyntheticRole] = "itemSynthetic";
+    roles[ClipRefRole] = "clipRef";
     return roles;
 }
 
@@ -529,6 +544,7 @@ void ProjectBinModel::addFile(const QString &filePath, const QString &parentId)
     // A single user-initiated add is what the user is about to look at,
     // so it jumps the queue ahead of any bulk folder import in flight.
     registerNewFileItem(newItem, MetadataExtractor::Priority::Interactive);
+    scheduleVirtualSync();
 }
 
 QString ProjectBinModel::addFolder(const QString &folderName, const QString &parentId)
@@ -604,6 +620,7 @@ QString ProjectBinModel::importFolderTree(const QString &folderPath, const QStri
     // recursion creates hangs off this already-validated container.
     ProjectBinItem *parentItem = resolveFileParent(parentId);
     m_importedCount = 0;
+    scheduleVirtualSync();
     return importFolderTreeInto(dir, parentItem, recursive, 0);
 }
 
@@ -744,7 +761,7 @@ QString ProjectBinModel::itemTitleParams(const QString &itemId) const
 void ProjectBinModel::setItemTitleParams(const QString &itemId, const QString &titleParamsJson)
 {
     ProjectBinItem *item = m_rootItem->findItemById(itemId);
-    if (!item || item->kind() != QLatin1String("title")) {
+    if (!item || item->isSynthetic() || item->kind() != QLatin1String("title")) {
         qWarning() << "setItemTitleParams: not a title bin item:" << itemId;
         return;
     }
@@ -810,6 +827,7 @@ void ProjectBinModel::removeItem(const QString &itemId)
         emit dataChanged(parentIndex, parentIndex);
 
     emit itemRemoved(itemId);
+    scheduleVirtualSync();
 }
 
 void ProjectBinModel::renameItem(const QString &itemId, const QString &newName)
@@ -828,6 +846,7 @@ void ProjectBinModel::renameItem(const QString &itemId, const QString &newName)
 
     QModelIndex itemIndex = indexFromItem(item);
     emit dataChanged(itemIndex, itemIndex, {NameRole, Qt::DisplayRole});
+    scheduleVirtualSync();
 }
 
 void ProjectBinModel::toggleExpanded(const QString &itemId)
@@ -859,6 +878,7 @@ QString ProjectBinModel::toJson() const
         binArray.append(itemToJson(m_fsRoot->child(i)));
     }
     for (int i = 0; i < m_virtualRoot->childCount(); ++i) {
+        if (m_virtualRoot->child(i)->isSynthetic()) continue;
         binArray.append(itemToJson(m_virtualRoot->child(i)));
     }
 
@@ -925,6 +945,7 @@ void ProjectBinModel::loadFromJson(const QString &json)
     QElapsedTimer loadTimer;
     loadTimer.start();
     revalidateTree(m_rootItem);
+    scheduleVirtualSync();
     qDebug() << "ProjectBinModel::loadFromJson: revalidateTree took" << loadTimer.elapsed() << "ms";
 }
 
@@ -1011,7 +1032,7 @@ void ProjectBinModel::revalidateItem(ProjectBinItem *item)
 
 void ProjectBinModel::revalidateTree(ProjectBinItem *item)
 {
-    if (!item) return;
+    if (!item || item->isSynthetic()) return;
     revalidateItem(item);
     for (int i = 0; i < item->childCount(); ++i) {
         revalidateTree(item->child(i));
@@ -1022,6 +1043,7 @@ void ProjectBinModel::clear()
 {
     m_metadataExtractor->cancelAllPending();
     m_missingIds.clear();
+    m_timelineClips = QJsonArray();
     beginResetModel();
     buildSkeleton();
     endResetModel();
@@ -1138,7 +1160,7 @@ QStringList ProjectBinModel::videoItemIds() const
     std::function<void(ProjectBinItem*)> walk = [&](ProjectBinItem *item) {
         for (int i = 0; i < item->childCount(); ++i) {
             ProjectBinItem *child = item->child(i);
-            if (!child) continue;
+            if (!child || child->isSynthetic()) continue;
             if (!child->isFolder() && child->type() == "video") ids << child->id();
             if (child->isFolder() || child->childCount() > 0) walk(child);
         }
@@ -1163,7 +1185,7 @@ QString ProjectBinModel::itemIdForPath(const QString &path) const
         if (!foundId.isEmpty()) return;
         for (int i = 0; i < item->childCount() && foundId.isEmpty(); ++i) {
             ProjectBinItem *child = item->child(i);
-            if (!child) continue;
+            if (!child || child->isSynthetic()) continue;
             if (!child->isFolder() && toLocalPath(child->path()) == target) {
                 foundId = child->id();
                 return;
@@ -1192,7 +1214,7 @@ QVariantMap ProjectBinModel::getItemMetadata(const QString &itemId) const
 void ProjectBinModel::refreshMetadata(const QString &itemId)
 {
     ProjectBinItem *item = m_rootItem->findItemById(itemId);
-    if (!item) return;
+    if (!item || item->isSynthetic()) return;
     // Deliberately does NOT touch sourceFileSize/sourceFileMTime here.
     // MetadataExtractor consults no cache of its own - all caching logic
     // lives in this class - so simply requesting a fresh extraction is
@@ -1210,7 +1232,7 @@ void ProjectBinModel::refreshMetadata(const QString &itemId)
 void ProjectBinModel::refreshAllMetadata()
 {
     std::function<void(ProjectBinItem*)> walk = [this, &walk](ProjectBinItem *item) {
-        if (!item) return;
+        if (!item || item->isSynthetic()) return;
         QString t = item->type();
         if (!item->isFolder() && (t == "video" || t == "audio" || t == "image")) {
             refreshMetadata(item->id());
@@ -1476,7 +1498,7 @@ void collectFileItems(ProjectBinItem *parent, QList<ProjectBinItem *> &out)
 {
     for (int i = 0; i < parent->childCount(); ++i) {
         ProjectBinItem *child = parent->child(i);
-        if (!child) continue;
+        if (!child || child->isSynthetic()) continue;
         if (child->isFolder()) {
             collectFileItems(child, out);
         } else if (!child->isGenerator() && !child->path().isEmpty()) {
@@ -1539,7 +1561,7 @@ QStringList ProjectBinModel::relinkItems(const QVariantMap &oldToNew)
         revalidateItem(item);
         changed << item->id();
     }
-    if (!changed.isEmpty()) emit missingItemsChanged();
+    if (!changed.isEmpty()) { emit missingItemsChanged(); scheduleVirtualSync(); }
     return changed;
 }
 
@@ -1575,4 +1597,277 @@ void ProjectBinModel::onCacheItemStatusChanged(const QString &itemId, const QStr
         emit dataChanged(itemIndex, itemIndex, {WaveformStatusRole, WaveformPathRole, WaveformProgressRole});
         emit waveformStatusChanged(itemId);
     }
+}
+
+// ============================================================================
+// "Virtual > Timeline clips"
+// ============================================================================
+
+struct ProjectBinModel::VirtualNode {
+    QString id, name, path, duration, kind;
+    bool folder = false;
+    QJsonObject ref;
+    QList<VirtualNode> children;
+};
+
+namespace {
+const QString kTimelineClipsId = QStringLiteral("vtc");
+
+// The bin's duration format (MetadataExtractor): "HH:MM:SS.cc".
+QString binDuration(double seconds)
+{
+    const qint64 cs = qint64(seconds * 100.0 + 0.5);
+    return QStringLiteral("%1:%2:%3.%4")
+        .arg(cs / 360000, 2, 10, QLatin1Char('0')).arg(cs / 6000 % 60, 2, 10, QLatin1Char('0'))
+        .arg(cs / 100 % 60, 2, 10, QLatin1Char('0')).arg(cs % 100, 2, 10, QLatin1Char('0'));
+}
+} // namespace
+
+void ProjectBinModel::setTimelineClips(const QString &json)
+{
+    m_timelineClips = QJsonDocument::fromJson(json.toUtf8()).array();
+    syncVirtualClips();
+}
+
+void ProjectBinModel::scheduleVirtualSync()
+{
+    if (m_virtualSyncPending) return;
+    m_virtualSyncPending = true;
+    QMetaObject::invokeMethod(this, [this]() {
+        m_virtualSyncPending = false;
+        syncVirtualClips();
+    }, Qt::QueuedConnection);
+}
+
+void ProjectBinModel::syncVirtualClips()
+{
+    // the bin's files: id -> item, path -> id
+    QHash<QString, ProjectBinItem *> files;
+    QHash<QString, QString> idByPath;
+    std::function<void(ProjectBinItem *)> index = [&](ProjectBinItem *item) {
+        for (int i = 0; i < item->childCount(); ++i) {
+            ProjectBinItem *child = item->child(i);
+            if (child->isFolder()) { index(child); continue; }
+            files.insert(child->id(), child);
+            const QString path = toLocalPath(child->path());
+            if (!idByPath.contains(path)) idByPath.insert(path, child->id());
+        }
+    };
+    index(m_fsRoot);
+
+    m_partnerRows.clear();
+    QList<VirtualNode> timelines;
+    for (const QJsonValue &tv : std::as_const(m_timelineClips)) {
+        const QJsonObject tl = tv.toObject();
+        const QString tlId = tl.value(QLatin1String("id")).toString();
+        const QString prefix = kTimelineClipsId + ':' + tlId;
+        VirtualNode folder;
+        folder.id = prefix;
+        folder.name = tl.value(QLatin1String("name")).toString();
+        folder.folder = true;
+
+        const QJsonArray clips = tl.value(QLatin1String("clips")).toArray();
+        QList<std::pair<double, QJsonObject>> list;     // by start
+        list.reserve(clips.size());
+        QSet<QString> withVideo;
+        for (const QJsonValue &v : clips) {
+            const QJsonObject c = v.toObject();
+            list.append({c.value(QLatin1String("start")).toDouble(), c});
+            if (c.value(QLatin1String("v")).toBool())
+                withVideo.insert(c.value(QLatin1String("clipId")).toString());
+        }
+        std::stable_sort(list.begin(), list.end(),
+                         [](const auto &a, const auto &b) { return a.first < b.first; });
+
+        QHash<QString, QList<VirtualNode>> bySource;   // key: bin item id, else path
+        QStringList loose;                             // source paths that are not in the bin
+        QList<VirtualNode> titles;
+        for (const auto &entry : std::as_const(list)) {
+            const QJsonObject &c = entry.second;
+            const QString clipId = c.value(QLatin1String("clipId")).toString();
+            const QString link = c.value(QLatin1String("link")).toString();
+            const bool video = c.value(QLatin1String("v")).toBool();
+            // linked video + audio are one row, the video's
+            if (!video && !link.isEmpty() && withVideo.contains(link)) {
+                m_partnerRows.insert(tlId + '/' + clipId, prefix + ":c:" + link);
+                continue;
+            }
+            const bool isTitle = c.value(QLatin1String("clipKind")).toString() == QLatin1String("title");
+            const QString path = c.value(QLatin1String("sourcePath")).toString();
+            QString source = c.value(QLatin1String("src")).toString();
+            if (!isTitle && !files.contains(source)) {
+                auto known = idByPath.constFind(path);
+                source = known != idByPath.constEnd() ? *known : idByPath.value(toLocalPath(path));
+            }
+
+            VirtualNode n;
+            n.id = prefix + ":c:" + clipId;
+            n.name = c.value(QLatin1String("name")).toString();
+            n.path = isTitle ? QString() : path;
+            n.kind = isTitle ? QStringLiteral("title") : QString();
+            n.duration = binDuration(c.value(QLatin1String("dur")).toDouble());
+            n.ref = c;
+            n.ref.insert(QLatin1String("timelineId"), tlId);
+            n.ref.insert(QLatin1String("timeline"), folder.name);
+            n.ref.insert(QLatin1String("sourceItemId"), source);
+            n.ref.insert(QLatin1String("hasVideo"), video || isTitle);
+            n.ref.insert(QLatin1String("hasAudio"),
+                         c.value(QLatin1String("a")).toBool() || (video && !link.isEmpty()));
+            if (isTitle) { titles.append(n); continue; }
+            const QString key = source.isEmpty() ? path : source;
+            if (source.isEmpty() && !bySource.contains(key)) loose.append(path);
+            bySource[key].append(n);
+        }
+
+        auto sourceFolder = [&](const QString &key, const QString &name) {
+            VirtualNode s;
+            s.id = prefix + ":s:" + key;
+            s.name = name;
+            s.folder = true;
+            s.children = bySource.value(key);
+            return s;
+        };
+        // the bin's own folder structure, only where a used source is
+        std::function<QList<VirtualNode>(ProjectBinItem *)> mirror = [&](ProjectBinItem *item) {
+            QList<VirtualNode> out;
+            for (int i = 0; i < item->childCount(); ++i) {
+                ProjectBinItem *child = item->child(i);
+                if (child->isFolder()) {
+                    VirtualNode f;
+                    f.id = prefix + ":f:" + child->id();
+                    f.name = child->name();
+                    f.folder = true;
+                    f.children = mirror(child);
+                    if (!f.children.isEmpty()) out.append(f);
+                } else if (bySource.contains(child->id())) {
+                    out.append(sourceFolder(child->id(), child->name()));
+                }
+            }
+            return out;
+        };
+        folder.children = mirror(m_fsRoot);
+        loose.sort();
+        for (const QString &path : std::as_const(loose))
+            folder.children.append(sourceFolder(path, extractFileName(path)));
+        folder.children.append(titles);
+        timelines.append(folder);
+    }
+
+    QList<VirtualNode> top;
+    if (!timelines.isEmpty()) {
+        VirtualNode root;
+        root.id = kTimelineClipsId;
+        root.name = QStringLiteral("Timeline clips");
+        root.folder = true;
+        root.children = timelines;
+        top.append(root);
+    }
+    QStringList gone;
+    syncChildren(m_virtualRoot, top, 0, gone);
+    // (drops a selection that points at a removed row)
+    if (!gone.isEmpty()) emit itemRemoved(gone.first());
+}
+
+ProjectBinItem *ProjectBinModel::createVirtualItem(const VirtualNode &node, ProjectBinItem *parent) const
+{
+    ProjectBinItem *item = new ProjectBinItem(node.id, node.name, node.folder, node.path, parent);
+    item->setSynthetic();
+    item->setKind(node.kind);
+    item->setDuration(node.duration);
+    item->setClipRef(node.ref);
+    for (const VirtualNode &child : node.children)
+        item->appendChild(createVirtualItem(child, item));
+    return item;
+}
+
+// Makes the synthetic children of `parent` (they start at row 0; other items,
+// the titles under "Virtual", follow them) equal to `wanted`. `gone` collects
+// the ids that no longer exist.
+void ProjectBinModel::syncChildren(ProjectBinItem *parent, const QList<VirtualNode> &wanted,
+                                   int firstRow, QStringList &gone)
+{
+    const QModelIndex parentIndex = indexFromItem(parent);
+    const bool wasEmpty = parent->childCount() == 0;
+    auto remove = [&](int from, int to) {
+        beginRemoveRows(parentIndex, from, to);
+        for (int r = to; r >= from; --r) parent->removeChild(parent->child(r));
+        endRemoveRows();
+    };
+
+    QSet<QString> ids;
+    ids.reserve(wanted.size());
+    for (const VirtualNode &n : wanted) ids.insert(n.id);
+    QSet<QString> have;     // rows there now that stay
+    // the gone ones first, in contiguous runs from the end
+    for (int r = parent->childCount() - 1; r >= firstRow; --r) {
+        ProjectBinItem *child = parent->child(r);
+        if (!child->isSynthetic()) continue;
+        if (ids.contains(child->id())) { have.insert(child->id()); continue; }
+        int from = r;
+        gone << child->id();
+        while (from - 1 >= firstRow && parent->child(from - 1)->isSynthetic()
+               && !ids.contains(parent->child(from - 1)->id()))
+            gone << parent->child(--from)->id();
+        remove(from, r);
+        r = from;
+    }
+
+    for (int i = 0; i < wanted.size(); ++i) {
+        const int row = firstRow + i;
+        const VirtualNode &n = wanted.at(i);
+        ProjectBinItem *cur = parent->child(row);
+        if (cur && cur->id() == n.id) {
+            QList<int> roles;
+            if (cur->name() != n.name) { cur->setName(n.name); roles << NameRole << Qt::DisplayRole; }
+            if (cur->path() != n.path) { cur->setPath(n.path); roles << PathRole << TypeRole; }
+            if (cur->duration() != n.duration) { cur->setDuration(n.duration); roles << DurationRole; }
+            if (cur->clipRef() != n.ref) { cur->setClipRef(n.ref); roles << ClipRefRole << AudioRole << VideoRole; }
+            if (!roles.isEmpty()) {
+                const QModelIndex idx = indexFromItem(cur);
+                emit dataChanged(idx, idx, roles);
+            }
+            have.remove(n.id);
+            if (n.folder) syncChildren(cur, n.children, 0, gone);
+            continue;
+        }
+        // moved (a clip past another one): taken out and put back here
+        if (have.remove(n.id)) {
+            for (int r = row + 1; r < parent->childCount(); ++r)
+                if (parent->child(r)->id() == n.id) { remove(r, r); break; }
+        }
+        // a run of new ones goes in at once
+        int last = i;
+        while (last + 1 < wanted.size() && !have.contains(wanted.at(last + 1).id)) ++last;
+        beginInsertRows(parentIndex, row, row + last - i);
+        for (int k = i; k <= last; ++k)
+            parent->insertChild(firstRow + k, createVirtualItem(wanted.at(k), parent));
+        endInsertRows();
+        i = last;
+    }
+    // Qt 6.4's TreeView does not re-read a (collapsed) row's hasChildren
+    // when its first child is inserted/last child removed; poke the parent.
+    if (wasEmpty != (parent->childCount() == 0) && parentIndex.isValid())
+        emit dataChanged(parentIndex, parentIndex);
+}
+
+QVariantMap ProjectBinModel::virtualClip(const QString &itemId) const
+{
+    ProjectBinItem *item = itemId.startsWith(kTimelineClipsId) ? m_rootItem->findItemById(itemId) : nullptr;
+    return item ? item->clipRef().toVariantMap() : QVariantMap();
+}
+
+QString ProjectBinModel::virtualClipItemId(const QString &timelineId, const QString &clipId) const
+{
+    const QString partner = m_partnerRows.value(timelineId + '/' + clipId);
+    const QString id = partner.isEmpty() ? kTimelineClipsId + ':' + timelineId + ":c:" + clipId : partner;
+    return m_rootItem->findItemById(id) ? id : QString();
+}
+
+QStringList ProjectBinModel::ancestorIds(const QString &itemId) const
+{
+    QStringList ids;
+    ProjectBinItem *item = m_rootItem->findItemById(itemId);
+    for (ProjectBinItem *p = item ? item->parentItem() : nullptr; p && p != m_rootItem; p = p->parentItem())
+        ids.prepend(p->id());
+    return ids;
 }
