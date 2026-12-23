@@ -21,6 +21,7 @@ DropArea {
     property bool previewIsValid: true
     property bool previewHasAudio: true
     property bool previewHasVideo: true
+    property string lockedTrack: ""   // the lock that refuses the hovered place
 
     // Store last drag position for recalculation during scroll
     property real lastDragX: 0
@@ -101,6 +102,7 @@ DropArea {
         // Snap to 0 if negative
         var dropX = Math.max(0, contentX)
         var targetTrackId = timeline.getTrackIdFromY(dragY)
+        lockedTrack = ""
 
         if (!targetTrackId) {
             previewIsValid = false
@@ -139,6 +141,15 @@ DropArea {
             audioTrackId = timeline.getCorrespondingAudioTrack(targetTrackId) || ""
         }
         previewAudioTrackId = audioTrackId
+
+        // Nothing is placed on a locked track (nor its linked audio).
+        lockedTrack = timeline.isTrackLocked(targetTrackId) ? targetTrackId
+                    : (previewHasAudio && audioTrackId && timeline.isTrackLocked(audioTrackId) ? audioTrackId : "")
+        if (lockedTrack !== "") {
+            previewIsValid = false
+            hidePreviewShowProxy()
+            return
+        }
 
         // Calculate clip width in pixels
         var clipWidth = previewDuration * timeline.pixelsPerSecond
@@ -262,6 +273,7 @@ DropArea {
 
         // Only accept if preview was valid
         if (!previewIsValid) {
+            if (lockedTrack !== "") timeline.lockedNotice(lockedTrack)
             drop.accepted = false
             return
         }

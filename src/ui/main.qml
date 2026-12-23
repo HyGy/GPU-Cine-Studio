@@ -2582,6 +2582,9 @@ ApplicationWindow {
             // Undo works in Editing / Effects / Colour, cutting where the timeline is shown.
             readonly property bool history: root.isProjectOpen && root.isTimelineWorkspace && !!panel
             readonly property bool cutting: root.shortcutEditingScope && !root.isColourWorkspace && !!panel
+            // Split One / trim on a locked active track, delete of a locked clip: off.
+            readonly property bool activeLocked: !!panel && panel.lockRevision >= 0 && !panel.splitAllTracksMode
+                                                 && panel.isTrackLocked(panel.activeTrackId)
 
             MenuItem {
                 objectName: "menuUndo"
@@ -2607,25 +2610,26 @@ ApplicationWindow {
             MenuItem {
                 objectName: "menuSplit"
                 text: root.shortcutMenuText("Split at Playhead", "split")
-                enabled: editMenu.cutting
+                enabled: editMenu.cutting && !editMenu.activeLocked
                 onTriggered: root.runAction("split")
             }
             MenuItem {
                 objectName: "menuTrimStart"
                 text: root.shortcutMenuText("Trim Start to Playhead", "trim_start")
-                enabled: editMenu.cutting
+                enabled: editMenu.cutting && !editMenu.activeLocked
                 onTriggered: root.runAction("trim_start")
             }
             MenuItem {
                 objectName: "menuTrimEnd"
                 text: root.shortcutMenuText("Trim End to Playhead", "trim_end")
-                enabled: editMenu.cutting
+                enabled: editMenu.cutting && !editMenu.activeLocked
                 onTriggered: root.runAction("trim_end")
             }
             MenuItem {
                 objectName: "menuDeleteClip"
                 text: root.shortcutMenuText("Delete Selected Clip", "delete_clip")
                 enabled: editMenu.cutting && editMenu.panel.selectedClipId !== ""
+                         && editMenu.panel.lockRevision >= 0 && !editMenu.panel.isClipLocked(editMenu.panel.selectedClipId)
                 onTriggered: root.runAction("delete_clip")
             }
             MenuItem {

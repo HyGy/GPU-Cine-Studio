@@ -518,8 +518,10 @@ Rectangle {
     property string menuClipId: ""
     Menu {
         id: clipContextMenu
+        readonly property bool editable: timelineContainer.lockRevision >= 0 && !timelineContainer.isClipLocked(timelineContainer.menuClipId)
         MenuItem {
             text: "Split"
+            enabled: clipContextMenu.editable
             // Right-click already sets selectedClipId = menuClipId (see
             // TimelineClip.qml's body MouseArea onClicked for the
             // RightButton branch) - splitAtPlayhead() reads that, and
@@ -529,7 +531,7 @@ Rectangle {
         }
         MenuItem {
             text: "Unlink Audio/Video"
-            enabled: timelineContainer.isClipLinked(timelineContainer.menuClipId)
+            enabled: clipContextMenu.editable && timelineContainer.isClipLinked(timelineContainer.menuClipId)
             onTriggered: timelineContainer.unlinkClips(timelineContainer.menuClipId)
         }
         MenuItem {
@@ -538,6 +540,7 @@ Rectangle {
             // TimelineClip.qml's body MouseArea onClicked for the
             // RightButton branch) - deleteSelectedClip() reads that.
             onTriggered: timelineContainer.deleteSelectedClip()
+            enabled: clipContextMenu.editable
         }
     }
 
@@ -921,6 +924,7 @@ Rectangle {
         if (row < 0) return
         var cd = clipsModel.get(row)
         if (!cd.hasTransition || !cd.trackId.startsWith("V")) return
+        if (refuseLockedClip(clipId)) return
         beginUndoableEdit()
         clipsModel.setProperty(row, "transitionType", type)
         if (updateTimelineEngine) updateTimelineEngine()
@@ -937,6 +941,7 @@ Rectangle {
         if (row < 0) return
         var cd = clipsModel.get(row)
         if (!cd.hasTransition || !cd.trackId.startsWith("V")) return
+        if (refuseLockedClip(clipId)) return
         var b = Math.max(0, Math.min(65536, Math.round(border)))
         if ((cd.transitionBorder || 0) === b && (cd.transitionInvert || false) === invert) return
         beginUndoableEdit()
@@ -1091,6 +1096,7 @@ Rectangle {
     function applyTransition(clipIndex) {
         var clipA = clipsModel.get(clipIndex)
         if (clipA.hasTransition) return
+        if (refuseLockedClip(clipA.clipId)) return
         var tolerance = 0.1
 
         // Track típus meghatározása (video vagy audio)
@@ -1114,6 +1120,7 @@ Rectangle {
             console.log("Nem található szomszédos klip az átmenethez.")
             return
         }
+        if (refuseLockedClip(clipB.clipId)) return
 
         // 2. Duration and cut. Re-adding a transition that was removed
         // between this SAME A/B pair restores its duration and cut point
@@ -1189,6 +1196,7 @@ Rectangle {
     function removeTransition(clipIndex) {
         var clipA = clipsModel.get(clipIndex)
         if (!clipA.hasTransition) return
+        if (refuseLockedClip(clipA.clipId) || refuseLockedClip(clipA.transitionOriginalBId)) return
         beginUndoableEdit()
         var originalBId = clipA.transitionOriginalBId
         var d = clipA.transitionDuration || 0
@@ -1312,6 +1320,7 @@ Rectangle {
         var a = clipsModel.get(ctx.rowA)
         var aId = a.clipId
         var bId = clipsModel.get(ctx.rowB).clipId
+        if (refuseLockedClip(aId) || refuseLockedClip(bId)) return false
         var cut = chooseTransitionCut(nd, ctx.cut * nd / d, ctx.right, ctx.left)
 
         beginUndoableEdit()
@@ -1361,6 +1370,7 @@ Rectangle {
     property int trackGeometryRevision: 0
 
     function rebuildTrackIndex() {
+        lockRevision++
         var idx = {}
         var types = {}
         for (var i = 0; i < tracksModel.count; i++) {
@@ -1470,6 +1480,7 @@ Rectangle {
 
     // === LINK MANAGEMENT FUNCTIONS ===
     function linkClips(clipId1, clipId2) {
+        if (refuseLockedClip(clipId1) || refuseLockedClip(clipId2)) return
         beginUndoableEdit()
         var linkGroupId = "link_" + Date.now()
         for (var i = 0; i < clipsModel.count; i++) {
@@ -1489,6 +1500,7 @@ Rectangle {
     }
 
     function unlinkClips(clipId) {
+        if (refuseLockedClip(clipId)) return
         beginUndoableEdit()
         var linkedId = null
         for (var i = 0; i < clipsModel.count; i++) {
@@ -1653,6 +1665,8 @@ Rectangle {
             if (getTrackIndexFromId(tid) >= 0 && !idSet[tid]) { ids.push(tid); idSet[tid] = true }
         }
         if (ids.length === 0) return false
+        for (var lk = 0; lk < ids.length; lk++)
+            if (refuseLockedTrack(ids[lk])) return false
 
         beginUndoableEdit()
         Backend.logOperation("track_delete", { trackId: primaryTrackId, trackIds: ids })
@@ -1916,7 +1930,7 @@ Rectangle {
 
     function setClipGrade(clipId, gradeObj, label) {
         var row = findClipRowById(clipId)
-        if (row < 0) return false
+        if (row < 0 || refuseLockedClip(clipId)) return false
         var g = normalizedGrade(gradeObj)
         beginUndoableEdit()
         clipsModel.setProperty(row, "effects", JSON.stringify(withGrade(clipEffects(clipId), g)))
@@ -1931,7 +1945,8 @@ Rectangle {
     // the number of clips written.
     function setClipsGrade(clipIds, gradeObj, label) {
         var rows = []
-        for (var i = 0; i < (clipIds || []).length; i++) {
+        clipIds = unlockedClipIds(clipIds)
+        for (var i = 0; i < clipIds.length; i++) {
             var r = findClipRowById(clipIds[i])
             if (r >= 0) rows.push([clipIds[i], r])
         }
@@ -1967,6 +1982,12 @@ Rectangle {
     // is kept as it is (a grade entry inside effectsArray is ignored - only
     // setClipGrade() writes the grade).
     function setClipEffects(clipId, effectsArray, pushToEngine) {
+        if (refuseLockedClip(clipId)) return
+        writeEffectList(clipId, effectsArray, pushToEngine)
+    }
+    // The write itself, without the lock check: only the canvas size change
+    // (rescaleClipTransforms) uses it directly.
+    function writeEffectList(clipId, effectsArray, pushToEngine) {
         var row = findClipRowById(clipId)
         if (row < 0) return
         clipsModel.setProperty(row, "effects", JSON.stringify(withGrade(effectsArray, clipGrade(clipId))))
@@ -2002,6 +2023,7 @@ Rectangle {
         if (findClipRowById(clipId) < 0) return false
         var list = []
         for (var i = 0; i < (effectsArray || []).length; i++) list.push(canonicalEffectEntry(effectsArray[i]))
+        if (refuseLockedClip(clipId)) return false
         beginUndoableEdit()
         setClipEffects(clipId, list, true)
         commitUndoableEdit(label || "Edit effects")
@@ -2019,6 +2041,7 @@ Rectangle {
     // or effect does not exist; true also when it already had that state
     // (then nothing is written and no undo step is made).
     function setClipEffectEnabled(clipId, effectId, enabled) {
+        if (refuseLockedClip(clipId)) return false
         var effects = clipEffects(clipId)
         var i = effectIndexById(effects, effectId)
         if (i < 0) return false
@@ -2033,6 +2056,7 @@ Rectangle {
     // Merges params into one effect's params (other params untouched).
     // label defaults to "Adjust <effect name or type>".
     function setClipEffectParams(clipId, effectId, params, label) {
+        if (refuseLockedClip(clipId)) return false
         var effects = clipEffects(clipId)
         var i = effectIndexById(effects, effectId)
         if (i < 0) return false
@@ -2046,6 +2070,7 @@ Rectangle {
 
     // "Remove <effect name or type>" (the inspector uses its display name).
     function removeClipEffect(clipId, effectId) {
+        if (refuseLockedClip(clipId)) return false
         var effects = clipEffects(clipId)
         var i = effectIndexById(effects, effectId)
         if (i < 0) return false
@@ -2150,7 +2175,7 @@ Rectangle {
         for (var i = 0; i < clipsModel.count; i++) {
             var id = clipsModel.get(i).clipId
             var fx = clipEffects(id)
-            if (rescaleEffectsTransforms(fx, oldW, oldH, newW, newH)) { setClipEffects(id, fx, false); changed++ }
+            if (rescaleEffectsTransforms(fx, oldW, oldH, newW, newH)) { writeEffectList(id, fx, false); changed++ }
         }
         console.log("rescaleClipTransforms:", oldW + "x" + oldH, "->", newW + "x" + newH, "-", changed, "clips")
         return changed
@@ -2252,7 +2277,22 @@ Rectangle {
     // Returns {videoClipId, audioClipId, clipId, effects} ("" when not
     // created; effects: [{clipId, effectId, type, isDefaultFit}] of every
     // effect the new clips got, the default fit transform included).
+    // "" or the locked track a bin placement would have to write to.
+    function lockedTrackOfPlacement(o) {
+        if (isTrackLocked(o.videoTrackId)) return o.videoTrackId
+        if (o.clipKind === "title" || !o.audioTrackId || getTrackType(o.videoTrackId) !== "video") return ""
+        var id = o.sourceItemId || ""
+        var audio = id ? Backend.projectBinModel.itemHasAudio(id) : (o.hasAudio !== false)
+        var video = id ? Backend.projectBinModel.itemHasVideo(id) : (o.hasVideo !== false)
+        return audio && video && isTrackLocked(o.audioTrackId) ? o.audioTrackId : ""
+    }
+
     function placeBinClip(o) {
+        var lockedTrack = lockedTrackOfPlacement(o)
+        if (lockedTrack !== "") {
+            lockedNotice(lockedTrack)
+            return { videoClipId: "", audioClipId: "", clipId: "", effects: [] }
+        }
         beginUndoableEdit()
         var sourceItemId = o.sourceItemId || ""
         var videoTrackId = o.videoTrackId
@@ -2494,7 +2534,7 @@ Rectangle {
 
     function setClipTitleParams(clipId, params, pushToEngine) {
         var row = findClipRowById(clipId)
-        if (row < 0) return
+        if (row < 0 || refuseLockedClip(clipId)) return
         clipsModel.setProperty(row, "titleParams", JSON.stringify(params || {}))
         // Keep the timeline label in sync with the text - display only.
         if (params && params.text !== undefined) {
@@ -2561,6 +2601,7 @@ Rectangle {
                     : startSeconds
         if (start < 0) start = 0
         var dur = defaultTitleDuration
+        if (trackId && refuseLockedTrack(trackId)) return ""
         if (!trackId || !isTrackFreeForTitle(trackId, start, dur)) {
             console.warn("addTitleClip: track", trackId, "is not a free video track at", start)
             return ""
@@ -2678,6 +2719,7 @@ Rectangle {
         var targets = preset.mediaType
             ? clipIds.filter(function(id) { return clipMediaType(id) === preset.mediaType })
             : clipIds.slice()
+        targets = unlockedClipIds(targets)
         if (targets.length === 0) return
 
         beginUndoableEdit()
@@ -3059,6 +3101,7 @@ Rectangle {
                 // (e.g. undoing a delete-track+add-track pair) - call it
                 // unconditionally here.
                 rebuildTrackIndex()
+                lockRevision++
             }
 
             // CLIPS - always wholesale. clear() destroys every
@@ -3142,6 +3185,7 @@ Rectangle {
     function deleteClipsById(clipIds, pushToEngine, opts) {
         var rippleOn = (opts && opts.ripple !== undefined) ? (opts.ripple === true) : rippleEditEnabled
         var rippleAll = (opts && opts.rippleAllTracks !== undefined) ? (opts.rippleAllTracks === true) : rippleAllTracks
+        clipIds = unlockedClipIds(clipIds.filter(function(id) { return findClipRowById(id) >= 0 }))
         var any = false
         for (var q = 0; q < clipIds.length; q++) {
             if (findClipRowById(clipIds[q]) >= 0) { any = true; break }
@@ -3254,9 +3298,15 @@ Rectangle {
                 }
                 if (nextStart < 0) continue   // nothing follows on this track
                 var gap = nextStart - t.startTime
+                var pinned = Infinity   // a locked pair stays, and what follows it
+                for (var pn = 0; pn < clipsModel.count; pn++) {
+                    var pc = clipsModel.get(pn)
+                    if (pc.trackId === t.trackId && pc.startTime > t.startTime && isClipLocked(pc.clipId))
+                        pinned = Math.min(pinned, pc.startTime)
+                }
                 for (var f = 0; f < clipsModel.count; f++) {
                     var fc = clipsModel.get(f)
-                    if (fc.trackId === t.trackId && fc.startTime > t.startTime)
+                    if (fc.trackId === t.trackId && fc.startTime > t.startTime && fc.startTime < pinned)
                         deltaById.set(fc.clipId, (deltaById.has(fc.clipId) ? deltaById.get(fc.clipId) : 0) - gap)
                 }
             }
@@ -3308,7 +3358,7 @@ Rectangle {
             if (c.startTime < E + eps && c.startTime + c.durationSeconds > E + eps)
                 continue                                        // spans (or starts at) the edit point: stays
             if (c.startTime < E - eps) continue                 // entirely before: stays
-            if (isTrackLocked(c.trackId)) continue              // locked: never moves
+            if (isClipLocked(c.clipId)) continue                // locked (pair): never moves
             if (c.startTime < E + g - eps)
                 return "\"" + c.itemName + "\" on " + c.trackId + " starts inside the removed range."
             move.set(c.clipId, true)
@@ -3405,7 +3455,64 @@ Rectangle {
 
     function isTrackLocked(trackId) {
         var i = getTrackIndexFromId(trackId)
-        return i >= 0 && tracksModel.get(i).locked === true
+        var t = i >= 0 ? tracksModel.get(i) : null   // stale index while the tracks are reloaded
+        return !!t && t.locked === true
+    }
+
+    // === TRACK LOCK ===
+    // Nothing on a locked track may be edited: every writer below asks first.
+    // A linked pair is never edited on one half only, so a clip counts as
+    // locked when its partner's track is. lockRevision: bindings read it.
+    property int lockRevision: 0
+
+    // "" or the locked track that keeps this clip from being edited.
+    function lockedTrackOfClip(clipId) {
+        var row = findClipRowById(clipId)
+        if (row < 0) return ""
+        var c = clipsModel.get(row)
+        if (isTrackLocked(c.trackId)) return c.trackId
+        if (c.isLinked && c.linkedClipId) {
+            var lr = findClipRowById(c.linkedClipId)
+            if (lr >= 0 && isTrackLocked(clipsModel.get(lr).trackId)) return clipsModel.get(lr).trackId
+        }
+        return ""
+    }
+    function isClipLocked(clipId) { return lockedTrackOfClip(clipId) !== "" }
+    function lockedNotice(trackId) { showTimelineNotice("Track " + trackId + " is locked.") }
+    // Both: true = refused (the notice is shown).
+    function refuseLockedTrack(trackId) {
+        if (!isTrackLocked(trackId)) return false
+        lockedNotice(trackId)
+        return true
+    }
+    function refuseLockedClip(clipId) {
+        var t = lockedTrackOfClip(clipId)
+        if (t === "") return false
+        lockedNotice(t)
+        return true
+    }
+    // The clips of a multi-clip operation that may be edited; all of them
+    // locked = empty, with the notice.
+    function unlockedClipIds(clipIds) {
+        var out = (clipIds || []).filter(function(id) { return !isClipLocked(id) })
+        if (!out.length && clipIds && clipIds.length) refuseLockedClip(clipIds[0])
+        return out
+    }
+
+    // Locks / unlocks a track together with every track its clips are linked
+    // to, as one undo step.
+    function setTrackLocked(trackId, locked) {
+        var ids = linkedTrackClosure(trackId)
+        var rows = ids.map(getTrackIndexFromId).filter(function(r) {
+            return (tracksModel.get(r).locked === true) !== locked
+        })
+        if (!rows.length) return false
+        beginUndoableEdit()
+        for (var i = 0; i < rows.length; i++) tracksModel.setProperty(rows[i], "locked", locked)
+        lockRevision++
+        Backend.logOperation("track_lock", { trackId: trackId, trackIds: ids, locked: locked })
+        commitUndoableEdit((locked ? "Lock track " : "Unlock track ") + trackId)
+        return true
     }
 
     // Playhead strictly inside clip c (not at/within 1 ms of either edge).
@@ -3438,14 +3545,13 @@ Rectangle {
     // a pair touching a locked track yields [] (never cut one half only).
     function clipPairTargets(row, t, skipLocked) {
         var c = clipsModel.get(row)
-        if (skipLocked && isTrackLocked(c.trackId)) return []
+        if (skipLocked && isClipLocked(c.clipId)) return []
         var res = [{ index: row, data: c }]
         if (c.isLinked && c.linkedClipId) {
             var lr = findClipRowById(c.linkedClipId)
             if (lr >= 0) {
                 var l = clipsModel.get(lr)
                 if (playheadInsideClip(l, t)) {
-                    if (skipLocked && isTrackLocked(l.trackId)) return []
                     res.push({ index: lr, data: l })
                 }
             }
@@ -3482,12 +3588,17 @@ Rectangle {
         var res = { targets: [], primaryId: "" }
         var lockedTrackId = ""
         if (opts.viewState) {
-            if (!splitAllTracksMode && isTrackLocked(activeTrackId)) lockedTrackId = activeTrackId
+            if (!splitAllTracksMode) lockedTrackId = lockedCutTrack(t)
             res = resolveCutTargets(t, opts.skipLocked === true)
         } else if (opts.allTracks) {
+            var skipped = ""
             for (var i = 0; i < clipsModel.count; i++) {
-                if (playheadInsideClip(clipsModel.get(i), t)) res.targets.push({ index: i, data: clipsModel.get(i) })
+                if (!playheadInsideClip(clipsModel.get(i), t)) continue
+                var lt = lockedTrackOfClip(clipsModel.get(i).clipId)
+                if (lt !== "") skipped = lt
+                else res.targets.push({ index: i, data: clipsModel.get(i) })
             }
+            if (!res.targets.length) lockedTrackId = skipped
             if (res.targets.length > 0) res.primaryId = res.targets[0].data.clipId
         } else if (opts.trackId !== undefined) {
             if (isTrackLocked(opts.trackId)) {
@@ -3497,6 +3608,7 @@ Rectangle {
                 if (row >= 0) {
                     res.primaryId = clipsModel.get(row).clipId
                     res.targets = clipPairTargets(row, t, false)
+                    lockedTrackId = lockedTrackOfClip(res.primaryId)
                 }
             }
         } else if (opts.clipIds) {
@@ -3504,6 +3616,7 @@ Rectangle {
             for (var k = 0; k < opts.clipIds.length; k++) {
                 var r = findClipRowById(opts.clipIds[k])
                 if (r < 0 || !playheadInsideClip(clipsModel.get(r), t)) continue
+                if (isClipLocked(opts.clipIds[k])) { lockedTrackId = lockedTrackOfClip(opts.clipIds[k]); continue }
                 var pair = clipPairTargets(r, t, false)
                 for (var p = 0; p < pair.length; p++) {
                     if (seen[pair[p].index]) continue
@@ -3522,13 +3635,20 @@ Rectangle {
                  lockedTrackId: lockedTrackId, blockedClipId: blockedClipId }
     }
 
+    // "" or the lock that keeps S / Q / W (Split One) from cutting at t.
+    function lockedCutTrack(t) {
+        if (isTrackLocked(activeTrackId)) return activeTrackId
+        var row = clipRowUnderPlayheadOnTrack(activeTrackId, t, true)
+        return row < 0 ? "" : lockedTrackOfClip(clipsModel.get(row).clipId)
+    }
+
     function resolveCutTargets(t, skipLocked) {
         var out = { targets: [], primaryId: "" }
         if (splitAllTracksMode) {
             for (var i = 0; i < clipsModel.count; i++) {
                 var c = clipsModel.get(i)
                 if (!playheadInsideClip(c, t)) continue
-                if (skipLocked && isTrackLocked(c.trackId)) continue
+                if (skipLocked && isClipLocked(c.clipId)) continue
                 out.targets.push({ index: i, data: c })
             }
             // Primary = the selection (or its partner) if it is cut, else
@@ -3632,8 +3752,10 @@ Rectangle {
         var playheadSeconds = timelineEngine.position / 1000.0
 
         // 1. Megkeressük a split-elhető klipeket
-        var res = resolveCutTargets(playheadSeconds, false)
+        var res = resolveCutTargets(playheadSeconds, true)
         if (res.targets.length === 0) {
+            var locked = splitAllTracksMode ? "" : lockedCutTrack(playheadSeconds)
+            if (locked !== "") lockedNotice(locked)
             console.log("Nothing to split at playhead")
             return
         }
@@ -3679,6 +3801,8 @@ Rectangle {
     // fade-out to the right one, see splitEffectsJson().
     function splitClipTargets(clipsToSplit, playheadSeconds, pushToEngine, keepFades) {
         var fragments = []
+        clipsToSplit = clipsToSplit.filter(function(x) { return !isClipLocked(x.data.clipId) })
+        if (!clipsToSplit.length) return fragments
 
         Backend.logOperation("clip_split_pressed", {
             playheadSeconds: playheadSeconds, clipCount: clipsToSplit.length,
@@ -3958,6 +4082,8 @@ Rectangle {
         var t = timelineEngine.position / 1000.0
         var res = resolveCutTargets(t, true)
         if (res.targets.length === 0) {
+            var locked = splitAllTracksMode ? "" : lockedCutTrack(t)
+            if (locked !== "") lockedNotice(locked)
             console.log(label + ": no clip to trim at playhead")
             return
         }
@@ -4556,6 +4682,40 @@ Rectangle {
 
                             Repeater { model: clipDM }
                             Repeater { model: transDM }
+
+                            // Locked tracks: hatched, over the clips too (takes no input).
+                            Repeater {
+                                model: tracksModel
+                                delegate: Canvas {
+                                    objectName: "lockHatch_" + model.trackId
+                                    visible: model.locked === true
+                                    z: 40
+                                    // only the part in view: the lane may be far wider than a canvas can be
+                                    x: tracksContentFlickable.contentX
+                                    y: index * timelineContainer.trackHeight
+                                    width: tracksContentFlickable.width
+                                    height: timelineContainer.trackHeight - 1
+                                    onWidthChanged: requestPaint()
+                                    onHeightChanged: requestPaint()
+                                    onXChanged: requestPaint()
+                                    onVisibleChanged: requestPaint()
+                                    onPaint: {
+                                        var g = getContext("2d")
+                                        g.clearRect(0, 0, width, height)
+                                        g.fillStyle = "rgba(0, 0, 0, 0.35)"
+                                        g.fillRect(0, 0, width, height)
+                                        g.strokeStyle = "rgba(255, 255, 255, 0.16)"
+                                        g.lineWidth = 2
+                                        g.beginPath()
+                                        // stripes fixed to the timeline, not to the view
+                                        for (var sx = -(x % 14) - height; sx < width; sx += 14) {
+                                            g.moveTo(sx, height)
+                                            g.lineTo(sx + height, 0)
+                                        }
+                                        g.stroke()
+                                    }
+                                }
+                            }
                         }
                     }
 

@@ -49,6 +49,8 @@ Rectangle {
         }
     }
 
+    function editable(id) { return !!timelinePanel && timelinePanel.lockRevision >= 0 && !timelinePanel.isClipLocked(id) }
+
     function openMenu(clipId, index) {
         if (!timelinePanel) return
         if (selectedIds.indexOf(clipId) < 0) {
@@ -72,14 +74,14 @@ Rectangle {
         MenuItem {
             objectName: "pasteGradeItem"
             text: root.menuTargets.length > 1 ? "Paste grade to " + root.menuTargets.length + " clips" : "Paste grade"
-            enabled: !!root.gradeOps && root.gradeOps.hasClipboard && root.menuTargets.length > 0
+            enabled: !!root.gradeOps && root.gradeOps.hasClipboard && root.menuTargets.some(root.editable)
             onTriggered: root.gradeOps.pasteGrade(root.menuTargets)
         }
         MenuItem {
             objectName: "removeGradeItem"
             text: "Remove grade"
             enabled: !!root.timelinePanel && root.menuTargets.some(function(id) {
-                return root.timelinePanel.effectsRevision >= 0 && root.timelinePanel.clipGrade(id) !== null })
+                return root.timelinePanel.effectsRevision >= 0 && root.timelinePanel.clipGrade(id) !== null && root.editable(id) })
             onTriggered: root.gradeOps.removeGrades(root.menuTargets)
         }
     }

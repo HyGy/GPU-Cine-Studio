@@ -93,7 +93,7 @@ Rectangle {
     // The stored grade with this node's params overridden by the running
     // gesture's values (+ `extra`), pushed to the live grade element.
     function pushLiveGrade(extra) {
-        if (!timelineEngine || !ops) return
+        if (!timelineEngine || !ops || (timelinePanel && timelinePanel.isClipLocked(clipId))) return
         var g = ops.grade()
         var i = g ? ops.nodeIndex(g, nodeId) : -1
         if (i < 0) return

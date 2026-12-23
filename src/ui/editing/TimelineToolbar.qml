@@ -111,7 +111,8 @@ Row {
         focusPolicy: Qt.NoFocus
         text: "- Del"
         height: 25
-        enabled: currentTrackIndex >= 0
+        enabled: currentTrackIndex >= 0 && currentTrackIndex < tracks.count
+                 && timeline.lockRevision >= 0 && !timeline.linkedTrackClosure(tracks.get(currentTrackIndex).trackId).some(timeline.isTrackLocked)
         onClicked: toolbar.openDeleteTrackDialog()
     }
 
@@ -280,7 +281,7 @@ Row {
         text: "\u{1F5D1}"
         height: 25
         width: 30
-        enabled: timeline.selectedClipId !== ""
+        enabled: timeline.selectedClipId !== "" && timeline.lockRevision >= 0 && !timeline.isClipLocked(timeline.selectedClipId)
         onClicked: timeline.deleteSelectedClip()
     }
 

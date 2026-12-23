@@ -183,6 +183,8 @@ T("proxy-pause-playback", "proxy-cache", "Proxy generation pauses during playbac
 T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
   "sizes per kind, empty one kind, nothing outside is deleted", [app("test_app_cache_tab.py")])
 
+T("track-lock", "timeline", "Locked tracks cannot be edited",
+  "padlock, every writer and AI tool refuses, multi-clip operations skip, saved", [app("test_app_lock.py")])
 T("history", "timeline", "Edit menu, History window and tab, history kept after exit",
   "menu items and keys, jump to a version, filter, files in the cache", [app("test_app_history.py")])
 

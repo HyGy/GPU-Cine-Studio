@@ -152,6 +152,10 @@ Rectangle {
         return none
     }
 
+    // the lock that keeps the selected clip's effects from being edited, or ""
+    readonly property string lockedTrack: timelinePanel && timelinePanel.lockRevision >= 0 && selectedClipId !== ""
+                                          ? timelinePanel.lockedTrackOfClip(selectedClipId) : ""
+
     function currentEffects() {
         if (!timelinePanel || root.selectedClipId === "") return []
         return timelinePanel.clipEffects(root.selectedClipId)
@@ -231,6 +235,15 @@ Rectangle {
             visible: root.selectedClipId === ""
         }
 
+        Text {
+            objectName: "effectStackLocked"
+            Layout.fillWidth: true
+            visible: root.lockedTrack !== ""
+            text: "Track " + root.lockedTrack + " is locked."
+            color: "#e0a040"
+            font.pixelSize: 11
+        }
+
         ListView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -305,6 +318,8 @@ Rectangle {
 
                 ColumnLayout {
                     id: contentCol
+                    enabled: root.lockedTrack === ""
+                    opacity: enabled ? 1.0 : 0.55
                     anchors.fill: parent
                     anchors.margins: 5
                     spacing: 4

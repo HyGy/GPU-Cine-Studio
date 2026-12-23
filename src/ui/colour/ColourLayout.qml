@@ -33,6 +33,9 @@ Item {
     property alias scopePanel: scopePanel
 
     readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
+    // a clip on a locked track can be looked at, not graded
+    readonly property string lockedTrack: timelinePanel && timelinePanel.lockRevision >= 0 && clipId !== ""
+                                          ? timelinePanel.lockedTrackOfClip(clipId) : ""
     readonly property string clipName: {
         if (!timelinePanel || clipId === "") return ""
         var row = timelinePanel.findClipRowById(clipId)
@@ -94,7 +97,7 @@ Item {
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         anchors.fill: parent
         visible: root.active && curvesInspector.paletteKind === "window" && curvesInspector.nodeType === "corrector"
-        enabled: visible
+        enabled: visible && root.lockedTrack === ""
         store: staticStore
         clipId: root.clipId
         nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
@@ -307,6 +310,25 @@ Item {
                 clipId: root.clipId
                 clipName: root.clipName
                 store: staticStore
+                enabled: root.lockedTrack === ""
+
+                Rectangle {
+                    objectName: "colourLockedBanner"
+                    visible: root.lockedTrack !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 8
+                    z: 100
+                    width: lockedText.implicitWidth + 20; height: lockedText.implicitHeight + 8
+                    radius: 4
+                    color: "#d0302a24"; border.color: "#e0a040"
+                    Text {
+                        id: lockedText
+                        anchors.centerIn: parent
+                        text: "Track " + root.lockedTrack + " is locked."
+                        color: "white"
+                    }
+                }
             }
         }
 
@@ -359,6 +381,7 @@ Item {
                 id: nodeInspector
                 objectName: "nodeInspector"
                 paletteKind: "primaries"
+                enabled: root.lockedTrack === ""
                 primariesMode: String(Backend.getSetting("colour/primariesMode", "wheels")) === "log" ? "log" : "wheels"
                 SplitView.minimumWidth: 420
                 SplitView.preferredWidth: root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)
@@ -371,6 +394,7 @@ Item {
             NodeInspector {
                 id: curvesInspector
                 objectName: "curvesInspector"
+                enabled: root.lockedTrack === ""
                 // Curves / Qualifier / Window / Key, the last one shown is remembered
                 paletteKind: ["curves", "qualifier", "window", "key"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"

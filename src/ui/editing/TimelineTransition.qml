@@ -168,7 +168,7 @@ Item {
         color: "white"
         border.color: "#333"
         border.width: 1
-        visible: !parent.transitionActive && parent.hasNeighbor
+        visible: !parent.transitionActive && parent.hasNeighbor && !transitionItem.editLocked
         opacity: ma.containsMouse ? 1.0 : 0.0
 
         Behavior on opacity { NumberAnimation { duration: 200 } }
@@ -193,6 +193,7 @@ Item {
         }
     }
 
+    readonly property bool editLocked: timeline.lockRevision >= 0 && timeline.isClipLocked(ownerClipId)
     readonly property bool selected: transitionActive && timeline.selectedTransitionId === ownerClipId
     function formatDuration(d) {
         var fps = timeline.projectFps()
@@ -288,7 +289,7 @@ Item {
             anchors.rightMargin: 8
             color: "#cc0000"
             radius: 7
-            visible: transMa.containsMouse
+            visible: transMa.containsMouse && !transitionItem.editLocked
             
             Text {
                 anchors.centerIn: parent
@@ -338,6 +339,7 @@ Item {
             Item {
                 id: handle
                 readonly property bool isLeft: index === 0
+                visible: !transitionItem.editLocked
                 z: 3
                 width: 7
                 height: parent.height
