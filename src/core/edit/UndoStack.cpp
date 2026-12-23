@@ -49,6 +49,39 @@ void UndoStack::resetScope()
     emit depthChanged();
 }
 
+UndoStack::Entry UndoStack::makeEntry(const QString &state, const QString &label) const
+{
+    Entry e;
+    e.state = state;
+    e.label = label.isEmpty() ? QStringLiteral("Edit") : label;
+    e.ts = QDateTime::currentMSecsSinceEpoch();
+    e.source = m_source;
+    e.clientName = m_client;
+    if (m_source == QLatin1String("ai")) e.label.prepend(QStringLiteral("AI: "));
+    return e;
+}
+
+void UndoStack::pushSettingsStep(const QString &storedId, const QString &beforeState,
+                                 const QString &beforeSettings, const QString &label)
+{
+    Entry e = makeEntry(beforeState, label);
+    e.settings = beforeSettings;
+    if (!storedId.isEmpty()) {
+        History &h = m_stored[storedId];
+        h.undo.append(e);
+        trim(h.undo);
+        h.redo.clear();
+        return;
+    }
+    m_undo.append(e);
+    trim(m_undo);
+    m_redo.clear();
+    bump();
+    m_lastCommitRevision = m_revision;
+    emit stacksChanged();
+    emit committed(e.label, e.source, e.clientName);
+}
+
 void UndoStack::commit(const QString &label)
 {
     if (m_depth <= 0) {
@@ -64,13 +97,7 @@ void UndoStack::commit(const QString &label)
         emit depthChanged();
         return;
     }
-    Entry e;
-    e.state = m_pendingBefore;
-    e.label = label.isEmpty() ? QStringLiteral("Edit") : label;
-    e.ts = QDateTime::currentMSecsSinceEpoch();
-    e.source = m_source;
-    e.clientName = m_client;
-    if (m_source == QLatin1String("ai")) e.label.prepend(QStringLiteral("AI: "));
+    const Entry e = makeEntry(m_pendingBefore, label);
     m_undo.append(e);
     trim(m_undo);
     m_pendingBefore.clear();
@@ -92,11 +119,12 @@ void UndoStack::abort()
     emit depthChanged();
 }
 
-bool UndoStack::completeUndo(const QString &afterState)
+bool UndoStack::completeUndo(const QString &afterState, const QString &afterSettings)
 {
     if (m_undo.isEmpty()) return false;
     Entry e = m_undo.takeLast();
     e.state = afterState;      // ts stays the ORIGINAL creation time
+    if (!e.settings.isEmpty()) e.settings = afterSettings;
     m_redo.append(e);
     trim(m_redo);
     bump();
@@ -104,11 +132,12 @@ bool UndoStack::completeUndo(const QString &afterState)
     return true;
 }
 
-bool UndoStack::completeRedo(const QString &afterState)
+bool UndoStack::completeRedo(const QString &afterState, const QString &afterSettings)
 {
     if (m_redo.isEmpty()) return false;
     Entry e = m_redo.takeLast();
     e.state = afterState;      // ts stays the ORIGINAL creation time
+    if (!e.settings.isEmpty()) e.settings = afterSettings;
     m_undo.append(e);
     trim(m_undo);
     bump();

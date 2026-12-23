@@ -1,7 +1,7 @@
 {
   "name": "set_timeline_settings",
   "title": "Set timeline settings",
-  "description": "Changes a timeline's profile (canvas size + frame rate), clip fitting and/or notes - the active one or any other. The active timeline is rebuilt with the new canvas at once (the Render tab's resolution / frame rate follow it); another timeline keeps the change until it is switched to. When the canvas SIZE changes and clips carry a transform, `rescale` must be given. Track counts are not set here (add_track / delete_tracks act on the active timeline). Not undoable (like Project Settings); a changed canvas size also clears this timeline's undo history unless `rescale` is false.",
+  "description": "Changes a timeline's profile (canvas size + frame rate), clip fitting and/or notes - the active one or any other. The active timeline is rebuilt with the new canvas at once (the Render tab's resolution / frame rate follow it); another timeline keeps the change until it is switched to. When the canvas SIZE changes and clips carry a transform, `rescale` must be given. Track counts are not set here (add_track / delete_tracks act on the active timeline). A changed size, frame rate or fitting is one undo step of THAT timeline (undo restores the old settings and the old transforms together); notes are not undoable.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

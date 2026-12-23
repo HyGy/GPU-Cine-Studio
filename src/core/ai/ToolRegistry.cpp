@@ -443,12 +443,12 @@ void ToolRegistry::registerEditTools()
         opts.remove(S("expectedRevision"));
         return m_edit->createTimeline(a.value(S("name")).toString(), a.value(S("duplicateOf")).toString(), opts);
     });
-    reg("set_timeline_settings", [this, noEdit](const QJsonObject &a, const CallContext &) {
+    reg("set_timeline_settings", [this, noEdit](const QJsonObject &a, const CallContext &c) {
         if (!m_edit) return noEdit();
         QJsonObject args = a;
         args.remove(S("timelineId"));
         args.remove(S("expectedRevision"));
-        return m_edit->setTimelineSettings(a.value(S("timelineId")).toString(), args);
+        return m_edit->setTimelineSettings(a.value(S("timelineId")).toString(), args, editContext(c));
     });
     reg("rename_timeline", [this, noEdit](const QJsonObject &a, const CallContext &) {
         if (!m_edit) return noEdit();

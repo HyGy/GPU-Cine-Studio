@@ -631,33 +631,69 @@ def check_undo_per_timeline(api):
     api.exec(f"{S}.remove({json.dumps(again[0])}); {S}.remove({json.dumps(dup[0])}); return true;")
     wait_until(lambda: api.eval(f"{S}.order.length === 2"), 60, "two timelines left")
 
-    # ---- canvas change (Project Settings > Timelines): the history of THAT timeline
+    # ---- canvas change (Project Settings > Timelines): one undo step of THAT timeline
+    def tf():
+        return api.eval(f"{P}.clipEffects('s1')[0].params")
+
+    def look():
+        """(canvas the engine built, project profile + fit), transform"""
+        settle()
+        return [canvas(api), item(api, "tl2")["settings"], tf()]
+
+    def step(name, w, h):
+        api.exec(f"{P}.{name}(); return true;")
+        wait_canvas(api, w, h)
+        return look()
+
+    size = "Change timeline size"
     switch(api, "tl2", n2)
     write_fx(api, "s2", 0.4, "Edit B3")
+    v0 = look()
+    w0, h0 = v0[0][:2]
     switch(api, "tl1", clip_count(api, "tl1"))
-    a_labels = labels(api)
+    a_labels, a_canvas = labels(api), canvas(api)
     open_dialog(api)
     api.exec(f"{D}.tlSelect(1); {D}.pickProfileForTests({json.dumps(TINY)}); return true;")
     press_ok(api, ["keep"])
     settle()
-    check("'Keep as is' on a stored timeline keeps its history", "tl2" in stored(api), {"stored": stored(api)})
     r = api.exec(f"return {S}.setSettings('tl2', {{width: 640, height: 360, rescale: true}});")
-    check("Rescale on a stored timeline clears its history, not the active one's",
-          r.get("rescaledClips") == 1 and stored(api) == [] and labels(api) == a_labels, {"r": r, "stored": stored(api)})
+    check("size changes of a stored timeline leave the active one's canvas and history alone",
+          r.get("rescaledClips") == 1 and labels(api) == a_labels and canvas(api) == a_canvas, {"r": r, "labels": labels(api)})
     switch(api, "tl2", n2)
-    before = api.eval(f"{P}.clipEffects('s1')[0].params")
+    wait_canvas(api, 640, 360)
+    v2, lab = look(), labels(api)
+    check("each one is an undo step there, after the earlier edit", lab[0][-3:] == ["Edit B3", size, size], {"labels": lab})
+    v1 = step("undo", 320, 180)
+    check("undo of the Rescale: the old size and the old transforms together",
+          v1[0][:2] == [320, 180] and v1[2] == v0[2] and abs(v2[2]["fwidth"] - 2 * v1[2]["fwidth"]) < 0.01, {"v0": v0, "v1": v1, "v2": v2})
+    u0 = step("undo", w0, h0)
+    check("undo of 'Keep as is': the first size again", u0 == v0, {"was": v0, "is": u0})
     steps(api, "undo", 1)
-    check("undo after a Rescale does not bring back transforms for the old canvas",
-          labels(api) == [[], []] and api.eval(f"{P}.clipEffects('s1')[0].params") == before, {"params": before})
+    check("the next undo is the edit before the size change",
+          api.eval(f"{P}.clipEffects('s2')").__len__() == 0 or api.eval(f"{P}.clipEffects('s2')[0].params.brightness") != 0.4,
+          {"labels": labels(api)})
+    steps(api, "redo", 1)
+    r1, r2 = step("redo", 320, 180), step("redo", 640, 360)
+    check("redo: edit, size, size again", r1 == v1 and r2 == v2 and labels(api) == lab, {"r1": r1, "r2": r2, "labels": labels(api)})
+
+    # the active timeline, through the dialog
     write_fx(api, "s2", 0.3, "Edit B4")
+    before = look()
     open_dialog(api)
     api.exec(f"{D}.tlSelect(1); {D}.pickProfileForTests({json.dumps(TINY)}); return true;")
     press_ok(api, ["rescale"])
     wait_canvas(api, 320, 180)
-    after = api.eval(f"{P}.clipEffects('s1')[0].params")
-    check("Rescale on the active timeline does the same: transforms scaled, no history, tl1's kept",
-          abs(after["fwidth"] - before["fwidth"] / 2) < 0.01 and labels(api) == [[], []] and stored(api) == ["tl1"],
-          {"before": before, "after": after, "labels": labels(api), "stored": stored(api)})
+    after = look()
+    check("Rescale on the active timeline: transforms scaled, ONE new step",
+          abs(after[2]["fwidth"] - before[2]["fwidth"] / 2) < 0.01 and labels(api)[0] == lab[0] + ["Edit B4", size],
+          {"before": before, "after": after, "labels": labels(api)})
+    back = step("undo", 640, 360)
+    fwd = step("redo", 320, 180)
+    check("its undo and redo", back == before and fwd == after, {"back": back, "fwd": fwd})
+    open_dialog(api)
+    press_ok(api, [])
+    settle()
+    check("OK without a change makes no step", labels(api)[0] == lab[0] + ["Edit B4", size], {"labels": labels(api)})
 
     # ---- never saved; another project (same timeline ids) starts clean
     write_fx(api, "s2", 0.2, "Edit B5")

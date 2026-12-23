@@ -243,7 +243,7 @@ public:
     QJsonObject createTimeline(const QString &name, const QString &duplicateOf,
                                const QJsonObject &options = QJsonObject());
     // set_timeline_settings: profile / fit / notes of any timeline (args as the tool's).
-    QJsonObject setTimelineSettings(const QString &timelineId, const QJsonObject &args);
+    QJsonObject setTimelineSettings(const QString &timelineId, const QJsonObject &args, const EditContext &ctx);
     QJsonObject renameTimeline(const QString &timelineId, const QString &name);
     QJsonObject deleteTimeline(const QString &timelineId);
 

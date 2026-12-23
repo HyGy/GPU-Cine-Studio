@@ -143,6 +143,35 @@ private slots:
         QCOMPARE(s.undoLabels(), QStringList{"B"});
         QCOMPARE(s.peekUndoState(), QString("b0"));
     }
+    void settingsStepsCarryTheSettings()
+    {
+        UndoStack s;
+        edit(s, "a0", "A");
+        QVERIFY(s.peekUndoSettings().isEmpty());
+        QVERIFY(s.completeUndo("a1"));
+        s.setAttribution("ai", "claude");
+        s.pushSettingsStep("", "a0", "big", "Size");   // live: clears redo
+        s.setAttribution("user", "");
+        QCOMPARE(s.redoCount(), 0);
+        QCOMPARE(s.undoLabels(), QStringList{"AI: Size"});
+        QCOMPARE(s.peekUndoSettings(), QString("big"));
+        QVERIFY(s.completeUndo("a2", "small"));
+        QCOMPARE(s.peekRedoSettings(), QString("small"));
+        QVERIFY(s.completeRedo("a0", "big"));
+        QCOMPARE(s.peekUndoSettings(), QString("big"));
+
+        edit(s, "a3", "B");                            // a plain step never gets settings
+        QVERIFY(s.completeUndo("a4", "x"));
+        QVERIFY(s.peekRedoSettings().isEmpty());
+
+        s.pushSettingsStep("tl2", "b0", "wide", "Size"); // stored, had no history
+        QCOMPARE(s.undoLabels(), QStringList{"AI: Size"});
+        QCOMPARE(s.storedIds(), QStringList{"tl2"});
+        s.stash("tl1");
+        s.take("tl2");
+        QCOMPARE(s.peekUndoState(), QString("b0"));
+        QCOMPARE(s.peekUndoSettings(), QString("wide"));
+    }
     void storedHistoriesFollowRewriteAndLimit()
     {
         UndoStack s;

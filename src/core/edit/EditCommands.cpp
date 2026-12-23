@@ -242,11 +242,12 @@ QJsonObject EditCommands::createTimeline(const QString &name, const QString &dup
     return storeResult(store, "createTimelineJson", {name, duplicateOf, opts});
 }
 
-QJsonObject EditCommands::setTimelineSettings(const QString &timelineId, const QJsonObject &args)
+QJsonObject EditCommands::setTimelineSettings(const QString &timelineId, const QJsonObject &args, const EditContext &ctx)
 {
     QObject *store = timelineStore();
     if (!store) return EditCommands::error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
     const QString a = QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
+    AttributionScope attribution(undoStack(), ctx);
     return storeResult(store, "setTimelineSettingsJson", {timelineId, a});
 }
 
@@ -1598,8 +1599,15 @@ QJsonObject EditCommands::historyStep(bool isUndo, const QString &expectLabel, c
                      QStringLiteral("The %1 step is \"%2\", not \"%3\".")
                          .arg(isUndo ? QStringLiteral("undo") : QStringLiteral("redo"), label, expectLabel),
                      QJsonObject{{QStringLiteral("expected"), expectLabel}, {QStringLiteral("actual"), label}});
+    const bool settingsStep = !(isUndo ? us->peekUndoSettings() : us->peekRedoSettings()).isEmpty();
+    const qint64 revBefore = us->revision();
     const Snapshot before = snapshot();
     QJsonObject res = run(isUndo ? "undo" : "redo", {}, ctx, before);
+    // A timeline size / rate / fitting step may leave every clip as it was.
+    if (settingsStep && us->revision() != revBefore && !res.value(QStringLiteral("applied")).toBool()) {
+        res.insert(QStringLiteral("applied"), true);
+        emit edited(res, ctx.source, ctx.clientName);
+    }
     if (res.value(QStringLiteral("ok")).toBool())
         res.insert(isUndo ? QStringLiteral("undone") : QStringLiteral("redone"), label);
     return res;

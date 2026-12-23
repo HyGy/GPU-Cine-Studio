@@ -238,22 +238,28 @@ def check_undo_tools(c, E):
     check([len(x) for x in undo_labels(c)] == [1, 0], f"the other timeline's step is still there ({undo_labels(c)})")
     engine_idle(E)
 
-    # the canvas change of a stored timeline: its history goes, unless the pixel values are kept
+    # a size change is one step of that timeline, by the AI client
     call(c, "switch_timeline", {"timelineId": "tl1"})
     engine_idle(E)
     w, h, _ = live_canvas(E)
     n = [len(x) for x in undo_labels(c)]
     call(c, "switch_timeline", {"timelineId": other})
     engine_idle(E)
-    call(c, "set_timeline_settings", {"timelineId": "tl1", "width": 1280, "height": 720, "fps": 25, "rescale": False})
+    m = [len(x) for x in undo_labels(c)]
+    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "width": 1280, "height": 720, "fps": 25, "rescale": True})
+    check(not e and [len(x) for x in undo_labels(c)] == m, f"stored timeline resized: no step on the active one ({undo_labels(c)})")
     call(c, "switch_timeline", {"timelineId": "tl1"})
-    check([len(x) for x in undo_labels(c)] == n and sum(n) > 0, f"stored timeline, rescale false: history kept ({undo_labels(c)})")
     engine_idle(E)
-    call(c, "switch_timeline", {"timelineId": other})
+    lab = undo_labels(c)
+    check([len(x) for x in lab] == [n[0] + 1, 0] and lab[0][-1] == "AI: Change timeline size", f"one step on tl1 ({lab})")
+    d, e = call(c, "undo", {"expectLabel": "AI: Change timeline size"})
+    wait_until(lambda: E.eval(f"{ENG}.canvasWidth === {w} && {ENG}.canvasHeight === {h}"), 30, "canvas undone")
+    check(not e and d["applied"], f"undo brings the old canvas back ({live_canvas(E)})")
     engine_idle(E)
-    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "width": w, "height": h, "fps": 25, "rescale": True})
-    call(c, "switch_timeline", {"timelineId": "tl1"})
-    check(not e and undo_labels(c) == [[], []], f"stored timeline, rescale true: history cleared ({undo_labels(c)})")
+    d, e = call(c, "set_timeline_settings", {"timelineId": "tl1", "fps": 30})
+    d, e = call(c, "undo", {})
+    check(not e and d["applied"] and d.get("undone") == "AI: Change frame rate" and live_canvas(E)[2] == "25",
+          f"a frame rate change is undone too ({d.get('undone')}, {live_canvas(E)})")
     engine_idle(E)
 
 

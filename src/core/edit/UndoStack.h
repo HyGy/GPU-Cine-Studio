@@ -50,6 +50,7 @@ public:
         qint64 ts = 0;
         QString source;       // "user" | "ai"
         QString clientName;   // AI client ("" for user edits)
+        QString settings;     // timeline settings JSON to restore with the state ("" = the step does not touch them)
     };
 
     explicit UndoStack(QObject *parent = nullptr);
@@ -78,8 +79,17 @@ public:
     // entry to the other stack (afterState = the state just replaced).
     Q_INVOKABLE QString peekUndoState() const { return m_undo.isEmpty() ? QString() : m_undo.last().state; }
     Q_INVOKABLE QString peekRedoState() const { return m_redo.isEmpty() ? QString() : m_redo.last().state; }
-    Q_INVOKABLE bool completeUndo(const QString &afterState);
-    Q_INVOKABLE bool completeRedo(const QString &afterState);
+    Q_INVOKABLE QString peekUndoSettings() const { return m_undo.isEmpty() ? QString() : m_undo.last().settings; }
+    Q_INVOKABLE QString peekRedoSettings() const { return m_redo.isEmpty() ? QString() : m_redo.last().settings; }
+    // afterSettings: the settings just replaced, for a step that has settings.
+    Q_INVOKABLE bool completeUndo(const QString &afterState, const QString &afterSettings = QString());
+    Q_INVOKABLE bool completeRedo(const QString &afterState, const QString &afterSettings = QString());
+
+    // One finished step that also changes the timeline's settings (canvas
+    // size, frame rate, clip fitting). storedId "" = the live history, else
+    // that stored timeline's (created when it has none).
+    Q_INVOKABLE void pushSettingsStep(const QString &storedId, const QString &beforeState,
+                                      const QString &beforeSettings, const QString &label);
 
     // Empties the live (active timeline's) stacks and any open scope.
     Q_INVOKABLE void clear();
@@ -133,6 +143,7 @@ signals:
 
 private:
     void trim(QVector<Entry> &stack);
+    Entry makeEntry(const QString &state, const QString &label) const;
     void bump();
     static QVariantList entriesToVariant(const QVector<Entry> &stack);
 

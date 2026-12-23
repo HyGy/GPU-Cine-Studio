@@ -2138,9 +2138,9 @@ Rectangle {
         return dirty
     }
 
-    // Not undoable, and clears this timeline's undo history: the canvas is
-    // not part of a snapshot, so an undo would bring back transforms made
-    // for the OLD canvas. Does NOT push to the engine: the caller follows
+    // No undo step of its own: TimelineStore.pushSettingsStep() has made one
+    // (old canvas + old transforms) before the canvas changed. Does NOT push
+    // to the engine: the caller follows
     // with a single updateTimelineEngine() (together with the canvas change
     // that triggered this) so there is exactly one rebuild. Returns the
     // number of clips changed.
@@ -2152,7 +2152,6 @@ Rectangle {
             var fx = clipEffects(id)
             if (rescaleEffectsTransforms(fx, oldW, oldH, newW, newH)) { setClipEffects(id, fx, false); changed++ }
         }
-        undoHistory.clear()
         console.log("rescaleClipTransforms:", oldW + "x" + oldH, "->", newW + "x" + newH, "-", changed, "clips")
         return changed
     }
@@ -2907,8 +2906,10 @@ Rectangle {
         if (!canUndo) return
         var label = undoHistory.undoLabel
         var afterState = serializeTimelineState()
-        if (!restoreTimelineState(undoHistory.peekUndoState())) return   // leave the stack intact
-        undoHistory.completeUndo(afterState)
+        var settings = undoHistory.peekUndoSettings()
+        var afterSettings = settings !== "" ? workspace.timelineStore.liveSettingsJson() : ""
+        if (!restoreTimelineState(undoHistory.peekUndoState(), settings)) return   // leave the stack intact
+        undoHistory.completeUndo(afterState, afterSettings)
         Backend.logOperation("undo", { label: label, undoLeft: undoCount, redoLeft: redoCount })
     }
 
@@ -2917,8 +2918,10 @@ Rectangle {
         if (!canRedo) return
         var label = undoHistory.redoLabel
         var afterState = serializeTimelineState()
-        if (!restoreTimelineState(undoHistory.peekRedoState())) return
-        undoHistory.completeRedo(afterState)
+        var settings = undoHistory.peekRedoSettings()
+        var afterSettings = settings !== "" ? workspace.timelineStore.liveSettingsJson() : ""
+        if (!restoreTimelineState(undoHistory.peekRedoState(), settings)) return
+        undoHistory.completeRedo(afterState, afterSettings)
         Backend.logOperation("redo", { label: label, undoLeft: undoCount, redoLeft: redoCount })
     }
 
@@ -3027,7 +3030,10 @@ Rectangle {
         if (selectionAnchorClipId !== "" && findClipRowById(selectionAnchorClipId) < 0) selectionAnchorClipId = ""
     }
 
-    function restoreTimelineState(snapshotString) {
+    // settingsJson: the timeline settings of a "Change timeline size" step
+    // ("" = the step does not touch them). They are set first, so the one
+    // setClips() below rebuilds with the right canvas.
+    function restoreTimelineState(snapshotString, settingsJson) {
         var data
         try { data = JSON.parse(snapshotString) }
         catch (e) { console.error("undo: corrupt snapshot -", e); return false }
@@ -3035,6 +3041,7 @@ Rectangle {
 
         undoRestoreInProgress = true
         try {
+            if (settingsJson) workspace.timelineStore.restoreActiveSettings(JSON.parse(settingsJson))
             // TRACKS - only touch the model when it actually differs, so
             // the overwhelming majority of edits (clip-only) keep every
             // track-header delegate alive (rename TextInput binding,

@@ -71,12 +71,38 @@ QtObject {
         if (id === activeId) h.clear()
         else h.drop(id)
     }
-    // The canvas is not part of an undo snapshot: after a frame size change
-    // an undo would bring back transforms made for the old canvas. The
-    // history stays only when the user chose to keep the pixel values.
-    function clearHistoryOnCanvasChange(id, from, to, keep) {
-        if (keep || (String(from.width) === String(to.width) && String(from.height) === String(to.height))) return
-        clearHistory(id)
+    // Changed settings (canvas size, frame rate, clip fitting) are ONE undo
+    // step of that timeline, active or not. Call it BEFORE its clips are
+    // rescaled: the step holds the old settings and the old transforms.
+    function pushSettingsStep(id, from, to) {
+        var h = undoHistory()
+        if (!h || !items.has(id)) return
+        var size = String(from.width) !== String(to.width) || String(from.height) !== String(to.height)
+        var rate = String(from.fps) !== String(to.fps)
+        if (!size && !rate && JSON.stringify(from.fit) === JSON.stringify(to.fit)) return
+        var active = id === activeId
+        h.pushSettingsStep(active ? "" : id,
+                           active ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state),
+                           JSON.stringify(from),
+                           size ? "Change timeline size" : rate ? "Change frame rate" : "Change clip fitting")
+    }
+    // A stored timeline's state as an undo snapshot. A file never opened in
+    // this run may hold old waveform paths: asked again, as loading does.
+    function snapshotOfState(state) {
+        var s = JSON.parse(JSON.stringify(state || emptyState()))
+        var clips = s.clips || []
+        for (var i = 0; i < clips.length; i++)
+            if (clips[i].sourceItemId && Backend.cacheManager)
+                clips[i].waveformPath = Backend.cacheManager.getWaveformPath(clips[i].sourceItemId) || clips[i].waveformPath || ""
+        return JSON.stringify({ tracks: s.tracks || [], clips: clips })
+    }
+    // Undo / redo of such a step (TimelinePanel.restoreTimelineState()).
+    function liveSettingsJson() { return JSON.stringify(liveSettings()) }
+    function restoreActiveSettings(st) {
+        applySettingsToProject(st)
+        syncActiveSettings()
+        activeProfileChanged()
+        revision++
     }
 
     // The default view for a brand-new timeline. `pps` mirrors TimelinePanel's
@@ -635,8 +661,7 @@ QtObject {
     // wrote it); its rescale + rebuild are done by main.qml.
     //   plan = {rows: [{key, id ("" for new), isNew, dupOf (a store id or ""),
     //                   name, comment, settings, vTracks, aTracks (New only), active,
-    //                   rescale ({oldW,oldH,newW,newH} | null),
-    //                   keep (true: "Keep as is" was chosen for the transforms)}]}
+    //                   rescale ({oldW,oldH,newW,newH} | null)}]}
     // Returns {ok, switched, activeId}.
     function applyDialogPlan(plan) {
         if (!plan || !plan.rows || plan.rows.length === 0) return { ok: false, switched: false }
@@ -677,11 +702,11 @@ QtObject {
             var it = items.get(e.id)
             if (e.name !== undefined && String(e.name).trim() !== "") it.name = String(e.name).trim()
             it.comment = e.comment || ""
+            var oldSettings = (e.id === liveId && liveBefore) ? liveBefore : normalizeSettings(it.settings)
+            pushSettingsStep(e.id, oldSettings, normalizeSettings(e.settings))
             if (!(e.id === liveId && liveStays) && e.rescale)
                 it.state = rescaleStateTransforms(it.state, e.rescale)
-            var oldSettings = (e.id === liveId && liveBefore) ? liveBefore : normalizeSettings(it.settings)
             it.settings = normalizeSettings(e.settings)
-            clearHistoryOnCanvasChange(e.id, oldSettings, it.settings, e.keep === true)
             items.set(e.id, it)
         }
 
@@ -965,7 +990,7 @@ QtObject {
     // set_timeline_settings: profile / fit / notes of ANY timeline. The active
     // one is changed live (project/* + rescale + rebuild, as Project
     // Settings' OK does); another one in the store (its stored clip
-    // transforms rescaled when asked). Not undoable (like the dialog).
+    // transforms rescaled when asked). One undo step of that timeline.
     function setSettings(id, a) {
         a = a || {}
         if (!items.has(id))
@@ -995,7 +1020,7 @@ QtObject {
         var rescaled = 0
 
         if (a.notes !== undefined) it.comment = String(a.notes)
-        clearHistoryOnCanvasChange(id, cur, next, a.rescale === false)
+        pushSettingsStep(id, cur, next)
         if (!isActive) {
             if (doRescale) { it.state = rescaleStateTransforms(it.state, sc); rescaled = transforms }
             it.settings = next
