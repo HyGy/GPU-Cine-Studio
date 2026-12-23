@@ -15,6 +15,8 @@ import "KeyGraph.js" as KG
 //   - drag a box = move it (x/y saved on release, one undo step)
 //   - drag from an output square to an input triangle = new link (replaces
 //     the link on that input); a cycle is refused (red line)
+//   - the whole Source / Output tab works as its port, and a link can also be
+//     dragged backwards: from an input without a link to an output
 //   - drag the input end of a link away = detach / re-attach it
 //   - click a link = select it, Delete removes it (or the selected node)
 //   - pan: middle/right drag or drag on empty space (touch too), zoom: wheel
@@ -70,6 +72,8 @@ Rectangle {
     property real dragDx: 0
     property real dragDy: 0
     property string linkFrom: ""            // a link being dragged from this output
+    property var linkInto: null             // {id, port}: a link being dragged backwards from this empty input
+    property string linkSource: ""          // the output under that drag, or ""
     property string hiddenLinkKey: ""       // the link whose end is being dragged
     property point linkEnd: Qt.point(0, 0)  // world
     property var linkTarget: null           // {id, port} under the drag, or null
@@ -741,6 +745,20 @@ Rectangle {
                         ctx.setLineDash([])
                         if (kp) { ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(kp.x * z + ox, kp.y * z + oy, 9 * z + 2, 0, Math.PI * 2); ctx.stroke() }
                     }
+                    if (root.linkInto) {
+                        var it = root.linkInto.id === "out" ? root.lay.out : root.lay.nodes[root.linkInto.id]
+                        var ip = it ? it.ins[root.linkInto.port] : null
+                        var sn = root.linkSource === "src" ? root.lay.src : root.lay.nodes[root.linkSource]
+                        if (ip) {
+                            var sp = sn ? sn.out : root.linkEnd
+                            ctx.strokeStyle = root.linkRefused ? "#e5484d" : "#b9e08a"
+                            ctx.lineWidth = 2.5
+                            ctx.setLineDash(root.linkRefused ? [5, 4] : [])
+                            ctx.beginPath(); ctx.moveTo(sp.x * z + ox, sp.y * z + oy); ctx.lineTo(ip.x * z + ox, ip.y * z + oy); ctx.stroke()
+                            ctx.setLineDash([])
+                            if (sn) { ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sp.x * z + ox, sp.y * z + oy, 9 * z + 2, 0, Math.PI * 2); ctx.stroke() }
+                        }
+                    }
                     if (root.linkFrom !== "") {
                         var a = root.linkFrom === "src" ? root.lay.src.out : (root.lay.nodes[root.linkFrom] ? root.lay.nodes[root.linkFrom].out : null)
                         if (a) {
@@ -776,6 +794,8 @@ Rectangle {
                 function onSelectedLinkKeyChanged() { links.requestPaint() }
                 function onLinkEndChanged() { links.requestPaint() }
                 function onLinkFromChanged() { links.requestPaint() }
+                function onLinkIntoChanged() { links.requestPaint() }
+                function onLinkSourceChanged() { links.requestPaint() }
                 function onHiddenLinkKeyChanged() { links.requestPaint() }
                 function onLinkRefusedChanged() { links.requestPaint() }
                 function onLinkTargetChanged() { links.requestPaint() }
@@ -1069,6 +1089,16 @@ Rectangle {
                     root.linkRefused = refused
                 }
 
+                function updateSource(wp) {
+                    root.linkEnd = wp
+                    var into = root.linkInto.id, from = GG.outputAt(root.lay, wp.x, wp.y, portR)
+                    if (from === into) from = ""
+                    var direct = from === "src" && into === "out"
+                    root.linkRefused = from !== "" && (direct || GG.wouldCycle(root.grade || { nodes: [] }, from, into))
+                    if (root.linkRefused) root.statusText = direct ? "Source cannot be linked straight to Output" : "A link may not create a cycle"
+                    root.linkSource = from
+                }
+
                 onPressed: function(m) {
                     view.forceActiveFocus()
                     button = m.button
@@ -1097,6 +1127,9 @@ Rectangle {
                     pressHit = h
                     if (h.kind === "out") {
                         mode = "link"; root.linkFrom = h.id; root.linkEnd = pressWorld; root.linkTarget = null
+                    } else if (h.kind === "emptyin") {
+                        mode = "rlink"; root.linkEnd = pressWorld; root.linkSource = ""; root.linkInto = { id: h.id, port: h.port }
+                        if (h.id !== "out") root.select(h.id)
                     } else if (h.kind === "inport") {
                         mode = "relink"
                         var from = ""
@@ -1132,6 +1165,8 @@ Rectangle {
                         root.keyLinkRefused = !!kt && KG.wouldCycle(root.keyGraph, root.keyLinkFrom, kt.id)
                         if (root.keyLinkRefused) root.statusText = kt.id === root.keyLinkFrom ? "A node cannot key itself" : "A key link may not create a cycle"
                         root.keyLinkTarget = kt
+                    } else if (mode === "rlink") {
+                        if (moved) updateSource(root.toWorld(m.x, m.y))
                     } else if (mode === "link" || (mode === "relink" && moved)) {
                         updateTarget(root.toWorld(m.x, m.y))
                     }
@@ -1164,6 +1199,11 @@ Rectangle {
                         root.linkFrom = ""; root.linkTarget = null; root.linkRefused = false
                         if (refused) { root.refusedCount++; statusTimer.restart() }
                         else if (t) root.ops.connect(from, t.id, t.port)
+                    } else if (mode === "rlink") {
+                        var into = root.linkInto, rfrom = root.linkSource, rr = root.linkRefused
+                        root.linkInto = null; root.linkSource = ""; root.linkRefused = false
+                        if (rr) { root.refusedCount++; statusTimer.restart() }
+                        else if (moved && rfrom !== "") root.ops.connect(rfrom, into.id, into.port)
                     } else if (mode === "relink") {
                         var t2 = root.linkTarget
                         var key = root.hiddenLinkKey
@@ -1177,6 +1217,7 @@ Rectangle {
                     } else if (mode === "pan" && button === Qt.RightButton && !moved) {
                         var kh2 = KG.hit(root.klay, wp.x, wp.y, portR)
                         var h = GG.hit(root.lay, wp.x, wp.y, portR, root.selectedNodeId)
+                        if ((h.kind === "emptyin" || h.kind === "out") && root.nodeMap[h.id]) h = { kind: "node", id: h.id }
                         root.menuLinkKey = ""
                         root.menuWorld = wp
                         if (kh2.kind === "kmixer") {
@@ -1202,6 +1243,7 @@ Rectangle {
                     root.kdragId = ""; root.kdragDx = 0; root.kdragDy = 0; root.keyLinkFrom = ""; root.keyLinkTarget = null; root.keyLinkRefused = false
                     root.dragId = ""; root.dragDx = 0; root.dragDy = 0
                     root.linkFrom = ""; root.linkTarget = null; root.linkRefused = false; root.hiddenLinkKey = ""
+                    root.linkInto = null; root.linkSource = ""
                     mode = ""
                 }
                 onWheel: function(w) {

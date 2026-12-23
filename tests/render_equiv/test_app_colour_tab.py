@@ -943,6 +943,37 @@ def check_graph_edit(api, t, NE):
     # (n2 has no input now: use n2 -> out's input end moved to ... nothing; only check the output link stays)
     check("the other links stay untouched", ex, {})
 
+    # ---------------- a free node wired with the mouse, grabbing the Source / Output tabs anywhere
+    def wired(name, a, b, want):
+        u, pan = t.undo_count(), api.eval(f"[{NE}.panX, {NE}.panY]")
+        drag_between(t, a, b)
+        got = lset(t.grade("c1"))
+        check(name, got == want and t.undo_count() == u + (0 if want == before else 1)
+              and api.eval(f"[{NE}.panX, {NE}.panY]") == pan, {"links": sorted(got), "want": sorted(want)})
+        return got
+
+    def middle(tab):
+        r = t.rect(tab, NE)
+        return (r[0] + r[2] / 2, r[1] + r[3] / 2)
+
+    G.set_grade(api, "c1", {"id": "grade", "type": "grade", "enabled": True, "links": [],
+                            "nodes": [cnode("n1", {}, 0, 0)]}, "free node")
+    t.idle(); fit_view(api, t, NE)
+    node = lambda: t.pt(f"{NE}.nodeScreenCenter('n1')")
+    before = set()
+    wired("dragging the middle of Source to the middle of Output is refused", middle("nodeSourceTab"), middle("nodeOutputTab"), set())
+    before = wired("the middle of Source dragged onto a free node links them", middle("nodeSourceTab"), node(), {("src", "n1", 0)})
+    before = wired("a node's output dropped on the middle of Output links them", t.pt(f"{NE}.portScreen('n1', true, 0)"),
+                   middle("nodeOutputTab"), {("src", "n1", 0), ("n1", "out", 0)})
+    G.set_grade(api, "c1", {"id": "grade", "type": "grade", "enabled": True, "links": [],
+                            "nodes": [cnode("n1", {}, 0, 0)]}, "free node again")
+    t.idle(); fit_view(api, t, NE)
+    before = set()
+    before = wired("backwards: a free node's input dragged onto Source", t.pt(f"{NE}.portScreen('n1', false, 0)"),
+                   middle("nodeSourceTab"), {("src", "n1", 0)})
+    before = wired("backwards: Output dragged onto a node", middle("nodeOutputTab"), node(), {("src", "n1", 0), ("n1", "out", 0)})
+    wired("Output dropped on empty canvas keeps its link", middle("nodeOutputTab"), t.pt(f"{NE}.toGlobal(0, 150)"), before)
+
     # ---------------- Alt+S / Alt+P / Alt+L (serial base graph)
     base = lambda: G.set_grade(api, "c1", serial_grade(), "base")
     base(); t.idle(); fit_view(api, t, NE)

@@ -174,17 +174,46 @@ function hit(lay, wx, wy, r, selectedId) {
         var l = lay.links[j]
         if (Math.hypot(wx - l.x2, wy - l.y2) <= r) return { kind: "inport", id: l.to, port: l.port, key: l.key }
     }
+    // an input without a link: a link can be dragged from it backwards
+    var free = null
+    lay.order.concat("out").forEach(function(nid) {
+        (nid === "out" ? lay.out : lay.nodes[nid]).ins.forEach(function(p) {
+            if (!p.used && Math.hypot(wx - p.x, wy - p.y) <= r) free = { kind: "emptyin", id: nid, port: p.port }
+        })
+    })
+    if (free) return free
     var ids = lay.order.slice().reverse()
     if (selectedId && lay.nodes[selectedId]) ids.unshift(selectedId)
     for (var k = 0; k < ids.length; k++) {
         var b = lay.nodes[ids[k]]
         if (wx >= b.left && wx <= b.left + b.w && wy >= b.top && wy <= b.top + b.h) return { kind: "node", id: b.id }
     }
+    // the whole Source / Output tab acts as its port
+    if (inTab(lay.src, wx, wy)) return { kind: "out", id: "src" }
+    // (dropping a link dragged from Output on a node's output replaces the link Output has)
+    if (inTab(lay.out, wx, wy)) return { kind: "emptyin", id: "out", port: 0 }
     for (var m = 0; m < lay.links.length; m++) {
         var ln = lay.links[m]
         if (distToSegment(wx, wy, ln.x1, ln.y1, ln.x2, ln.y2) <= r * 0.7) return { kind: "link", key: ln.key }
     }
     return { kind: "none" }
+}
+
+function inTab(t, wx, wy) { return Math.abs(wx - t.x) <= t.w / 2 && Math.abs(wy - t.y) <= t.h / 2 }
+
+// The output near the world point (node id or "src"), or "". Boxes count too.
+function outputAt(lay, wx, wy, r) {
+    var best = "", bd = r * 1.6
+    lay.order.concat("src").forEach(function(id) {
+        var o = (id === "src" ? lay.src : lay.nodes[id]).out, d = Math.hypot(wx - o.x, wy - o.y)
+        if (d <= bd) { bd = d; best = id }
+    })
+    if (best !== "") return best
+    for (var i = lay.order.length - 1; i >= 0; i--) {
+        var b = lay.nodes[lay.order[i]]
+        if (wx >= b.left && wx <= b.left + b.w && wy >= b.top && wy <= b.top + b.h) return b.id
+    }
+    return inTab(lay.src, wx, wy) ? "src" : ""
 }
 
 // The input port near the world point: {id, port} or null. A node's own
@@ -205,6 +234,7 @@ function inputAt(lay, wx, wy, r) {
             return { id: b.id, port: 0 }
         }
     }
+    if (inTab(lay.out, wx, wy)) return { id: "out", port: 0 }
     return null
 }
 
