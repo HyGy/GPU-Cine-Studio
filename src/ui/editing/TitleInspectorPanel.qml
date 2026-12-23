@@ -172,6 +172,9 @@ Rectangle {
             visible: root.hasTitle
             clip: true
             contentWidth: availableWidth
+            // a title on a locked track can be read, not changed
+            enabled: !(root.clipMode && root.timelinePanel.lockedClipIds.has(root.selectedClipId))
+            opacity: enabled ? 1.0 : 0.55
 
             ColumnLayout {
                 width: parent ? parent.width : 0

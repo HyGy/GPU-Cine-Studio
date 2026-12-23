@@ -890,6 +890,17 @@ Item {
     }
     property alias colourLayout: colourLayout
 
+    Binding {
+        target: timelinePanel.clipboard
+        property: "colourOps"
+        value: colourLayout.gradeOps
+    }
+    Binding {
+        target: timelinePanel.clipboard
+        property: "colourMode"
+        value: editingWorkspace.layoutMode === "colour"
+    }
+
     // ----- SHARED PANELS - declared once, reparented by layoutMode -----
     ProjectBinPanel {
         id: projectBinPanel

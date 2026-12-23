@@ -376,11 +376,12 @@ Item {
 
             onEntered: function(drag) {
                 var preset = presetFromEvent(drag)
-                dropCompatible = !!preset && (!preset.mediaType || preset.mediaType === timeline.getTrackType(model.trackId))
+                dropCompatible = !!preset && !timeline.isClipLocked(model.clipId) && (!preset.mediaType || preset.mediaType === timeline.getTrackType(model.trackId))
             }
             onExited: { dropCompatible = false }
 
             onDropped: function(drop) {
+                if (timeline.refuseLockedClip(model.clipId)) return
                 var preset = presetFromEvent(drop)
                 if (!preset) return
                 if (preset.mediaType && preset.mediaType !== timeline.getTrackType(model.trackId)) return
@@ -715,6 +716,9 @@ Item {
         // Hely ellenőrzése
         var gapSize = rightWall - leftWall
         var newIsDropValid = typeMatch && gapSize >= myWidth
+        if (timeline.isTrackLocked(targetTrackId)
+                || (partnerTargetTrackId && timeline.isTrackLocked(partnerTargetTrackId)))
+            newIsDropValid = false
 
         // Autoritatív végső ellenőrzés - lásd TimelinePanel.qml
         // hasOverlapInRange() kommentjét: a fenti közép-pont alapú fal-
@@ -942,6 +946,10 @@ Item {
                 break
             }
 
+            if (timeline.isTrackLocked(newTrackId_calc)) {
+                typeMatch = false
+                break
+            }
             newTracksInGroup[newTrackId_calc] = true
         }
 
@@ -1318,6 +1326,18 @@ Item {
                 clipItem.groupMaxDeltaX = gMaxDx
             }
 
+            // A locked member (own track, a partner, or one of the group):
+            // selected, but not draggable.
+            clipItem.dragLockedTrack = ""
+            var dragged = [model.clipId].concat(clipItem.transitionGroupClipIds)
+            for (var li = 0; li < dragged.length && clipItem.dragLockedTrack === ""; li++)
+                clipItem.dragLockedTrack = timeline.lockedTrackOfClip(dragged[li])
+            if (clipItem.dragLockedTrack !== "") {
+                timeline.activeDragItem = null
+                clipItem.isDragging = false
+                return
+            }
+
             clipItem.Drag.start()
 
             Backend.logOperation("clip_drag_start", {
@@ -1335,7 +1355,15 @@ Item {
             // Visszaírjuk a globális változóba
             timeline.mouseTimeSeconds = Math.max(0, globalMouseX / timeline.pixelsPerSecond)
 
-            if (!clipItem.isDragging) return
+            if (!clipItem.isDragging) {
+                if (pressed && clipItem.dragLockedTrack !== ""
+                        && (Math.abs(mouse.x - clipItem.dragStartX) > clipItem.dragThresholdPx
+                            || Math.abs(mouse.y - clipItem.dragStartY) > clipItem.dragThresholdPx)) {
+                    timeline.lockedNotice(clipItem.dragLockedTrack)
+                    clipItem.dragLockedTrack = ""   // once per press
+                }
+                return
+            }
 
             // Ellenőrizzük, hogy tényleg mozgott-e az egér
             var deltaX = Math.abs(mouse.x - clipItem.dragStartX)
@@ -1645,6 +1673,8 @@ Item {
     // A stale `true` here would leave a trim handle live on an edge that
     // has since become a crossfade boundary, exactly the corruption this
     // guard exists to prevent.
+    readonly property bool editLocked: timeline.lockedClipIds.has(model.clipId)
+    property string dragLockedTrack: ""   // set while a press on a locked clip lasts
     property bool leftTrimmable: true
     property bool rightTrimmable: true
     readonly property real minClipDuration: 0.2
@@ -1659,6 +1689,7 @@ Item {
     // Shared commit for both handles - for a right-trim, newStartTime/
     // newSourceOffset are simply passed back unchanged.
     function commitTrim(newStartTime, newDuration, newSourceOffset) {
+        if (timeline.refuseLockedClip(model.clipId)) return
         var deltaStart = newStartTime - model.startTime
         var row = findClipRow(model.clipId)
         if (row < 0) return
@@ -1699,7 +1730,7 @@ Item {
         // drag MouseArea underneath. Without this, at small enough zoom
         // the two 12px-hitbox handles alone could cover an entire
         // narrow clip, making it impossible to select/move/delete.
-        visible: clipItem.leftTrimmable && clipItem.width > 40
+        visible: clipItem.leftTrimmable && clipItem.width > 40 && !clipItem.editLocked
         width: 6
         height: parent.height
         x: 0
@@ -1845,7 +1876,7 @@ Item {
 
     Rectangle {
         id: rightTrimHandle
-        visible: clipItem.rightTrimmable && clipItem.width > 40
+        visible: clipItem.rightTrimmable && clipItem.width > 40 && !clipItem.editLocked
         width: 6
         height: parent.height
         x: parent.width - width

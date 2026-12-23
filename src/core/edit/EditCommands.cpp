@@ -448,6 +448,25 @@ QJsonObject EditCommands::run(const char *fn, const QVariantList &args, const Ed
 }
 
 // ---------------------------------------------------------------- effects
+// track_locked for the first of `clipIds` that may not be edited: its own track
+// is locked, or its linked partner's (a pair is never edited on one half only).
+QJsonObject EditCommands::lockedError(const Snapshot &s, const QStringList &clipIds)
+{
+    for (const QString &id : clipIds) {
+        const QJsonObject c = s.clip(id);
+        if (c.isEmpty()) continue;   // not_found is the caller's to say
+        QString track = c.value(QStringLiteral("trackId")).toString();
+        if (!s.track(track).value(QStringLiteral("locked")).toBool()) {
+            if (!c.value(QStringLiteral("isLinked")).toBool()) continue;
+            track = s.clip(c.value(QStringLiteral("linkedClipId")).toString()).value(QStringLiteral("trackId")).toString();
+            if (track.isEmpty() || !s.track(track).value(QStringLiteral("locked")).toBool()) continue;
+        }
+        return error(QStringLiteral("track_locked"), QStringLiteral("Track %1 is locked.").arg(track),
+                     QJsonObject{{QStringLiteral("trackId"), track}, {QStringLiteral("clipId"), id}});
+    }
+    return {};
+}
+
 
 QJsonObject EditCommands::setClipEffects(const QString &clipId, const QJsonArray &effects,
                                          const QString &label, const EditContext &ctx)
@@ -457,6 +476,7 @@ QJsonObject EditCommands::setClipEffects(const QString &clipId, const QJsonArray
     const Snapshot before = snapshot();
     if (before.clip(clipId).isEmpty())
         return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     const QJsonObject bad = checkEffectList(effects);
     if (!bad.isEmpty()) return bad;
     // The grade is the Colour tab's: the clip keeps its own, whatever the
@@ -481,6 +501,7 @@ QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &
     const QJsonObject clip = before.clip(clipId);
     if (clip.isEmpty())
         return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     if (clip.value(QStringLiteral("clipKind")).toString().isEmpty() && !clip.value(QStringLiteral("hasVideo")).toBool())
         return error(QStringLiteral("invalid_argument"), QStringLiteral("Clip %1 has no video; only video and title clips take a grade.").arg(clipId));
     if (!grade.isNull() && !grade.isUndefined() && !grade.isObject())
@@ -545,6 +566,7 @@ QJsonObject EditCommands::addEffect(const QStringList &clipIds, const QJsonObjec
         if (before.clip(id).isEmpty())
             return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(id));
     }
+    if (const QJsonObject l = lockedError(before, clipIds); !l.isEmpty()) return l;
     QJsonObject p = preset;
     if (p.value(QStringLiteral("name")).toString().isEmpty()) p.insert(QStringLiteral("name"), type);
     if (!p.value(QStringLiteral("params")).isObject()) p.insert(QStringLiteral("params"), QJsonObject());
@@ -591,6 +613,7 @@ QJsonObject EditCommands::setEffectParams(const QString &clipId, const QString &
         return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no effect %2").arg(clipId, effectId));
     if (params.isEmpty())
         return error(QStringLiteral("invalid_argument"), QStringLiteral("params is empty."));
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     return run("setClipEffectParams", {clipId, effectId, params.toVariantMap(), label}, ctx, before);
 }
 
@@ -604,6 +627,7 @@ QJsonObject EditCommands::setEffectEnabled(const QString &clipId, const QString 
     if (clip.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
     if (!hasEffect(clip, effectId))
         return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no effect %2").arg(clipId, effectId));
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     return run("setClipEffectEnabled", {clipId, effectId, enabled}, ctx, before);
 }
 
@@ -616,6 +640,7 @@ QJsonObject EditCommands::removeEffect(const QString &clipId, const QString &eff
     if (clip.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
     if (!hasEffect(clip, effectId))
         return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no effect %2").arg(clipId, effectId));
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     return run("removeClipEffect", {clipId, effectId}, ctx, before);
 }
 
@@ -633,6 +658,7 @@ QJsonObject EditCommands::deleteClips(const QStringList &clipIds, std::optional<
         if (before.clip(id).isEmpty())
             return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(id));
     }
+    if (const QJsonObject l = lockedError(before, clipIds); !l.isEmpty()) return l;
     QVariantMap opts;
     if (ripple) opts.insert(QStringLiteral("ripple"), *ripple);
     if (rippleAllTracks) opts.insert(QStringLiteral("rippleAllTracks"), *rippleAllTracks);
@@ -1525,6 +1551,11 @@ QJsonObject EditCommands::deleteTracks(const QStringList &trackIds, bool include
     std::sort(ids.begin(), ids.end(), [&before](const QString &a, const QString &b) {
         return before.trackRow(a) < before.trackRow(b);
     });
+    for (const QString &id : std::as_const(ids)) {
+        if (before.track(id).value(QStringLiteral("locked")).toBool())
+            return error(QStringLiteral("track_locked"), QStringLiteral("Track %1 is locked.").arg(id),
+                         QJsonObject{{QStringLiteral("trackId"), id}});
+    }
     QJsonObject res = run("deleteTracks", {toVariant(ids), trackIds.first()}, ctx, before);
     if (res.value(QStringLiteral("ok")).toBool())
         res.insert(QStringLiteral("trackIds"), QJsonArray::fromStringList(ids));
@@ -1912,6 +1943,7 @@ QJsonObject EditCommands::setKeyframes(const QString &clipId, const QString &eff
     QJsonObject clip, effect;
     QJsonObject e = keyframeTarget(before, clipId, effectId, param, &clip, &effect);
     if (!e.isEmpty()) return e;
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     const QString type = effect.value(QStringLiteral("type")).toString();
     const EffectParamInfo::Info *info = EffectParamInfo::find(type, param);
     const ClipTime ct = clipTime(clip, fps);
@@ -2000,6 +2032,7 @@ QJsonObject EditCommands::removeKeyframes(const QString &clipId, const QString &
     QJsonObject clip, effect;
     QJsonObject e = keyframeTarget(before, clipId, effectId, param, &clip, &effect);
     if (!e.isEmpty()) return e;
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
     const QString type = effect.value(QStringLiteral("type")).toString();
     const EffectParamInfo::Info *info = EffectParamInfo::find(type, param);
     const ClipTime ct = clipTime(clip, fps);

@@ -56,7 +56,57 @@ Item {
         return (f && f > 0) ? f : 30
     }
 
-    property int selectedIndex: -1
+    // The selection lives in the clipboard (by keyframe time): this editor is
+    // rebuilt after every edit.
+    readonly property var clipboard: timelinePanel ? timelinePanel.clipboard : null
+    readonly property var target: ({ clipId: clipId, effectId: effectId, param: paramName, type: effectType })
+    property string effectType: ""
+    readonly property var selection: {
+        var c = root.clipboard
+        var t = c ? c.kfTarget : null
+        return t && t.clipId === root.clipId && t.effectId === root.effectId && t.param === root.paramName ? c.kfTimes : []
+    }
+    // the only selected keyframe, -1 with none or several
+    readonly property int selectedIndex: {
+        if (root.selection.length !== 1) return -1
+        for (var i = 0; i < root.keyframes.length; i++)
+            if (Math.abs(root.keyframes[i].t - root.selection[0]) < 1e-4) return i
+        return -1
+    }
+    property int anchorIndex: -1        // Shift+click range starts here
+    function isSelected(i) {
+        var k = root.keyframes[i]
+        return !!k && !!root.clipboard && root.clipboard.isKeySelected(root.selection, k.t)
+    }
+    function setSelection(times) {
+        if (!root.clipboard) return
+        root.clipboard.focusKeys(root.target)
+        root.clipboard.kfTimes = times
+    }
+    function select(i) {
+        root.anchorIndex = i
+        setSelection(i < 0 ? [] : [root.keyframes[i].t])
+    }
+    // Ctrl+click: in or out. Shift+click: the range from the last one clicked.
+    function clickSelect(i, mods) {
+        if (mods & Qt.ShiftModifier) {
+            var from = root.anchorIndex >= 0 && root.anchorIndex < root.keyframes.length ? root.anchorIndex : i
+            var range = []
+            for (var j = Math.min(from, i); j <= Math.max(from, i); j++) range.push(root.keyframes[j].t)
+            setSelection(range)
+        } else if (mods & Qt.ControlModifier) {
+            var t = root.keyframes[i].t
+            var times = root.selection.filter(function(x) { return Math.abs(x - t) >= 1e-4 })
+            if (times.length === root.selection.length) times.push(t)
+            root.anchorIndex = i
+            setSelection(times)
+        } else {
+            select(i)
+        }
+    }
+    // Press values of the keyframes a running drag moves (index -> {t, v}).
+    property var dragOrigins: ({})
+
     // While dragging, the dragged point's live {t,v} - everything else
     // (Canvas polyline, other dots) reads straight from `keyframes`.
     property var dragLive: null
@@ -126,6 +176,9 @@ Item {
 
     function pointAt(i) {
         if (i === root.dragIndex && root.dragLive) return root.dragLive
+        var o = root.dragIndex >= 0 && root.dragLive ? root.dragOrigins[i] : undefined
+        var p = o ? root.dragOrigins[root.dragIndex] : undefined
+        if (p) return { t: o.t + root.dragLive.t - p.t, v: o.v + root.dragLive.v - p.v }
         return root.keyframes[i]
     }
 
@@ -192,7 +245,7 @@ Item {
             if (Math.abs(arr[i].t - t) < halfFrame) {
                 var oldKf = arr[i]
                 arr[i] = { t: arr[i].t, v: clampV(v) }
-                root.selectedIndex = i
+                setSelection([arr[i].t])
                 logKf("kf_move", { how: "click", oldT: r6(oldKf.t), newT: r6(arr[i].t), oldV: r6(oldKf.v), newV: r6(arr[i].v), axis: "value" })
                 commitKf(arr, "Move keyframe")
                 return
@@ -201,7 +254,7 @@ Item {
         var added = { t: t, v: clampV(v) }
         arr.push(added)
         arr.sort(function(a, b) { return a.t - b.t })
-        for (var j = 0; j < arr.length; j++) if (arr[j] === added) { root.selectedIndex = j; break }
+        setSelection([added.t])
         logKf("kf_add", { newT: r6(added.t), newV: r6(added.v), count: arr.length })
         commitKf(arr, "Add keyframe")
     }
@@ -224,19 +277,22 @@ Item {
         return arr[arr.length - 1].v
     }
 
+    // Nothing may run after this (see commitKf()).
     function deleteSelected() {
-        if (root.selectedIndex < 0 || root.selectedIndex >= root.keyframes.length) return
-        var removed = root.keyframes[root.selectedIndex]
-        var removedValue = removed.v
-        var arr = root.keyframes.slice()
-        arr.splice(root.selectedIndex, 1)
-        root.selectedIndex = -1
-        logKf("kf_delete", { oldT: r6(removed.t), oldV: r6(removed.v), remaining: arr.length,
-                             lastKeyframe: arr.length === 0 })
-        if (arr.length === 0) {
-            revertToStatic(removedValue, "Remove animation")
-        } else {
-            commitKf(arr, "Remove keyframe")
+        if (!root.clipboard) return
+        root.clipboard.focusKeys(root.target)
+        root.clipboard.deleteKeys()
+    }
+
+    // Which area was clicked last (the clipboard keys act on it); the press
+    // goes on to whatever is underneath.
+    MouseArea {
+        anchors.fill: parent
+        z: 100
+        acceptedButtons: Qt.AllButtons
+        onPressed: function(mouse) {
+            if (root.clipboard) root.clipboard.focusKeys(root.target)
+            mouse.accepted = false
         }
     }
 
@@ -306,7 +362,7 @@ Item {
             Button {
                 text: "⌫"
                 implicitWidth: 22; implicitHeight: 22
-                enabled: root.selectedIndex >= 0
+                enabled: root.selection.length > 0
                 onClicked: root.deleteSelected()
             }
         }
@@ -376,11 +432,46 @@ Item {
                 opacity: 0.8
             }
 
+            // Empty plot: a click adds a keyframe, a drag selects with a
+            // rubber band (Ctrl adds to the selection).
             MouseArea {
+                id: plotMouse
                 anchors.fill: parent
+                preventStealing: true
+                property point from
+                property bool banding: false
+                onPressed: function(mouse) { from = Qt.point(mouse.x, mouse.y); banding = false }
+                onPositionChanged: function(mouse) {
+                    if (!banding && Math.abs(mouse.x - from.x) + Math.abs(mouse.y - from.y) < 6) return
+                    banding = true
+                    band.x = Math.min(from.x, mouse.x)
+                    band.y = Math.min(from.y, mouse.y)
+                    band.width = Math.abs(mouse.x - from.x)
+                    band.height = Math.abs(mouse.y - from.y)
+                }
+                onReleased: function(mouse) {
+                    if (!banding) return
+                    var times = (mouse.modifiers & Qt.ControlModifier) ? root.selection.slice() : []
+                    for (var i = 0; i < root.keyframes.length; i++) {
+                        var k = root.keyframes[i]
+                        var x = root.xForT(k.t), y = root.yForV(k.v)
+                        if (x >= band.x && x <= band.x + band.width && y >= band.y && y <= band.y + band.height
+                                && !root.clipboard.isKeySelected(times, k.t))
+                            times.push(k.t)
+                    }
+                    root.setSelection(times)
+                }
                 onClicked: function(mouse) {
+                    if (banding) return
                     root.addKeyframeAt(root.tForX(mouse.x), root.vForY(mouse.y))
                 }
+            }
+            Rectangle {
+                id: band
+                visible: plotMouse.pressed && plotMouse.banding
+                color: "#303daee9"
+                border.color: "#3daee9"
+                border.width: 1
             }
 
             // Subtle hint while an axis lock is active.
@@ -406,9 +497,9 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: 6
-                        color: root.selectedIndex === index ? "#5fc4f8" : "#3daee9"
-                        border.color: "#1d1d1d"
-                        border.width: 1
+                        color: (root.selection, root.isSelected(index)) ? "#ffffff" : "#3daee9"
+                        border.color: (root.selection, root.isSelected(index)) ? "#3daee9" : "#1d1d1d"
+                        border.width: (root.selection, root.isSelected(index)) ? 3 : 1
                     }
 
                     ToolTip {
@@ -419,7 +510,7 @@ Item {
                         y: 14
                         padding: 6
                         contentItem: Text {
-                            text: qsTr("Drag: time + value (frame snap)\nShift + drag: value only\nCtrl + drag: time only\nDouble-click: delete")
+                            text: qsTr("Drag: time + value (frame snap)\nShift + drag: value only\nCtrl + drag: time only\nCtrl / Shift + click: select several\nDouble-click: delete")
                             color: "#e0e0e0"
                             font.pixelSize: 10
                         }
@@ -461,6 +552,7 @@ Item {
                         // branch - this was the actual cause of a dragged
                         // point always snapping back to its original spot).
                         property var pressOrigin: null
+                        property int pickOnRelease: 0
                         // Where in the dot the pointer grabbed it (plot
                         // coordinates, from the dot centre): the dot keeps
                         // that offset to the pointer instead of jumping its
@@ -474,7 +566,16 @@ Item {
                         // written before the release; the one commit goes
                         // through setClipEffectParams() - see commitKf()).
                         onPressed: function(mouse) {
-                            root.selectedIndex = index
+                            // with Ctrl / Shift the click decides on release;
+                            // otherwise a dot outside the selection is picked now
+                            pickOnRelease = mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)
+                            if (root.clipboard) root.clipboard.focusKeys(root.target)
+                            if (!pickOnRelease && !root.isSelected(index)) root.select(index)
+                            var origins = ({})
+                            for (var i = 0; i < root.keyframes.length; i++)
+                                if (i === index || root.isSelected(index) && root.isSelected(i))
+                                    origins[i] = { t: root.keyframes[i].t, v: root.keyframes[i].v }
+                            root.dragOrigins = origins
                             pressOrigin = { t: kf.t, v: kf.v }
                             var pp = dotArea.mapToItem(plot, mouse.x, mouse.y)
                             grabDx = pp.x - root.xForT(kf.t)
@@ -496,23 +597,31 @@ Item {
                             root.axisHint = root.axisText(axis)
                             var newT = pressOrigin.t
                             var newV = pressOrigin.v
-                            if (axis !== "value") {
-                                // Snapped to the frame grid, and never
-                                // across a neighbour (keeps the array
-                                // sorted without re-resolving the dragged
-                                // index mid-gesture): the neighbour limit
-                                // is itself a grid time, so the clamped
-                                // time stays on the grid too.
-                                var lo = root.gridCeil(index > 0 ? root.keyframes[index - 1].t + 0.5 / root.fps : root.mediaStart)
-                                var hi = root.gridFloor(index < root.keyframes.length - 1
-                                                        ? root.keyframes[index + 1].t - 0.5 / root.fps
-                                                        : root.mediaStart + root.mediaSpan)
-                                newT = Math.max(lo, Math.min(hi, root.tForX(pp.x - grabDx)))
+                            // Selected keyframes move together: the step is
+                            // limited by whichever of them hits something first.
+                            var moving = root.dragOrigins
+                            var minT = -Infinity, maxT = Infinity, minV = -Infinity, maxV = Infinity
+                            var last = root.keyframes.length - 1
+                            for (var key in moving) {
+                                var i = Number(key), o = moving[key]
+                                // Snapped to the frame grid, and never across a
+                                // neighbour that stays (keeps the array sorted):
+                                // the limit is itself a grid time.
+                                if (i === 0 || !moving[i - 1])
+                                    minT = Math.max(minT, root.gridCeil(i > 0 ? root.keyframes[i - 1].t + 0.5 / root.fps : root.mediaStart) - o.t)
+                                if (i === last || !moving[i + 1])
+                                    maxT = Math.min(maxT, root.gridFloor(i < last ? root.keyframes[i + 1].t - 0.5 / root.fps
+                                                                                  : root.mediaStart + root.mediaSpan) - o.t)
+                                minV = Math.max(minV, root.from - o.v)
+                                maxV = Math.min(maxV, root.to - o.v)
                             }
-                            if (axis !== "time") newV = root.vForY(pp.y - grabDy)
+                            if (axis !== "value")
+                                newT = Math.max(pressOrigin.t + minT, Math.min(pressOrigin.t + maxT, root.tForX(pp.x - grabDx)))
+                            if (axis !== "time")
+                                newV = pressOrigin.v + Math.max(minV, Math.min(maxV, root.vForY(pp.y - grabDy) - pressOrigin.v))
                             root.dragLive = { t: newT, v: newV }
                         }
-                        onReleased: {
+                        onReleased: function(mouse) {
                             if (root.dragIndex !== index) return
                             var moved = root.dragLive && pressOrigin
                                 && (Math.abs(root.dragLive.t - pressOrigin.t) > 1e-6 || Math.abs(root.dragLive.v - pressOrigin.v) > 1e-6)
@@ -520,18 +629,29 @@ Item {
                             var origin = pressOrigin
                             var axis = root.dragAxis
                             var seen = Object.keys(axesSeen)
+                            var moving = root.dragOrigins
                             root.dragIndex = -1
                             root.dragLive = null
                             root.dragAxis = "free"
                             root.axisHint = ""
-                            if (moved) {
+                            if (!moved) {
+                                root.clickSelect(index, pickOnRelease)
+                            } else {
                                 var arr = root.keyframes.slice()
-                                arr[index] = { t: live.t, v: live.v }
+                                var times = []
+                                for (var key in moving) {
+                                    var o = moving[key]
+                                    var n = Number(key) === index ? { t: live.t, v: live.v }
+                                          : { t: o.t + live.t - origin.t, v: o.v + live.v - origin.v }
+                                    arr[Number(key)] = n
+                                    times.push(n.t)
+                                }
+                                root.setSelection(times)
                                 // Log first: commitKf() destroys this component.
                                 root.logKf("kf_move", { how: "drag", oldT: root.r6(origin.t), newT: root.r6(live.t),
                                                         oldV: root.r6(origin.v), newV: root.r6(live.v),
-                                                        axis: axis, axesSeen: seen.join(",") })
-                                root.commitKf(arr, "Move keyframe")
+                                                        axis: axis, axesSeen: seen.join(","), count: times.length })
+                                root.commitKf(arr, times.length > 1 ? "Move " + times.length + " keyframes" : "Move keyframe")
                             }
                         }
                         onCanceled: {
@@ -543,7 +663,7 @@ Item {
                             root.logKf("kf_drag_canceled", { index: index })
                         }
                         onDoubleClicked: {
-                            root.selectedIndex = index
+                            root.select(index)
                             root.deleteSelected()
                         }
                     }

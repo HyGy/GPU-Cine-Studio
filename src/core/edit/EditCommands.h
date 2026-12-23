@@ -265,6 +265,7 @@ private:
     bool invoke(const char *fn, QVariant *ret, const QVariantList &args) const;
     Snapshot snapshot() const;
     // no_project / busy error, or an empty object when edits are allowed.
+    static QJsonObject lockedError(const Snapshot &s, const QStringList &clipIds);
     QJsonObject guard() const;
     // Runs fn(args) with ctx's attribution and builds the result from the
     // model diff. `ret` receives fn's return value.

@@ -24,3 +24,10 @@ target_include_directories(tst_frameencode PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_frameencode PRIVATE Qt6::Test Qt6::Gui)
 set_target_properties(tst_frameencode PROPERTIES AUTOMOC ON)
 add_test(NAME tst_frameencode COMMAND tst_frameencode)
+
+# PushPlanner.js is run from the source tree in a QJSEngine.
+add_executable(tst_pushplanner tst_pushplanner.cpp)
+target_link_libraries(tst_pushplanner PRIVATE Qt6::Test Qt6::Qml)
+target_compile_definitions(tst_pushplanner PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+set_target_properties(tst_pushplanner PROPERTIES AUTOMOC ON)
+add_test(NAME tst_pushplanner COMMAND tst_pushplanner)

@@ -67,6 +67,48 @@ Rectangle {
                 }
             }
 
+            // Lock toggle: nothing on a locked track can be edited.
+            Item {
+                id: lockButton
+                objectName: "trackLock_" + model.trackId
+                width: 28
+                height: 28
+                anchors.right: toggleButton.left
+                anchors.rightMargin: 2
+                anchors.verticalCenter: parent.verticalCenter
+
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: "Lock track " + model.trackId
+                Accessible.checked: model.locked === true
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 3
+                    color: lockMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12)
+                         : model.locked === true ? Qt.rgba(1, 0.6, 0.2, 0.25) : "transparent"
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: model.locked === true ? "\u{1F512}" : "\u{1F513}"
+                    font.pixelSize: 15
+                    color: "#c8c8cc"
+                    opacity: model.locked === true ? 1.0 : 0.45
+                }
+
+                MouseArea {
+                    id: lockMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: if (timeline) timeline.setTrackLocked(model.trackId, model.locked !== true)
+                }
+
+                ToolTip.visible: lockMouse.containsMouse
+                ToolTip.delay: 600
+                ToolTip.text: model.locked === true ? "Unlock this track (and the tracks linked to it)"
+                                                    : "Lock this track against editing (and the tracks linked to it)"
+            }
+
             // Hide (video) / mute (audio) toggle.
             Item {
                 id: toggleButton

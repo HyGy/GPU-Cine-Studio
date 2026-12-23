@@ -317,12 +317,18 @@ def check_jumps(api):
 
 
 def check_speed(api):
-    api.exec(f"var m={P}.clipsModel; var base=m.get({P}.findClipRowById('c1'));"
-             "var src=['pic.mp4','full.mp4','rot.mp4','pic_a.mp4']; for(var i=0;i<2000;i++){var n=src[i%4];"
+    t0 = time.time()
+    # in parts and with nothing selected: every single append updates all bindings
+    api.exec(f"{P}.selectedClipId=''; {P}.selectedClipIds=[]; return true;")
+    for part in range(0, 2000, 250):
+        api.exec(f"var m={P}.clipsModel; var base=m.get({P}.findClipRowById('c1'));"
+             "var src=['pic.mp4','full.mp4','rot.mp4','pic_a.mp4']; "
+                 f"for(var i={part};i<{part + 250};i++){{var n=src[i%4];"
              "m.append({clipId:'big_'+i, trackId:'V1', itemName:n, itemPath:base.itemPath.replace('pic.mp4',n),"
              "startTime:100+i*2, durationSeconds:2, sourceOffset:0, hasVideo:true, hasAudio:false,"
              "hasTransition:false, linkGroupId:'', linkedClipId:'', isLinked:false, sourceItemId:'item_'+n,"
              "waveformPath:''})} return true;")
+    print("TIMING 2000 clips added, s:", round(time.time() - t0, 1), flush=True)
     settle()
     ms = ("(function(){var t0=Date.now(); var d=" + S + ".virtualClipData(); var t1=Date.now();"
           " Backend.projectBinModel.setTimelineClips(d); return [t1-t0, Date.now()-t1]})()")

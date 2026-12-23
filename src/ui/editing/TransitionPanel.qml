@@ -133,6 +133,8 @@ Item {
 
         ColumnLayout {
             id: form
+            enabled: !(panel.info !== null && panel.timelinePanel.lockedClipIds.has(panel.transId))
+            opacity: enabled ? 1.0 : 0.55
             width: flick.width
             spacing: 8
 

@@ -743,6 +743,13 @@ ApplicationWindow {
         return t ? label + "\t" + t : label
     }
 
+    // Cut / Copy / Paste as the toolbar and the Edit menu show them (what
+    // they act on: ClipClipboard.can).
+    function canClipboard(verb) {
+        var p = root.timelinePanelRef
+        return root.isProjectOpen && root.shortcutEditingScope && !!p && p.clipboard.can(verb)
+    }
+
     // The single entry point of every registry shortcut.
     function runAction(id) {
         switch (id) {
@@ -805,7 +812,16 @@ ApplicationWindow {
         case "split": tp.splitAtPlayhead(); break
         case "trim_start": tp.trimStartToPlayhead(); break
         case "trim_end": tp.trimEndToPlayhead(); break
-        case "delete_clip": tp.deleteSelectedClip(); break
+        case "delete_clip":
+            // in the keyframe editor Delete removes the selected keyframes
+            if (!tp.clipboard.colourMode && tp.clipboard.area === "keyframes" && tp.clipboard.selectedKeys().length) tp.clipboard.deleteKeys()
+            else tp.deleteSelectedClip()
+            break
+        case "toggle_push": tp.setPushEnabled(!tp.pushEnabled); break
+        case "cut":
+        case "copy":
+        case "paste":
+        case "paste_attributes": tp.clipboard.run(id); break
         case "toggle_ripple": tp.rippleEditEnabled = !tp.rippleEditEnabled; break
         case "toggle_ripple_all_tracks": tp.rippleAllTracks = !tp.rippleAllTracks; break
         case "toggle_split_mode": tp.splitAllTracksMode = !tp.splitAllTracksMode; break
@@ -2597,6 +2613,9 @@ ApplicationWindow {
             // Undo works in Editing / Effects / Colour, cutting where the timeline is shown.
             readonly property bool history: root.isProjectOpen && root.isTimelineWorkspace && !!panel
             readonly property bool cutting: root.shortcutEditingScope && !root.isColourWorkspace && !!panel
+            // Split One / trim on a locked active track, delete of a locked clip: off.
+            readonly property bool activeLocked: !!panel && panel.lockRevision >= 0 && !panel.splitAllTracksMode
+                                                 && panel.isTrackLocked(panel.activeTrackId)
 
             MenuItem {
                 objectName: "menuUndo"
@@ -2620,27 +2639,55 @@ ApplicationWindow {
             MenuSeparator {}
 
             MenuItem {
+                objectName: "menuCut"
+                text: root.shortcutMenuText("Cut", "cut")
+                enabled: root.canClipboard("cut")
+                onTriggered: root.runAction("cut")
+            }
+            MenuItem {
+                objectName: "menuCopy"
+                text: root.shortcutMenuText("Copy", "copy")
+                enabled: root.canClipboard("copy")
+                onTriggered: root.runAction("copy")
+            }
+            MenuItem {
+                objectName: "menuPaste"
+                text: root.shortcutMenuText("Paste", "paste")
+                enabled: root.canClipboard("paste")
+                onTriggered: root.runAction("paste")
+            }
+            MenuItem {
+                objectName: "menuPasteAttributes"
+                text: root.shortcutMenuText("Paste Attributes...", "paste_attributes")
+                enabled: root.canClipboard("paste_attributes")
+                onTriggered: root.runAction("paste_attributes")
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
                 objectName: "menuSplit"
                 text: root.shortcutMenuText("Split at Playhead", "split")
-                enabled: editMenu.cutting
+                enabled: editMenu.cutting && !editMenu.activeLocked
                 onTriggered: root.runAction("split")
             }
             MenuItem {
                 objectName: "menuTrimStart"
                 text: root.shortcutMenuText("Trim Start to Playhead", "trim_start")
-                enabled: editMenu.cutting
+                enabled: editMenu.cutting && !editMenu.activeLocked
                 onTriggered: root.runAction("trim_start")
             }
             MenuItem {
                 objectName: "menuTrimEnd"
                 text: root.shortcutMenuText("Trim End to Playhead", "trim_end")
-                enabled: editMenu.cutting
+                enabled: editMenu.cutting && !editMenu.activeLocked
                 onTriggered: root.runAction("trim_end")
             }
             MenuItem {
                 objectName: "menuDeleteClip"
                 text: root.shortcutMenuText("Delete Selected Clip", "delete_clip")
                 enabled: editMenu.cutting && editMenu.panel.selectedClipId !== ""
+                         && !editMenu.panel.lockedClipIds.has(editMenu.panel.selectedClipId)
                 onTriggered: root.runAction("delete_clip")
             }
             MenuItem {
@@ -3058,7 +3105,6 @@ ApplicationWindow {
                 // Cut button
                 ToolButton {
                     id: cutBtn
-                    enabled: isProjectOpen
                     opacity: enabled ? 1.0 : 0.3
                     icon.source: "qrc:/icons/edit-cut.svg"
                     icon.color: "#eff0f1"
@@ -3067,8 +3113,10 @@ ApplicationWindow {
                     text: "Cut"
                     display: AbstractButton.TextBesideIcon
                     ToolTip.visible: hovered
-                    ToolTip.text: "Cut"
-                    onClicked: console.log("Cut clicked")
+                    ToolTip.text: "Cut" + root.shortcutHint("cut")
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.canClipboard("cut")
+                    onClicked: root.runAction("cut")
 
                     background: Rectangle {
                         radius: 3
@@ -3086,7 +3134,6 @@ ApplicationWindow {
                 // Copy button
                 ToolButton {
                     id: copyBtn
-                    enabled: isProjectOpen
                     opacity: enabled ? 1.0 : 0.3
                     icon.source: "qrc:/icons/edit-copy.svg"
                     icon.color: "#eff0f1"
@@ -3095,8 +3142,10 @@ ApplicationWindow {
                     text: "Copy"
                     display: AbstractButton.TextBesideIcon
                     ToolTip.visible: hovered
-                    ToolTip.text: "Copy"
-                    onClicked: console.log("Copy clicked")
+                    ToolTip.text: "Copy" + root.shortcutHint("copy")
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.canClipboard("copy")
+                    onClicked: root.runAction("copy")
 
                     background: Rectangle {
                         radius: 3
@@ -3114,7 +3163,6 @@ ApplicationWindow {
                 // Paste button
                 ToolButton {
                     id: pasteBtn
-                    enabled: isProjectOpen
                     opacity: enabled ? 1.0 : 0.3
                     icon.source: "qrc:/icons/edit-paste.svg"
                     icon.color: "#eff0f1"
@@ -3123,8 +3171,10 @@ ApplicationWindow {
                     text: "Paste"
                     display: AbstractButton.TextBesideIcon
                     ToolTip.visible: hovered
-                    ToolTip.text: "Paste"
-                    onClicked: console.log("Paste clicked")
+                    ToolTip.text: "Paste" + root.shortcutHint("paste")
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.canClipboard("paste")
+                    onClicked: root.runAction("paste")
 
                     background: Rectangle {
                         radius: 3

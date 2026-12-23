@@ -86,6 +86,7 @@ QtObject {
         return true
     }
     function gradeWith(p) {
+        if (timelinePanel.isClipLocked(p.clipId)) return null
         var g = copy(timelinePanel.clipGrade(p.clipId))
         if (!g) return null
         for (var i = 0; i < g.nodes.length; i++) {

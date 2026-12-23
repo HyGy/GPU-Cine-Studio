@@ -306,7 +306,22 @@ def check_in_out(api, path):
     before = clips(api)
     button(api, "insertAtPlayheadButton")
     check("occupied place: refused with a notice, nothing changes",
-          clips(api) == before and "no free room" in api.eval(f"{P}.lastNotice"), {"notice": api.eval(f"{P}.lastNotice")})
+          clips(api) == before and "No room" in api.eval(f"{P}.lastNotice"), {"notice": api.eval(f"{P}.lastNotice")})
+    # with Push on the clips behind the playhead make room (one undo step)
+    api.exec(f"{P}.setPushMode('all'); {P}.setPushEnabled(true); return true;")
+    playhead(api, 0.0)
+    before, base = clips(api), T.labels(api)[0]
+    starts = lambda: json.loads(api.eval(f"JSON.stringify({P}.clipsArray().map(function(c) {{ return [c.clipId, c.startTime] }}))"))
+    was = dict(starts())
+    button(api, "insertAtPlayheadButton")
+    now = dict(starts())
+    check("Push on: inserted at 0, every other clip exactly one second later, one undo step",
+          len(now) > len(was) and all(abs(now[k] - was[k] - 1.0) < 1e-6 for k in was)
+          and all(v == 0 for k, v in now.items() if k not in was) and T.labels(api)[0] == base + ["Add clip"],
+          {"was": was, "now": now, "labels": T.labels(api)[0]})
+    undo(api)
+    check("undo puts all of them back", dict(starts()) == was, {"now": dict(starts())})
+    api.exec(f"{P}.setPushEnabled(false); return true;")
     # an empty video track, active: there is room
     r = api.tool("add_track", {"type": "video"})
     settle()
