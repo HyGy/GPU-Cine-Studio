@@ -22,6 +22,7 @@
 #include <QMutex>
 #include "GlWorkload.h"
 #include "ScrubAudio.h"
+#include "TimelineClip.h"
 #include <gst/video/videooverlay.h>
 
 // Qt "signals" kulcsszó ütközik a GLib-bel
@@ -395,6 +396,8 @@ public:
     // lastEndedCommitSerial }; with details also "entries":
     // [{ name, ageMs, commitSerial, idle, reason }].
     Q_INVOKABLE QVariantMap retainStats(bool details = false) const;
+    // Tests: inner timelines alive, previews and renders together.
+    Q_INVOKABLE QVariantMap nestedStats() const;
 
     bool isPlaying() const { return m_playing; }
     qint64 position() const { return m_position; }
@@ -762,6 +765,9 @@ private:
     // Canvas (even-rounded size + fps) the track restriction caps were last
     // built with; a change forces the full rebuild in setClips().
     CanvasSpec m_builtCanvas{0, 0, 0, 0};
+    // The canvas of the list setClips() is working on (m_builtCanvas is set only
+    // at its end): what a nested timeline is built with.
+    CanvasSpec m_nestedCanvas{0, 0, 0, 0};
 
     // URI -> GESAsset* cache, local to this engine. GES itself also caches
     // GESUriClipAsset by URI internally, but still pays a request/
@@ -891,6 +897,8 @@ private:
     // instead of a second, divergence-prone copy. Updates maxDuration
     // in place (never decreases it) if the added clip's end exceeds it.
     void addClipToGES(const QVariantMap &clipMap, qint64 &maxDuration);
+    // Its "timeline" clip branch (NestedSource.h).
+    void addNestedClip(const TimelineClip &clip, const QVariantMap &clipMap, qint64 &maxDuration);
 
     // Hidden, engine-owned metering effect (stage C2). Not part of the
     // clip's effect list in QML/project files; identified by the metadata

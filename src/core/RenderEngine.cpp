@@ -10,6 +10,7 @@
 #include "TimeConv.h"
 #include "GstElementDiscovery.h"
 #include <QDebug>
+#include <QHash>
 #include <QFileInfo>
 #include <QThread>
 #include <QElapsedTimer>
@@ -28,6 +29,7 @@
 #endif
 #include <ges/ges.h>
 #include "ClipBuilder.h"
+#include "NestedSource.h"
 #define signals Q_SIGNALS
 
 namespace {
@@ -876,6 +878,57 @@ bool RenderJob::start()
 
         GESTrackType trackType;
         if (!ClipBuilder::trackTypeOf(clip, &trackType)) continue;
+
+        // Another timeline as one clip, parity with TimelineEngine::addNestedClip().
+        if (clip.isNested()) {
+            // Its media first: a request may pump the event loop, which the
+            // building must not. Always the original files, as below.
+            QHash<QString, GESAsset *> assets, requested;
+            QString broken;
+            glModeGuard.release();
+            for (const QString &path : NestedSource::mediaPaths(clip.nestedClips)) {
+                gchar *u = gst_filename_to_uri(path.toUtf8().constData(), nullptr);
+                GError *e = nullptr;
+                GESAsset *a = GES_ASSET(ges_uri_clip_asset_request_sync(u, &e));
+                g_free(u);
+                if (a) {
+                    GESAsset *target = ges_asset_get_proxy_target(a);   // borrowed
+                    if (target && ges_asset_get_error(target)) broken = path;
+                    requested.insert(path, a);
+                    if (!e) assets.insert(path, target ? target : a);
+                }
+                if (e) g_error_free(e);
+            }
+            glModeGuard.engage();
+            GESClip *added = nullptr;
+            if (broken.isEmpty()) {
+                NestedSource::Context ctx;
+                ctx.width = mixWidth;
+                ctx.height = mixHeight;
+                ctx.fpsNum = fpsNum;
+                ctx.fpsDen = fpsDen;
+                ctx.gl = glRender;
+                ctx.projectDir = m_projectDir;
+                // Only used while the clip is being built, but kept by it: by value.
+                ctx.asset = [assets](const QString &path) { return assets.value(path, nullptr); };
+                added = NestedSource::addClip(targetLayer, clip, trackType, ctx);
+            }
+            if (added) {
+                ClipEffects::applyToClip(added, clip.effects, m_projectDir, glRender,
+                                         ClipEffects::DisabledEffects::AddInactive);
+                ClipBuilder::applyTrackAudio(added, clip);
+            } else if (broken.isEmpty()) {
+                qWarning() << "Render: layer refused timeline clip on" << clip.trackId;
+            }
+            for (GESAsset *a : requested) g_object_unref(a);
+            if (!broken.isEmpty()) {
+                gst_object_unref(timeline);
+                complete(false, QStringLiteral("Original media offline/broken (proxy was installed for preview, "
+                                                "cannot render from it): ") + broken);
+                return false;
+            }
+            continue;
+        }
 
         gchar *uri = gst_filename_to_uri(filePath.toUtf8().constData(), nullptr);
         GError *gerr = nullptr;

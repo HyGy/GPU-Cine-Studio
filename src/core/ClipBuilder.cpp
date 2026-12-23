@@ -29,6 +29,7 @@ Clip fromMap(const QVariantMap &m)
     c.effects = m.value("effects", "").toString();
     c.clipKind = m.value("clipKind", "").toString();
     c.titleParams = m.value("titleParams", "").toString();
+    c.nestedClips = m.value("nestedClips").toList();
     return c;
 }
 

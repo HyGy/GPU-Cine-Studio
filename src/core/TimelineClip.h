@@ -2,6 +2,7 @@
 #define TIMELINECLIP_H
 
 #include <QString>
+#include <QVariantList>
 
 // One clip of a timeline as the engines get it from the QML clip list
 // (ClipBuilder::fromMap()). Plain data, no GES.
@@ -27,8 +28,13 @@ struct TimelineClip {
     // GES title-source child properties - see TitleClips.h.
     QString clipKind;
     QString titleParams;
+    // clipKind "timeline": another timeline as one clip (NestedSource.h). Its
+    // clips, as maps like this one, with trackVolume/trackPan and without those
+    // on hidden or muted tracks.
+    QVariantList nestedClips;
 
     bool isTitle() const { return clipKind == QLatin1String("title"); }
+    bool isNested() const { return clipKind == QLatin1String("timeline"); }
 };
 
 #endif // TIMELINECLIP_H

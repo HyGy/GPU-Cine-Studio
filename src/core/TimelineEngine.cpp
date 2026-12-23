@@ -6,6 +6,7 @@
 #include "MediaAvailability.h"
 #include "FrameRate.h"
 #include "ClipBuilder.h"
+#include "NestedSource.h"
 #include "ClipEffects.h"
 #include "TitleClips.h"
 #include "GesTransitions.h"
@@ -806,6 +807,50 @@ static QString wipeParamsFor(const QVariantMap &clipMap)
            + (clipMap.value("transitionInvert", false).toBool() ? QLatin1Char('1') : QLatin1Char('0'));
 }
 
+void TimelineEngine::addNestedClip(const TimelineClip &c, const QVariantMap &clipMap, qint64 &maxDuration)
+{
+    GESLayer *layer = m_layers.value(c.trackId, nullptr);
+    GESTrackType type;
+    if (!layer || c.durationSeconds <= 0 || !ClipBuilder::trackTypeOf(c, &type)) return;
+    NestedSource::Context ctx;
+    ctx.width = m_nestedCanvas.width;
+    ctx.height = m_nestedCanvas.height;
+    ctx.fpsNum = m_nestedCanvas.fpsN;
+    ctx.fpsDen = m_nestedCanvas.fpsD;
+    ctx.gl = m_glMode;
+    ctx.projectDir = m_projectDir;
+    ctx.asset = [this](const QString &path) { return m_assetCache.value(path, nullptr); };
+    GESClip *added = NestedSource::addClip(layer, c, type, ctx);
+    if (!added) {
+        qWarning() << "TimelineEngine: nested timeline clip refused:" << c.clipId;
+        emit error("Could not place timeline clip");
+        return;
+    }
+    const qint64 endMs = (c.startTime + c.durationSeconds) * 1000;
+    if (endMs > maxDuration) maxDuration = endMs;
+    if (c.clipId.isEmpty()) return;
+    m_clipObjects.insert(c.clipId, added);
+    QVariantMap applied;
+    applied["itemPath"] = ClipBuilder::localPath(c.itemPath);
+    applied["trackId"] = c.trackId;
+    applied["startTime"] = c.startTime;
+    applied["durationSeconds"] = c.durationSeconds;
+    applied["sourceOffset"] = c.sourceOffset;
+    applied["hasVideo"] = c.hasVideo;
+    applied["hasAudio"] = c.hasAudio;
+    applied["effects"] = c.effects;
+    applied["clipKind"] = c.clipKind;
+    applied["nestedClips"] = c.nestedClips;
+    applied["wipeNick"] = wipeNickFor(clipMap);
+    applied["wipeParams"] = wipeParamsFor(clipMap);
+    m_appliedClips.insert(c.clipId, applied);
+    ClipEffects::applyToClip(added, c.effects, m_projectDir, m_glMode, ClipEffects::DisabledEffects::AddInactive);
+    if (c.hasAudio) {
+        if (!qEnvironmentVariableIsSet("GCS_DISABLE_PAN")) addPanEffect(added, c.clipId);
+        if (!qEnvironmentVariableIsSet("GCS_DISABLE_METER")) addMeterEffect(added, c.clipId);
+    }
+}
+
 void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuration)
 {
     const ClipBuilder::Clip c = ClipBuilder::fromMap(clipMap);
@@ -867,6 +912,12 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
             appliedFields["wipeParams"] = wipeParamsFor(clipMap);
             m_appliedClips.insert(clipId, appliedFields);
         }
+        return;
+    }
+
+    // Another timeline as one clip.
+    if (c.isNested()) {
+        addNestedClip(c, clipMap, maxDuration);
         return;
     }
 
@@ -1114,16 +1165,8 @@ void TimelineEngine::reloadAssets()
 QStringList TimelineEngine::unresolvedAssetPaths(const QVariantList &clips) const
 {
     QStringList out;
-    QSet<QString> seen;
-    for (const QVariant &v : clips) {
-        const QVariantMap m = v.toMap();
-        if (m.value("clipKind", "").toString() == QLatin1String("title")) continue;
-        QString path = m["itemPath"].toString();
-        if (path.startsWith("file://")) path = path.mid(7);
-        if (m_assetCache.contains(path) || m_assetFailures.contains(path) || seen.contains(path)) continue;
-        seen.insert(path);
-        out << path;
-    }
+    for (const QString &path : NestedSource::mediaPaths(clips))
+        if (!m_assetCache.contains(path) && !m_assetFailures.contains(path)) out << path;
     return out;
 }
 
@@ -1578,7 +1621,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     // unchanged too: re-loading a project with another frame size would
     // otherwise keep the old canvas. A difference takes the full rebuild
     // below, which is the only path that sets the restriction caps.
-    const bool canvasUnchanged = (canvasFor(clips) == m_builtCanvas);
+    m_nestedCanvas = canvasFor(clips);
+    const bool canvasUnchanged = (m_nestedCanvas == m_builtCanvas);
     if (m_hasAppliedClips && !canvasUnchanged) {
         qDebug() << "setClips: canvas changed since the last build - full rebuild";
     }
@@ -1694,6 +1738,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                         // which GES asset the clip is built from at all.
                         applied.value("clipKind").toString() != m.value("clipKind", "").toString() ||
                         applied.value("titleParams").toString() != m.value("titleParams", "").toString() ||
+                        // A changed inner timeline: the nested clip is built anew.
+                        applied.value("nestedClips").toList() != m.value("nestedClips").toList() ||
                         // A transition wipe-shape change: the vtype is
                         // only ever set by applyTransitionTypes() on the
                         // full-rebuild path below, so a fast-path apply
@@ -4459,6 +4505,11 @@ QVariantMap TimelineEngine::retainStats(bool details) const
         m.insert("entries", entries);
     }
     return m;
+}
+
+QVariantMap TimelineEngine::nestedStats() const
+{
+    return {{"alive", NestedSource::aliveCount()}};
 }
 
 // TODO(remove-when-fixed-upstream): GES use-after-free workaround (verified on

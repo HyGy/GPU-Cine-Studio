@@ -50,6 +50,7 @@
 #include "core/gl/gstglchroma.h"
 #include "core/gl/gstglbalance.h"
 #include "core/gl/gstglgamma.h"
+#include "core/gl/gstglunpremultiply.h"
 #include "core/gl/gstglwipe.h"
 #include "core/gl/gstgloverlay.h"
 #include "ui/VideoOutput.h"
@@ -299,6 +300,10 @@ int main(int argc, char *argv[]) {
     }
     if (!gst_gl_gamma_register()) {
         fprintf(stderr, "warning: could not register gccgamma; GPU gamma unavailable (CPU fallback)\n");
+    }
+    // "gccunpremult": straight alpha for a nested timeline's canvas (GL mode).
+    if (!gst_gl_unpremultiply_register()) {
+        fprintf(stderr, "warning: could not register gccunpremult; nested timelines unavailable in GL mode\n");
     }
     // "gccoverlay": GPU image overlay ("imageoverlay" registry entry, GL
     // timeline mode; CPU gdkpixbufoverlay otherwise / if this is missing).

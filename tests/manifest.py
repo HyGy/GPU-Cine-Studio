@@ -161,6 +161,17 @@ T("image-overlay", "effects", "Image overlay: GPU, wrapped and CPU versions",
           sh("tests/render_equiv/compare_overlay.py",
              "{work}/ov-gpu/app-x-gl1/grabs", "{work}/ov-wrapped/app-x-gl1/grabs")],
    "cpu": [app("test_app_overlay.py", "--expect", "cpu")]}, modes=BOTH, needs=("numpy",))
+T("nested-match", "timeline", "A timeline inside another gives the same picture and sound",
+  "preview and export: plain, trimmed, two levels deep, holes, muted track",
+  [app("test_app_nested.py", env={"NESTED_PART": "match", "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(176)))})],
+  default=False, modes=BOTH, needs=("numpy",))
+T("nested-mix", "timeline", "Clips and timelines mixed on one track",
+  "dissolve at every kind of join, wipe between timelines, the linked sound's crossfades",
+  [app("test_app_nested.py", env={"NESTED_PART": "mix", "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(400)))})],
+  default=False, modes=BOTH, alone=True, needs=("numpy",))
+T("nested-live", "timeline", "A timeline inside another in the preview",
+  "playing, Preview Scale, scrubbing, replaced while paused and playing, nothing left after closing",
+  [app("test_app_nested.py", env={"NESTED_PART": "live"})], default=False, modes=BOTH, needs=("numpy",))
 T("preview-scale", "effects", "Half / Quarter preview looks like Full",
   "every scene grabbed at Full, Half, Quarter and compared", [app("test_app_preview_scale.py")],
   needs=("numpy",))

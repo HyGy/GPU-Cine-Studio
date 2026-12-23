@@ -96,6 +96,7 @@ set(SOURCES
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
     src/core/ClipBuilder.cpp
+    src/core/NestedSource.cpp
     src/core/ClipEffects.cpp
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
@@ -126,6 +127,7 @@ set(SOURCES
     src/core/gl/gstglbrightcontrast.c
     src/core/gl/gstglbalance.c
     src/core/gl/gstglgamma.c
+    src/core/gl/gstglunpremultiply.c
     src/core/gl/gstgloverlay.c
     src/core/gl/gstglchroma.c
     src/core/gl/gstglwipe.c
@@ -160,6 +162,7 @@ set(HEADERS
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
     src/core/ClipBuilder.h
+    src/core/NestedSource.h
     src/core/TimelineClip.h
     src/core/ClipEffects.h
     src/core/NodeThumbs.h
@@ -196,6 +199,7 @@ set(HEADERS
     src/core/gl/gstglbrightcontrast.h
     src/core/gl/gstglbalance.h
     src/core/gl/gstglgamma.h
+    src/core/gl/gstglunpremultiply.h
     src/core/gl/gstgloverlay.h
     src/core/gl/gstglyuvcommon.h
     src/core/gl/gstglchroma.h
