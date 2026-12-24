@@ -236,18 +236,23 @@ void boxBlur(std::vector<float> &m, int W, int H, int r)
     }
 }
 
-QImage highlight(const QImage &src, const Params &p, bool bw)
+// key: the node's key made by the grade element, same size as src (or null)
+QImage highlight(const QImage &src, const QImage &key, const Params &p, bool bw)
 {
     QImage img = src.width() > 960 ? src.scaledToWidth(960, Qt::SmoothTransformation) : src;
     img = img.convertToFormat(QImage::Format_RGBA8888);
     const int W = img.width(), H = img.height();
     std::vector<float> m(size_t(W) * H);
+    const bool haveKey = !key.isNull();
+    const QImage k = !haveKey || key.size() == img.size() ? key
+                     : key.scaled(W, H, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     for (int y = 0; y < H; ++y) {
-        const uchar *s = img.constScanLine(y);
+        const uchar *s = haveKey ? k.constScanLine(y) : img.constScanLine(y);
         for (int x = 0; x < W; ++x)
-            m[size_t(y) * W + x] = float(matte(p, s[4 * x] / 255.0, s[4 * x + 1] / 255.0, s[4 * x + 2] / 255.0, x + 0.5, y + 0.5, W, H));
+            m[size_t(y) * W + x] = haveKey ? s[4 * x] / 255.0f
+                : float(matte(p, s[4 * x] / 255.0, s[4 * x + 1] / 255.0, s[4 * x + 2] / 255.0, x + 0.5, y + 0.5, W, H));
     }
-    boxBlur(m, W, H, int(std::lround(p.blur * H / 1080.0)));
+    if (!haveKey) boxBlur(m, W, H, int(std::lround(p.blur * H / 1080.0)));
     QImage out(W, H, QImage::Format_RGB32);
     for (int y = 0; y < H; ++y) {
         const uchar *s = img.constScanLine(y);
@@ -267,10 +272,10 @@ class MatteProvider : public QQuickImageProvider
 public:
     explicit MatteProvider(std::shared_ptr<ColourMatte::Shared> s)
         : QQuickImageProvider(QQuickImageProvider::Image), m_shared(std::move(s)) {}
-    QImage requestImage(const QString &, QSize *size, const QSize &) override
+    QImage requestImage(const QString &id, QSize *size, const QSize &) override
     {
         QImage img;
-        { QMutexLocker l(&m_shared->mutex); img = m_shared->image; }
+        { QMutexLocker l(&m_shared->mutex); img = id.startsWith(QLatin1String("key/")) ? m_shared->key : m_shared->image; }
         if (img.isNull()) { img = QImage(1, 1, QImage::Format_RGB32); img.fill(Qt::black); }
         if (size) *size = img.size();
         return img;
@@ -292,7 +297,9 @@ ColourMatte::ColourMatte(QObject *parent) : QObject(parent), m_shared(std::make_
 void ColourMatte::setEngine(TimelineEngine *e)
 {
     if (m_engine == e) return;
+    if (m_engine) m_engine->disconnect(this);
     m_engine = e;
+    if (e) connect(e, &TimelineEngine::gradeProbeChanged, this, &ColourMatte::updateKey);
     m_framePts = -2;
     emit engineChanged();
 }
@@ -329,6 +336,17 @@ void ColourMatte::setProbe(const QString &clipId, const QString &nodeId)
     m_probeNode = nodeId;
     if (m_engine) m_engine->setGradeProbe(clipId, nodeId);
     m_dirty = true;
+    updateKey();
+}
+
+void ColourMatte::updateKey()
+{
+    const QImage key = m_engine && !m_probeNode.isEmpty() ? m_engine->gradeProbeKey() : QImage();
+    if (key.isNull() && m_keyNode.isEmpty()) return;
+    m_keyNode = key.isNull() ? QString() : m_probeNode;
+    { QMutexLocker l(&m_shared->mutex); m_shared->key = key; }
+    ++m_keyRevision;
+    emit keyChanged();
 }
 
 // probe picture of the probed node: -(rev + 10); else the monitor's pts
@@ -570,12 +588,13 @@ void ColourMatte::poll()
     m_dirty = false;
     m_busy = true;
     const QImage frame = m_frame;
+    const QImage key = m_frameIsProbe ? m_engine->gradeProbeKey() : QImage();
     const Params p = parse(m_q, m_windows);
     const bool bw = m_mode == "bw";
     auto shared = m_shared;
     QPointer<ColourMatte> self(this);
-    QThreadPool::globalInstance()->start([frame, p, bw, shared, self]() {
-        QImage out = highlight(frame, p, bw);
+    QThreadPool::globalInstance()->start([frame, key, p, bw, shared, self]() {
+        QImage out = highlight(frame, key, p, bw);
         { QMutexLocker l(&shared->mutex); shared->image = out; }
         QMetaObject::invokeMethod(qApp, [self]() {
             if (!self) return;

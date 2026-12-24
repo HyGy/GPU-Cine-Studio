@@ -79,6 +79,7 @@ struct _GstGLGradeGraph
 
   /* GL-thread-only */
   GstGLShader *shader;
+  GstGLShader *key_shader;      /* GG_OP_KEY's passes, made when needed */
   gboolean have_lut_shader;
   gboolean have_matte_shader;   /* window texture (GL 3 / GLES 3) */
   guint matte_tex;
@@ -124,69 +125,9 @@ G_DEFINE_TYPE (GstGLGradeGraph, gst_gl_grade_graph, GST_TYPE_GL_FILTER)
 #define OPV_MD_DOWN 5.0f
 #define OPV_MD_BLUR 6.0f
 #define OPV_COMPOSITE 7.0f
+#define OPV_KEYMIX 8.0f
 
-static const gchar *graph_frag_body =
-    "uniform sampler2D tex;\n"
-    "uniform sampler2D curves;\n"
-    "uniform sampler2D in1;\n"
-    "uniform sampler2D in2;\n"
-    "uniform sampler2D in3;\n"
-    "uniform sampler2D in4;\n"
-    "uniform sampler2D in5;\n"
-    "#ifdef HAVE_LUT\n"
-    "uniform SAMPLER3D lut;\n"
-    "#endif\n"
-    "uniform float op;\n"
-    "uniform float nin;\n"
-    "uniform float w[6];\n"
-    "uniform float mode;\n"
-    "uniform float opacity;\n"
-    /* corrector (gccgrade's uniforms) */
-    "uniform float usecurves;\n"
-    "uniform float curvev;\n"
-    "uniform vec3 wb;\n"
-    "uniform vec3 lift;\n"
-    "uniform vec3 gain;\n"
-    "uniform vec3 power;\n"
-    "uniform vec3 usepow;\n"
-    "uniform vec3 offs;\n"
-    "uniform float contrast;\n"
-    "uniform float pivot;\n"
-    "uniform float saturation;\n"
-    GCC_GRADE_GLSL
-    /* lut (gcclut3d's uniforms) */
-    "uniform float lutok;\n"
-    "uniform float lut_size;\n"
-    "uniform float intensity;\n"
-    "uniform vec3 domain_min;\n"
-    "uniform vec3 domain_max;\n"
-    "\n"
-    /* corrector: exactly gccgrade's expression sequence */
-    "vec3 gg_corrector (vec3 src)\n"
-    "{\n"
-    "  vec3 y = src * wb;\n"
-    "  y = lift + y * (vec3 (1.0) - lift);\n"
-    "  y = y * gain;\n"
-    "  y = max (y, vec3 (0.0));\n"
-    "  y = mix (y, pow (y, power), usepow);\n"
-    "  y = y + offs;\n"
-    "  y = (y - vec3 (pivot)) * contrast + vec3 (pivot);\n"
-    "  y = gcc_grade_mid (y, src);\n"
-    "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n"
-    "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
-    "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"
-    "  vec3 yc = y;\n"
-    "  y = clamp (y, 0.0, 1.0);\n"
-    "  if (usecurves > 0.5) {\n"
-    "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
-    "    y = vec3 (TEX2D (curves, vec2 (u.r, curvev)).r,\n"
-    "              TEX2D (curves, vec2 (u.g, curvev)).g,\n"
-    "              TEX2D (curves, vec2 (u.b, curvev)).b);\n"
-    "    if (gp_useluma > 0.5) y = gcc_grade_lumacurve (curves, curvev, y);\n"
-    "  }\n"
-    "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
-    "  return y;\n"
-    "}\n"
+static const gchar *graph_matte_glsl =
     /* corrector matte (qualifier / windows): the C twin is gg_matte_at ()
      * in gstgradegraphcommon.h - same float operations, same order */
     "uniform float m_on;\n"
@@ -305,13 +246,15 @@ static const gchar *graph_frag_body =
     "  return w * t0.z;\n"
     "}\n"
     "#endif\n"
+    "float gg_matte_qual (vec3 c)\n"
+    "{\n"
+    "  float q = clamp ((gg_mqual (c) - m_clip.x) * m_clip.y, 0.0, 1.0);\n"
+    "  return m_inv > 0.5 ? 1.0 - q : q;\n"
+    "}\n"
     "float gg_matte (vec3 c, vec2 uv)\n"
     "{\n"
     "  float k = 1.0;\n"
-    "  if (m_qual > 0.5) {\n"
-    "    float q = clamp ((gg_mqual (c) - m_clip.x) * m_clip.y, 0.0, 1.0);\n"
-    "    k = m_inv > 0.5 ? 1.0 - q : q;\n"
-    "  }\n"
+    "  if (m_qual > 0.5) k = gg_matte_qual (c);\n"
     "#ifdef HAVE_MATTE\n"
     "  if (m_nwin > 0.5) {\n"
     "    float o = 1.0;\n"
@@ -323,7 +266,72 @@ static const gchar *graph_frag_body =
     "  }\n"
     "#endif\n"
     "  return k;\n"
+    "}\n";
+
+static const gchar *graph_frag_body =
+    "uniform sampler2D tex;\n"
+    "uniform sampler2D curves;\n"
+    "uniform sampler2D in1;\n"
+    "uniform sampler2D in2;\n"
+    "uniform sampler2D in3;\n"
+    "uniform sampler2D in4;\n"
+    "uniform sampler2D in5;\n"
+    "#ifdef HAVE_LUT\n"
+    "uniform SAMPLER3D lut;\n"
+    "#endif\n"
+    "uniform float op;\n"
+    "uniform float nin;\n"
+    "uniform float w[6];\n"
+    "uniform float mode;\n"
+    "uniform float opacity;\n"
+    /* corrector (gccgrade's uniforms) */
+    "uniform float usecurves;\n"
+    "uniform float curvev;\n"
+    "uniform vec3 wb;\n"
+    "uniform vec3 lift;\n"
+    "uniform vec3 gain;\n"
+    "uniform vec3 power;\n"
+    "uniform vec3 usepow;\n"
+    "uniform vec3 offs;\n"
+    "uniform float contrast;\n"
+    "uniform float pivot;\n"
+    "uniform float saturation;\n"
+    GCC_GRADE_GLSL
+    /* lut (gcclut3d's uniforms) */
+    "uniform float lutok;\n"
+    "uniform float lut_size;\n"
+    "uniform float intensity;\n"
+    "uniform vec3 domain_min;\n"
+    "uniform vec3 domain_max;\n"
+    "\n"
+    /* corrector: exactly gccgrade's expression sequence */
+    "vec3 gg_corrector (vec3 src)\n"
+    "{\n"
+    "  vec3 y = src * wb;\n"
+    "  y = lift + y * (vec3 (1.0) - lift);\n"
+    "  y = y * gain;\n"
+    "  y = max (y, vec3 (0.0));\n"
+    "  y = mix (y, pow (y, power), usepow);\n"
+    "  y = y + offs;\n"
+    "  y = (y - vec3 (pivot)) * contrast + vec3 (pivot);\n"
+    "  y = gcc_grade_mid (y, src);\n"
+    "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n"
+    "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
+    "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"
+    "  vec3 yc = y;\n"
+    "  y = clamp (y, 0.0, 1.0);\n"
+    "  if (usecurves > 0.5) {\n"
+    "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
+    "    y = vec3 (TEX2D (curves, vec2 (u.r, curvev)).r,\n"
+    "              TEX2D (curves, vec2 (u.g, curvev)).g,\n"
+    "              TEX2D (curves, vec2 (u.b, curvev)).b);\n"
+    "    if (gp_useluma > 0.5) y = gcc_grade_lumacurve (curves, curvev, y);\n"
+    "  }\n"
+    "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
+    "  return y;\n"
     "}\n"
+    /* the key made by GG_OP_KEY (in2) instead of the matte here */
+    "uniform float m_ext;\n"
     /* blend modes: the C twin and the formulas are in gstgradegraphcommon.h */
     "float gg_lum (vec3 c)\n"
     "{\n"
@@ -408,10 +416,19 @@ static const gchar *graph_frag_body =
     "        + TEX2D (tex, v_texcoord - md_step * float (i)).r) * md_w[i];\n"
     "  return s;\n"
     "}\n"
+    /* Key Mixer: gg_kmix () */
+    "float gg_kmix (float acc, float v, float code)\n"
+    "{\n"
+    "  if (code > 3.5) { v = 1.0 - v; code -= 4.0; }\n"
+    "  if (code > 1.5) return acc * v;\n"
+    "  if (code > 0.5) return acc * (1.0 - v);\n"
+    "  return 1.0 - (1.0 - acc) * (1.0 - v);\n"
+    "}\n"
     "vec3 gg_finish (vec3 x, vec3 y)\n"
     "{\n"
     "  if (mode > 0.5) y = gg_layer (x, y);\n"
-    "  if (m_on > 0.5) y = x + (y - x) * gg_matte (x, v_texcoord);\n"
+    "  if (m_ext > 0.5) y = x + (y - x) * TEX2D (in2, v_texcoord).r;\n"
+    "  else if (m_on > 0.5) y = x + (y - x) * gg_matte (x, v_texcoord);\n"
     "  return y;\n"
     "}\n"
     "void main (void)\n"
@@ -445,6 +462,14 @@ static const gchar *graph_frag_body =
     "    if (nin > 3.5) y = gg_layer (y, TEX2D (in3, v_texcoord).rgb);\n"
     "    if (nin > 4.5) y = gg_layer (y, TEX2D (in4, v_texcoord).rgb);\n"
     "    if (nin > 5.5) y = gg_layer (y, TEX2D (in5, v_texcoord).rgb);\n"
+    "  } else if (op > 7.5) {\n"
+    "    float k = w[0] > 3.5 ? 1.0 - c0.r : c0.r;\n"
+    "    if (nin > 1.5) k = gg_kmix (k, TEX2D (in1, v_texcoord).r, w[1]);\n"
+    "    if (nin > 2.5) k = gg_kmix (k, TEX2D (in2, v_texcoord).r, w[2]);\n"
+    "    if (nin > 3.5) k = gg_kmix (k, TEX2D (in3, v_texcoord).r, w[3]);\n"
+    "    if (nin > 4.5) k = gg_kmix (k, TEX2D (in4, v_texcoord).r, w[4]);\n"
+    "    if (nin > 5.5) k = gg_kmix (k, TEX2D (in5, v_texcoord).r, w[5]);\n"
+    "    y = vec3 (k);\n"
     "  } else if (op > 6.5) {\n"
     "    y = gg_finish (c0.rgb, TEX2D (in1, v_texcoord).rgb);\n"
     "  } else if (op > 5.5) {\n"
@@ -453,6 +478,122 @@ static const gchar *graph_frag_body =
     "    y = vec3 (gg_md_down ());\n"
     "  }\n"
     "  fragColor = vec4 (y, c0.a);\n"
+    "}\n";
+
+/* The passes of GG_OP_KEY; the C twins are in gstgradekeycommon.h. d: the
+ * tap distance in texture coordinates */
+static const gchar *key_frag_body =
+    "uniform sampler2D tex;\n"
+    "uniform sampler2D in2;\n"
+    "uniform float kind;\n"
+    "uniform vec2 d;\n"
+    "uniform vec4 p;\n"
+    "uniform float kw[7];\n"
+    "uniform vec4 k_in;\n"            /* has key input, gain, offset, invert */
+    "uniform vec4 k_own;\n"           /* qual gain, offset, qual mask, in mask */
+    "uniform vec2 k_out;\n"
+    "float key_lum (vec3 c)\n"
+    "{\n"
+    "  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;\n"
+    "}\n"
+    "float key_median (void)\n"
+    "{\n"
+    "  float v[9];\n"
+    "  float t;\n"
+    "  v[0] = TEX2D (tex, v_texcoord + d * vec2 (-1.0, -1.0)).r;\n"
+    "  v[1] = TEX2D (tex, v_texcoord + d * vec2 (0.0, -1.0)).r;\n"
+    "  v[2] = TEX2D (tex, v_texcoord + d * vec2 (1.0, -1.0)).r;\n"
+    "  v[3] = TEX2D (tex, v_texcoord + d * vec2 (-1.0, 0.0)).r;\n"
+    "  v[4] = TEX2D (tex, v_texcoord).r;\n"
+    "  v[5] = TEX2D (tex, v_texcoord + d * vec2 (1.0, 0.0)).r;\n"
+    "  v[6] = TEX2D (tex, v_texcoord + d * vec2 (-1.0, 1.0)).r;\n"
+    "  v[7] = TEX2D (tex, v_texcoord + d * vec2 (0.0, 1.0)).r;\n"
+    "  v[8] = TEX2D (tex, v_texcoord + d * vec2 (1.0, 1.0)).r;\n"
+#define GG_X(a, b) "  t = min (v[" #a "], v[" #b "]); v[" #b "] = max (v[" #a \
+    "], v[" #b "]); v[" #a "] = t;\n"
+    GG_MEDIAN9 (GG_X)
+#undef GG_X
+    "  return v[4];\n"
+    "}\n"
+    "float key_edge (float k)\n"
+    "{\n"
+    "  float l0 = key_lum (TEX2D (in2, v_texcoord).rgb);\n"
+    "  float s = 0.0, ws = 0.0;\n"
+    "  for (int i = -6; i < 7; i++) {\n"
+    "    vec2 uv = v_texcoord + d * float (i);\n"
+    "    float e = (key_lum (TEX2D (in2, uv).rgb) - l0) * 12.5;\n"
+    "    float w = exp (-float (i * i) / 18.0 - e * e * 0.5);\n"
+    "    s += TEX2D (tex, uv).r * w;\n"
+    "    ws += w;\n"
+    "  }\n"
+    "  return k + (s / ws - k) * p.x;\n"
+    "}\n"
+    "float key_final (float q)\n"
+    "{\n"
+    "  float key = 1.0;\n"
+    "  float own = 0.0;\n"
+    "  if (m_qual > 0.5) {\n"
+    "    key = clamp (q * k_own.x + k_own.y, 0.0, 1.0);\n"
+    "    own = 1.0;\n"
+    "  }\n"
+    "#ifdef HAVE_MATTE\n"
+    "  if (m_nwin > 0.5) {\n"
+    "    float o = 1.0;\n"
+    "    for (int i = 0; i < GG_MAX_WINDOWS; i++) {\n"
+    "      if (float (i) >= m_nwin) break;\n"
+    "      o *= 1.0 - gg_mwin (m_row0 + float (i), v_texcoord);\n"
+    "    }\n"
+    "    if (m_qual > 0.5 && k_own.z > 0.5) key = 1.0 - (1.0 - key) * o;\n"
+    "    else key *= 1.0 - o;\n"
+    "    own = 1.0;\n"
+    "  }\n"
+    "#endif\n"
+    "  if (k_in.x > 0.5) {\n"
+    "    float i = TEX2D (in2, v_texcoord).r;\n"
+    "    if (k_in.w > 0.5) i = 1.0 - i;\n"
+    "    i = clamp (i * k_in.y + k_in.z, 0.0, 1.0);\n"
+    "    if (k_own.w > 0.5 && own > 0.5) key = 1.0 - (1.0 - key) * (1.0 - i);\n"
+    "    else key *= i;\n"
+    "  }\n"
+    "  return clamp (key * k_out.x + k_out.y, 0.0, 1.0);\n"
+    "}\n"
+    "void main (void)\n"
+    "{\n"
+    "  vec4 c = TEX2D (tex, v_texcoord);\n"
+    "  float k = c.r;\n"
+    "  if (kind < 0.5) {\n"
+    "    vec3 s = c.rgb * kw[0];\n"
+    "    for (int i = 1; i < 7; i++)\n"
+    "      s += (TEX2D (tex, v_texcoord + d * float (i)).rgb\n"
+    "          + TEX2D (tex, v_texcoord - d * float (i)).rgb) * kw[i];\n"
+    "    fragColor = vec4 (s, 1.0);\n"
+    "    return;\n"
+    "  } else if (kind < 1.5) {\n"
+    "    k = gg_matte_qual (c.rgb);\n"
+    "  } else if (kind < 2.5) {\n"
+    "    k = k + (key_median () - k) * p.x;\n"
+    "  } else if (kind < 3.5) {\n"
+    "    float b = TEX2D (in2, v_texcoord).r;\n"
+    "    if (p.x > 0.0) k = k * clamp (2.0 * b / p.x - 1.0, 0.0, 1.0);\n"
+    "    if (p.y > 0.0) k = 1.0 - (1.0 - k)\n"
+    "        * clamp (2.0 * (1.0 - b) / p.y - 1.0, 0.0, 1.0);\n"
+    "  } else if (kind < 4.5) {\n"
+    "    float a = TEX2D (tex, v_texcoord + d).r;\n"
+    "    float b = TEX2D (tex, v_texcoord - d).r;\n"
+    "    k = p.x > 0.0 ? max (k, max (a, b)) : min (k, min (a, b));\n"
+    "  } else if (kind < 5.5) {\n"
+    "    k = p.x > 0.0 ? min (1.0, k * (1.0 + p.x))\n"
+    "        : 1.0 - min (1.0, (1.0 - k) * (1.0 - p.x));\n"
+    "  } else if (kind < 6.5) {\n"
+    "    float l = key_lum (TEX2D (in2, v_texcoord).rgb);\n"
+    "    float s = max (0.0, 1.0 - 2.0 * l), h = max (0.0, 2.0 * l - 1.0);\n"
+    "    k = k * (p.x * s + p.y * (1.0 - s - h) + p.z * h);\n"
+    "  } else if (kind < 7.5) {\n"
+    "    k = key_edge (k);\n"
+    "  } else {\n"
+    "    k = key_final (k);\n"
+    "  }\n"
+    "  fragColor = vec4 (vec3 (k), 1.0);\n"
     "}\n";
 
 static const gchar *graph_vert_modern =
@@ -485,8 +626,8 @@ static const gchar *graph_frag_prologue_legacy =
 /* Same three dialects as gstglwipe.c's gst_gl_wipe_build_shader(). The LUT
  * code is compiled in only where 3D textures exist (desktop GL). */
 static GstGLShader *
-gst_gl_grade_graph_build_shader (GstGLContext * context, gboolean * have_lut,
-    gboolean * have_matte, GError ** error)
+gst_gl_grade_graph_build_shader (GstGLContext * context, const gchar * body,
+    gboolean * have_lut, gboolean * have_matte, GError ** error)
 {
   GstGLSLVersion version;
   GstGLSLProfile profile;
@@ -536,7 +677,7 @@ gst_gl_grade_graph_build_shader (GstGLContext * context, gboolean * have_lut,
 
   vert = g_strconcat (version_line, vert_src, NULL);
   frag = g_strconcat (version_line, frag_precision, lut_define, matte_define,
-      frag_prologue, graph_frag_body, NULL);
+      frag_prologue, graph_matte_glsl, body, NULL);
   g_free (matte_define);
 
   vert_stage = gst_glsl_stage_new_with_string (context, GL_VERTEX_SHADER,
@@ -736,18 +877,13 @@ gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self,
   return TRUE;
 }
 
-/* gg_finish (): the corrector's composite mode and matte; on = FALSE: neither
- * (they come after the node's LUT) */
 static void
-gst_gl_grade_graph_set_finish_uniforms (GstGLGradeGraph * self,
-    const GstGLFuncs * gl, const GgNode * n, gboolean on)
+gst_gl_grade_graph_set_matte_uniforms (GstGLGradeGraph * self,
+    const GstGLFuncs * gl, GstGLShader * sh, const GgNode * n)
 {
-  GstGLShader *sh = self->shader;
   const GgMatte *m = &n->matte;
   const gboolean win = m->n_win > 0 && self->matte_rows > 0;
   const GstVideoInfo *oi = &GST_GL_FILTER (self)->out_info;
-  gst_gl_shader_set_uniform_1f (sh, "m_on", on && (m->qual > 0 || win) ?
-      1.0f : 0.0f);
   gst_gl_shader_set_uniform_1f (sh, "m_qual", (gfloat) m->qual);
   gst_gl_shader_set_uniform_1f (sh, "m_inv", m->invert ? 1.0f : 0.0f);
   gst_gl_shader_set_uniform_4fv (sh, "m_r0", 1, m->row[0].r);
@@ -770,6 +906,20 @@ gst_gl_grade_graph_set_finish_uniforms (GstGLGradeGraph * self,
     gl->BindTexture (GL_TEXTURE_2D, self->matte_tex);
     gst_gl_shader_set_uniform_1i (sh, "mwin", 8);
   }
+}
+
+/* gg_finish (): the corrector's composite mode and matte; on = FALSE: neither
+ * (they come after the node's LUT). key: the node's key is in in2, else its matte is computed in the pass */
+static void
+gst_gl_grade_graph_set_finish_uniforms (GstGLGradeGraph * self,
+    const GstGLFuncs * gl, const GgNode * n, gboolean on, gboolean key)
+{
+  GstGLShader *sh = self->shader;
+  const gboolean win = n->matte.n_win > 0 && self->matte_rows > 0;
+  gst_gl_shader_set_uniform_1f (sh, "m_ext", on && key ? 1.0f : 0.0f);
+  gst_gl_shader_set_uniform_1f (sh, "m_on", on && !key
+      && (n->matte.qual > 0 || win) ? 1.0f : 0.0f);
+  gst_gl_grade_graph_set_matte_uniforms (self, gl, sh, n);
   gst_gl_shader_set_uniform_1f (sh, "mode", on ? (gfloat) n->mode : 0.0f);
   gst_gl_shader_set_uniform_1f (sh, "opacity", 1.0f);
 }
@@ -816,7 +966,8 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "saturation", k->saturation);
       gcc_grade_set_uniforms (sh, k);
       gst_gl_shader_set_uniform_1f (sh, "md_k", n->md);
-      gst_gl_grade_graph_set_finish_uniforms (self, gl, n, !n->deferred);
+      gst_gl_grade_graph_set_finish_uniforms (self, gl, n, !n->deferred,
+          op->key >= 0);
       break;
     }
     case GG_OP_LUT3D:{
@@ -840,8 +991,16 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "mode", (gfloat) n->mode);
       gst_gl_shader_set_uniform_1f (sh, "opacity", n->opacity);
       break;
+    case GG_OP_KEYMIX:
+      for (gint i = 0; i < op->n_in; i++)
+        w[i] = op->w[i];
+      gst_gl_shader_set_uniform_1fv (sh, "w", GG_MAX_IN, w);
+      break;
+    case GG_OP_KEY:            /* its own shader: run_key () */
+      break;
     case GG_OP_COMPOSITE:
-      gst_gl_grade_graph_set_finish_uniforms (self, gl, n, TRUE);
+      gst_gl_grade_graph_set_finish_uniforms (self, gl, n, TRUE,
+          op->key >= 0);
       break;
     case GG_OP_MD_DOWN:
       gst_gl_shader_set_uniform_2f (sh, "md_step", 1.0f / (gfloat) self->md_w,
@@ -858,6 +1017,93 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       break;
     }
   }
+}
+
+/* GG_OP_KEY: the passes of a node's key (gstgradekeycommon.h) into out. */
+static gboolean
+gst_gl_grade_graph_run_key (GstGLGradeGraph * self, GstGLContext * context,
+    const GgNode * n, GstGLMemory * img, GstGLMemory * kin, GstGLMemory * out)
+{
+  GstGLFilter *filter = GST_GL_FILTER (self);
+  const GstGLFuncs *gl = context->gl_vtable;
+  const gint w = GST_VIDEO_INFO_WIDTH (&filter->out_info);
+  const gint h = GST_VIDEO_INFO_HEIGHT (&filter->out_info);
+  const GgKey *k = &n->key;
+  GgKeyPass passes[GG_KEY_MAX_PASSES];
+  gint last[GG_KEY_MAX_PASSES];
+  GstBuffer *bufs[GG_KEY_MAX_PASSES] = { NULL };
+  gboolean ok = TRUE;
+  gint np;
+
+  if (!self->key_shader) {
+    gboolean lut, matte;
+    GError *err = NULL;
+    self->key_shader = gst_gl_grade_graph_build_shader (context, key_frag_body,
+        &lut, &matte, &err);
+    if (!self->key_shader) {
+      g_warning ("gccgradegraph: the key shader does not compile: %s",
+          err ? err->message : "unknown");
+      g_clear_error (&err);
+      return FALSE;
+    }
+  }
+  np = gg_key_passes (&n->matte, k, kin != NULL, w, h, passes);
+  gg_key_last_use (passes, np, last);
+  for (gint i = 0; i < np && ok; i++) {
+    const GgKeyPass *p = &passes[i];
+    GstGLShader *sh = self->key_shader;
+    GstGLMemory *src[2] = { img, img }, *target = out;
+    GstMapInfo map;
+    for (gint s = 0; s < 2; s++) {
+      const gint from = s ? p->in2 : p->in;
+      if (from >= 0)
+        src[s] = (GstGLMemory *) gst_buffer_peek_memory (bufs[from], 0);
+      else if (from == GG_KIN_KEY)
+        src[s] = kin;
+    }
+    if (i < np - 1) {
+      if (gst_buffer_pool_acquire_buffer (self->pool, &bufs[i], NULL)
+          != GST_FLOW_OK || !bufs[i]) {
+        ok = FALSE;
+        break;
+      }
+      target = (GstGLMemory *) gst_buffer_peek_memory (bufs[i], 0);
+    }
+    gst_gl_shader_use (sh);
+    gst_gl_shader_set_uniform_1i (sh, "in2", 3);
+    gst_gl_shader_set_uniform_1f (sh, "kind", (gfloat) p->kind);
+    gst_gl_shader_set_uniform_2f (sh, "d", (gfloat) p->dx / (gfloat) w,
+        (gfloat) p->dy / (gfloat) h);
+    gst_gl_shader_set_uniform_4fv (sh, "p", 1, p->p);
+    gst_gl_shader_set_uniform_1fv (sh, "kw", GG_BLUR_TAPS + 1, p->w);
+    if (p->kind == GG_KP_QUAL || p->kind == GG_KP_FINAL)
+      gst_gl_grade_graph_set_matte_uniforms (self, gl, sh, n);
+    if (p->kind == GG_KP_FINAL) {
+      gst_gl_shader_set_uniform_4f (sh, "k_in", kin ? 1.0f : 0.0f, k->in_gain,
+          k->in_off, k->in_inv ? 1.0f : 0.0f);
+      gst_gl_shader_set_uniform_4f (sh, "k_own", k->q_gain, k->q_off,
+          k->q_mask ? 1.0f : 0.0f, k->in_mask ? 1.0f : 0.0f);
+      gst_gl_shader_set_uniform_2f (sh, "k_out", k->out_gain, k->out_off);
+    }
+    gl->ActiveTexture (GL_TEXTURE3);
+    gl->BindTexture (GL_TEXTURE_2D, gst_gl_memory_get_texture_id (src[1]));
+    if (target != out && !gst_memory_map ((GstMemory *) target, &map,
+            GST_MAP_WRITE | GST_MAP_GL)) {
+      ok = FALSE;
+      break;
+    }
+    gst_gl_filter_render_to_target_with_shader (filter, src[0], target, sh);
+    if (target != out)
+      gst_memory_unmap ((GstMemory *) target, &map);
+    for (gint s = 0; s < 2; s++) {
+      const gint from = s ? p->in2 : p->in;
+      if (from >= 0 && last[from] == i)
+        gst_clear_buffer (&bufs[from]);
+    }
+  }
+  for (gint i = 0; i < np; i++)
+    gst_clear_buffer (&bufs[i]);
+  return ok;
 }
 
 /* ------------------------------------------------------- node thumbnails */
@@ -891,7 +1137,7 @@ gst_gl_grade_graph_draw_cell (gpointer data)
 typedef struct
 {
   gboolean on;
-  gboolean probe;               /* a node input probe (one cell), else thumbs */
+  gboolean probe;               /* a node input probe (+ its key), else thumbs */
   gint n, cols, cw, ch, aw, ah;
   gint *slots;
   gchar *ids;
@@ -953,7 +1199,7 @@ gst_gl_grade_graph_probe_begin (GstGLGradeGraph * self, GstGLContext * context,
 {
   GstGLFilter *filter = GST_GL_FILTER (self);
   gchar *node;
-  gint width, slot;
+  gint width, slot, key;
   guint gen;
 
   memset (t, 0, sizeof (*t));
@@ -962,7 +1208,7 @@ gst_gl_grade_graph_probe_begin (GstGLGradeGraph * self, GstGLContext * context,
   width = self->probe_width;
   gen = self->graph_gen * 7919u + self->probe_gen;
   g_mutex_unlock (&self->lock);
-  slot = gg_probe_slot (g, node);
+  slot = gg_probe_slot (g, node, &key);
   if (slot < 0 || width <= 0
       || !gg_thumbs_due (&self->probe_clock, GST_BUFFER_PTS (filter->inbuf),
           gen, width)) {
@@ -970,15 +1216,16 @@ gst_gl_grade_graph_probe_begin (GstGLGradeGraph * self, GstGLContext * context,
     return FALSE;
   }
   t->probe = TRUE;
-  t->n = 1;
+  t->n = key >= 0 ? 2 : 1;      /* below it: the node's key */
   t->cols = 1;
-  t->slots = g_new (gint, 1);
+  t->slots = g_new (gint, 2);
   t->slots[0] = slot;
+  t->slots[1] = key;
   t->ids = node;
   gg_probe_geometry (GST_VIDEO_INFO_WIDTH (&filter->out_info),
       GST_VIDEO_INFO_HEIGHT (&filter->out_info), width, &t->cw, &t->ch);
   t->aw = t->cw;
-  t->ah = t->ch;
+  t->ah = t->ch * t->n;
   return gst_gl_grade_graph_atlas_acquire (self, context, t, &self->probe_pool,
       &self->probe_w, &self->probe_h);
 }
@@ -1071,7 +1318,7 @@ gst_gl_grade_graph_thumbs_end (GstGLGradeGraph * self, Thumbs * t)
     gst_buffer_unmap (out, &om);
     gst_video_frame_unmap (&vf);
     if (t->probe)
-      gg_probe_post (GST_ELEMENT (self), t->ids, t->aw, t->ah,
+      gg_probe_post (GST_ELEMENT (self), t->ids, t->cw, t->ch, t->n > 1,
           GST_BUFFER_PTS (GST_GL_FILTER (self)->inbuf), out);
     else
       gg_thumb_post (GST_ELEMENT (self), t->ids, t->n, t->cols, t->cw, t->ch,
@@ -1098,7 +1345,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
 
   if (!self->shader) {
     GError *err = NULL;
-    self->shader = gst_gl_grade_graph_build_shader (context,
+    self->shader = gst_gl_grade_graph_build_shader (context, graph_frag_body,
         &self->have_lut_shader, &self->have_matte_shader, &err);
     if (!self->shader) {
       GST_ELEMENT_ERROR (self, RESOURCE, NOT_FOUND, (NULL),
@@ -1172,16 +1419,25 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       case GG_OP_LUT3D: opv = OPV_LUT; break;
       case GG_OP_SUM: opv = OPV_SUM; break;
       case GG_OP_COMPOSITE: opv = OPV_COMPOSITE; break;
+      case GG_OP_KEYMIX: opv = OPV_KEYMIX; break;
       case GG_OP_MD_DOWN: opv = OPV_MD_DOWN; break;
       case GG_OP_MD_BLUR_H:
       case GG_OP_MD_BLUR_V: opv = OPV_MD_BLUR; break;
       default: opv = OPV_LAYER; break;
     }
-    gst_gl_shader_use (self->shader);
-    gst_gl_grade_graph_set_op_uniforms (self, gl, g, op, opv);
-    for (gint k = 1; k < op->n_in; k++) {
-      gl->ActiveTexture (GL_TEXTURE3 + (k - 1));
-      gl->BindTexture (GL_TEXTURE_2D, gst_gl_memory_get_texture_id (mem[op->in[k]]));
+    if (op->kind != GG_OP_KEY) {
+      gst_gl_shader_use (self->shader);
+      gst_gl_grade_graph_set_op_uniforms (self, gl, g, op, opv);
+      for (gint k = 1; k < op->n_in; k++) {
+        gl->ActiveTexture (GL_TEXTURE3 + (k - 1));
+        gl->BindTexture (GL_TEXTURE_2D,
+            gst_gl_memory_get_texture_id (mem[op->in[k]]));
+      }
+      if (op->key >= 0) {
+        gl->ActiveTexture (GL_TEXTURE4);        /* in2 */
+        gl->BindTexture (GL_TEXTURE_2D,
+            gst_gl_memory_get_texture_id (mem[op->key]));
+      }
     }
 
     if (target != out && !gst_memory_map ((GstMemory *) target, &map,
@@ -1189,17 +1445,21 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       ok = FALSE;
       break;
     }
-    gst_gl_filter_render_to_target_with_shader (filter, mem[op->in[0]], target,
-        self->shader);
+    if (op->kind == GG_OP_KEY)
+      ok = gst_gl_grade_graph_run_key (self, context, &g->nodes[op->node],
+          mem[op->in[0]], op->n_in > 1 ? mem[op->in[1]] : NULL, target);
+    else
+      gst_gl_filter_render_to_target_with_shader (filter, mem[op->in[0]],
+          target, self->shader);
     if (target != out)
       gst_memory_unmap ((GstMemory *) target, &map);
     gst_gl_grade_graph_thumbs_slot (self, &thumbs, op->out, target);
     gst_gl_grade_graph_thumbs_slot (self, &probe, op->out, target);
 
     /* release the intermediates this op read for the last time */
-    for (gint k = 0; k < op->n_in; k++) {
-      gint s = op->in[k];
-      if (s != 0 && g->last_use[s] == i && bufs[s]) {
+    for (gint k = 0; k <= op->n_in; k++) {
+      gint s = k < op->n_in ? op->in[k] : op->key;
+      if (s > 0 && g->last_use[s] == i && bufs[s]) {
         gst_buffer_unref (bufs[s]);
         bufs[s] = NULL;
         mem[s] = NULL;
@@ -1275,6 +1535,7 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
     gst_object_unref (self->shader);
     self->shader = NULL;
   }
+  gst_clear_object (&self->key_shader);
 
   GST_GL_BASE_FILTER_CLASS (gst_gl_grade_graph_parent_class)->gl_stop (base);
 }
@@ -1282,19 +1543,30 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
 /* ---------------------------------------------------------------- GObject */
 
 static void
-gst_gl_grade_graph_set_graph (GstGLGradeGraph * self, const gchar * s)
+gst_gl_grade_graph_set_graph (GstGLGradeGraph * self, const gchar * str,
+    const gchar * node)
 {
   GgGraph *g, *old;
   gchar *warn = NULL;
+  gchar *s, *probe;
 
+  /* node: a new probe node with the present graph; else a new graph */
   g_mutex_lock (&self->lock);
-  if (g_strcmp0 (s, self->graph_str) == 0) {
+  if (node ? g_strcmp0 (node, self->probe_node) == 0
+      : g_strcmp0 (str, self->graph_str) == 0) {
     g_mutex_unlock (&self->lock);
     return;
   }
+  if (node) {
+    g_free (self->probe_node);
+    self->probe_node = g_strdup (node);
+    self->probe_gen++;
+  }
+  s = g_strdup (node ? self->graph_str : str);
+  probe = g_strdup (self->probe_node);
   g_mutex_unlock (&self->lock);
 
-  g = gg_graph_new (s);         /* parse (and LUT loading) outside the lock */
+  g = gg_graph_new (s, probe);  /* parse (and LUT loading) outside the lock */
   if (!g->valid)
     warn = g_strdup_printf ("invalid grade graph (%s): the grade passes the "
         "picture through", g->error);
@@ -1303,10 +1575,11 @@ gst_gl_grade_graph_set_graph (GstGLGradeGraph * self, const gchar * s)
 
   g_mutex_lock (&self->lock);
   g_free (self->graph_str);
-  self->graph_str = g_strdup (s);
+  self->graph_str = s;
   old = self->graph;
   self->graph = g;
-  self->graph_gen++;
+  if (!node)
+    self->graph_gen++;
   if (warn && g_strcmp0 (warn, self->last_warning) != 0) {
     g_warning ("gccgradegraph %s: %s", GST_OBJECT_NAME (self), warn);
     g_free (self->last_warning);
@@ -1318,6 +1591,7 @@ gst_gl_grade_graph_set_graph (GstGLGradeGraph * self, const gchar * s)
   }
   g_mutex_unlock (&self->lock);
   g_free (warn);
+  g_free (probe);
   gg_graph_unref (old);
 }
 
@@ -1329,7 +1603,7 @@ gst_gl_grade_graph_set_property (GObject * object, guint prop_id,
 
   switch (prop_id) {
     case PROP_GRAPH:
-      gst_gl_grade_graph_set_graph (self, g_value_get_string (value));
+      gst_gl_grade_graph_set_graph (self, g_value_get_string (value), NULL);
       break;
     case PROP_NODE_THUMBS:
       g_mutex_lock (&self->lock);
@@ -1338,11 +1612,8 @@ gst_gl_grade_graph_set_property (GObject * object, guint prop_id,
       g_mutex_unlock (&self->lock);
       break;
     case PROP_PROBE_NODE:
-      g_mutex_lock (&self->lock);
-      g_free (self->probe_node);
-      self->probe_node = g_value_dup_string (value);
-      self->probe_gen++;
-      g_mutex_unlock (&self->lock);
+      gst_gl_grade_graph_set_graph (self, NULL, g_value_get_string (value) ?
+          g_value_get_string (value) : "");
       break;
     case PROP_PROBE_WIDTH:
       g_mutex_lock (&self->lock);
@@ -1463,7 +1734,7 @@ static void
 gst_gl_grade_graph_init (GstGLGradeGraph * self)
 {
   g_mutex_init (&self->lock);
-  self->graph = gg_graph_new (NULL);
+  self->graph = gg_graph_new (NULL, NULL);
   self->luts = g_array_new (FALSE, TRUE, sizeof (GlLut));
   self->node_thumb_width = 128;
   self->probe_node = g_strdup ("");

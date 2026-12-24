@@ -541,6 +541,8 @@ QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &
         } else {
             e.remove(QStringLiteral("links"));   // null = serial chain
         }
+        for (const char *k : {"keyMixers", "keyLinks"})     // null / empty = none
+            if (e.value(QLatin1String(k)).toArray().isEmpty()) e.remove(QLatin1String(k));
         if (nodes.isEmpty())
             notes << QStringLiteral("The grade had no nodes: it was removed (an empty grade is no grade).");
         else
@@ -822,6 +824,22 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
         return {};
     };
     QString e;
+    if (key == QLatin1String("key")) {              // gstgradekeycommon.h gg_key_parse
+        if (!v.isObject()) return QStringLiteral("node %1: key must be an object.").arg(id);
+        const QJsonObject k = v.toObject();
+        const QString where = QStringLiteral("key");
+        const struct { const char *k; double lo, hi; } ranges[] = {
+            {"inGain", 0, 4}, {"inOffset", -1, 1}, {"inBlurR", 0, 100}, {"inBlurHV", -100, 100},
+            {"outGain", 0, 4}, {"outOffset", -1, 1}, {"qualGain", 0, 4}, {"qualOffset", -1, 1}};
+        QStringList names{QStringLiteral("inInvert"), QStringLiteral("inMask"), QStringLiteral("qualMask")};
+        for (const QString &b : std::as_const(names))
+            if (!(e = boolean(k, where, b)).isEmpty()) return e;
+        for (const auto &r : ranges) {
+            names << QLatin1String(r.k);
+            if (!(e = num(k, where, QLatin1String(r.k), r.lo, r.hi)).isEmpty()) return e;
+        }
+        return known(k, where, names);
+    }
     if (key == QLatin1String("qualifier")) {
         if (!v.isObject()) return QStringLiteral("node %1: qualifier must be an object.").arg(id);
         const QJsonObject q = v.toObject();
@@ -924,11 +942,83 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
     return {};
 }
 
+// The key side of a grade: keyMixers [{id, x, y, params: {inputs: [{mode:
+// add|subtract|intersect, invert}]}}] and keyLinks [{from, to, port}] between
+// correctors (one key input) and key mixers. Adds them to nodeType / inputsOf
+// (one cycle check for picture and key links). "" when fine.
+QString checkGradeKeys(const QJsonObject &g, QHash<QString, QString> &nodeType, QHash<QString, QStringList> &inputsOf)
+{
+    constexpr int kMaxPorts = 256;                  // GG_MAX_PORTS
+    const QString mixerType = QStringLiteral("keymixer");
+    for (const char *k : {"keyMixers", "keyLinks"}) {
+        const QJsonValue v = g.value(QLatin1String(k));
+        if (!v.isUndefined() && !v.isNull() && !v.isArray()) return QStringLiteral("%1 must be an array.").arg(QLatin1String(k));
+    }
+    auto unknown = [](const QJsonObject &o, const QStringList &keys) -> QString {
+        for (auto it = o.begin(); it != o.end(); ++it) if (!keys.contains(it.key())) return it.key();
+        return {};
+    };
+    for (const QJsonValue &v : g.value(QStringLiteral("keyMixers")).toArray()) {
+        const QJsonObject m = v.toObject();
+        const QString id = m.value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || id == QLatin1String("src") || id == QLatin1String("out") || id.contains(QLatin1Char('/')))
+            return QStringLiteral("every key mixer needs an id (not src, out or with '/').");
+        if (nodeType.contains(id)) return QStringLiteral("duplicate node id %1.").arg(id);
+        QString u = unknown(m, {QStringLiteral("id"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("params")});
+        if (!u.isEmpty()) return QStringLiteral("key mixer %1: unknown field %2.").arg(id, u);
+        for (const char *k : {"x", "y"})
+            if (m.contains(QLatin1String(k)) && !m.value(QLatin1String(k)).isDouble())
+                return QStringLiteral("key mixer %1: %2 must be a number.").arg(id, QLatin1String(k));
+        const QJsonValue pv = m.value(QStringLiteral("params"));
+        const QJsonObject p = pv.toObject();
+        const QJsonValue iv = p.value(QStringLiteral("inputs"));
+        u = unknown(p, {QStringLiteral("inputs")});
+        if ((!pv.isUndefined() && !pv.isObject()) || (!iv.isUndefined() && !iv.isArray()) || !u.isEmpty())
+            return QStringLiteral("key mixer %1: params takes only inputs, an array.").arg(id);
+        if (iv.toArray().size() > kMaxPorts) return QStringLiteral("key mixer %1: at most %2 inputs.").arg(id).arg(kMaxPorts);
+        for (const QJsonValue &x : iv.toArray()) {
+            const QJsonObject in = x.toObject();
+            static const QStringList kModes{QStringLiteral("add"), QStringLiteral("subtract"), QStringLiteral("intersect")};
+            if (!x.isObject() || !unknown(in, {QStringLiteral("mode"), QStringLiteral("invert")}).isEmpty()
+                || (in.contains(QStringLiteral("mode")) && !kModes.contains(in.value(QStringLiteral("mode")).toString()))
+                || (in.contains(QStringLiteral("invert")) && !in.value(QStringLiteral("invert")).isBool()))
+                return QStringLiteral("key mixer %1: an input is {mode: add | subtract | intersect, invert: true | false}.").arg(id);
+        }
+        nodeType.insert(id, mixerType);
+    }
+    QSet<QString> taken;
+    int li = 0;
+    for (const QJsonValue &v : g.value(QStringLiteral("keyLinks")).toArray()) {
+        ++li;
+        const QJsonObject l = v.toObject();
+        if (!v.isObject() || !unknown(l, {QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("port")}).isEmpty())
+            return QStringLiteral("key link %1 must be {from, to, port}.").arg(li);
+        const QString from = l.value(QStringLiteral("from")).toString(), to = l.value(QStringLiteral("to")).toString();
+        for (const QString &end : {from, to}) {
+            const QString t = nodeType.value(end);
+            if (t != QLatin1String("corrector") && t != mixerType)
+                return QStringLiteral("key link %1: \"%2\" is not a corrector or a key mixer of this grade.").arg(li).arg(end);
+        }
+        const double port = l.contains(QStringLiteral("port")) ? l.value(QStringLiteral("port")).toDouble(-1) : 0;
+        if (port < 0 || port != std::floor(port) || port >= kMaxPorts)
+            return QStringLiteral("key link %1: port must be an integer 0..%2.").arg(li).arg(kMaxPorts - 1);
+        if (port != 0 && nodeType.value(to) != mixerType)
+            return QStringLiteral("key link %1: %2 has one key input (port 0).").arg(li).arg(to);
+        const QString key = to + QLatin1Char('#') + QString::number(int(port));
+        if (taken.contains(key))
+            return QStringLiteral("key link %1: key input %2 of %3 already has a link.").arg(li).arg(int(port)).arg(to);
+        taken.insert(key);
+        inputsOf[to].append(from);
+    }
+    return {};
+}
+
 // A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer
 // (a corrector may carry params.lut / lutIntensity; nodes may carry locked / color)
 // with unique non-empty ids (not "src"/"out"), params of the right types, and
 // optional links forming a valid graph (endpoints exist or src/out, one link
-// per input port, port 0 for one-input nodes and out, no cycle). The engine
+// per input port, port 0 for one-input nodes and out, no cycle), and the key
+// side: optional keyMixers / keyLinks (checkGradeKeys). The engine
 // re-checks the same rules (src/core/gl/gstgradegraphcommon.h) and passes an
 // invalid graph through. {} when fine.
 QJsonObject checkGradeEntry(const QJsonObject &g)
@@ -989,7 +1079,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 continue;
             }
             if (type == QLatin1String("corrector")
-                && (it.key() == QLatin1String("qualifier") || it.key() == QLatin1String("windows"))) {
+                && (it.key() == QLatin1String("qualifier") || it.key() == QLatin1String("windows")
+                    || it.key() == QLatin1String("key"))) {
                 const QString m = checkMatteParam(id, it.key(), it.value());
                 if (!m.isEmpty()) return bad(m);
                 continue;
@@ -1038,7 +1129,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     QStringList names = kRanges.keys();
                     names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity")
                           << QStringLiteral("composite-mode")
-                          << QStringLiteral("qualifier") << QStringLiteral("windows");
+                          << QStringLiteral("qualifier") << QStringLiteral("windows") << QStringLiteral("key");
                     names.sort();
                     return bad(QStringLiteral("node %1: unknown corrector parameter %2 (known: %3).")
                                    .arg(id, it.key(), names.join(QStringLiteral(", "))));
@@ -1059,11 +1150,19 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         }
     }
 
-    const QJsonValue lv = g.value(QStringLiteral("links"));
-    if (lv.isUndefined() || lv.isNull()) return {};
-    if (!lv.isArray()) return bad(QStringLiteral("links must be an array."));
     QSet<QString> takenPorts;                    // "<to>#<port>"
     QHash<QString, QStringList> inputsOf;        // node -> from nodes
+    const QJsonValue lv = g.value(QStringLiteral("links"));
+    if (lv.isUndefined() || lv.isNull()) {       // the serial chain
+        QString prev;
+        for (const QJsonValue &v : nv.toArray()) {
+            const QString id = v.toObject().value(QStringLiteral("id")).toString();
+            if (!prev.isEmpty()) inputsOf[id].append(prev);
+            prev = id;
+        }
+    } else if (!lv.isArray()) {
+        return bad(QStringLiteral("links must be an array."));
+    }
     int li = 0;
     for (const QJsonValue &v : lv.toArray()) {
         ++li;
@@ -1101,7 +1200,9 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         takenPorts.insert(key);
         if (from != QLatin1String("src") && to != QLatin1String("out")) inputsOf[to].append(from);
     }
-    // cycle check (DFS over the inputs)
+    const QString keyError = checkGradeKeys(g, nodeType, inputsOf);
+    if (!keyError.isEmpty()) return bad(keyError);
+    // cycle check (DFS over the inputs, the picture's and the keys')
     QHash<QString, int> state;                   // 1 = on the stack, 2 = done
     std::function<bool(const QString &)> cyclic = [&](const QString &n) {
         const int st = state.value(n);

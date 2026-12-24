@@ -240,10 +240,10 @@ function inputAt(lay, wx, wy, r) {
 
 // ----- structure ------------------------------------------------------
 
-// Is `target` reachable from `start` along the links (start included)?
+// Is `target` reachable from `start` along the picture and key links (start included)?
 function reaches(g, start, target) {
     if (start === target) return true
-    var ls = links(g), seen = {}, stack = [start]
+    var ls = links(g).concat(g.keyLinks || []), seen = {}, stack = [start]
     while (stack.length) {
         var c = stack.pop()
         if (c === target) return true
@@ -337,6 +337,10 @@ function removeNode(g, id) {
     if (bridge && ins[0].from === "src" && outs[0].to === "out") bridge = false     // Source -> Output is not allowed
     var src = bridge ? ins[0].from : null, tgt = bridge ? outs[0].to : null, tport = bridge ? (outs[0].port || 0) : 0
     removeLinksOf(g, function(l) { return l.from === id || l.to === id })
+    if (g.keyLinks) {
+        g.keyLinks = g.keyLinks.filter(function(l) { return l.from !== id && l.to !== id })
+        if (!g.keyLinks.length) delete g.keyLinks
+    }
     g.nodes.splice(i, 1)
     if (bridge) {
         var tnode = tgt === "out" ? null : nodeById(g, tgt)
@@ -379,6 +383,9 @@ function cleanup(g) {
         var r = rows[d] = (rows[d] === undefined ? 0 : rows[d] + 1)
         n.x = d * COL; n.y = r * ROW
     })
+    var most = 0                                    // the Key Mixers: a row of their own below
+    for (var k in rows) most = Math.max(most, rows[k])
+    ;(g.keyMixers || []).forEach(function(m, i) { m.x = (i + 1.5) * COL; m.y = (most + 1) * ROW })
     return true
 }
 
@@ -529,6 +536,19 @@ function valid(g) {
         if (["corrector", "lut3d", "parallel", "layer"].indexOf(n.type) < 0) return "bad type"
         if (n.type === "parallel" && n.params && Object.keys(n.params).length) return "parallel has no params"
         if (n.locked !== undefined && typeof n.locked !== "boolean") return "bad locked"
+    }
+    var kids = {}, ktaken = {}, km = g.keyMixers || [], kl = g.keyLinks || []
+    for (var a = 0; a < km.length; a++) {
+        if (!km[a].id || ids[km[a].id] || kids[km[a].id]) return "bad key mixer id " + km[a].id
+        kids[km[a].id] = true
+    }
+    for (var b = 0; b < kl.length; b++) {
+        var e = kl[b], kp = e.port || 0, kk = e.to + "#" + kp
+        if (!kids[e.from] && (!ids[e.from] || ids[e.from].type !== "corrector")) return "bad key link from " + e.from
+        if (!kids[e.to] && (!ids[e.to] || ids[e.to].type !== "corrector" || kp !== 0)) return "bad key link to " + e.to
+        if (ktaken[kk]) return "key input taken " + kk
+        ktaken[kk] = true
+        if (reaches(g, e.to, e.from)) return "cycle"
     }
     if (!g.links) return ""
     var taken = {}

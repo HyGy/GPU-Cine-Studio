@@ -1667,12 +1667,13 @@ def check_window_points(api, t, NE):
 
 
 def check_key_ui(api, t, NE):
-    """UI-first round: blue key ports on corrector nodes, a Key Mixer from the canvas menu, key links
-    dragged with the mouse (cycle refused), the Key palette fields; nothing reaches the grade."""
+    """Blue key ports on corrector nodes, a Key Mixer, key links dragged with the mouse (cycle refused,
+    also over the picture's links), the inputs' modes, the Key palette's fields and its preview of the
+    node's key; all of it in the grade, one undo step each."""
     G.set_grade(api, "c1", serial_grade(), "key ui"); t.idle()
     fit_view(api, t, NE)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle()
-    g0 = json.dumps(t.grade("c1"))
+    g0 = t.grade("c1")
     st = f"{CL}.staticStore"
     vis = t.js(f"return [F({NE},'nodeKeyIn_n1').visible, F({NE},'nodeKeyOut_n1').visible]")
     check("corrector nodes show a blue key input and key output", vis == [True, True], {"vis": vis})
@@ -1687,6 +1688,7 @@ def check_key_ui(api, t, NE):
     t.drag(a[0], a[1], b[0], b[1], steps=10); t.idle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
     check("a key link that would close a loop is refused", len(kg["links"]) == 1, {"kg": kg})
+    check("the key link is in the grade", t.grade("c1").get("keyLinks") == [{"from": "n1", "to": "n2", "port": 0}], {"grade": t.grade("c1")})
     km = api.eval(f"{st}.addKeyMixer('c1', 100, 130)")
     t.idle()
     api.eval(f"{NE}.fit()"); settle()
@@ -1705,6 +1707,18 @@ def check_key_ui(api, t, NE):
     nin = api.eval(f"{NE}.klay.mixers['{km}'].nin")
     check("key link into the mixer's second input; a spare third input appears",
           ("n1", km, 1) in [(l["from"], l["to"], l["port"]) for l in kg["links"]] and nin == 3, {"kg": kg, "nin": nin})
+    # right-click on the second input: subtract, inverted
+    b = t.pt(f"{NE}.keyPortScreen('{km}', false, 1)")
+    for item in ("subtract", "invert"):
+        xd("mousemove", int(b[0]), int(b[1])); settle(); xd("click", "3"); settle(True)
+        if SHOT and item == "invert":
+            api.screenshot(SHOT.replace(".png", "_key_input_menu.png"))
+        r = t.js(f"var m=F({NE},'keyInput_{item}'); if(!m) return null; var p=m.mapToGlobal(m.width/2, m.height/2); return [p.x,p.y]")
+        if r is None:           # a popup's items are not under the editor: found through the menu
+            r = api.eval(f"(function(){{var m={NE}.keyInputMenuRef; for(var i=0;i<m.count;i++) if(m.itemAt(i).objectName==='keyInput_{item}') {{var p=m.itemAt(i).mapToGlobal(20, m.itemAt(i).height/2); return [p.x,p.y]}} return null}})()")
+        t.click(r[0], r[1]); t.idle()
+    ins = t.grade("c1")["keyMixers"][0]["params"]["inputs"]
+    check("right-click on a mixer input sets its mode and invert", ins[1] == {"mode": "subtract", "invert": True} and ins[0] == {"mode": "add"}, {"inputs": ins})
     # Key palette
     ci = f"{CL}.curvesInspector"
     kt = t.rect("paletteTab_key", ci)
@@ -1717,10 +1731,57 @@ def check_key_ui(api, t, NE):
     check("Key palette fields show the node's values", abs(v - 0.5) < 1e-6, {"v": v})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_key.png"))
-    check("key values and key links stay out of the grade (UI-first round)", json.dumps(t.grade("c1")) == g0, {})
+    api.eval(f"{st}.flush()"); t.idle()
+    n2 = [n for n in t.grade("c1")["nodes"] if n["id"] == "n2"][0]
+    check("the key values are in the node's key param, only the changed ones", n2["params"].get("key") == {"outGain": 0.5}, {"n2": n2})
+    # the preview: n2's key = n1's key (all white) * 0.5
+    img = f"F({ci},'keyPreviewImage')"
+    for _ in range(40):
+        kn = api.eval("Matte.keyNode")
+        if kn == "n2":
+            break
+        settle()
+    settle(True)
+    path = os.path.join(WORK, "gcs_key_preview.png")
+    if os.path.exists(path):
+        os.remove(path)
+    t.js(f"{img}.grabToImage(function(r){{ r.saveToFile('{path}') }}); return true")
+    for _ in range(40):
+        if os.path.exists(path):
+            break
+        settle()
+    mid = None
+    if os.path.exists(path):
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        mid = im.getpixel((im.width // 2, im.height // 2))
+    check("the Key palette shows the node's key (a grey of one half)", kn == "n2" and mid is not None and all(abs(c - 128) <= 3 for c in mid), {"node": kn, "mid": mid})
+    # the Highlight shows the same key, the Key palette's values included
+    api.exec(f"{CL}.highlightMode = 'bw'; return true;")
+    api.wait_for("Matte.mode === 'bw' && Matte.usingProbe()"); settle(True); settle(True)
+    hp = os.path.join(WORK, "gcs_key_highlight.png")
+    api.eval(f"{CL}.highlightImage.grabToImage(function(r){{ r.saveToFile('{hp}') }})")
+    for _ in range(40):
+        if os.path.exists(hp):
+            break
+        settle()
+    hm = None
+    if os.path.exists(hp):
+        from PIL import Image
+        im = Image.open(hp).convert("RGB")
+        hm = im.getpixel((im.width // 2, im.height // 2))
+    check("Matte B/W shows the node's whole key (also one half)", hm is not None and all(abs(c - 128) <= 3 for c in hm), {"mid": hm})
+    api.exec(f"{CL}.highlightMode = ''; return true;"); settle()
+    api.eval("editingWorkspaceLoader.item.timelinePanel.undo()" if api.eval("typeof editingWorkspaceLoader.item.timelinePanel.undo") == "function" else "null")
+    t.idle()
+    n2 = [n for n in t.grade("c1")["nodes"] if n["id"] == "n2"][0]
+    check("undo takes the key value back", "key" not in n2["params"], {"n2": n2})
     api.eval(f"{NE}.selectKeyMixer('{km}')"); api.eval(f"{NE}.deleteSelected()"); settle()
     kg = json.loads(api.eval(f"JSON.stringify({st}.keyGraph('c1'))"))
-    check("deleting the Key Mixer removes it and its key links", kg["mixers"] == [] and len(kg["links"]) == 1, {"kg": kg})
+    check("deleting the Key Mixer removes it and its key links", kg["mixers"] == [] and len(kg["links"]) == 1
+          and "keyMixers" not in t.grade("c1"), {"kg": kg})
+    api.eval(f"{CL}.gradeOps.removeNode('n1')"); t.idle()
+    check("deleting a node removes its key links", "keyLinks" not in t.grade("c1") and len(t.grade("c1")["nodes"]) == len(g0["nodes"]) - 1, {"grade": t.grade("c1")})
     cu = t.rect("paletteTab_curves", ci)
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 

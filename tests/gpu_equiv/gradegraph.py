@@ -276,6 +276,62 @@ def matte_graphs(cube=None):
     return m
 
 
+def fin(q, **f):
+    return dict(q, finesse=dict(q["finesse"], **f))
+
+
+def key_graphs(cube=None):
+    """(name, graph): Matte Finesse, Key palette values and key links."""
+    G = dict(C1, **{"gain-master": 1.6, "saturation": 0.3})
+    # with a saturation range: the hue of a grey pixel is only rounding noise (it flips on GLES)
+    Q = qual(hue={"center": 30, "width": 40, "soft": 12}, sat={"low": 15, "high": 100, "lsoft": 8, "hsoft": 0}, lum={"low": 20, "high": 80, "lsoft": 15, "hsoft": 15})
+    W = [win("circle", size=70, soft1=12)]
+    m = []
+
+    def one(name, key=None, windows=None, **f):
+        p = dict(G, qualifier=fin(Q, **f))
+        if key: p["key"] = key
+        if windows: p["windows"] = windows
+        m.append(("key: " + name, {"nodes": [corr("n1", p)]}))
+    one("pre-filter", preFilter=60)
+    one("denoise 1 median", denoise=20)
+    one("denoise 4 medians", denoise=100)
+    one("clean black", cleanBlack=70)
+    one("clean white", cleanWhite=70)
+    for i, k in enumerate(("shrink", "grow", "open", "close")):
+        one("morph " + k, morph=k, radius=(8, 20, 60, 100)[i], iterations=i + 1)
+    one("blur small", blurRadius=4)
+    one("blur middle", blurRadius=30)
+    one("blur large", blurRadius=100)
+    one("blur + ratio in", blurRadius=20, inOutRatio=-60)
+    one("blur + ratio out", blurRadius=20, inOutRatio=80)
+    one("tones", shadow=20, midtone=100, highlight=50)
+    one("post-filter", blurRadius=10, postFilter=100)
+    one("everything", preFilter=30, denoise=60, cleanBlack=40, cleanWhite=40, blackClip=10, whiteClip=90, morph="close",
+        radius=10, blurRadius=8, inOutRatio=20, midtone=80, postFilter=50, windows=W)
+    one("qualifier gain, offset", {"qualGain": 0.6, "qualOffset": 0.2}, W)
+    one("qualifier + window (mask)", {"qualMask": True}, W)
+    one("output gain, offset", {"outGain": 0.5, "outOffset": 0.1})
+    m.append(("key: node strength without a matte", {"nodes": [corr("n1", dict(G, key={"outGain": 0.4}))]}))
+
+    def linked(name, key=None, own=None, mixers=None, links=None, n=2):
+        nodes = [corr(f"n{i}", {"qualifier": Q} if i % 2 else {"windows": W}) for i in range(1, n)]
+        nodes.append(corr(f"n{n}", dict(G, key=key or {}, **(own or {}))))
+        m.append(("key: " + name, {"nodes": nodes, "keyMixers": mixers or [],
+                                   "keyLinks": links or [{"from": "n1", "to": "n2", "port": 0}]}))
+    linked("key input")
+    linked("key input inverted, gain, blur", {"inInvert": True, "inGain": 1.4, "inOffset": -0.1, "inBlurR": 20, "inBlurHV": 60})
+    linked("key input x own window (matte)", own={"windows": W})
+    linked("key input + own window (mask)", {"inMask": True}, {"windows": W})
+    six = [{"from": f"n{i}", "to": "k", "port": i - 1} for i in range(1, 8)] + [{"from": "k", "to": "n8"}]
+    linked("key mixer, two chained ops", mixers=[{"id": "k", "params": {"inputs": [
+        {}, {"mode": "subtract"}, {"mode": "intersect", "invert": True}, {}, {"invert": True, "mode": "subtract"}, {}, {"mode": "intersect"}]}}],
+        links=six, n=8)
+    if cube:
+        m.append(("key: node LUT with a blurred matte", {"nodes": [corr("n1", dict(G, qualifier=fin(Q, blurRadius=20))), node_lut(cube, 0.8)]}))
+    return m
+
+
 def run_matte(backend, cube=None):
     """Soft edges: max <= 2 of 255. A hard edge (no softness) is a step: a
     pixel sitting exactly on it flips with a last-bit difference of the GPU's
@@ -289,7 +345,7 @@ def run_matte(backend, cube=None):
                 "--input", "pattern:640x360:alpha", "--input", "pattern:333x517",
                 "--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"]
         args += ["--bar-p999", "1"] if (hard or gles) else ["--bar-max", "2"]
-        for name, g in matte_graphs(None if gles else cube):
+        for name, g in matte_graphs(None if gles else cube) + key_graphs(None if gles else cube):
             if ("hard" in name) != hard:
                 continue
             print(f"# {name}: {point(g)[:160]}", flush=True)
@@ -354,6 +410,110 @@ def run_matte_where(backend, cube=None):
             for name, ok in res:
                 print(f"matte-where [{'GPU' if path == 'B' else 'CPU'}] {name} | {'PASS' if ok else 'FAIL'}", flush=True)
                 bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
+def run_key_where(backend):
+    """What each key control does, measured on the key itself (GPU and CPU):
+    drawn discs are qualified by luma, the key goes into a node that turns
+    black into white, so its output is the key."""
+    import numpy as np
+    BLACK, WHITE = {"gain-master": 0}, {"offset-master": 1}
+    LUM = qual("lum", lum={"low": 50, "high": 100})
+    BIG, SPECK, DOT = 40, 3, 0.8          # sizes; radius = size * H / 200
+
+    def disc(size, pan=50):
+        return win("circle", size=size, pan=pan, soft1=0)
+
+    def shapes(draw, key=None, mixers=None, klinks=None, extra=None, **f):
+        """draw: [(WHITE | BLACK, window)] onto black -> the key of a luma qualifier."""
+        nodes, links, prev = [corr("s0", BLACK)], [L("src", "s0")], "s0"
+        for i, (p, w) in enumerate(draw):
+            nodes.append(corr(f"s{i + 1}", dict(p, windows=[w])))
+            links.append(L(prev, f"s{i + 1}"))
+            prev = f"s{i + 1}"
+        nodes += [corr("q", {"qualifier": fin(LUM, **f)}), corr("b", BLACK), corr("z", dict(WHITE, key=key or {}))]
+        links += [L(prev, "q"), L("src", "b"), L("b", "z"), L("z", "out")]
+        nodes += extra or []
+        links += [L("src", n["id"]) for n in extra or []]
+        return point({"nodes": nodes, "links": links, "keyMixers": mixers or [], "keyLinks": klinks or [L("q", "z")]})
+    one = [(WHITE, disc(BIG))]
+    speck = one + [(WHITE, disc(SPECK, 85))]
+    hole = one + [(BLACK, disc(SPECK))]
+    dots = one + [(WHITE, disc(DOT, 85)), (BLACK, disc(DOT))]
+    small = [corr("w", {"windows": [disc(BIG / 2)]})]
+
+    def mix(**second):
+        return dict(extra=small, mixers=[{"id": "k", "params": {"inputs": [{}, second]}}],
+                    klinks=[L("q", "k", 0), L("w", "k", 1), L("k", "z")])
+    cases = [("base", shapes(one)), ("grow", shapes(one, morph="grow", radius=50)), ("shrink", shapes(one, morph="shrink", radius=50)),
+             ("grow3", shapes(one, morph="grow", radius=50, iterations=3)), ("speck", shapes(speck)),
+             ("open", shapes(speck, morph="open", radius=100)), ("hole", shapes(hole)), ("close", shapes(hole, morph="close", radius=100)),
+             ("cleanb", shapes(dots, cleanBlack=100)), ("cleanw", shapes(dots, cleanWhite=100)), ("denoise", shapes(dots, denoise=100)),
+             ("blur30", shapes(one, blurRadius=30)), ("blur100", shapes(one, blurRadius=100)),
+             ("out", shapes(one, blurRadius=30, inOutRatio=100)), ("in", shapes(one, blurRadius=30, inOutRatio=-100)),
+             ("post", shapes(one, blurRadius=10, postFilter=100)), ("blur10", shapes(one, blurRadius=10)),
+             ("tone", shapes(one, highlight=25)), ("half", shapes(one, {"outGain": 0.5})), ("inv", shapes(one, {"inInvert": True})),
+             ("kblur", shapes(one, {"inBlurR": 30, "inBlurHV": 100})),
+             ("add", shapes(speck, **mix(mode="add"))), ("sub", shapes(one, **mix(mode="subtract"))),
+             ("sect", shapes(one, **mix(mode="intersect")))]
+    bad = 0
+    radii = {}
+    for H in (360, 1080):
+        W = H * 16 // 9
+        with tempfile.TemporaryDirectory(prefix="gg-key-") as d:
+            if dump_run(backend, [c[1] for c in cases], f"pattern:{W}x{H}", d):
+                return 2
+            for path in ("A", "B"):
+                K = {}
+                for i, (name, _p) in enumerate(cases):
+                    a = np.fromfile(os.path.join(d, f"{path}_{i}.rgba"), dtype=np.uint8).reshape(H, W, 4)
+                    K[name] = a[:, :, 0].astype(np.float64) / 255
+                area = {n: k.sum() for n, k in K.items()}
+                rad = {n: math.sqrt(v / math.pi) / H * 100 for n, v in area.items()}      # % of the height
+                radii[(H, path)] = rad
+
+                def edge(name, axis=1):
+                    """sigma of the edge at the disc's side, % of the height"""
+                    line = K[name][H // 2, W // 2:] if axis else K[name][H // 2:, W // 2]
+                    g = np.abs(np.diff(line))
+                    x = np.arange(len(g))
+                    mean = (g * x).sum() / g.sum()
+                    return math.sqrt((g * (x - mean) ** 2).sum() / g.sum()) / H * 100
+                rs, rb = SPECK / 2, BIG / 2
+                at = lambda n, pan: K[n][H // 2, int(W * pan / 100)]  # noqa: E731
+                rim = W // 2 + int(H * rb / 100)       # the step over the picture's edge, 4 px wide
+                jump = lambda n: float(K[n][H // 2, rim - 2] - K[n][H // 2, rim + 2])  # noqa: E731
+                near = lambda x, y, tol: abs(x - y) <= tol  # noqa: E731
+                res = [("base", near(rad["base"], rb, 0.1)),
+                       ("grow by radius", near(rad["grow"], rb + 1, 0.25)), ("shrink by radius", near(rad["shrink"], rb - 1, 0.25)),
+                       ("iterations", near(rad["grow3"], rb + 3, 0.35)),
+                       ("open removes the speck only", at("speck", 85) == 1 and at("open", 85) == 0 and near(rad["open"], rb, 0.15)),
+                       ("close fills the hole only", at("hole", 50) == 0 and at("close", 50) == 1 and near(rad["close"], rb, 0.15)),
+                       ("clean black", at("cleanb", 85) < 0.02 and at("cleanb", 50) < 0.02 and near(rad["cleanb"], rb, 0.3)),
+                       ("clean white", at("cleanw", 50) > 0.98 and at("cleanw", 85) > 0.98 and near(rad["cleanw"], rb, 0.3)),
+                       ("denoise", at("denoise", 50) == 1 and at("denoise", 85) == 0 and near(rad["denoise"], rb, 0.15)),
+                       ("blur 30", near(edge("blur30"), 1.2, 0.1)), ("blur 100", near(edge("blur100"), 4, 0.35)),
+                       ("ratio out / in", rad["out"] > rb + 0.8 and rad["in"] < rb - 0.8),
+                       ("post-filter: a step at the picture's edge again", jump("post") > 0.85 and jump("post") > jump("blur10") + 0.05),
+                       ("highlight strength", near(K["tone"].max(), 0.25, 0.01)), ("output gain", near(K["half"].max(), 0.5, 0.01)),
+                       ("input inverted", at("inv", 50) == 0 and at("inv", 95) == 1),
+                       ("key input blur H only", near(edge("kblur"), 1.2, 0.1) and edge("kblur", 0) < 0.2),
+                       ("mixer add", near(area["add"], area["speck"], area["base"] * 0.001)),
+                       ("mixer subtract", near(area["sub"], area["base"] * 0.75, area["base"] * 0.01)),
+                       ("mixer intersect", near(area["sect"], area["base"] * 0.25, area["base"] * 0.01))]
+                print(f"   step at the picture's edge: blur {jump('blur10'):.2f}, blur + post-filter {jump('post'):.2f}", flush=True)
+                for name, ok in res:
+                    print(f"key-where [{'GPU' if path == 'B' else 'CPU'} {H}p] {name} | {'PASS' if ok else 'FAIL'}", flush=True)
+                    bad += 0 if ok else 1
+                if any(not ok for _n, ok in res):
+                    print("   radii", {k: round(v, 2) for k, v in rad.items()}, "edges",
+                          {n: round(edge(n), 3) for n in ("blur30", "blur100", "kblur")}, flush=True)
+    for path in ("A", "B"):
+        diff = {n: round(radii[(360, path)][n] - radii[(1080, path)][n], 2) for n in radii[(360, path)]}
+        worst = max(abs(v) for v in diff.values())
+        print(f"key-where [{path}] 360p and 1080p alike (worst {worst} % of the height) | {'PASS' if worst <= 0.35 else 'FAIL'}", diff, flush=True)
+        bad += 0 if worst <= 0.35 else 1
     return 1 if bad else 0
 
 
@@ -755,6 +915,9 @@ def main():
         if what in ("matte", "all"):
             rc |= run_matte(backend, cube)
             rc |= run_matte_where(backend, cube)
+            rc |= run_key_where(backend)
+        if what == "key":
+            rc |= run_key_where(backend)
         if what in ("compat", "all"):
             rc |= run_compat(backend, cube)
         if what in ("defaults", "all"):

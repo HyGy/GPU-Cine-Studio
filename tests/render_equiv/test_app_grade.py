@@ -118,16 +118,22 @@ def grades(lut):
         "c1": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
             # a corrector with its own LUT (params.lut): corrector -> lut3d in the engine graph only
             corrector("n1", {"lift-master": 0.04, "gain-r": 1.15, "saturation": 1.3, "contrast": 1.2,
-                             "lut": lut, "lutIntensity": 0.7, "composite-mode": "multiply"}),
+                             "lut": lut, "lutIntensity": 0.7, "composite-mode": "multiply",
+                             # + keyed by n2's key through a Key Mixer (keyLinks below)
+                             "key": {"inInvert": True, "inBlurR": 10, "inGain": 0.9, "outOffset": 0.05}}),
             # + a matte (E1): soft luminance qualifier x soft circle window - only that part is corrected,
             # by the node's LUT too
             corrector("n2", {"curve-points": "m:0,0;0.25,0.2;0.75,0.82;1,1|b:0,0.03;1,0.95", "saturation": 0.4,
                              "lut": lut, "lutIntensity": 0.6,
-                             "qualifier": MATTE_Q, "windows": [MATTE_CIRCLE]}),
+                             "qualifier": dict(MATTE_Q, finesse=dict(MATTE_Q.get("finesse", {}), denoise=40, morph="grow",
+                                                             radius=10, blurRadius=8, midtone=90, postFilter=50)),
+                             "windows": [MATTE_CIRCLE]}),
             {"id": "m1", "type": "layer", "enabled": True, "label": "", "params": {"mode": "softlight", "opacity": 0.7}}],
             "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "src", "to": "n2", "port": 0},
                       {"from": "n1", "to": "m1", "port": 0}, {"from": "n2", "to": "m1", "port": 1},
-                      {"from": "m1", "to": "out", "port": 0}]},
+                      {"from": "m1", "to": "out", "port": 0}],
+            "keyMixers": [{"id": "km1", "x": 90, "y": 200, "params": {"inputs": [{"mode": "add"}, {"mode": "subtract"}]}}],
+            "keyLinks": [{"from": "n2", "to": "km1", "port": 0}, {"from": "km1", "to": "n1", "port": 0}]},
         # stored FIRST in the array: must still run after the list
         "c2": {"id": "grade", "type": "grade", "enabled": True, "nodes": [
             # + the Resolve-style adjustment controls (hue, lum mix, color boost, shadows/highlights)

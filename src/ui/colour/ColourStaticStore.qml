@@ -1,14 +1,16 @@
 import QtQuick
+import "GradeGraph.js" as GG
+import "KeyGraph.js" as KG
 
-// The Qualifier / Window palettes' values of a corrector node. They live in
-// the clip's grade (node params "qualifier" / "windows", the engine's matte:
-// src/core/gl/gstgradegraphcommon.h GgMatte) - saved with the project, undo
+// The Qualifier / Window / Key palettes' values of a corrector node. They live in
+// the clip's grade (node params "qualifier" / "windows" / "key", the engine's matte:
+// src/core/gl/gstgradegraphcommon.h GgMatte, gstgradekeycommon.h GgKey) - saved with the project, undo
 // like every grade edit. Palette-only state (picker tool, Matte Finesse page,
 // the selected window) stays here, per clip + node, for this run.
 // Edits are staged: a run of changes to one node (a drag) is shown live
 // (timelineEngine.setClipGradeLive) and written as ONE undo step once the
 // changes stop for a moment, on a node / clip switch, or before an undo.
-// The key graph below is still UI-only (later round). ES6 Map (not a plain JS
+// The key graph (Key Mixers, key links) is edited here too. ES6 Map (not a plain JS
 // dictionary: Qt 6.4 crashes after `delete obj[key]` + inserts).
 QtObject {
     id: store
@@ -69,7 +71,7 @@ QtObject {
     }
 
     // ---- staged edits (one node at a time) ----
-    property var pending: null     // {clipId, nodeId, key, qualifier, windows, label}
+    property var pending: null     // {clipId, nodeId, key, qualifier, windows, nodeKey, label}
     property Timer commitTimer: Timer { interval: 450; onTriggered: store.flush() }
     property LiveRefresh refresher: LiveRefresh { engine: store.timelineEngine }
     function stage(clipId, nodeId, changes, label, now) {
@@ -95,6 +97,12 @@ QtObject {
             if (!g.nodes[i].params) g.nodes[i].params = {}
             if (p.qualifier !== undefined) g.nodes[i].params.qualifier = forGrade(p.qualifier)
             if (p.windows !== undefined) g.nodes[i].params.windows = p.windows
+            if (p.nodeKey !== undefined) {              // only what differs from Resolve's neutral values
+                var nk = {}
+                for (var f in p.nodeKey) if (p.nodeKey[f] !== keyDefaults[f]) nk[f] = p.nodeKey[f]
+                if (Object.keys(nk).length) g.nodes[i].params.key = nk
+                else delete g.nodes[i].params.key
+            }
             return g
         }
         return null
@@ -238,70 +246,153 @@ QtObject {
         return false
     }
 
-    // ---- key graph (per clip): Key Mixer nodes + blue key links ----
-    property var keyGraphs: new Map()
+    // ---- key graph: Key Mixer nodes + blue key links (the grade's keyMixers / keyLinks) ----
     function keyGraph(clipId) {
         revision
-        var g = keyGraphs.get(clipId)
-        if (!g) { g = { mixers: [], links: [], next: 1 }; keyGraphs.set(clipId, g) }
-        return g
+        var g = timelinePanel && clipId ? timelinePanel.clipGrade(clipId) : null
+        if (!g) return { mixers: [], links: [] }
+        return { links: g.keyLinks || [], mixers: (g.keyMixers || []).map(function(m) {
+            var ins = (m.params && m.params.inputs) || []
+            return { id: m.id, x: m.x || 0, y: m.y || 0, inputs: Math.max(2, ins.length), modes: ins }
+        }) }
+    }
+    // One change of the key graph = one undo step. fn(g) changes a copy of the grade and returns
+    // true, or the reason it did not. "" when written, else the reason.
+    function keyEdit(clipId, label, fn) {
+        flush()
+        var g = timelinePanel && clipId ? copy(timelinePanel.clipGrade(clipId)) : null
+        if (!g) return "the clip has no nodes"
+        if (timelinePanel.isClipLocked(clipId)) return "the track is locked"
+        if (!g.keyMixers) g.keyMixers = []
+        if (!g.keyLinks) g.keyLinks = []
+        var r = fn(g)
+        if (r !== true) return r || "no change"
+        var why = GG.valid(g)
+        if (why !== "") return why
+        if (!g.keyMixers.length) delete g.keyMixers
+        if (!g.keyLinks.length) delete g.keyLinks
+        timelinePanel.setClipGrade(clipId, g, label)
+        bump()
+        return ""
+    }
+    function mixerOf(g, id) {
+        for (var i = 0; i < g.keyMixers.length; i++) if (g.keyMixers[i].id === id) return g.keyMixers[i]
+        return null
+    }
+    // the mixer's inputs, at least n of them
+    function mixerInputs(m, n) {
+        if (!m.params) m.params = {}
+        if (!m.params.inputs) m.params.inputs = []
+        while (m.params.inputs.length < n) m.params.inputs.push({ mode: "add" })
+        return m.params.inputs
     }
     function addKeyMixer(clipId, x, y) {
-        var g = keyGraph(clipId)
-        var id = "km" + g.next++
-        g.mixers.push({ id: id, x: x, y: y, inputs: 2 })
-        bump()
-        return id
+        var id = ""
+        var why = keyEdit(clipId, "Add Key Mixer", function(g) {
+            var max = 0
+            g.keyMixers.forEach(function(m) { var n = /^km(\d+)$/.exec(m.id); if (n) max = Math.max(max, parseInt(n[1])) })
+            id = "km" + (max + 1)
+            var m = { id: id, x: Math.round(x), y: Math.round(y) }
+            mixerInputs(m, 2)
+            g.keyMixers.push(m)
+            return true
+        })
+        return why === "" ? id : ""
     }
     function moveKeyMixer(clipId, id, x, y) {
-        var g = keyGraph(clipId)
-        g.mixers.forEach(function(m) { if (m.id === id) { m.x = x; m.y = y } })
-        bump()
+        return keyEdit(clipId, "Move Key Mixer", function(g) {
+            var m = mixerOf(g, id)
+            if (!m) return false
+            m.x = Math.round(x); m.y = Math.round(y)
+            return true
+        })
     }
     function keyMixerInputs(clipId, id, delta) {
-        var g = keyGraph(clipId)
-        g.mixers.forEach(function(m) {
-            if (m.id !== id) return
+        return keyEdit(clipId, delta > 0 ? "Add key input" : "Remove key input", function(g) {
+            var m = mixerOf(g, id)
+            if (!m) return false
             var used = 0
-            g.links.forEach(function(l) { if (l.to === id) used = Math.max(used, (l.port || 0) + 1) })
-            m.inputs = Math.max(2, used, (m.inputs || 2) + delta)
+            g.keyLinks.forEach(function(l) { if (l.to === id) used = Math.max(used, (l.port || 0) + 1) })
+            var ins = mixerInputs(m, 2), n = Math.max(2, used, ins.length + delta)
+            if (n === ins.length) return false
+            mixerInputs(m, n)
+            ins.length = n
+            return true
         })
-        bump()
+    }
+    // how an input joins the ones above it: mode add | subtract | intersect, invert
+    function setKeyMixerInput(clipId, id, port, prop, value) {
+        return keyEdit(clipId, "Key Mixer input", function(g) {
+            var m = mixerOf(g, id)
+            if (!m) return false
+            mixerInputs(m, port + 1)[port][prop] = value
+            return true
+        })
     }
     function removeKeyMixer(clipId, id) {
-        var g = keyGraph(clipId)
-        g.mixers = g.mixers.filter(function(m) { return m.id !== id })
-        g.links = g.links.filter(function(l) { return l.from !== id && l.to !== id })
-        bump()
+        return keyEdit(clipId, "Delete Key Mixer", function(g) {
+            g.keyMixers = g.keyMixers.filter(function(m) { return m.id !== id })
+            g.keyLinks = g.keyLinks.filter(function(l) { return l.from !== id && l.to !== id })
+            return true
+        })
     }
-    // one link per key input: a new one into the same input replaces the old
-    function addKeyLink(clipId, from, to, port) {
-        var g = keyGraph(clipId)
-        g.links = g.links.filter(function(l) { return !(l.to === to && (l.port || 0) === (port || 0)) })
-        g.links.push({ from: from, to: to, port: port || 0 })
-        bump()
+    // Why from -> to is not possible, "" when it is (a key loop may also run over the picture's links)
+    function keyLinkProblem(clipId, from, to) {
+        var g = timelinePanel && clipId ? timelinePanel.clipGrade(clipId) : null
+        var t = g ? GG.nodeById(g, to) : null
+        if (from === to) return "A node cannot key itself"
+        if (t && t.locked) return "The node is locked"
+        return g && GG.wouldCycle(g, from, to) ? "A key link may not create a cycle" : ""
+    }
+    // one link per key input: a new one into the same input replaces the old.
+    // moved: the link (its key) this one was picked up from.
+    function addKeyLink(clipId, from, to, port, moved) {
+        if (keyLinkProblem(clipId, from, to) !== "") return "refused"
+        return keyEdit(clipId, moved ? "Move key link" : "Link keys", function(g) {
+            g.keyLinks = g.keyLinks.filter(function(l) {
+                return !(l.to === to && (l.port || 0) === (port || 0)) && (!moved || KG.linkKey(l) !== moved)
+            })
+            g.keyLinks.push({ from: from, to: to, port: port || 0 })
+            var m = mixerOf(g, to)
+            if (m) mixerInputs(m, (port || 0) + 1)
+            return true
+        })
     }
     function removeKeyLink(clipId, key) {
-        var g = keyGraph(clipId)
-        g.links = g.links.filter(function(l) { return (l.from + "~" + l.to + "#" + (l.port || 0)) !== key })
-        bump()
+        return keyEdit(clipId, "Remove key link", function(g) {
+            var n = g.keyLinks.length
+            g.keyLinks = g.keyLinks.filter(function(l) { return KG.linkKey(l) !== key })
+            return g.keyLinks.length < n
+        })
     }
-    // Key palette values of a corrector node (Resolve: Key Input / Key Output / Qualifier)
+    // Key palette values of a corrector node (Resolve: Key Input / Key Output / Qualifier), its
+    // "key" param; the Qualifier's invert is the Qualifier palette's
     readonly property var keyDefaults: ({ inGain: 1, inOffset: 0, inBlurR: 0, inBlurHV: 0, inInvert: false, inMask: false,
-                                          outGain: 1, outOffset: 0, qualGain: 1, qualOffset: 0, qualInvert: false, qualMask: false })
+                                          outGain: 1, outOffset: 0, qualGain: 1, qualOffset: 0, qualMask: false })
+    function nodeKey(clipId, nodeId) {
+        var saved = pending && pending.key === key(clipId, nodeId) && pending.nodeKey !== undefined ? pending.nodeKey
+                  : savedParam(clipId, nodeId, "key")
+        var k = copy(keyDefaults)
+        if (saved) for (var f in saved) k[f] = saved[f]
+        return k
+    }
     function keyParams(clipId, nodeId) {
         revision
-        var e = entry(clipId, nodeId)
-        if (!e.key) e.key = JSON.parse(JSON.stringify(keyDefaults))
-        return e.key
+        var k = nodeKey(clipId, nodeId)
+        k.qualInvert = qualifier(clipId, nodeId).invert
+        return k
     }
-    function setKey(clipId, nodeId, prop, value) { keyParams(clipId, nodeId)[prop] = value; bump() }
+    function setKey(clipId, nodeId, prop, value) {
+        if (prop === "qualInvert") { setQualifier(clipId, nodeId, "invert", value); return }
+        var k = nodeKey(clipId, nodeId)
+        k[prop] = value
+        stage(clipId, nodeId, { nodeKey: k }, "Adjust key", typeof value !== "number")
+    }
+    function resetKey(clipId, nodeId) {
+        flush()
+        stage(clipId, nodeId, { nodeKey: copy(keyDefaults) }, "Reset key", true)
+    }
     function hasKeyInput(clipId, nodeId) {
-        revision
-        var g = keyGraphs.get(clipId)
-        if (!g) return false
-        for (var i = 0; i < g.links.length; i++) if (g.links[i].to === nodeId) return true
-        return false
+        return keyGraph(clipId).links.some(function(l) { return l.to === nodeId })
     }
-
 }

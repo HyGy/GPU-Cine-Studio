@@ -286,8 +286,7 @@ Rectangle {
                     iconSize: 14
                     model: [ { kind: "modeHsl", tip: "HSL", current: qualifier.mode === "hsl" },
                              { kind: "modeRgb", tip: "RGB", current: qualifier.mode === "rgb" },
-                             { kind: "modeLum", tip: "Luminance", current: qualifier.mode === "lum" },
-                             { kind: "mode3d", tip: "3D (coming later)", current: false, enabled: false } ]
+                             { kind: "modeLum", tip: "Luminance", current: qualifier.mode === "lum" } ]
                     onActivated: function(kind) {
                         root.store.setQualifier(root.clipId, root.nodeId, "mode", ({ modeHsl: "hsl", modeRgb: "rgb", modeLum: "lum" })[kind])
                     }

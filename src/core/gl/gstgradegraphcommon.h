@@ -398,6 +398,7 @@ gj_get (const GjVal * obj, const gchar * key)
 typedef enum
 {
   GG_NODE_CORRECTOR, GG_NODE_LUT3D, GG_NODE_PARALLEL, GG_NODE_LAYER,
+  GG_NODE_KEYMIX,               /* from "keyMixers"; from[] are key inputs */
   GG_NODE_UNKNOWN
 } GgNodeType;
 
@@ -782,6 +783,8 @@ gg_matte_at (const GgMatte * m, const gfloat * c, gfloat u, gfloat v,
   return k;
 }
 
+#include "gstgradekeycommon.h"
+
 /* --- Mid/Detail (documented at the top) --- */
 #define GG_MD_GRID 135          /* cells along the shorter side */
 #define GG_MD_TAPS 8            /* per cell and direction, for the average */
@@ -854,12 +857,22 @@ typedef struct
   /* corrector: qualifier / windows (see GgMatte) */
   GgMatte matte;
   gboolean deferred;            /* mode and matte are applied after its LUT */
+  GgKey key;
+  gint key_from;                /* node its key input comes from, or -1 */
+  gboolean key_wanted;          /* probed: its key is made in any case */
+  gint img_slot, key_slot;      /* its input picture / key, -1 = none */
+
+  gint *codes;                  /* keymix: GG_KM_* per port */
 } GgNode;
 
 typedef enum
 {
   GG_OP_CORRECTOR, GG_OP_LUT3D, GG_OP_SUM, GG_OP_LAYER,
   GG_OP_COMPOSITE,              /* in[0] = the node's input, in[1] = result */
+  /* keys: one channel (GPU: r = g = b) */
+  GG_OP_KEY,                    /* in[0] = the node's input, in[1] = key input */
+  GG_OP_KEYMIX,                 /* w[] = codes; in[0] after the first op: the
+                                 * mix so far (code -1) */
   /* Mid/Detail: these write grid-sized images (gg_md_grid ()) */
   GG_OP_MD_DOWN, GG_OP_MD_BLUR_H, GG_OP_MD_BLUR_V
 } GgOpKind;
@@ -872,7 +885,8 @@ typedef struct
   gint in[GG_MAX_IN];           /* slots read */
   gfloat w[GG_MAX_IN];          /* GG_OP_SUM weights */
   gint out;                     /* slot written */
-  gint key;                     /* reserved: key/matte slot, -1 = none */
+  gint key;                     /* corrector, composite: the node's key slot,
+                                 * -1 = its matte is computed in the op */
 } GgOp;
 
 typedef struct
@@ -918,6 +932,7 @@ gg_graph_unref (GgGraph * g)
     g_free (g->nodes[i].ref);
     gcc_lut3d_unref (g->nodes[i].lut);
     g_free (g->nodes[i].matte.win);
+    g_free (g->nodes[i].codes);
   }
   g_free (g->nodes);
   g_free (g->ops);
@@ -992,6 +1007,7 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
       }
       n->mode = gg_parse_blend (g, n, gj_get (params, "composite-mode"));
       gg_matte_parse (&n->matte, params, n->id, g->warnings);
+      gg_key_parse (&n->key, params);
       n->matte.win_row = g->n_win_rows;
       g->n_win_rows += n->matte.n_win;
       n->use_curves =
@@ -1048,6 +1064,7 @@ typedef struct
   gint *state;                  /* cycle check: 0 new, 1 on stack, 2 done */
   gint *defined;                /* -1 unknown, 0 no, 1 yes */
   gint *slot;                   /* node -> slot, -1 not emitted */
+  gint *key;                    /* node -> key slot, -1 none, -2 not emitted */
   GArray *ops;
 } GgBuild;
 
@@ -1063,6 +1080,8 @@ gg_has_cycle_from (GgBuild * b, gint i)
   for (gint p = 0; p < n->n_ports; p++)
     if (n->from[p] >= 0 && gg_has_cycle_from (b, n->from[p]))
       return TRUE;
+  if (n->key_from >= 0 && gg_has_cycle_from (b, n->key_from))
+    return TRUE;
   b->state[i] = 2;
   return FALSE;
 }
@@ -1103,6 +1122,71 @@ gg_new_op (GgBuild * b, GgOpKind kind, gint node)
 
 static gint gg_emit (GgBuild * b, gint from);
 
+/* Does the node change only a part of its input (or at a strength)? */
+static gboolean
+gg_key_active (const GgNode * n)
+{
+  return gg_matte_active (&n->matte) || n->key.own || n->key_from >= 0;
+}
+
+/* The slot of node i's key; -1: it has none (everything is selected). */
+static gint
+gg_emit_key (GgBuild * b, gint i)
+{
+  GgNode *n = &b->g->nodes[i];
+  gint r = -1;
+
+  if (b->key[i] != -2)
+    return b->key[i];
+  if (n->type == GG_NODE_KEYMIX) {
+    for (gint p = 0; p < n->n_ports; p++) {
+      const gint s = n->from[p] >= 0 ? gg_emit_key (b, n->from[p]) : -1;
+      GgOp *op = b->ops->len ? &g_array_index (b->ops, GgOp,
+          b->ops->len - 1) : NULL;
+      if (s < 0)
+        continue;
+      if (r < 0 || op->out != r || op->n_in >= GG_MAX_IN) {
+        const gint o = gg_new_op (b, GG_OP_KEYMIX, i);  /* may move ops */
+        op = &g_array_index (b->ops, GgOp, o);
+        if (r >= 0) {
+          op->in[0] = r;
+          op->w[0] = -1.0f;
+          op->n_in = 1;
+        }
+        r = op->out;
+      }
+      op->in[op->n_in] = s;
+      op->w[op->n_in++] = (gfloat) n->codes[p];
+    }
+  } else if (n->type == GG_NODE_CORRECTOR && !n->enabled) {
+    r = n->key_from >= 0 ? gg_emit_key (b, n->key_from) : -1;
+  } else if (n->type == GG_NODE_CORRECTOR && gg_defined (b, i)) {
+    const gint img = gg_emit (b, n->from[0]);
+    const gint kin = n->key_from >= 0 ? gg_emit_key (b, n->key_from) : -1;
+    const gint o = gg_new_op (b, GG_OP_KEY, i);
+    GgOp *op = &g_array_index (b->ops, GgOp, o);
+    op->in[op->n_in++] = img;
+    if (kin >= 0)
+      op->in[op->n_in++] = kin;
+    r = op->out;
+    n->img_slot = img;
+  }
+  b->key[i] = n->key_slot = r;
+  return r;
+}
+
+/* The key slot a corrector's result is mixed by, -1 = the op does it itself
+ * (a plain matte or none). */
+static gint
+gg_mix_key (GgBuild * b, gint i)
+{
+  const GgNode *n = &b->g->nodes[i];
+  if (n->key.own || n->key_from >= 0 || (n->key_wanted && gg_key_active (n))
+      || (n->key.finesse && n->matte.qual > 0))
+    return gg_emit_key (b, i);
+  return -1;
+}
+
 static gint
 gg_emit_node (GgBuild * b, gint i)
 {
@@ -1125,11 +1209,13 @@ gg_emit_node (GgBuild * b, gint i)
         l->in[0] = s;
         s = l->out;
       }
+      const gint ck = gg_mix_key (b, n->composite_of);
       const gint ci = gg_new_op (b, GG_OP_COMPOSITE, n->composite_of);
       GgOp *c = &g_array_index (b->ops, GgOp, ci);
       c->n_in = 2;
       c->in[0] = base;
       c->in[1] = s;
+      c->key = ck;
       return c->out;
     }
     if (pass)
@@ -1145,11 +1231,14 @@ gg_emit_node (GgBuild * b, gint i)
         blur = m->out;
       }
     }
+    const gint nk = n->type == GG_NODE_CORRECTOR && !n->deferred ?
+        gg_mix_key (b, i) : -1;
     gint o = gg_new_op (b, n->type == GG_NODE_CORRECTOR ? GG_OP_CORRECTOR :
         GG_OP_LUT3D, i);
     GgOp *op = &g_array_index (b->ops, GgOp, o);
     op->n_in = 1;
     op->in[0] = s;
+    op->key = nk;
     if (blur >= 0)
       op->in[op->n_in++] = blur;
     return op->out;
@@ -1212,14 +1301,74 @@ gg_fail (GgGraph * g, gchar * why)
   g->valid = FALSE;
 }
 
+/* "keyMixers": [{"id", "params": {"inputs": [{"mode": "add" | "subtract" |
+ * "intersect", "invert": bool}, ...]}}] and "keyLinks": [{"from", "to",
+ * "port"}] - the blue side of the graph, apart from the picture's "links".
+ * Mixers become nodes after the picture's ones. */
+static void
+gg_parse_keys (GgGraph * g, const GjVal * mixers, const GjVal * links)
+{
+  for (guint i = 0; mixers && mixers->k == GJ_ARR && i < mixers->n; i++) {
+    const GjVal *id = gj_get (mixers->items[i], "id");
+    const GjVal *in = gj_get (gj_get (mixers->items[i], "params"), "inputs");
+    GgNode *n = &g->nodes[g->n_nodes];
+    if (!id || id->k != GJ_STR || !id->str[0]
+        || gg_find_node (g, id->str) >= 0) {
+      gg_fail (g, g_strdup_printf ("key mixer %u: missing or used id", i));
+      return;
+    }
+    n->id = g_strdup (id->str);
+    n->type = GG_NODE_KEYMIX;
+    n->enabled = TRUE;
+    n->curve_row = n->composite_of = n->key_from = n->key_slot =
+        n->img_slot = -1;
+    n->codes = g_new0 (gint, GG_MAX_PORTS);
+    for (guint p = 0; in && in->k == GJ_ARR && p < in->n && p < GG_MAX_PORTS;
+        p++) {
+      const GjVal *mv = gj_get (in->items[p], "mode");
+      const gchar *ms = mv && mv->k == GJ_STR ? mv->str : "add";
+      n->codes[p] = strcmp (ms, "subtract") == 0 ? GG_KM_SUBTRACT
+          : strcmp (ms, "intersect") == 0 ? GG_KM_INTERSECT : GG_KM_ADD;
+      if (gg_bool (in->items[p], "invert"))
+        n->codes[p] += GG_KM_INVERT;
+    }
+    g->n_nodes++;
+  }
+  for (guint i = 0; links && links->k == GJ_ARR && i < links->n; i++) {
+    const GjVal *from = gj_get (links->items[i], "from");
+    const GjVal *to = gj_get (links->items[i], "to");
+    const gdouble port = gg_num (links->items[i], "port", 0);
+    const gint f = from && from->k == GJ_STR ? gg_find_node (g, from->str) : -1;
+    const gint t = to && to->k == GJ_STR ? gg_find_node (g, to->str) : -1;
+    GgNode *n = t >= 0 ? &g->nodes[t] : NULL;
+    if (f < 0 || !n || port != floor (port) || port < 0 || port >= GG_MAX_PORTS
+        || (g->nodes[f].type != GG_NODE_CORRECTOR
+            && g->nodes[f].type != GG_NODE_KEYMIX)
+        || (n->type != GG_NODE_KEYMIX && (n->type != GG_NODE_CORRECTOR
+                || port != 0 || n->key_from >= 0))
+        || (n->type == GG_NODE_KEYMIX && port < n->n_ports
+            && n->from[(gint) port] != GG_FROM_NONE)) {
+      gg_fail (g, g_strdup_printf ("key link %u: bad end, port or a second "
+              "link into an input", i));
+      return;
+    }
+    if (n->type == GG_NODE_KEYMIX)
+      gg_set_input (n, (gint) port, f);
+    else
+      n->key_from = f;
+  }
+}
+
 /* Parses `json` into a graph and builds its plan. Never NULL: an invalid
- * graph has valid = FALSE, error set, no ops (passthrough). */
+ * graph has valid = FALSE, error set, no ops (passthrough). The key of the
+ * node `probe` (or NULL / "") is made even when the picture does not need it. */
 G_GNUC_UNUSED static GgGraph *
-gg_graph_new (const gchar * json)
+gg_graph_new (const gchar * json, const gchar * probe)
 {
   GgGraph *g = g_new0 (GgGraph, 1);
   GjVal *root = NULL;
-  const GjVal *nodes, *links;
+  const GjVal *nodes, *links, *kmix;
+  gint n_mix;
 
   g->refcount = 1;
   g->valid = TRUE;
@@ -1250,13 +1399,15 @@ gg_graph_new (const gchar * json)
   if (links && links->k == GJ_NULL)
     links = NULL;
 
+  kmix = gj_get (root, "keyMixers");
+  n_mix = kmix && kmix->k == GJ_ARR ? (gint) kmix->n : 0;
   g->n_nodes = nodes ? (gint) nodes->n : 0;
-  if (g->n_nodes > GG_MAX_NODES) {
+  if (g->n_nodes + n_mix > GG_MAX_NODES) {
     g->n_nodes = 0;
     gg_fail (g, g_strdup ("too many nodes"));
     goto done;
   }
-  g->nodes = g_new0 (GgNode, MAX (g->n_nodes, 1));
+  g->nodes = g_new0 (GgNode, MAX (g->n_nodes + n_mix, 1));
   for (gint i = 0; i < g->n_nodes; i++) {
     const GjVal *nv = nodes->items[i];
     const GjVal *id = gj_get (nv, "id"), *type = gj_get (nv, "type");
@@ -1264,6 +1415,7 @@ gg_graph_new (const gchar * json)
     GgNode *n = &g->nodes[i];
     n->curve_row = -1;
     n->composite_of = -1;
+    n->key_from = n->key_slot = n->img_slot = -1;
     n->id = g_strdup (id && id->k == GJ_STR ? id->str : "");
     if (!n->id[0] || strcmp (n->id, "src") == 0 || strcmp (n->id, "out") == 0) {
       gg_fail (g, g_strdup_printf ("node %d: missing or reserved id '%s'", i,
@@ -1344,35 +1496,47 @@ gg_graph_new (const gchar * json)
       gg_set_input (tn, p, f);
     }
   }
+  if (g->valid)
+    gg_parse_keys (g, kmix, gj_get (root, "keyLinks"));
   if (!g->valid)
     goto done;
 
   {
-    GgBuild b = { g, NULL, NULL, NULL, NULL };
+    GgBuild b = { g, NULL, NULL, NULL, NULL, NULL };
     gint nn = MAX (g->n_nodes, 1);
     b.state = g_new0 (gint, nn);
     b.defined = g_new (gint, nn);
     b.slot = g_new (gint, nn);
-    for (gint i = 0; i < nn; i++)
+    b.key = g_new (gint, nn);
+    for (gint i = 0; i < nn; i++) {
       b.defined[i] = b.slot[i] = -1;
+      b.key[i] = -2;
+    }
     for (gint i = 0; i < g->n_nodes && g->valid; i++)
       if (gg_has_cycle_from (&b, i))
         gg_fail (g, g_strdup_printf ("cycle through node '%s'",
                 g->nodes[i].id));
     if (g->valid) {
+      const gint pn = probe && *probe ? gg_find_node (g, probe) : -1;
       for (gint i = 0; i < g->n_nodes; i++)
-        gg_node_params (g, &g->nodes[i], gj_get (nodes->items[i], "params"));
+        if (g->nodes[i].type != GG_NODE_KEYMIX)
+          gg_node_params (g, &g->nodes[i], gj_get (nodes->items[i], "params"));
       /* no matte, normal mode: nothing to do after the node's LUT */
       for (gint i = 0; i < g->n_nodes; i++) {
         GgNode *l = &g->nodes[i];
         GgNode *c = l->composite_of >= 0 ? &g->nodes[l->composite_of] : NULL;
-        if (c && c->mode == GG_BLEND_NORMAL && !gg_matte_active (&c->matte)) {
+        if (c && c->mode == GG_BLEND_NORMAL && !gg_key_active (c)) {
           c->deferred = FALSE;
           l->composite_of = -1;
         }
       }
       b.ops = g_array_new (FALSE, TRUE, sizeof (GgOp));
       g->n_slots = 1;
+      if (pn >= 0 && g->nodes[pn].type == GG_NODE_CORRECTOR
+          && g->nodes[pn].enabled && gg_defined (&b, pn)) {
+        g->nodes[pn].key_wanted = TRUE;
+        gg_emit_key (&b, pn);
+      }
       g->final_slot = gg_defined (&b, g->out_from) ? gg_emit (&b, g->out_from)
           : 0;
       g->n_ops = b.ops->len;
@@ -1384,6 +1548,7 @@ gg_graph_new (const gchar * json)
     g_free (b.state);
     g_free (b.defined);
     g_free (b.slot);
+    g_free (b.key);
   }
 
 done:
@@ -1397,9 +1562,12 @@ done:
   g->last_use = g_new (gint, MAX (g->n_slots, 1));
   for (gint s = 0; s < g->n_slots; s++)
     g->last_use[s] = -1;
-  for (gint o = 0; o < g->n_ops; o++)
+  for (gint o = 0; o < g->n_ops; o++) {
     for (gint k = 0; k < g->ops[o].n_in; k++)
       g->last_use[g->ops[o].in[k]] = o;
+    if (g->ops[o].key >= 0)
+      g->last_use[g->ops[o].key] = o;
+  }
   g->last_use[g->final_slot] = g->n_ops;
   for (gint o = 0; o < g->n_ops; o++) {
     GgNode *n = &g->nodes[g->ops[o].node];
@@ -1493,9 +1661,11 @@ gg_blend (GgBlend mode, gfloat opacity, gfloat b[3], const gfloat s[3])
 }
 
 /* A corrector's last steps: its result y over its input x (composite mode),
- * limited by the matte. GLSL twin: gg_finish () */
+ * limited by its key (`key`, or the matte when NULL). GLSL twin:
+ * gg_finish () */
 G_GNUC_UNUSED static inline void
-gg_node_finish (const GgNode * n, gboolean matte, const gfloat x[3],
+gg_node_finish (const GgNode * n, gboolean matte, const gfloat * key,
+    const gfloat x[3],
     gfloat y[3], gfloat px, gfloat py, gfloat ar)
 {
   if (n->mode != GG_BLEND_NORMAL) {
@@ -1505,7 +1675,7 @@ gg_node_finish (const GgNode * n, gboolean matte, const gfloat x[3],
       y[i] = b[i];
   }
   if (matte) {
-    const gfloat k = gg_matte_at (&n->matte, x, px, py, ar);
+    const gfloat k = key ? *key : gg_matte_at (&n->matte, x, px, py, ar);
     for (int i = 0; i < 3; i++)
       y[i] = x[i] + (y[i] - x[i]) * k;
   }
@@ -1607,17 +1777,25 @@ gg_thumb_geometry (gint frame_w, gint frame_h, gint width, gint count,
  * samples there, not the graded viewer picture), downscaled to "probe-width"
  * (never above the frame width), 8-bit RGBA, as an element message
  *   "gcs-node-probe": node (string), width, height (int), pts (guint64),
- *                     data (GstBuffer, width * height * 4 bytes)
+ *                     data (GstBuffer, width * height * 4 bytes), key
+ *                     (boolean: the node's finished key follows in data as a
+ *                     second picture of the same size, r = g = b)
  * on the same cadence as the node thumbnails (a new graph / probe: now,
  * playing: <= 4 per second, a seek / step: now). */
 #define GG_PROBE_MAX_WIDTH 2048
 
-/* the slot holding the input of node `id` on the evaluated path, -1 = none */
+/* the slot holding the input of node `id` on the evaluated path, -1 = none;
+ * *key: the slot of its key, -1 = none */
 G_GNUC_UNUSED static gint
-gg_probe_slot (const GgGraph * g, const gchar * id)
+gg_probe_slot (const GgGraph * g, const gchar * id, gint * key)
 {
   gint i = id && *id ? gg_find_node (g, id) : -1;
   gint from;
+  *key = -1;
+  if (i >= 0 && g->nodes[i].key_wanted) {
+    *key = g->nodes[i].key_slot;
+    return g->nodes[i].img_slot;
+  }
   if (i < 0 || !g->node_slot || g->nodes[i].n_ports < 1)
     return -1;
   from = g->nodes[i].from[0];
@@ -1636,12 +1814,12 @@ gg_probe_geometry (gint frame_w, gint frame_h, gint width, gint * w, gint * h)
 /* Posts a probe picture (takes ownership of `data`). */
 G_GNUC_UNUSED static void
 gg_probe_post (GstElement * el, const gchar * node, gint w, gint h,
-    GstClockTime pts, GstBuffer * data)
+    gboolean key, GstClockTime pts, GstBuffer * data)
 {
   GstStructure *st = gst_structure_new ("gcs-node-probe",
       "node", G_TYPE_STRING, node, "width", G_TYPE_INT, w,
       "height", G_TYPE_INT, h, "pts", G_TYPE_UINT64, (guint64) pts,
-      "data", GST_TYPE_BUFFER, data, NULL);
+      "key", G_TYPE_BOOLEAN, key, "data", GST_TYPE_BUFFER, data, NULL);
   gst_buffer_unref (data);
   gst_element_post_message (el, gst_message_new_element (GST_OBJECT (el), st));
 }

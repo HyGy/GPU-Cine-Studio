@@ -3827,7 +3827,7 @@ bool TimelineEngine::setGradeProbe(const QString &clipId, const QString &nodeId,
     m_probeClip = target;
     m_probeNode = node;
     m_probeWidth = qBound(8, width, 2048);
-    if (target.isEmpty()) { m_probeImage = QImage(); m_probeImageNode.clear(); return true; }
+    if (target.isEmpty()) { m_probeImage = m_probeKeyImage = QImage(); m_probeImageNode.clear(); return true; }
     const bool found = ClipEffects::setGradeProbe(m_clipObjects.value(target, nullptr), node, m_probeWidth);
     // A paused pipeline renders nothing until asked: refresh the frame once.
     if (found && !same && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
@@ -4051,15 +4051,20 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             GstElement *el = clip ? ClipEffects::gradeGraphElement(clip) : nullptr;
             if (!el || GST_MESSAGE_SRC(msg) != GST_OBJECT(el)) break;
             gint w = 0, h = 0;
+            gboolean key = FALSE;           // the node's key follows the picture
             GstBuffer *buf = nullptr;
+            gst_structure_get(s, "key", G_TYPE_BOOLEAN, &key, NULL);
             gst_structure_get(s, "width", G_TYPE_INT, &w, "height", G_TYPE_INT, &h,
                               "data", GST_TYPE_BUFFER, &buf, NULL);   // buf: transfer full
             const gchar *node = gst_structure_get_string(s, "node");
             if (buf && node && w > 0 && h > 0) {
                 GstMapInfo mi;
                 if (gst_buffer_map(buf, &mi, GST_MAP_READ)) {
-                    if (mi.size >= gsize(w) * h * 4) {
+                    const gsize cell = gsize(w) * h * 4;
+                    if (mi.size >= cell * (key ? 2 : 1)) {
                         engine->m_probeImage = QImage(mi.data, w, h, w * 4, QImage::Format_RGBA8888).copy();
+                        engine->m_probeKeyImage = key
+                            ? QImage(mi.data + cell, w, h, w * 4, QImage::Format_RGBA8888).copy() : QImage();
                         engine->m_probeImageNode = QString::fromUtf8(node);
                         emit engine->gradeProbeChanged(++engine->m_probeRev);
                     }

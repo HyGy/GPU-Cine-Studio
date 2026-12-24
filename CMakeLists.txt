@@ -250,6 +250,8 @@ add_executable(${PROJECT_NAME}
 if(NOT MSVC)
     set_source_files_properties(src/core/ScopeEngine.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    # the colour grade in CPU mode: per-pixel float maths
+    set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")
 endif()
 
 # Exposed to QML via BackendManager::appVersion() for the title bar.

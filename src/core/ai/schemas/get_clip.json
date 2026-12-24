@@ -295,6 +295,34 @@
                   }
                 },
                 "description": "Graph edges from \"src\" through the nodes to \"out\" (absent = the nodes run in array order)."
+              },
+              "keyMixers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {}
+                },
+                "description": "Key Mixer nodes (see set_clip_grade); absent = none."
+              },
+              "keyLinks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "port": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "description": "Key (matte) links between correctors and key mixers (see set_clip_grade); absent = none."
               }
             },
             "description": "The clip's Colour-tab grade, applied AFTER the effect list (set_clip_grade writes it); null when the clip has none. A node graph: nodes (corrector | lut3d | parallel | layer mixers, with x/y = editor position) and optional links src -> ... -> out (absent = serial chain in node order). Omitted params are neutral."

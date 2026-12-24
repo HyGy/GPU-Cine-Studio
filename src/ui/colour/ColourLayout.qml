@@ -111,9 +111,10 @@ Item {
     readonly property string matteNode: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
     Binding { target: Matte; property: "engine"; value: root.timelineEngine }
     // The picker and the Highlight sample the selected node's INPUT (Resolve):
-    // the grade element posts it while the Qualifier palette or a Highlight is up.
+    // the grade element posts it while the Qualifier or Key palette or a Highlight is up,
+    // with the node's key (the Key palette's preview).
     readonly property bool probeWanted: root.active && root.matteNode !== ""
-                                        && (curvesInspector.paletteKind === "qualifier" || root.highlightMode !== "" || root.pointTool !== "")
+                                        && (curvesInspector.paletteKind === "qualifier" || curvesInspector.paletteKind === "key" || root.highlightMode !== "" || root.pointTool !== "")
     readonly property string probeKey: probeWanted ? root.clipId + "\n" + root.matteNode : ""
     onProbeKeyChanged: Matte.setProbe(probeWanted ? root.clipId : "", probeWanted ? root.matteNode : "")
     function updateHighlight() {

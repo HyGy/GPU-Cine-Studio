@@ -317,6 +317,10 @@ static QJsonValue gradeJson(const QJsonObject &c)
         }
         out.insert(QStringLiteral("links"), links);
     }
+    for (const char *k : {"keyMixers", "keyLinks"}) {       // the key side, as stored
+        const QJsonArray a = g.value(QLatin1String(k)).toArray();
+        if (!a.isEmpty()) out.insert(QLatin1String(k), a);
+    }
     return out;
 }
 
@@ -906,6 +910,8 @@ QJsonObject compactGrade(const QJsonObject &c)
         }
         out.insert(QStringLiteral("links"), links);
     }
+    for (const char *k : {"keyMixers", "keyLinks"})
+        if (g.contains(QLatin1String(k))) out.insert(QLatin1String(k), g.value(QLatin1String(k)));
     return out;
 }
 

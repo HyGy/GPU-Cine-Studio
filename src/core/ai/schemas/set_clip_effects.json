@@ -58,6 +58,30 @@
                 "properties": {}
               },
               "description": "Only on a type \"grade\" entry: the grade's graph links (as get_clip shows them). Validated, never written, like nodes."
+            },
+            "keyMixers": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {}
+              },
+              "description": "Only on a type \"grade\" entry: its Key Mixer nodes. Validated, never written, like nodes."
+            },
+            "keyLinks": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {}
+              },
+              "description": "Only on a type \"grade\" entry: its key links. Validated, never written, like nodes."
             }
           },
           "required": [

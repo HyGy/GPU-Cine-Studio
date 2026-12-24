@@ -32,13 +32,18 @@
 //
 // Highlight: mode "colour" (the selection in colour, the rest mid grey) or
 // "bw" (the matte, white = selected), computed on a pool thread at <= 960 px
-// wide, served as image://matte/<revision>.
+// wide, served as image://matte/<revision>. The matte is the node's key made
+// by the grade element (Matte Finesse, Key palette and key links included);
+// only without one it is computed here from the values.
+// The key itself is the Key palette's preview: image://matte/key/<keyRevision>.
 class ColourMatte : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(TimelineEngine *engine READ engine WRITE setEngine NOTIFY engineChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     Q_PROPERTY(QString mode READ mode NOTIFY revisionChanged)
+    Q_PROPERTY(int keyRevision READ keyRevision NOTIFY keyChanged)
+    Q_PROPERTY(QString keyNode READ keyNode NOTIFY keyChanged)
 public:
     explicit ColourMatte(QObject *parent = nullptr);
 
@@ -46,6 +51,8 @@ public:
     void setEngine(TimelineEngine *e);
     int revision() const { return m_revision; }
     QString mode() const { return m_mode; }
+    int keyRevision() const { return m_keyRevision; }
+    QString keyNode() const { return m_keyNode; }    // whose key it is, "" = none
 
     // Average colour of a (2r+1)^2 pixel box around the picture point
     // (nx, ny in 0..1 of the picture): {ok, r, g, b (0..1), hue (bar 0..100),
@@ -76,14 +83,18 @@ public:
     // the Highlight view's look. Both RGBA8888 of the same size.
     static QImage keyedThumb(const QImage &input, const QImage &output, const QVariantMap &q, const QVariantList &windows);
 
-    struct Shared { QMutex mutex; QImage image; };
+    struct Shared { QMutex mutex; QImage image, key; };
 
 signals:
     void engineChanged();
     void revisionChanged();
+    void keyChanged();
 
 private:
     bool grab();
+    void updateKey();
+    int m_keyRevision = 0;
+    QString m_keyNode;
     void poll();
     QPointer<TimelineEngine> m_engine;
     QImage m_frame;                 // last grabbed frame (RGBA8888): probe or monitor

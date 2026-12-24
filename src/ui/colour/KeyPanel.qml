@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import VideoEditor 1.0
 
-// Key palette (Resolve: Key - Node Key), UI-first round: Key Input / Key
-// Output / Qualifier gain and offset of the selected corrector node, values in
-// ColourStaticStore. Left: the place of the matte preview (the node's key,
-// shown once the engine keys); right: the fields.
+// Key palette (Resolve: Key - Node Key): Key Input / Key Output / Qualifier
+// gain and offset of the selected corrector node, its "key" param through
+// ColourStaticStore. Left: the node's key (white = the node works there), made
+// by the grade element (ColourMatte); right: the fields.
 Item {
     id: root
     property var store: null
@@ -13,7 +14,6 @@ Item {
     property string nodeId: ""
 
     readonly property var k: store && nodeId !== "" ? (store.revision, store.keyParams(clipId, nodeId)) : null
-    readonly property bool keyed: store && nodeId !== "" ? (store.revision, store.hasKeyInput(clipId, nodeId)) : false
     readonly property bool narrow: width < 560
     function set(prop, v) { if (store && nodeId !== "") store.setKey(clipId, nodeId, prop, v) }
 
@@ -25,7 +25,7 @@ Item {
         boxWidth: 64
         decimals: 3
         from: 0; to: prop.indexOf("Gain") >= 0 ? 2 : 1
-        min: prop.indexOf("Offset") >= 0 ? -1 : 0
+        min: prop.indexOf("Offset") >= 0 ? -1 : prop === "inBlurHV" ? -100 : 0
         max: prop.indexOf("Gain") >= 0 ? 4 : prop.indexOf("Blur") >= 0 ? 100 : 1
         value: root.k ? root.k[prop] : def
         defaultValue: def
@@ -77,7 +77,7 @@ Item {
         columns: root.narrow ? 1 : 2
         columnSpacing: 0; rowSpacing: 0
 
-        // matte preview place
+        // the node's key
         Rectangle {
             objectName: "keyPreview"
             Layout.fillWidth: true
@@ -86,14 +86,13 @@ Item {
             Layout.margins: 8
             color: "#000000"
             border.color: "#2a2d31"
-            Text {
-                anchors.centerIn: parent
-                width: parent.width - 20
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: root.keyed ? "Key input connected. The matte preview appears here once the engine keys."
-                                 : "The node's key (matte) preview appears here once the engine keys."
-                color: "#6d7177"; font.pixelSize: 11
+            Image {
+                objectName: "keyPreviewImage"
+                anchors.fill: parent; anchors.margins: 1
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                visible: root.visible && root.nodeId !== "" && Matte.keyNode === root.nodeId
+                source: visible ? "image://matte/key/" + Matte.keyRevision : ""
             }
         }
 

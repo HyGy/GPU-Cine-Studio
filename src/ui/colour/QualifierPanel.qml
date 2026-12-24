@@ -205,11 +205,6 @@ Item {
                     RangeRow { visible: root.mode === "rgb"; row: "red"; title: "Red" }
                     RangeRow { visible: root.mode === "rgb"; row: "green"; title: "Green" }
                     RangeRow { visible: root.mode === "rgb"; row: "blue"; title: "Blue" }
-                    Text {
-                        visible: root.mode === "3d"
-                        text: "3D qualifier: coming later."
-                        color: "#888888"; font.pixelSize: 12
-                    }
                 }
             }
         }

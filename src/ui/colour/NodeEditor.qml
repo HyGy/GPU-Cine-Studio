@@ -114,7 +114,7 @@ Rectangle {
     // they only move outward when the nodes reach past them: the layout gets the visible world rect
     readonly property var viewRect: ({ l: (0 - panX) / zoom, r: (view.width - panX) / zoom, cy: (view.height / 2 - panY) / zoom, margin: 14 / zoom })
     readonly property var lay: GG.layout(grade, dragId === "" ? null : { id: dragId, dx: dragDx, dy: dragDy }, viewRect)
-    // ---- key side (UI-first round: ColourStaticStore, not the grade) ----
+    // ---- key side (the grade's keyMixers / keyLinks, through ColourStaticStore) ----
     property var store: null
     readonly property var keyGraph: store && clipId !== "" ? (store.revision, store.keyGraph(clipId)) : ({ mixers: [], links: [] })
     property string kdragId: ""
@@ -482,7 +482,7 @@ Rectangle {
             MenuItem { text: "Layer Mixer"; onTriggered: root.addFreeAt("layer") }
             MenuItem {
                 objectName: "addKeyMixerItem"
-                text: "Key Mixer"
+                text: "Key Mixer"; enabled: root.nodes.length > 0
                 onTriggered: if (root.store && root.clipId !== "") root.selectKeyMixer(root.store.addKeyMixer(root.clipId, root.menuWorld.x, root.menuWorld.y))
             }
         }
@@ -496,7 +496,31 @@ Rectangle {
     }
 
     function selectKeyMixer(id) { selectedKeyMixer = id; selectedKeyLink = ""; selectedLinkKey = "" }
-    // right-click menu of a Key Mixer (UI-first round)
+    // right-click on a Key Mixer's input: how it joins the inputs above it
+    property int menuKeyPort: 0
+    property alias keyInputMenuRef: keyInputMenu
+    readonly property var menuKeyInput: {
+        var p = klay.ports[menuKeyMixer]
+        return (p && p.kin[menuKeyPort]) || { mode: "add", invert: false }
+    }
+    Menu {
+        id: keyInputMenu
+        objectName: "keyInputMenu"
+        function put(prop, v) { root.store.setKeyMixerInput(root.clipId, root.menuKeyMixer, root.menuKeyPort, prop, v) }
+        component ModeItem: MenuItem {
+            property string mode: ""
+            objectName: "keyInput_" + mode
+            checkable: true; checked: root.menuKeyInput.mode === mode
+            onTriggered: keyInputMenu.put("mode", mode)
+        }
+        ModeItem { mode: "add"; text: "Add" }
+        ModeItem { mode: "subtract"; text: "Subtract" }
+        ModeItem { mode: "intersect"; text: "Intersect" }
+        MenuSeparator {}
+        MenuItem { objectName: "keyInput_invert"; text: "Invert"; checkable: true; checked: root.menuKeyInput.invert
+                   onTriggered: keyInputMenu.put("invert", !root.menuKeyInput.invert) }
+    }
+    // right-click menu of a Key Mixer
     Menu {
         id: keyMixerMenu
         objectName: "keyMixerMenu"
@@ -983,7 +1007,7 @@ Rectangle {
                 }
             }
 
-            // Key Mixer nodes (UI-first round), in world coordinates like the grade nodes
+            // Key Mixer nodes, in world coordinates like the grade nodes
             Item {
                 x: root.panX
                 y: root.panY
@@ -1006,7 +1030,7 @@ Rectangle {
                             border.width: kmb.modelData === root.selectedKeyMixer ? 2 : 1
                             border.color: kmb.modelData === root.selectedKeyMixer ? "#e8743b" : "#454a50"
                         }
-                        ToolGlyph { anchors.centerIn: parent; width: 20; height: 20; kind: "key" }
+                        ToolGlyph { anchors.centerIn: parent; anchors.horizontalCenterOffset: 6; width: 16; height: 16; kind: "key" }
                         Repeater {
                             model: kmb.b ? root.klay.ports[kmb.modelData].kin : []
                             delegate: Text {
@@ -1014,6 +1038,12 @@ Rectangle {
                                 x: -9; y: modelData.y - kmb.b.top - height / 2
                                 text: "\u25b6"; font.pixelSize: 11
                                 color: modelData.used ? "#3a8ee6" : "#2a4f78"
+                                Text {                  // add is the plain case; the others are written out
+                                    x: 11; anchors.verticalCenter: parent.verticalCenter
+                                    text: (parent.modelData.mode === "subtract" ? "\u2212" : parent.modelData.mode === "intersect" ? "\u00d7" : "")
+                                          + (parent.modelData.invert ? "\u25d0" : "")
+                                    color: "#9fc6f0"; font.pixelSize: 10
+                                }
                             }
                         }
                         Rectangle { x: parent.width - 3; y: parent.height / 2 - 4; width: 8; height: 8; color: "#3a8ee6" }
@@ -1099,6 +1129,7 @@ Rectangle {
                     root.linkSource = from
                 }
 
+                property string keyLinkMoved: ""        // the key link picked up from its input
                 onPressed: function(m) {
                     view.forceActiveFocus()
                     button = m.button
@@ -1109,10 +1140,10 @@ Rectangle {
                     if (m.button !== Qt.LeftButton || root.handMode) { mode = "pan"; return }
                     var kh = KG.hit(root.klay, pressWorld.x, pressWorld.y, portR)
                     if (kh.kind === "kout") {
-                        mode = "klink"; root.keyLinkFrom = kh.id; root.linkEnd = pressWorld; root.keyLinkTarget = null; return
+                        mode = "klink"; keyLinkMoved = ""; root.keyLinkFrom = kh.id; root.linkEnd = pressWorld; root.keyLinkTarget = null; return
                     } else if (kh.kind === "kin") {
                         var src = ""
-                        root.klay.links.forEach(function(l) { if (l.to === kh.id && l.port === kh.port) { src = l.from; root.store.removeKeyLink(root.clipId, l.key) } })
+                        root.klay.links.forEach(function(l) { if (l.to === kh.id && l.port === kh.port) { src = l.from; keyLinkMoved = l.key } })
                         if (src !== "") { mode = "klink"; root.keyLinkFrom = src; root.linkEnd = pressWorld; root.keyLinkTarget = null; return }
                     } else if (kh.kind === "kmixer") {
                         mode = "kmove"; root.selectKeyMixer(kh.id); pressHit = kh
@@ -1162,8 +1193,9 @@ Rectangle {
                         var kwp = root.toWorld(m.x, m.y)
                         root.linkEnd = kwp
                         var kt = KG.inputAt(root.klay, kwp.x, kwp.y, portR)
-                        root.keyLinkRefused = !!kt && KG.wouldCycle(root.keyGraph, root.keyLinkFrom, kt.id)
-                        if (root.keyLinkRefused) root.statusText = kt.id === root.keyLinkFrom ? "A node cannot key itself" : "A key link may not create a cycle"
+                        var kwhy = kt ? root.store.keyLinkProblem(root.clipId, root.keyLinkFrom, kt.id) : ""
+                        root.keyLinkRefused = kwhy !== ""
+                        if (kwhy !== "") root.statusText = kwhy
                         root.keyLinkTarget = kt
                     } else if (mode === "rlink") {
                         if (moved) updateSource(root.toWorld(m.x, m.y))
@@ -1184,7 +1216,11 @@ Rectangle {
                         var kt2 = root.keyLinkTarget, kf = root.keyLinkFrom, kr = root.keyLinkRefused
                         root.keyLinkFrom = ""; root.keyLinkTarget = null; root.keyLinkRefused = false
                         if (kr) { root.refusedCount++; statusTimer.restart() }
-                        else if (kt2) root.store.addKeyLink(root.clipId, kf, kt2.id, kt2.port)
+                        else if (kt2) {
+                            if (keyLinkMoved !== kf + "~" + kt2.id + "#" + kt2.port)        // not back where it was
+                                root.store.addKeyLink(root.clipId, kf, kt2.id, kt2.port, keyLinkMoved)
+                        } else if (keyLinkMoved !== "" && moved) root.store.removeKeyLink(root.clipId, keyLinkMoved)
+                        keyLinkMoved = ""
                     } else if (mode === "move") {
                         if (moved && root.dragId !== "") {
                             var id = root.dragId
@@ -1220,7 +1256,10 @@ Rectangle {
                         if ((h.kind === "emptyin" || h.kind === "out") && root.nodeMap[h.id]) h = { kind: "node", id: h.id }
                         root.menuLinkKey = ""
                         root.menuWorld = wp
-                        if (kh2.kind === "kmixer") {
+                        if (kh2.kind === "kin" && root.klay.mixers[kh2.id]) {
+                            root.selectKeyMixer(kh2.id); root.menuKeyMixer = kh2.id; root.menuKeyPort = kh2.port
+                            keyInputMenu.popup()
+                        } else if (kh2.kind === "kmixer") {
                             root.selectKeyMixer(kh2.id); root.menuKeyMixer = kh2.id
                             keyMixerMenu.popup()
                         } else if (kh2.kind === "klink") {

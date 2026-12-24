@@ -357,6 +357,34 @@ def section_param_validation(c, A):
                         "windows": [{"type": "circle", "on": True, "size": 40, "pan": 30, "tilt": 70, "soft1": 10},
                                     {"type": "polygon", "on": True, "points": [[-0.5, -0.5], [0.5, -0.5], [0, 0.5]]}]})
     check(not e, f"a qualifier + windows corrector is accepted ({msg})")
+    # the Key palette's values and the key side of the graph
+    for params, words in (({"key": {"outGain": 5}}, ["key.outGain", "0..4"]), ({"key": {"inBlurHV": -101}}, ["key.inBlurHV", "-100..100"]),
+                          ({"key": {"inMask": 1}}, ["key.inMask", "true or false"]), ({"key": {"gain": 1}}, ["unknown field key.gain"]),
+                          ({"qualifier": {"finesse": {"morph": "melt"}}}, ["morph", "shrink"])):
+        e, code, msg = one(params)
+        check(e and code == "invalid_argument" and all(w in msg for w in words), f"refused {params}: {msg}")
+
+    def keys(mixers, klinks, **extra):
+        g = {"nodes": [{"id": "n1", "type": "corrector"}, {"id": "n2", "type": "corrector", "params": {"key": {"outGain": 0.5}}},
+                       {"id": "l", "type": "lut3d"}], "keyMixers": mixers, "keyLinks": klinks and [dict(zip(("from", "to", "port"), x)) for x in klinks]}
+        g.update(extra)
+        d, e = call(c, "set_clip_grade", {"clipId": "k1", "grade": g})
+        return e, err(d), ((d or {}).get("error") or {}).get("message", "")
+    two = [{"id": "km1", "x": 1, "y": 2, "params": {"inputs": [{}, {"mode": "intersect", "invert": True}]}}]
+    for mixers, links, words in ((two, [("n2", "n1", 0)], ["cycle"]),              # n1 -> n2 is a picture link
+                                 (two, [("n1", "km1", 0), ("km1", "km1", 1)], ["cycle"]),
+                                 ([], [("n1", "km1", 0)], ["km1", "not a corrector"]), ([], [("l", "n2", 0)], ["not a corrector"]),
+                                 ([], [("n1", "n2", 1)], ["one key input"]),
+                                 (two, [("n1", "km1", 0), ("n2", "km1", 0)], ["already has a link"]),
+                                 ([{"id": "n1"}], [], ["duplicate node id n1"])):
+        e, code, msg = keys(mixers, links)
+        check(e and code == "invalid_argument" and all(w in msg for w in words), f"refused key links {links}: {msg}")
+    e, code, msg = keys(two, [("n1", "km1", 0), ("n1", "km1", 1), ("km1", "n2", 0)])
+    got = call(c, "get_clip", {"clipId": "k1"})[0]["clip"].get("grade") or {}
+    e2, _code, msg2 = keys(None, None, links=[{"from": "src", "to": "n1"}, {"from": "n1", "to": "out"}])
+    g2 = call(c, "get_clip", {"clipId": "k1"})[0]["clip"].get("grade") or {}
+    check(not e2 and "keyMixers" not in g2 and "keyLinks" not in g2, f"keyMixers / keyLinks null = none ({msg2})")
+    check(not e and got.get("keyMixers") == two and len(got.get("keyLinks") or []) == 3, f"key mixer + key links are accepted and read back ({msg})")
 
 
 def main():

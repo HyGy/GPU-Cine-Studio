@@ -68,6 +68,7 @@ typedef struct
   guint8 *d8;
   guint16 *d16;
   gsize stride;                 /* bytes */
+  gboolean key;                 /* a key: d16 holds w x h floats */
 } Img;
 
 /* unorm framebuffer writes: clamp, round to nearest */
@@ -247,10 +248,10 @@ md_row (gfloat k, const gfloat * grid, gint gw, gint gh, gfloat v,
  * v: the row's centre as a fraction of the height (0 = top), ar = W / H -
  * the matte's coordinates, as v_texcoord on the GPU */
 static void
-op_corrector (GgNode * n, const gfloat * src, const gfloat * in, gfloat * out,
-    gint w, gfloat v, gfloat ar)
+op_corrector (GgNode * n, const gfloat * src, const gfloat * in,
+    const gfloat * key, gfloat * out, gint w, gfloat v, gfloat ar)
 {
-  const gboolean matte = gg_matte_active (&n->matte) && !n->deferred;
+  const gboolean matte = (key || gg_matte_active (&n->matte)) && !n->deferred;
   const gboolean finish = matte || (n->mode != GG_BLEND_NORMAL && !n->deferred);
   const gfloat *t = corrector_table (n);
   const gfloat sat = n->k.saturation;
@@ -311,8 +312,8 @@ op_corrector (GgNode * n, const gfloat * src, const gfloat * in, gfloat * out,
     }
     if (finish) {
       gfloat y[3] = { r, g, b };
-      gg_node_finish (n, matte, src, y, ((gfloat) x + 0.5f) / (gfloat) w, v,
-          ar);
+      gg_node_finish (n, matte, key ? key + x : NULL, src, y,
+          ((gfloat) x + 0.5f) / (gfloat) w, v, ar);
       r = y[0];
       g = y[1];
       b = y[2];
@@ -340,15 +341,15 @@ op_lut (const GgNode * n, const gfloat * in, gfloat * out, gint w)
 /* A corrector's composite mode and matte after its LUT */
 static void
 op_composite (const GgNode * n, const gfloat * src, const gfloat * in,
-    gfloat * out, gint w, gfloat v, gfloat ar)
+    const gfloat * key, gfloat * out, gint w, gfloat v, gfloat ar)
 {
-  const gboolean matte = gg_matte_active (&n->matte);
+  const gboolean matte = key || gg_matte_active (&n->matte);
   for (gint x = 0; x < w; x++, src += 4, in += 4, out += 4) {
     for (int c = 0; c < 3; c++)
       out[c] = in[c];
     out[3] = src[3];
-    gg_node_finish (n, matte, src, out, ((gfloat) x + 0.5f) / (gfloat) w, v,
-        ar);
+    gg_node_finish (n, matte, key ? key + x : NULL, src, out,
+        ((gfloat) x + 0.5f) / (gfloat) w, v, ar);
   }
 }
 
@@ -374,6 +375,210 @@ op_mix (const GgOp * op, const GgNode * n, gfloat ** in, gfloat * out, gint w)
     out[o + 1] = y[1];
     out[o + 2] = y[2];
     out[o + 3] = in[0][o + 3];
+  }
+}
+
+/* ------------------------------------------------------------------ keys
+ * GG_OP_KEY: the passes planned by gstgradekeycommon.h on float planes; taps
+ * outside the picture take its edge, as the GPU's textures do. */
+
+static inline const gfloat *
+plane_row (const gfloat * p, gint w, gint h, gint y)
+{
+  return p + (gsize) CLAMP (y, 0, h - 1) * w;
+}
+
+static void
+key_blur (const GgKeyPass * p, const gfloat * in, gfloat * out, gint w, gint h)
+{
+  gfloat *pad = p->dx ? g_new (gfloat, w + 2 * GG_BLUR_TAPS * p->dx) : NULL;
+  for (gint y = 0; y < h; y++, out += w) {
+    const gfloat *c = plane_row (in, w, h, y);
+    if (pad) {
+      const gint e = GG_BLUR_TAPS * p->dx;
+      for (gint x = 0; x < e; x++) {
+        pad[x] = c[0];
+        pad[e + w + x] = c[w - 1];
+      }
+      memcpy (pad + e, c, sizeof (gfloat) * w);
+      c = pad + e;
+    }
+    for (gint x = 0; x < w; x++)
+      out[x] = c[x] * p->w[0];
+    for (gint i = 1; i <= GG_BLUR_TAPS; i++) {
+      const gfloat *a = pad ? c + i * p->dx : plane_row (in, w, h,
+          y + i * p->dy);
+      const gfloat *b = pad ? c - i * p->dx : plane_row (in, w, h,
+          y - i * p->dy);
+      const gfloat k = p->w[i];
+      for (gint x = 0; x < w; x++)
+        out[x] += (a[x] + b[x]) * k;
+    }
+  }
+  g_free (pad);
+}
+
+static void
+key_edge (const GgKeyPass * p, const gfloat * in, const gfloat * lum,
+    gfloat * out, gint w, gint h)
+{
+  /* the luma weight as a table: exp () per tap would cost most of the key */
+  enum { STEPS = 4096 };
+  gfloat *range = g_new (gfloat, STEPS + 1);
+  gfloat space[2 * GG_BLUR_TAPS + 1];
+  for (gint i = 0; i <= STEPS; i++) {
+    const gfloat e = (gfloat) i / STEPS * 12.5f;
+    range[i] = expf (-e * e * 0.5f);
+  }
+  for (gint i = -GG_BLUR_TAPS; i <= GG_BLUR_TAPS; i++)
+    space[i + GG_BLUR_TAPS] = expf (-(gfloat) (i * i) / 18.0f);
+  for (gint y = 0; y < h; y++) {
+    const gfloat *kr[2 * GG_BLUR_TAPS + 1], *lr[2 * GG_BLUR_TAPS + 1];
+    for (gint i = -GG_BLUR_TAPS; i <= GG_BLUR_TAPS; i++) {
+      kr[i + GG_BLUR_TAPS] = plane_row (in, w, h, y + i * p->dy);
+      lr[i + GG_BLUR_TAPS] = plane_row (lum, w, h, y + i * p->dy);
+    }
+    for (gint x = 0; x < w; x++) {
+      const gfloat l0 = lr[GG_BLUR_TAPS][x], k = kr[GG_BLUR_TAPS][x];
+      gfloat s = 0.0f, ws = 0.0f;
+      for (gint i = -GG_BLUR_TAPS; i <= GG_BLUR_TAPS; i++) {
+        const gint sx = CLAMP (x + i * p->dx, 0, w - 1);
+        const gfloat e = fabsf (lr[i + GG_BLUR_TAPS][sx] - l0) * STEPS + 0.5f;
+        const gfloat g = space[i + GG_BLUR_TAPS]
+            * (e < STEPS ? range[(gint) e] : range[STEPS]);
+        s += kr[i + GG_BLUR_TAPS][sx] * g;
+        ws += g;
+      }
+      out[(gsize) y * w + x] = k + (s / ws - k) * p->p[0];
+    }
+  }
+  g_free (range);
+}
+
+static void
+key_tap3 (const GgKeyPass * p, const gfloat * in, gfloat * out, gint w, gint h)
+{
+  for (gint y = 0; y < h; y++, out += w) {
+    const gfloat *c = plane_row (in, w, h, y);
+    const gfloat *a = plane_row (in, w, h, y + p->dy);
+    const gfloat *b = plane_row (in, w, h, y - p->dy);
+    for (gint x = 0; x < w; x++) {
+      const gfloat va = a[CLAMP (x + p->dx, 0, w - 1)];
+      const gfloat vb = b[CLAMP (x - p->dx, 0, w - 1)];
+      if (p->kind == GG_KP_EXTREME) {
+        out[x] = p->p[0] > 0.0f ? MAX (c[x], MAX (va, vb))
+            : MIN (c[x], MIN (va, vb));
+      } else {                  /* GG_KP_MEDIAN */
+        const gint l = CLAMP (x - p->dx, 0, w - 1),
+            r = CLAMP (x + p->dx, 0, w - 1);
+        gfloat v[9] = { a[l], a[x], a[r], c[l], c[x], c[r], b[l], b[x], b[r] };
+        out[x] = c[x] + (gg_kmedian (v) - c[x]) * p->p[0];
+      }
+    }
+  }
+}
+
+static void
+op_key (const GgNode * n, Img src, const gfloat * kin, gfloat * out, gint w,
+    gint h, gfloat * row)
+{
+  const gsize size = (gsize) w * h;
+  const gfloat ar = (gfloat) w / (gfloat) h;
+  GgKeyPass passes[GG_KEY_MAX_PASSES];
+  gint last[GG_KEY_MAX_PASSES];
+  gfloat *buf[GG_KEY_MAX_PASSES] = { NULL };
+  const gint np = gg_key_passes (&n->matte, &n->key, kin != NULL, w, h, passes);
+  gfloat *img = NULL, *lum = NULL;      /* 3 planes of the input; its luma */
+
+  gg_key_last_use (passes, np, last);
+  if (n->matte.qual > 0) {
+    img = g_new (gfloat, size * 3);
+    lum = g_new (gfloat, size);
+    for (gint y = 0; y < h; y++) {
+      load_row (src, y, w, row);
+      for (gint x = 0; x < w; x++) {
+        const gsize o = (gsize) y * w + x;
+        for (gint c = 0; c < 3; c++)
+          img[c * size + o] = row[x * 4 + c];
+        lum[o] = 0.2126f * row[x * 4] + 0.7152f * row[x * 4 + 1]
+            + 0.0722f * row[x * 4 + 2];
+      }
+    }
+  }
+  for (gint i = 0; i < np; i++) {
+    const GgKeyPass *p = &passes[i];
+    const gfloat *a = p->in >= 0 ? buf[p->in] : p->in == GG_KIN_KEY ? kin : img;
+    const gfloat *b = p->in2 >= 0 ? buf[p->in2] : p->in2 == GG_KIN_KEY ? kin
+        : lum;
+    /* the pre-filter's passes (before the qualifier's) have three planes */
+    gboolean rgb = FALSE;
+    gfloat *d;
+    for (gint j = i + 1; j < np && p->kind == GG_KP_BLUR && !rgb; j++)
+      rgb = passes[j].kind == GG_KP_QUAL;
+    d = i == np - 1 ? out : (buf[i] = g_new (gfloat, rgb ? size * 3 : size));
+    switch (p->kind) {
+      case GG_KP_BLUR:
+        for (gint c = 0; c < (rgb ? 3 : 1); c++)
+          key_blur (p, a + c * size, d + c * size, w, h);
+        break;
+      case GG_KP_QUAL:
+        for (gsize o = 0; o < size; o++) {
+          const gfloat c[3] = { a[o], a[size + o], a[2 * size + o] };
+          const gfloat q = gg_kclamp ((gg_mqual (&n->matte, c)
+                  - n->matte.clip_lo) * n->matte.clip_k);
+          d[o] = n->matte.invert ? 1.0f - q : q;
+        }
+        break;
+      case GG_KP_MEDIAN:
+      case GG_KP_EXTREME:
+        key_tap3 (p, a, d, w, h);
+        break;
+      case GG_KP_CLEAN:
+        for (gsize o = 0; o < size; o++)
+          d[o] = gg_kclean (a[o], b[o], p->p);
+        break;
+      case GG_KP_RATIO:
+        for (gsize o = 0; o < size; o++)
+          d[o] = gg_kratio (a[o], p->p[0]);
+        break;
+      case GG_KP_TONE:
+        for (gsize o = 0; o < size; o++)
+          d[o] = gg_ktone (a[o], b[o], p->p);
+        break;
+      case GG_KP_EDGE:
+        key_edge (p, a, b, d, w, h);
+        break;
+      case GG_KP_FINAL:
+        for (gint y = 0; y < h; y++)
+          for (gint x = 0; x < w; x++) {
+            const gsize o = (gsize) y * w + x;
+            d[o] = gg_kfinal (&n->matte, &n->key, n->matte.qual > 0 ? a[o]
+                : 1.0f, kin != NULL, kin ? b[o] : 0.0f,
+                ((gfloat) x + 0.5f) / (gfloat) w,
+                ((gfloat) y + 0.5f) / (gfloat) h, ar);
+          }
+        break;
+    }
+    if (p->in >= 0 && last[p->in] == i)
+      g_clear_pointer (&buf[p->in], g_free);
+    if (p->in2 >= 0 && last[p->in2] == i)
+      g_clear_pointer (&buf[p->in2], g_free);
+  }
+  for (gint i = 0; i < np; i++)
+    g_free (buf[i]);
+  g_free (img);
+  g_free (lum);
+}
+
+static void
+op_keymix (const GgOp * op, const Img * slot, gfloat * out, gsize size)
+{
+  for (gsize o = 0; o < size; o++) {
+    gfloat k = 0.0f;
+    for (gint i = 0; i < op->n_in; i++)
+      k = gg_kmix (k, ((const gfloat *) slot[op->in[i]].d16)[o],
+          op->w[i] < 0.0f ? 0 : (gint) op->w[i], i == 0);
+    out[o] = k;
   }
 }
 
@@ -429,7 +634,10 @@ thumb_cell (Thumbs * t, gint i, Img im, gint w, gint h)
       for (gint sy = sy0; sy < sy1; sy += sty) {
         for (gint sx = sx0; sx < sx1; sx += stx, cnt++) {
           for (int c = 0; c < 4; c++) {
-            if (im.d8)
+            if (im.key)
+              acc[c] += c == 3 ? 1.0 : gg_kclamp (((const gfloat *) im.d16)
+                  [(gsize) sy * w + sx]);
+            else if (im.d8)
               acc[c] += im.d8[(gsize) sy * im.stride + sx * 4 + c] / 255.0;
             else
               acc[c] += ((const guint16 *) ((const guint8 *) im.d16 +
@@ -517,27 +725,28 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   memset (&probe, 0, sizeof (probe));
   {
     gchar *node;
-    gint width, ps;
+    gint width, ps, pk;
     guint gen;
     g_mutex_lock (&self->lock);
     node = g_strdup (self->probe_node ? self->probe_node : "");
     width = self->probe_width;
     gen = self->graph_gen * 7919u + self->probe_gen;
     g_mutex_unlock (&self->lock);
-    ps = gg_probe_slot (g, node);
+    ps = gg_probe_slot (g, node, &pk);
     if (ps >= 0 && width > 0 && gg_thumbs_due (&self->probe_clock,
             GST_BUFFER_PTS (inframe->buffer), gen, width)) {
       probe.on = TRUE;
       probe.probe = TRUE;
-      probe.n = 1;
+      probe.n = pk >= 0 ? 2 : 1;        /* below it: the node's key */
       probe.cols = 1;
-      probe.slots = g_new (gint, 1);
+      probe.slots = g_new (gint, 2);
       probe.slots[0] = ps;
+      probe.slots[1] = pk;
       probe.ids = node;
       node = NULL;
       gg_probe_geometry (w, h, width, &probe.cw, &probe.ch);
       probe.aw = probe.cw;
-      probe.ah = probe.ch;
+      probe.ah = probe.ch * probe.n;
       probe.atlas = g_malloc0 ((gsize) probe.aw * probe.ah * 4);
       thumbs_slot (&probe, 0, src, w, h);
     }
@@ -565,6 +774,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
       dst.d16 = slot_buffer (self, b, (gsize) w * h * 4 * sizeof (guint16));
       dst.stride = (gsize) w * 4 * sizeof (guint16);
     }
+    dst.key = op->kind == GG_OP_KEY || op->kind == GG_OP_KEYMIX;
     slot[op->out] = dst;
 
     if (op->kind >= GG_OP_MD_DOWN) {
@@ -576,7 +786,15 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
         md_blur ((const gfloat *) slot[op->in[0]].d16, grid, md_w, md_h,
             op->kind == GG_OP_MD_BLUR_V);
     }
-    for (gint y = 0; y < h && op->kind < GG_OP_MD_DOWN; y++) {
+    if (op->kind == GG_OP_KEY)
+      op_key (n, slot[op->in[0]], op->n_in > 1 ?
+          (const gfloat *) slot[op->in[1]].d16 : NULL, (gfloat *) dst.d16, w, h,
+          rin[0]);
+    else if (op->kind == GG_OP_KEYMIX)
+      op_keymix (op, slot, (gfloat *) dst.d16, (gsize) w * h);
+    for (gint y = 0; y < h && op->kind < GG_OP_KEY; y++) {
+      const gfloat *key = op->key >= 0 ?
+          (const gfloat *) slot[op->key].d16 + (gsize) y * w : NULL;
       const gint n_rows = op->kind == GG_OP_CORRECTOR ? 1 : op->n_in;
       for (gint k = 0; k < n_rows; k++)
         load_row (slot[op->in[k]], y, w, rin[k]);
@@ -585,7 +803,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
           if (op->n_in > 1)
             md_row (n->md, (const gfloat *) slot[op->in[1]].d16, md_w, md_h,
                 ((gfloat) y + 0.5f) / (gfloat) h, rin[0], rin[1], w);
-          op_corrector (n, rin[0], rin[op->n_in > 1 ? 1 : 0], rout, w,
+          op_corrector (n, rin[0], rin[op->n_in > 1 ? 1 : 0], key, rout, w,
               ((gfloat) y + 0.5f) / (gfloat) h, (gfloat) w / (gfloat) h);
           break;
         case GG_OP_LUT3D:
@@ -595,7 +813,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
             memcpy (rout, rin[0], sizeof (gfloat) * w * 4);
           break;
         case GG_OP_COMPOSITE:
-          op_composite (n, rin[0], rin[1], rout, w,
+          op_composite (n, rin[0], rin[1], key, rout, w,
               ((gfloat) y + 0.5f) / (gfloat) h, (gfloat) w / (gfloat) h);
           break;
         default:
@@ -607,9 +825,9 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     thumbs_slot (&thumbs, op->out, dst, w, h);
     thumbs_slot (&probe, op->out, dst, w, h);
 
-    for (gint k = 0; k < op->n_in; k++) {
-      gint s = op->in[k];
-      if (s != 0 && g->last_use[s] == i && slot_buf[s] >= 0) {
+    for (gint k = 0; k <= op->n_in; k++) {
+      gint s = k < op->n_in ? op->in[k] : op->key;
+      if (s > 0 && g->last_use[s] == i && slot_buf[s] >= 0) {
         in_use[slot_buf[s]] = FALSE;
         slot_buf[s] = -1;
       }
@@ -631,7 +849,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     g_free (thumbs.ids);
   }
   if (probe.on) {
-    gg_probe_post (GST_ELEMENT (self), probe.ids, probe.aw, probe.ah,
+    gg_probe_post (GST_ELEMENT (self), probe.ids, probe.cw, probe.ch, probe.n > 1,
         GST_BUFFER_PTS (inframe->buffer),
         gst_buffer_new_wrapped (probe.atlas, (gsize) probe.aw * probe.ah * 4));
     g_free (probe.slots);
@@ -661,19 +879,30 @@ gst_cs_grade_graph_stop (GstBaseTransform * trans)
 }
 
 static void
-gst_cs_grade_graph_set_graph (GstCsGradeGraph * self, const gchar * s)
+gst_cs_grade_graph_set_graph (GstCsGradeGraph * self, const gchar * str,
+    const gchar * node)
 {
   GgGraph *g, *old;
   gchar *warn = NULL;
+  gchar *s, *probe;
 
+  /* node: a new probe node with the present graph; else a new graph */
   g_mutex_lock (&self->lock);
-  if (g_strcmp0 (s, self->graph_str) == 0) {
+  if (node ? g_strcmp0 (node, self->probe_node) == 0
+      : g_strcmp0 (str, self->graph_str) == 0) {
     g_mutex_unlock (&self->lock);
     return;
   }
+  if (node) {
+    g_free (self->probe_node);
+    self->probe_node = g_strdup (node);
+    self->probe_gen++;
+  }
+  s = g_strdup (node ? self->graph_str : str);
+  probe = g_strdup (self->probe_node);
   g_mutex_unlock (&self->lock);
 
-  g = gg_graph_new (s);
+  g = gg_graph_new (s, probe);
   if (!g->valid)
     warn = g_strdup_printf ("invalid grade graph (%s): the grade passes the "
         "picture through", g->error);
@@ -682,10 +911,11 @@ gst_cs_grade_graph_set_graph (GstCsGradeGraph * self, const gchar * s)
 
   g_mutex_lock (&self->lock);
   g_free (self->graph_str);
-  self->graph_str = g_strdup (s);
+  self->graph_str = s;
   old = self->graph;
   self->graph = g;
-  self->graph_gen++;
+  if (!node)
+    self->graph_gen++;
   if (warn && g_strcmp0 (warn, self->last_warning) != 0) {
     g_warning ("gcsgradegraph %s: %s", GST_OBJECT_NAME (self), warn);
     g_free (self->last_warning);
@@ -697,6 +927,7 @@ gst_cs_grade_graph_set_graph (GstCsGradeGraph * self, const gchar * s)
   }
   g_mutex_unlock (&self->lock);
   g_free (warn);
+  g_free (probe);
   gg_graph_unref (old);
 }
 
@@ -708,7 +939,7 @@ gst_cs_grade_graph_set_property (GObject * object, guint prop_id,
 
   switch (prop_id) {
     case PROP_GRAPH:
-      gst_cs_grade_graph_set_graph (self, g_value_get_string (value));
+      gst_cs_grade_graph_set_graph (self, g_value_get_string (value), NULL);
       break;
     case PROP_NODE_THUMBS:
       g_mutex_lock (&self->lock);
@@ -717,11 +948,8 @@ gst_cs_grade_graph_set_property (GObject * object, guint prop_id,
       g_mutex_unlock (&self->lock);
       break;
     case PROP_PROBE_NODE:
-      g_mutex_lock (&self->lock);
-      g_free (self->probe_node);
-      self->probe_node = g_value_dup_string (value);
-      self->probe_gen++;
-      g_mutex_unlock (&self->lock);
+      gst_cs_grade_graph_set_graph (self, NULL, g_value_get_string (value) ?
+          g_value_get_string (value) : "");
       break;
     case PROP_PROBE_WIDTH:
       g_mutex_lock (&self->lock);
@@ -841,7 +1069,7 @@ static void
 gst_cs_grade_graph_init (GstCsGradeGraph * self)
 {
   g_mutex_init (&self->lock);
-  self->graph = gg_graph_new (NULL);
+  self->graph = gg_graph_new (NULL, NULL);
   self->node_thumb_width = 128;
   self->probe_node = g_strdup ("");
   self->probe_width = 960;

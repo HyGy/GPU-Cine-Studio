@@ -722,6 +722,8 @@ QString gradeGraphJson(const QJsonObject &grade)
     // outgoing links, so the engine needs no extra node type or code.
     QSet<QString> used;
     for (const QJsonValue &nv : nodesIn) used.insert(nv.toObject().value(QLatin1String("id")).toString());
+    const QJsonArray keyMixers = grade.value(QLatin1String("keyMixers")).toArray();
+    for (const QJsonValue &mv : keyMixers) used.insert(mv.toObject().value(QLatin1String("id")).toString());
     QJsonArray nodes;
     QHash<QString, QString> lutOf;      // corrector id -> generated lut3d id
     for (const QJsonValue &nv : nodesIn) {
@@ -773,6 +775,20 @@ QString gradeGraphJson(const QJsonObject &grade)
         for (auto it = lutOf.constBegin(); it != lutOf.constEnd(); ++it)
             out.append(QJsonObject{{QStringLiteral("from"), it.key()}, {QStringLiteral("to"), it.value()}, {QStringLiteral("port"), 0}});
         g.insert(QStringLiteral("links"), out);
+    }
+    // The key side: a key comes from and goes to the corrector itself, never
+    // its generated LUT node. Positions stay behind (moving is no change).
+    const QJsonArray keyLinks = grade.value(QLatin1String("keyLinks")).toArray();
+    if (!keyLinks.isEmpty()) {
+        QJsonArray mixers;
+        for (const QJsonValue &mv : keyMixers) {
+            QJsonObject m = mv.toObject();
+            m.remove(QStringLiteral("x"));
+            m.remove(QStringLiteral("y"));
+            mixers.append(m);
+        }
+        g.insert(QStringLiteral("keyMixers"), mixers);
+        g.insert(QStringLiteral("keyLinks"), keyLinks);
     }
     return QString::fromUtf8(QJsonDocument(g).toJson(QJsonDocument::Compact));
 }

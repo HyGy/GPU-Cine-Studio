@@ -280,6 +280,9 @@ public:
     // out the newest. Kept across rebuilds of that clip.
     Q_INVOKABLE bool setGradeProbe(const QString &clipId, const QString &nodeId, int width = 960);
     bool copyGradeProbe(QImage *rgba, QString *nodeId, int *rev) const;
+    // The node's key (matte, white = selected) of the same frame; null when
+    // the node makes none (disabled, a mixer).
+    QImage gradeProbeKey() const { return m_probeImageNode == m_probeNode ? m_probeKeyImage : QImage(); }
     // Test seam: {clip, node, width, height, rev} of the newest probe picture.
     Q_INVOKABLE QVariantMap gradeProbeInfo() const;
     // Where the clip's picture lands on the canvas right now, as the live
@@ -849,6 +852,7 @@ private:
     QString m_probeClip, m_probeNode;   // grade node input probe (setGradeProbe)
     int m_probeWidth = 960;
     QImage m_probeImage;                // newest probe picture, RGBA8888
+    QImage m_probeKeyImage;             // the same frame's node key, or null
     QString m_probeImageNode;
     int m_probeRev = 0;
 
