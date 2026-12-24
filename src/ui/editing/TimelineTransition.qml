@@ -14,7 +14,6 @@ Item {
     // is previewed; the model changes once, on release.
     property real previewDuration: -1
     property real previewLeftSec: 0
-    property real previewCut: 0
     readonly property bool resizing: previewDuration > 0
     property real transDuration: previewDuration > 0 ? previewDuration
                                  : (model.transitionDuration || timeline.defaultTransitionDuration)
@@ -26,12 +25,6 @@ Item {
     // applying/removing a transition on the wrong clip).
     property string ownerClipId: model.clipId || ""  // Azonosítás transition mozgatáshoz
 
-    // Where the two clips' drawn rectangles meet, from the transition's start:
-    // its middle, but for some Kdenlive imports.
-    property real transCutOffset: previewDuration > 0 ? previewCut
-                                   : (model.transitionCutOffset !== undefined
-                                      ? model.transitionCutOffset
-                                      : transDuration / 2.0)
     readonly property real overlapStartSeconds: model.startTime + model.durationSeconds - transDuration
     // The bar covers exactly the time the transition runs.
     x: transitionActive
@@ -333,7 +326,6 @@ Item {
                 x: isLeft ? 0 : parent.width - width
                 property real startGX: 0
                 property real startDur: 0
-                property real startCut: 0
                 property real endSec: 0
                 property real endDur: -1
                 MouseArea {
@@ -344,7 +336,6 @@ Item {
                     onPressed: function(mouse) {
                         handle.startGX = mapToGlobal(mouse.x, 0).x
                         handle.startDur = transitionItem.transDuration
-                        handle.startCut = transitionItem.transCutOffset
                         handle.endSec = model.startTime + model.durationSeconds
                         handle.endDur = -1
                     }
@@ -354,8 +345,6 @@ Item {
                         var raw = handle.isLeft ? handle.startDur - dxSec : handle.startDur + dxSec
                         var d = timeline.snapTransitionDuration(ownerClipId, raw)
                         handle.endDur = d
-                        var cut = handle.startDur > 0 ? handle.startCut * d / handle.startDur : d / 2.0
-                        transitionItem.previewCut = cut
                         transitionItem.previewLeftSec = handle.endSec - d
                         transitionItem.previewDuration = d
                     }

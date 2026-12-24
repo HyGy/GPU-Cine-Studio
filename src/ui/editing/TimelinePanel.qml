@@ -696,8 +696,7 @@ Rectangle {
             })
             if (c.hasTransition && c.transitionOriginalBId) {
                 incoming[c.transitionOriginalBId] = c.transitionDuration
-                incomingCutOffset[c.transitionOriginalBId] =
-                    c.transitionCutOffset !== undefined ? c.transitionCutOffset : c.transitionDuration / 2.0
+                incomingCutOffset[c.transitionOriginalBId] = c.transitionDuration / 2.0
             }
             var end = c.startTime + c.durationSeconds
             if (end > maxEnd) maxEnd = end
@@ -1098,11 +1097,11 @@ Rectangle {
     // A transition is an overlap of A (left) and B (right): A's last d and B's
     // first d seconds. Adding one moves B to the left by d, removing it moves B
     // back, a new duration by the difference. The in and out points of the
-    // clips never change (user decision 2026-12-24). What is behind B follows
+    // clips never change (user decision 2026-12-24). Drawn, the two meet in its middle. What is behind B follows
     // by the Ripple setting (off: it stays, one track, or all tracks), see
-    // PushPlanner.slide(). transitionCutOffset: where the two clips are drawn to
-    // meet, from the overlap's start - the middle; only a Kdenlive import may
-    // have another one (KdenliveImporter.cpp).
+    // PushPlanner.slide(). transitionCutOffset: the middle of the overlap; a
+    // Kdenlive import may have another one (KdenliveImporter.cpp), which only
+    // the OTIO export uses.
     function sourceLengthOf(c) {
         if ((c.clipKind || "") === "title") return Infinity
         if (c.clipKind === "timeline") return c.nestedLength > 0 ? c.nestedLength : -1
@@ -1309,8 +1308,7 @@ Rectangle {
         if (rowB < 0) return null
         var b = clipsModel.get(rowB)
         var d = a.transitionDuration
-        var ctx = { rowA: rowA, rowB: rowB, duration: d, partner: partnerPair(b, true),
-                    cut: a.transitionCutOffset !== undefined ? a.transitionCutOffset : d / 2.0 }
+        var ctx = { rowA: rowA, rowB: rowB, duration: d, partner: partnerPair(b, true) }
         ctx.maxDuration = longestTransition(a, b)
         if (ctx.partner)
             ctx.maxDuration = Math.min(ctx.maxDuration, longestTransition(clipsModel.get(ctx.partner.rowA), clipsModel.get(ctx.partner.rowB)))
@@ -1346,7 +1344,7 @@ Rectangle {
         var aId = a.clipId
         var bId = clipsModel.get(ctx.rowB).clipId
         if (refuseLockedClip(aId) || refuseLockedClip(bId)) return false
-        var cut = ctx.cut * nd / d
+        var cut = nd / 2.0
         var pairs = [{ rowA: ctx.rowA, rowB: ctx.rowB }]
         if (ctx.partner) pairs.push(ctx.partner)
 

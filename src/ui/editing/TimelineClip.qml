@@ -104,16 +104,13 @@ Item {
         // clip's start rightward for the incoming half on its own.
         var trimSeconds = 0
 
-        // Ha ennek a klipnek van transition-je (A klip), a végét vágom a
-        // TÉNYLEGES vágáspontig - model.transitionCutOffset az overlap
-        // elejétől mért vágáspont, a trim ettől a klip VÉGÉIG tart, azaz
-        // (transDur - cutOffset). Alapesetben cutOffset == transDur/2.0,
-        // tehát ez ugyanazt adja, mint a korábbi mindig-felező logika;
-        // Kdenlive-ból importált aszimmetrikus mixcut esetén tér el.
+        // Two clips are drawn to meet in the MIDDLE of their transition,
+        // whatever cut position a Kdenlive import stored
+        // (transitionCutOffset): the bar covers the time the transition
+        // runs, and it has to sit centred on the join.
         if (model.hasTransition) {
             var transDur = model.transitionDuration || timeline.defaultTransitionDuration
-            var cutOffset = model.transitionCutOffset !== undefined ? model.transitionCutOffset : transDur / 2.0
-            trimSeconds += (transDur - cutOffset)
+            trimSeconds += transDur / 2.0
         }
 
         // Ha ez a klip átfedésben van (B klip), az elejét vágom a

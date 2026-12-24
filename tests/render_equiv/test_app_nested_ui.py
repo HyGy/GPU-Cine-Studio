@@ -288,6 +288,14 @@ def main():
         check(f"{what}: what is behind", near(c[0], c0[0] - (d if ripple else 0)) and c[1] == c0[1], {"c": [c0, c]})
         check(f"{what}: the bar covers the overlap, both clips meet in its middle", near(bar[0], b[0]) and near(bar[1], d)
               and near(drawn_a[0] + drawn_a[1], mid) and near(drawn_b[0], mid), {"bar": bar, "a": drawn_a, "b": drawn_b})
+        # a Kdenlive import may say the cut is at the very start of the dissolve: drawn the same
+        row = f"{P}.findClipRowById({J(pair[0])})"
+        cut = api.eval(f"{P}.clipsModel.get({row}).transitionCutOffset")
+        api.exec(f"{P}.clipsModel.setProperty({row}, 'transitionCutOffset', 0); return true;")
+        idle(api)
+        same = look(pair[:2])
+        check(f"{what}: a cut stored at its start (Kdenlive) is drawn in the middle too", same[:2] + same[3:4] == [bar, drawn_a, drawn_b], {"got": same})
+        api.exec(f"{P}.clipsModel.setProperty({row}, 'transitionCutOffset', {cut}); return true;")
         sound = api.eval(f"{P}.clipsArray().filter(function(c) {{ return c.trackId === 'A1' && c.hasTransition }}).map(function(c) {{ return c.transitionDuration }})")
         check(f"{what}: the sound crossfades along", len(sound) == 1 and near(sound[0], d), {"sound": sound})
         api.exec(f"{P}.setTransitionDurationById({J(pair[0])}, 1.0); return true;")
