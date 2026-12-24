@@ -94,6 +94,7 @@ for _id, _prog, _title, _desc in (
         ("unit-otio", "tst_otio", "OpenTimelineIO export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-fcpxml", "tst_fcpxml", "Final Cut Pro XML export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-timeline-file", "tst_timelinefile", "Own timeline file and import from projects", "there and back, new ids, bin folders, moved files, damaged and newer files"),
+        ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 

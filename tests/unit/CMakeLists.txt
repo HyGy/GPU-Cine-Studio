@@ -59,3 +59,10 @@ target_include_directories(tst_timelinefile PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_timelinefile PRIVATE Qt6::Test Qt6::Core)
 set_target_properties(tst_timelinefile PROPERTIES AUTOMOC ON)
 add_test(NAME tst_timelinefile COMMAND tst_timelinefile)
+
+# GpuLoadMonitor: the free memory behind the GPU load (Qt Core only).
+add_executable(tst_gpufreememory tst_gpufreememory.cpp ${CMAKE_SOURCE_DIR}/src/core/GpuLoadMonitor.cpp ${CMAKE_SOURCE_DIR}/src/core/GpuLoadMonitor.h)
+target_include_directories(tst_gpufreememory PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_gpufreememory PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_gpufreememory PROPERTIES AUTOMOC ON)
+add_test(NAME tst_gpufreememory COMMAND tst_gpufreememory)

@@ -21,6 +21,11 @@
 // by /dev/dri/* - exposed without privilege by the i915/Xe kernel driver
 // since Linux 5.19 (the same "fdinfo" mechanism modern nvtop/intel_gpu_top
 // use). Two samples' delta-busy-ns / delta-wall-ns gives the %.
+//
+// Free video memory of the same GPU is shown behind the load: NVIDIA from
+// nvidia-smi, AMD from amdgpu's sysfs files. An integrated Intel GPU has none
+// of its own, so what is shown is the free system memory it takes from.
+// A discrete Intel card's free memory cannot be read without root: left out.
 class GpuLoadMonitor : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString loadText READ loadText NOTIFY loadTextChanged)
@@ -32,6 +37,11 @@ public:
 
     // decoder: "nvidia" | "vaapi" | "cpu" - matches BackendManager's decoder ids.
     Q_INVOKABLE void setActiveDecoder(const QString &decoder);
+
+    // " | VRAM 3.9 GiB free" for the first non-NVIDIA GPU below drmDir
+    // (empty when it cannot be told).
+    static QString vaFreeMemoryText(const QString &drmDir = QStringLiteral("/sys/class/drm"),
+                                    const QString &meminfo = QStringLiteral("/proc/meminfo"));
 
 signals:
     void loadTextChanged();

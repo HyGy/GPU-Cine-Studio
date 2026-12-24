@@ -7,6 +7,44 @@
 #include <QTextStream>
 #include <QDebug>
 
+namespace {
+QString freeText(const char *what, double bytes)
+{
+    return QStringLiteral(" | %1 %2 GiB free").arg(QLatin1String(what), QString::number(bytes / (1024.0 * 1024.0 * 1024.0), 'f', 1));
+}
+
+QByteArray readSmallFile(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed() : QByteArray();
+}
+}
+
+QString GpuLoadMonitor::vaFreeMemoryText(const QString &drmDir, const QString &meminfo)
+{
+    const QStringList nodes = QDir(drmDir).entryList({QStringLiteral("renderD*")}, QDir::Dirs | QDir::System, QDir::Name);
+    for (const QString &node : nodes) {
+        const QString dev = drmDir + QLatin1Char('/') + node + QStringLiteral("/device");
+        const QByteArray vendor = readSmallFile(dev + QStringLiteral("/vendor"));
+        if (vendor == "0x1002") {
+            bool okTotal = false, okUsed = false;
+            const double total = readSmallFile(dev + QStringLiteral("/mem_info_vram_total")).toDouble(&okTotal);
+            const double used = readSmallFile(dev + QStringLiteral("/mem_info_vram_used")).toDouble(&okUsed);
+            return okTotal && okUsed ? freeText("VRAM", qMax(0.0, total - used)) : QString();
+        }
+        if (vendor == "0x8086") {
+            // the integrated GPU is always this PCI device
+            if (!readSmallFile(dev + QStringLiteral("/uevent")).contains("PCI_SLOT_NAME=0000:00:02.0")) return QString();
+            for (const QByteArray &line : readSmallFile(meminfo).split('\n')) {
+                if (line.startsWith("MemAvailable:"))
+                    return freeText("RAM", line.mid(13).trimmed().split(' ').first().toDouble() * 1024.0);
+            }
+            return QString();
+        }
+    }
+    return QString();
+}
+
 GpuLoadMonitor::GpuLoadMonitor(QObject *parent)
     : QObject(parent)
     , m_decoder("nvidia")
@@ -47,7 +85,7 @@ void GpuLoadMonitor::poll() {
     if (m_decoder == "nvidia") {
         if (m_nvidiaSmiBusy || m_nvidiaSmiUnavailable) return;
         m_nvidiaSmiBusy = true;
-        m_nvidiaSmi->start("nvidia-smi", {"--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"});
+        m_nvidiaSmi->start("nvidia-smi", {"--query-gpu=utilization.gpu,memory.free", "--format=csv,noheader,nounits"});
     } else if (m_decoder == "vaapi") {
         pollIntel();
     } else {
@@ -62,11 +100,14 @@ void GpuLoadMonitor::onNvidiaSmiFinished(int exitCode, QProcess::ExitStatus stat
         setLoadText("NVIDIA: n/a");
         return;
     }
-    const QString output = QString::fromUtf8(m_nvidiaSmi->readAllStandardOutput()).trimmed();
-    bool ok = false;
-    int percent = output.toInt(&ok);
+    // one line per GPU, "14, 4032" (%, MiB); the first one is used
+    const QStringList values = QString::fromUtf8(m_nvidiaSmi->readAllStandardOutput()).section('\n', 0, 0).split(',');
+    bool ok = false, okFree = false;
+    const int percent = values.value(0).trimmed().toInt(&ok);
+    const double freeMiB = values.value(1).trimmed().toDouble(&okFree);
     if (ok) {
-        setLoadText(QString("NVIDIA: %1%").arg(percent));
+        setLoadText(QString("NVIDIA: %1%").arg(percent)
+                    + (okFree ? freeText("VRAM", freeMiB * 1024.0 * 1024.0) : QString()));
     } else {
         setLoadText("NVIDIA: n/a");
     }
@@ -82,6 +123,7 @@ void GpuLoadMonitor::onNvidiaSmiError(QProcess::ProcessError error) {
 }
 
 void GpuLoadMonitor::pollIntel() {
+    const QString freeMemory = vaFreeMemoryText();
     qint64 totalBusyNs = 0;
     bool foundAny = false;
 
@@ -114,7 +156,7 @@ void GpuLoadMonitor::pollIntel() {
     }
 
     if (!foundAny) {
-        setLoadText("GPU: n/a");
+        setLoadText("GPU: n/a" + freeMemory);
         m_lastIntelSampleTimeNs = 0;
         return;
     }
@@ -126,10 +168,10 @@ void GpuLoadMonitor::pollIntel() {
         if (deltaTime > 0 && deltaBusy >= 0) {
             double pct = (double(deltaBusy) / double(deltaTime)) * 100.0;
             pct = qBound(0.0, pct, 100.0);
-            setLoadText(QString("GPU: %1%").arg(qRound(pct)));
+            setLoadText(QString("GPU: %1%").arg(qRound(pct)) + freeMemory);
         }
     } else {
-        setLoadText("GPU: …");
+        setLoadText("GPU: …" + freeMemory);
     }
     m_lastIntelBusyNs = totalBusyNs;
     m_lastIntelSampleTimeNs = nowNs;
