@@ -78,6 +78,10 @@
         "type": "boolean",
         "description": "Required when the canvas SIZE changes and clips carry a transform (else the call fails with rescale_required naming the count): true scales positions / sizes with the canvas, false keeps the pixel values."
       },
+      "connected": {
+        "type": "boolean",
+        "description": "Timelines inside each other must have the same size and frame rate. When this one is tied to others (it is inside them or they are inside it, at any depth) a new size or rate fails with connected_timelines, naming them; true changes all of them together."
+      },
       "expectedRevision": {
         "type": "integer",
         "minimum": 0,

@@ -1,5 +1,6 @@
 import QtQuick
 import VideoEditor 1.0
+import "NestedTimelines.js" as Nested
 
 // TimelineStore: a project's multiple timelines (id -> {id, name, settings,
 // view, state}). One instance lives in EditingWorkspace.qml. The store holds
@@ -97,6 +98,28 @@ QtObject {
                 refused.push(items.get(id).name)
         }
         return refused
+    }
+
+    // ---- timelines as clips of other timelines (NestedTimelines.js) ----------
+    // The inner clips of a "timeline" clip on timeline `outerId` (default: the
+    // active one) as the engine takes them. An inner timeline is never the
+    // active one, so the stored states are current.
+    function nestedClipsOf(ref, outerId) { return Nested.engineClips(items, ref, [outerId || activeId]) }
+    // May `innerId` be put into `outerId`? {ok, reason, takeCanvas}
+    function nestingCheck(outerId, innerId) {
+        captureActive()
+        return Nested.check(items, outerId, innerId)
+    }
+    // "" or why it cannot be deleted; `alsoDeleted`: ids that go with it.
+    function deleteProblem(id, alsoDeleted) {
+        if (!items.has(id)) return ""
+        captureActive()
+        return Nested.deleteProblem(items, id, alsoDeleted || [])
+    }
+    // The other timelines that must keep the same size and frame rate.
+    function connectedTimelines(id) {
+        captureActive()
+        return Nested.connected(items, id).filter(function(x) { return x !== id })
     }
 
     // A NOT active timeline for the export: {clips, masterVolume, tracks: Map
@@ -828,6 +851,8 @@ QtObject {
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
         if (order.length <= 1)
             return { ok: false, code: "invalid_argument", message: "cannot delete the last timeline" }
+        var used = deleteProblem(id)
+        if (used !== "") return { ok: false, code: "in_use", message: used }
         var idx = order.indexOf(id)
         if (id === activeId) {
             var neighbor = (idx + 1 < order.length) ? order[idx + 1] : order[idx - 1]
@@ -911,6 +936,19 @@ QtObject {
             if (id && items.has(id) && newOrder.indexOf(id) < 0) newOrder.push(id)
         }
         var deleted = order.filter(function(x) { return newOrder.indexOf(x) < 0 })
+
+        // One that is still used in a kept timeline stays (the dialog says so before).
+        for (var again = true; again;) {        // what a staying one uses stays too
+            again = false
+            for (var x = deleted.length - 1; x >= 0; x--) {
+                var why = Nested.deleteProblem(items, deleted[x], deleted)
+                if (why === "") continue
+                console.warn("TimelineStore.applyDialogPlan: not deleted:", why)
+                newOrder.push(deleted[x])
+                deleted.splice(x, 1)
+                again = true
+            }
+        }
 
         // 4. the live timeline was deleted: switch to the row that is active
         var finalId = finalRow.isNew ? keyToId.get(String(finalRow.key)) : finalRow.id
@@ -1205,6 +1243,28 @@ QtObject {
         var next = r.settings
         var sc = sizeChange(cur, next)
         var p = timelinePanel()
+        // Timelines inside each other share one size and rate: all or none.
+        var ties = (a.width !== undefined || a.fps !== undefined) && !a.partOfGroup ? connectedTimelines(id) : []
+        var before = Nested.canvasOf(cur), after = Nested.canvasOf(next)
+        if (ties.length > 0 && before && after && !Nested.sameCanvas(before, after)) {
+            var names = ties.map(function(x) { return items.get(x).name })
+            if (a.connected !== true)
+                return { ok: false, code: "connected_timelines", timelines: names,
+                         message: "This timeline is tied to " + names.join(", ") + " (one is inside the other); they must have the same"
+                                  + " size and frame rate. Pass connected: true to change all of them." }
+            if (busy()) return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
+            var withTransforms = 0
+            ties.concat([id]).forEach(function(x) { withTransforms += countStateTransforms(items.get(x).state) })
+            var ask = rescaleNeeded(withTransforms, sc, a)
+            if (ask) return ask
+            for (var t = 0; t < ties.length; t++) {
+                var part = { partOfGroup: true, rescale: a.rescale === true }
+                if (a.width !== undefined) { part.width = a.width; part.height = a.height }
+                if (a.fps !== undefined) part.fps = a.fps
+                var pr = setSettings(ties[t], part)
+                if (!pr.ok) return pr
+            }
+        }
         var transforms = isActive ? (p && p.countTransformClips ? p.countTransformClips() : 0) : countStateTransforms(it.state)
         var need = rescaleNeeded(transforms, sc, a)
         if (need) return need

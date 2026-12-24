@@ -1,0 +1,174 @@
+.pragma library
+
+// Timelines as clips of other timelines: who uses whom, what may go into what,
+// and the clip list the engine builds the inner timeline from. Pure: nothing is
+// written. Tested by tests/unit/tst_nestedtimelines.cpp.
+//
+// A timeline here is a TimelineStore item: {id, name, settings: {width, height,
+// fps}, state: {tracks, clips, masterVolume}}; `items` is the store's Map id ->
+// item. A clip that is a timeline has clipKind "timeline" and timelineRef = id.
+
+function isNested(c) { return c.clipKind === "timeline" }
+function clipsOf(item) { return (item && item.state && item.state.clips) || [] }
+
+// The timelines directly inside this one, each once.
+function innerIds(item) {
+    var out = []
+    clipsOf(item).forEach(function(c) {
+        if (isNested(c) && c.timelineRef && out.indexOf(c.timelineRef) < 0) out.push(c.timelineRef)
+    })
+    return out
+}
+
+// Is `target` the timeline `from` itself, or inside it at any depth?
+function contains(items, from, target) {
+    var seen = new Set(), todo = [from]
+    while (todo.length > 0) {
+        var id = todo.pop()
+        if (id === target) return true
+        if (seen.has(id)) continue
+        seen.add(id)
+        todo = todo.concat(innerIds(items.get(id)))
+    }
+    return false
+}
+
+// Where a timeline is used directly: [{id, name, count}] (count: places; the
+// linked picture and sound of one place count once).
+function usersOf(items, id) {
+    var out = []
+    items.forEach(function(item) {
+        var n = 0
+        clipsOf(item).forEach(function(c) {
+            if (isNested(c) && c.timelineRef === id && !(c.isLinked && c.hasAudio && !c.hasVideo)) n++
+        })
+        if (n > 0) out.push({ id: item.id, name: item.name, count: n })
+    })
+    return out
+}
+
+// "" or why the timeline cannot be deleted. `deleted`: ids that go with it.
+function deleteProblem(items, id, deleted) {
+    var users = usersOf(items, id).filter(function(u) { return !deleted || deleted.indexOf(u.id) < 0 })
+    if (users.length === 0) return ""
+    return "\"" + items.get(id).name + "\" is used in " + users.map(function(u) {
+        return "\"" + u.name + "\"" + (u.count > 1 ? " (" + u.count + " times)" : "")
+    }).join(", ") + ". Remove it there first."
+}
+
+// Every timeline tied to this one through any number of levels, in both
+// directions, itself included: these must have the same size and frame rate.
+function connected(items, id) {
+    var found = new Set([id]), grew = true
+    while (grew) {
+        grew = false
+        items.forEach(function(item) {
+            innerIds(item).forEach(function(inner) {
+                if (!items.has(inner) || found.has(item.id) === found.has(inner)) return
+                found.add(item.id)
+                found.add(inner)
+                grew = true
+            })
+        })
+    }
+    var out = []
+    items.forEach(function(item) { if (found.has(item.id)) out.push(item.id) })
+    return out
+}
+
+// Frames per second as the engine reads the text (FrameRate.h): "23.98",
+// "23.976" and "24000/1001" are the same rate, 24 is not. 0 = not known.
+function rateOf(fps) {
+    var m = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(String(fps))
+    var v = m ? Number(m[1]) / Number(m[2]) : Number(String(fps).replace(",", "."))
+    if (!(v > 0) || !isFinite(v)) return 0
+    var bases = [24, 30, 48, 60, 120]
+    for (var i = 0; i < bases.length; i++)
+        if (Math.abs(v - bases[i] * 1000 / 1001) < 0.0105) return bases[i] * 1000 / 1001
+    return Math.round(v * 1000) / 1000
+}
+// {w, h, rate} with the even size the canvas really gets, or null (Automatic).
+function canvasOf(settings) {
+    var s = settings || {}, w = Number(s.width), h = Number(s.height), r = rateOf(s.fps)
+    if (!(w > 0) || !(h > 0) || !r) return null
+    return { w: w + w % 2, h: h + h % 2, rate: r }
+}
+function sameCanvas(a, b) { return a.w === b.w && a.h === b.h && Math.abs(a.rate - b.rate) < 1e-6 }
+function canvasText(c) { return c.w + "x" + c.h + ", " + Math.round(c.rate * 100) / 100 + " fps" }
+
+// The end of the last clip in seconds.
+function lengthOf(item) {
+    var end = 0
+    clipsOf(item).forEach(function(c) { end = Math.max(end, c.startTime + c.durationSeconds) })
+    return end
+}
+// Has it any picture / sound? (Hidden and muted tracks count: they can be
+// switched on again.)
+function hasPicture(item) { return clipsOf(item).some(function(c) { return c.hasVideo === true }) }
+function hasSound(item) { return clipsOf(item).some(function(c) { return c.hasAudio === true }) }
+
+// May timeline `innerId` be put into `outerId`?
+// -> {ok, reason, takeCanvas}: takeCanvas = the outer one is still Automatic and
+// has to take over the inner one's size and rate first.
+function check(items, outerId, innerId) {
+    var no = function(reason) { return { ok: false, reason: reason, takeCanvas: false } }
+    var outer = items.get(outerId), inner = items.get(innerId)
+    if (!outer || !inner) return no("This timeline does not exist any more.")
+    if (outerId === innerId) return no("A timeline cannot be put into itself.")
+    if (contains(items, innerId, outerId))
+        return no("\"" + inner.name + "\" already contains \"" + outer.name + "\".")
+    if (lengthOf(inner) <= 0) return no("\"" + inner.name + "\" is empty.")
+    var ci = canvasOf(inner.settings), co = canvasOf(outer.settings)
+    if (!ci) return no("\"" + inner.name + "\" has no size and frame rate yet: open it once, or set them.")
+    if (!co) return { ok: true, reason: "", takeCanvas: true }
+    if (!sameCanvas(ci, co))
+        return no("\"" + inner.name + "\" is " + canvasText(ci) + ", \"" + outer.name + "\" is " + canvasText(co)
+                  + ". They must be the same.")
+    return { ok: true, reason: "", takeCanvas: false }
+}
+
+// ---- the engine's clip list -------------------------------------------------
+
+// Which tracks are heard and seen, by the rules of the live timeline:
+// Map trackId -> {silenced, volume, pan}.
+function trackStates(state) {
+    var tracks = (state && state.tracks) || [], map = new Map()
+    var solo = tracks.some(function(t) { return t.type === "audio" && t.solo === true })
+    tracks.forEach(function(t) {
+        map.set(t.trackId, {
+            silenced: t.type === "video" ? t.hidden === true : (t.muted === true || (solo && t.solo !== true)),
+            volume: t.volume !== undefined ? t.volume : 1.0,
+            pan: t.pan !== undefined ? t.pan : 0.0
+        })
+    })
+    return map
+}
+
+// The clips of a timeline for a "timeline" clip's nestedClips (NestedSource.h),
+// inner timelines filled in at every depth. Hidden and muted tracks are left
+// out. A circle or a missing timeline (a damaged file) gives an empty list
+// there, never an endless one. `above`: ids of the timelines around it.
+function engineClips(items, id, above) {
+    var item = items.get(id), path = (above || []).concat([id])
+    if (!item || (above || []).indexOf(id) >= 0) return []
+    var state = item.state || {}, tracks = trackStates(state)
+    var master = state.masterVolume !== undefined ? state.masterVolume : 1.0
+    var out = []
+    clipsOf(item).forEach(function(c) {
+        var t = tracks.get(c.trackId)
+        if (t && t.silenced) return
+        var o = {
+            clipId: c.clipId, trackId: c.trackId, itemPath: c.itemPath || "",
+            startTime: c.startTime, durationSeconds: c.durationSeconds, sourceOffset: c.sourceOffset || 0,
+            hasVideo: c.hasVideo || false, hasAudio: c.hasAudio || false,
+            trackVolume: Math.min(10, (t ? t.volume : 1.0) * master), trackPan: t ? t.pan : 0.0,
+            hasTransition: c.hasTransition || false, transitionDuration: c.transitionDuration || 0,
+            transitionType: c.transitionType || "", transitionBorder: c.transitionBorder || 0,
+            transitionInvert: c.transitionInvert || false,
+            effects: c.effects || "", clipKind: c.clipKind || "", titleParams: c.titleParams || ""
+        }
+        if (isNested(c)) o.nestedClips = engineClips(items, c.timelineRef, path)
+        out.push(o)
+    })
+    return out
+}

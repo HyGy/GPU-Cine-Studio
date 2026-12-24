@@ -491,7 +491,8 @@ ApplicationWindow {
                 // reads exactly these key names (RenderEngine.cpp's
                 // clip.clipKind / clip.titleParams).
                 clipKind: clip.clipKind || "",
-                titleParams: clip.titleParams || ""
+                titleParams: clip.titleParams || "",
+                nestedClips: clip.clipKind === "timeline" ? store.nestedClipsOf(clip.timelineRef, timelineId) : []
             })
         }
 

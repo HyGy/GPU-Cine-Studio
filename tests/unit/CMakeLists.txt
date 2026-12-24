@@ -32,6 +32,13 @@ target_compile_definitions(tst_pushplanner PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURC
 set_target_properties(tst_pushplanner PROPERTIES AUTOMOC ON)
 add_test(NAME tst_pushplanner COMMAND tst_pushplanner)
 
+# NestedTimelines.js, the same way.
+add_executable(tst_nestedtimelines tst_nestedtimelines.cpp)
+target_link_libraries(tst_nestedtimelines PRIVATE Qt6::Test Qt6::Qml)
+target_compile_definitions(tst_nestedtimelines PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+set_target_properties(tst_nestedtimelines PROPERTIES AUTOMOC ON)
+add_test(NAME tst_nestedtimelines COMMAND tst_nestedtimelines)
+
 # OtioFormat: OpenTimelineIO export / import (Qt Core only).
 add_executable(tst_otio tst_otio.cpp ${CMAKE_SOURCE_DIR}/src/core/OtioFormat.cpp)
 target_include_directories(tst_otio PRIVATE ${CMAKE_SOURCE_DIR}/src)

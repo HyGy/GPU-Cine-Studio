@@ -156,7 +156,8 @@ Item {
                 transitionInvert: clip.transitionInvert || false,
                 effects: clip.effects || "",
                 clipKind: clip.clipKind || "",
-                titleParams: clip.titleParams || ""
+                titleParams: clip.titleParams || "",
+                nestedClips: clip.clipKind === "timeline" ? timelineStore.nestedClipsOf(clip.timelineRef) : []
             })
         }
         return clipsList
@@ -232,6 +233,10 @@ Item {
                 clipKind: clip.clipKind || "",
                 titleParams: clip.titleParams || ""
             })
+            if (clip.timelineRef) {     // another timeline as a clip
+                clips[clips.length - 1].timelineRef = clip.timelineRef
+                clips[clips.length - 1].nestedLength = clip.nestedLength || 0
+            }
         }
 
         var tracks = []
@@ -358,7 +363,9 @@ Item {
                             : (clip.waveformPath || ""),
                         effects: clip.effects || "",
                         clipKind: clip.clipKind || "",
-                        titleParams: clip.titleParams || ""
+                        titleParams: clip.titleParams || "",
+                        timelineRef: clip.timelineRef || "",
+                        nestedLength: clip.nestedLength || 0
                     })
                 }
             }

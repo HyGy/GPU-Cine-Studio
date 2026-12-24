@@ -90,6 +90,7 @@ for _id, _prog, _title, _desc in (
         ("unit-timeline-compact", "tst_timelinecompact", "Compact timeline JSON", "what get_timeline returns"),
         ("unit-undo-stack", "tst_undostack", "Undo / redo stack", "UndoStack steps and labels"),
         ("unit-push-planner", "tst_pushplanner", "Push planner", "PushPlanner.js: table and random timelines"),
+        ("unit-nested-timelines", "tst_nestedtimelines", "Timelines inside timelines: rules", "NestedTimelines.js: circles, size and rate, where used, clips for the engine"),
         ("unit-otio", "tst_otio", "OpenTimelineIO export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
@@ -172,6 +173,9 @@ T("nested-mix", "timeline", "Clips and timelines mixed on one track",
   "dissolve at every kind of join, wipe between timelines, the linked sound's crossfades",
   [app("test_app_nested.py", env={"NESTED_PART": "mix", "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(400)))})],
   default=False, modes=BOTH, alone=True, needs=("numpy",))
+T("nested-rules", "timeline", "A timeline as a clip: saved, split, undone; not deleted while used",
+  "loads and shows the inner picture, circles and other sizes refused, connected timelines change size together",
+  [app("test_app_nested_rules.py")], modes=BOTH, needs=("numpy",))
 T("nested-live", "timeline", "A timeline inside another in the preview",
   "playing, Preview Scale, scrubbing, replaced while paused and playing, nothing left after closing",
   [app("test_app_nested.py", env={"NESTED_PART": "live"})], default=False, modes=BOTH, needs=("numpy",))

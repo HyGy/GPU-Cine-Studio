@@ -598,7 +598,7 @@ Rectangle {
         var row = clipId === "" ? -1 : findClipRowById(clipId)
         if (row < 0) return ""
         var c = clipsModel.get(row), m = Backend.projectBinModel
-        if (c.clipKind === "title") return ""
+        if (c.clipKind === "title" || c.clipKind === "timeline") return ""
         if (c.sourceItemId && m.indexFromItemId(c.sourceItemId).valid) return c.sourceItemId
         return m.itemIdForPath(c.itemPath || "")
     }
@@ -1088,6 +1088,7 @@ Rectangle {
     // (GES does not allow three clips to overlap).
     function sourceLengthOf(c) {
         if ((c.clipKind || "") === "title") return Infinity
+        if (c.clipKind === "timeline") return c.nestedLength > 0 ? c.nestedLength : -1
         var L = timelineEngine ? timelineEngine.sourceDurationSeconds(c.itemPath || "") : -1
         if (L === Infinity || L > 0) return L
         if (c.sourceItemId) {
@@ -1960,6 +1961,8 @@ Rectangle {
         // projects/snapshots without them are unchanged
         if (c.transitionBorder) o.transitionBorder = c.transitionBorder
         if (c.transitionInvert) o.transitionInvert = true
+        // another timeline as a clip (NestedTimelines.js)
+        if (c.timelineRef) { o.timelineRef = c.timelineRef; o.nestedLength = c.nestedLength || 0 }
         return o
     }
 
@@ -3259,7 +3262,8 @@ Rectangle {
                     waveformPath: (c.waveformPath && c.sourceItemId && Backend.cacheManager
                                    && Backend.cacheManager.getWaveformPath(c.sourceItemId)) || c.waveformPath || "",
                     effects: c.effects || "",
-                    clipKind: c.clipKind || "", titleParams: c.titleParams || ""
+                    clipKind: c.clipKind || "", titleParams: c.titleParams || "",
+                    timelineRef: c.timelineRef || "", nestedLength: c.nestedLength || 0
                 })
             }
 
@@ -4102,7 +4106,8 @@ Rectangle {
                     sourceItemId: cd.sourceItemId || "",
                     waveformPath: cd.waveformPath || "",
                     effects: keepFades ? origEffectsStr : splitEffectsJson(origEffectsStr, true),
-                    clipKind: cd.clipKind || "", titleParams: cd.titleParams || ""
+                    clipKind: cd.clipKind || "", titleParams: cd.titleParams || "",
+                    timelineRef: cd.timelineRef || "", nestedLength: cd.nestedLength || 0
                 })
 
                 // === LINKELT KLIP (pl. audio) SPLIT ===
@@ -4143,7 +4148,8 @@ Rectangle {
                     sourceItemId: linkedClipData.sourceItemId || "",
                     waveformPath: linkedClipData.waveformPath || "",
                     effects: keepFades ? origLinkedEffectsStr : splitEffectsJson(origLinkedEffectsStr, true),
-                    clipKind: linkedClipData.clipKind || "", titleParams: linkedClipData.titleParams || ""
+                    clipKind: linkedClipData.clipKind || "", titleParams: linkedClipData.titleParams || "",
+                    timelineRef: linkedClipData.timelineRef || "", nestedLength: linkedClipData.nestedLength || 0
                 })
 
                 // Megjelöljük, hogy mindkét klipet feldolgoztuk
@@ -4199,7 +4205,8 @@ Rectangle {
                     sourceItemId: cd.sourceItemId || "",
                     waveformPath: cd.waveformPath || "",
                     effects: keepFades ? origEffectsStr : splitEffectsJson(origEffectsStr, true),
-                    clipKind: cd.clipKind || "", titleParams: cd.titleParams || ""
+                    clipKind: cd.clipKind || "", titleParams: cd.titleParams || "",
+                    timelineRef: cd.timelineRef || "", nestedLength: cd.nestedLength || 0
                 })
 
                 processedClipIds[cd.clipId] = true
@@ -4542,7 +4549,7 @@ Rectangle {
             // real media behind it - it can never answer "what is this
             // project's native resolution?", so skip it rather than let
             // it become `firstVideo` and abort the whole resolve.
-            if ((c.clipKind || "") === "title") continue
+            if (c.clipKind === "title" || c.clipKind === "timeline") continue
             if (firstVideo === null || c.startTime < firstVideo.startTime) firstVideo = c
         }
         if (!firstVideo || !firstVideo.sourceItemId) return
