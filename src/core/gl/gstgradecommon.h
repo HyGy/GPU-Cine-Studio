@@ -26,6 +26,27 @@
  *                      i.e. the per-channel adjustments (white balance, the
  *                      -r/-g/-b lift/gamma/gain/offset) keep the luma the
  *                      master-only grade would have.
+ *  7b. log wheels      (only when one of them is not 0) per channel, all three
+ *                      read the same y; s = log-<wheel>-master + log-<wheel>-c,
+ *                      lo = min (log-low-range, log-high-range), hi =
+ *                      log-high-range, K (x) = max (x, 0) with a round knee
+ *                      of +-0.06: (x + 0.06)^2 / 0.24 inside it
+ *                      y += g * K (lo - y)                 (shadow)
+ *                           g = 0.95 s (s <= 1), for s < 0: s / lo
+ *                      y += 0.75 * s * (hi - lo) * (4 u (1 - u))^1.5
+ *                           a = lo - 0.073, b = hi + 0.047,
+ *                           u = clamp ((y - a) / (b - a), 0, 1)     (midtone)
+ *                      y += g * K (y - hi)                 (highlight)
+ *                           g = s / (1 - hi), for s < 0: 0.99 s (s >= -1)
+ *                      Measured on stills of DaVinci Resolve (2026-12-24, a
+ *                      grey / colour ramp, wheels at +0.20: Shadow at Low
+ *                      Range 0.333 and 0.200, Midtone at 0.333 and 0.200,
+ *                      Highlights at High Range 0.550 and 0.700 and at -0.20):
+ *                      within 2/255 everywhere. Ours, not measured: negative
+ *                      Shadow (taken as the mirror of positive Highlights),
+ *                      the limits on s (they keep the tones in order; lo and
+ *                      1 - hi count as at least 0.05 in the divisions), and
+ *                      the place in the order.
  *   8. shadows /       l = clamp (Lum (y), 0, 1),  S = shadows / 100,
  *      highlights      H = highlights / 100
  *                      d = l < 0.5 ? S * l * (1 - 2 l)^2
@@ -77,7 +98,7 @@
  * Lum (c) = 0.2126 r + 0.7152 g + 0.0722 b (Rec.709 luma weights, on the
  * non-linear values, like the saturation step always did).
  *
- * Steps 8, 9 and 11 are skipped entirely at their default (shadows 0,
+ * Steps 7b, 8, 9 and 11 are skipped entirely at their default (shadows 0,
  * highlights 0, hue 0, color-boost 0); step 7 at lum-mix 0 and whenever the
  * node has no per-channel adjustment (white balance, -r/-g/-b). lum-mix
  * defaults to 100 like Resolve, so a node WITH per-channel adjustments and
@@ -157,6 +178,8 @@ typedef struct
   gdouble color_boost;          /* -100..100 */
   gdouble shadows;              /* -100..100 */
   gdouble highlights;           /* -100..100 */
+  gdouble log_wheel[3][4];      /* shadow, midtone, highlight; -2..2 */
+  gdouble log_low, log_high;    /* 0..1 */
   /* index 0 = master, 1..3 = r, g, b (the clip ones use 1..3 only) */
   gdouble curve_intensity[4];   /* 0..100 */
   gdouble clip_low[4];          /* 0..100, 50 = level 0 */
@@ -169,6 +192,8 @@ typedef struct
 #define GCC_GRADE_DEFAULT_PIVOT 0.435
 #define GCC_GRADE_DEFAULT_CURVES "m:0,0;1,1"
 #define GCC_GRADE_DEFAULT_LUM_MIX 100.0
+#define GCC_GRADE_DEFAULT_LOG_LOW 0.333
+#define GCC_GRADE_DEFAULT_LOG_HIGH 0.55
 
 /* Property ids, relative to the element's own first id (the elements have
  * no other properties, so they use these directly). */
@@ -202,6 +227,11 @@ enum
   GCC_GRADE_PROP_CLIP_LOW_SOFT_LAST = GCC_GRADE_PROP_CLIP_LOW_SOFT + 2,
   GCC_GRADE_PROP_CLIP_HIGH_SOFT,
   GCC_GRADE_PROP_CLIP_HIGH_SOFT_LAST = GCC_GRADE_PROP_CLIP_HIGH_SOFT + 2,
+  /* shadow, midtone, highlight; each master, r, g, b */
+  GCC_GRADE_PROP_LOG_WHEEL,
+  GCC_GRADE_PROP_LOG_WHEEL_LAST = GCC_GRADE_PROP_LOG_WHEEL + 11,
+  GCC_GRADE_PROP_LOG_LOW,
+  GCC_GRADE_PROP_LOG_HIGH,
   GCC_GRADE_N_PROPS
 };
 
@@ -218,6 +248,8 @@ gcc_grade_params_init (GccGradeParams * p)
   p->pivot = GCC_GRADE_DEFAULT_PIVOT;
   p->saturation = 1.0;
   p->lum_mix = GCC_GRADE_DEFAULT_LUM_MIX;
+  p->log_low = GCC_GRADE_DEFAULT_LOG_LOW;
+  p->log_high = GCC_GRADE_DEFAULT_LOG_HIGH;
   p->curve_points = g_strdup (GCC_GRADE_DEFAULT_CURVES);
 }
 
@@ -300,6 +332,21 @@ gcc_grade_install_properties (GObjectClass * klass)
   g_object_class_install_property (klass, GCC_GRADE_PROP_HIGHLIGHTS,
       g_param_spec_double ("highlights", "Highlights",
           "lift / drop the highlights", -100.0, 100.0, 0.0, f));
+  for (int i = 0; i < 12; i++) {
+    static const char *wheel[3] = { "log-shadow-", "log-midtone-", "log-highlight-" };
+    gchar *n = g_strconcat (wheel[i / 4], chan[i % 4], NULL);
+    g_object_class_install_property (klass, GCC_GRADE_PROP_LOG_WHEEL + i,
+        g_param_spec_double (g_intern_string (n), "Log wheel", chan_nick[i % 4],
+            -2.0, 2.0, 0.0, (GParamFlags) (f & ~G_PARAM_STATIC_STRINGS)));
+    g_free (n);
+  }
+  g_object_class_install_property (klass, GCC_GRADE_PROP_LOG_LOW,
+      g_param_spec_double ("log-low-range", "Low Range",
+          "where the log shadows end", 0.0, 1.0, GCC_GRADE_DEFAULT_LOG_LOW, f));
+  g_object_class_install_property (klass, GCC_GRADE_PROP_LOG_HIGH,
+      g_param_spec_double ("log-high-range", "High Range",
+          "where the log highlights begin", 0.0, 1.0,
+          GCC_GRADE_DEFAULT_LOG_HIGH, f));
   {
     static const struct
     {
@@ -357,6 +404,11 @@ gcc_grade_double_slot (GccGradeParams * p, guint prop_id)
   if (prop_id >= GCC_GRADE_PROP_CLIP_HIGH_SOFT
       && prop_id <= GCC_GRADE_PROP_CLIP_HIGH_SOFT_LAST)
     return &p->clip_high_soft[prop_id - GCC_GRADE_PROP_CLIP_HIGH_SOFT + 1];
+  if (prop_id >= GCC_GRADE_PROP_LOG_WHEEL
+      && prop_id <= GCC_GRADE_PROP_LOG_WHEEL_LAST) {
+    const guint i = prop_id - GCC_GRADE_PROP_LOG_WHEEL;
+    return &p->log_wheel[i / 4][i % 4];
+  }
   switch (prop_id) {
     case GCC_GRADE_PROP_CONTRAST: return &p->contrast;
     case GCC_GRADE_PROP_PIVOT: return &p->pivot;
@@ -368,6 +420,8 @@ gcc_grade_double_slot (GccGradeParams * p, guint prop_id)
     case GCC_GRADE_PROP_COLOR_BOOST: return &p->color_boost;
     case GCC_GRADE_PROP_SHADOWS: return &p->shadows;
     case GCC_GRADE_PROP_HIGHLIGHTS: return &p->highlights;
+    case GCC_GRADE_PROP_LOG_LOW: return &p->log_low;
+    case GCC_GRADE_PROP_LOG_HIGH: return &p->log_high;
     default: return NULL;
   }
 }
@@ -438,6 +492,9 @@ gcc_grade_set_double_by_name (GccGradeParams * p, const gchar * name, gdouble v)
     { "clip-high-", GCC_GRADE_PROP_CLIP_HIGH, 1, 0.0, 100.0 },
     { "clip-low-soft-", GCC_GRADE_PROP_CLIP_LOW_SOFT, 1, 0.0, 100.0 },
     { "clip-high-soft-", GCC_GRADE_PROP_CLIP_HIGH_SOFT, 1, 0.0, 100.0 },
+    { "log-shadow-", GCC_GRADE_PROP_LOG_WHEEL, 0, -2.0, 2.0 },
+    { "log-midtone-", GCC_GRADE_PROP_LOG_WHEEL + 4, 0, -2.0, 2.0 },
+    { "log-highlight-", GCC_GRADE_PROP_LOG_WHEEL + 8, 0, -2.0, 2.0 },
   };
   static const struct
   {
@@ -455,6 +512,8 @@ gcc_grade_set_double_by_name (GccGradeParams * p, const gchar * name, gdouble v)
     { "color-boost", GCC_GRADE_PROP_COLOR_BOOST, -100.0, 100.0 },
     { "shadows", GCC_GRADE_PROP_SHADOWS, -100.0, 100.0 },
     { "highlights", GCC_GRADE_PROP_HIGHLIGHTS, -100.0, 100.0 },
+    { "log-low-range", GCC_GRADE_PROP_LOG_LOW, 0.0, 1.0 },
+    { "log-high-range", GCC_GRADE_PROP_LOG_HIGH, 0.0, 1.0 },
   };
   static const char *chan[4] = { "master", "r", "g", "b" };
   guint id = 0;
@@ -505,6 +564,10 @@ typedef struct
   /* step 7: master-only lift/gain/power/offset of the lum-mix reference */
   gfloat use_lummix, lummix;
   gfloat mlift, mgain, mpower, muse_pow, moffset;
+  /* step 7b: strengths per channel, ranges, the midtone band's start and
+   * 1 / its width */
+  gfloat use_log, log_sh[3], log_mid[3], log_hi[3];
+  gfloat log_lo, log_up, log_a, log_iw;
   gfloat use_tonal, shadows, highlights;        /* step 8, -1..1 */
   gfloat use_hue, hue[9];                       /* step 9, row-major */
   gfloat use_boost, boost;                      /* step 11, -1..1 */
@@ -610,6 +673,30 @@ gcc_grade_derive (const GccGradeParams * p, const guint8 * table,
   k->mpower = (gfloat) pow (2.0, -p->gamma[0]);
   k->muse_pow = p->gamma[0] != 0.0 ? 1.0f : 0.0f;
   k->moffset = (gfloat) p->offset[0];
+  {
+    const gdouble lo = MIN (p->log_low, p->log_high), hi = p->log_high;
+    const gdouble a = lo - 0.073, width = hi + 0.047 - a;
+    k->use_log = 0.0f;
+    k->log_lo = (gfloat) lo;
+    k->log_up = (gfloat) hi;
+    k->log_a = (gfloat) a;
+    k->log_iw = (gfloat) (1.0 / width);
+    for (int c = 0; c < 3; c++) {
+      gdouble s[3];
+      for (int i = 0; i < 3; i++) {
+        s[i] = p->log_wheel[i][0] + p->log_wheel[i][c + 1];
+        if (s[i] != 0.0)
+          k->use_log = 1.0f;
+      }
+      k->log_sh[c] = (gfloat) (s[0] >= 0.0 ? 0.95 * MIN (s[0], 1.0)
+          : s[0] / MAX (lo, 0.05));
+      /* steepest slope of the band = 2.25 s (hi - lo) / width: below 1 */
+      const gdouble m = 0.44 * width;
+      k->log_mid[c] = (gfloat) (0.75 * CLAMP (s[1] * (hi - lo), -m, m));
+      k->log_hi[c] = (gfloat) (s[2] >= 0.0 ? s[2] / MAX (1.0 - hi, 0.05)
+          : 0.99 * MAX (s[2], -1.0));
+    }
+  }
   k->shadows = (gfloat) (p->shadows / 100.0);
   k->highlights = (gfloat) (p->highlights / 100.0);
   k->use_tonal = (p->shadows != 0.0 || p->highlights != 0.0) ? 1.0f : 0.0f;
@@ -617,7 +704,7 @@ gcc_grade_derive (const GccGradeParams * p, const guint8 * table,
   gcc_grade_hue_matrix (p->hue, k->hue);
   k->boost = (gfloat) (p->color_boost / 100.0);
   k->use_boost = p->color_boost != 0.0 ? 1.0f : 0.0f;
-  if (k->use_lummix > 0.5f || k->use_tonal > 0.5f || k->use_hue > 0.5f
+  if (k->use_lummix > 0.5f || k->use_log > 0.5f || k->use_tonal > 0.5f || k->use_hue > 0.5f
       || k->use_boost > 0.5f)
     neutral = FALSE;
   k->use_clip = 0.0f;
@@ -694,6 +781,37 @@ gcc_grade_ref (const GccGradeConsts * k, gfloat x)
   return y;
 }
 
+/* Whether gcc_grade_mid () has anything to do. */
+G_GNUC_UNUSED static inline gboolean
+gcc_grade_has_mid (const GccGradeConsts * k)
+{
+  return k->use_lummix > 0.5f || k->use_log > 0.5f || k->use_tonal > 0.5f
+      || k->use_hue > 0.5f;
+}
+
+/* Step 7b's K (x). GLSL twin: gcc_grade_knee(). */
+G_GNUC_UNUSED static inline gfloat
+gcc_grade_knee (gfloat x)
+{
+  if (x <= -0.06f)
+    return 0.0f;
+  if (x >= 0.06f)
+    return x;
+  return (x + 0.06f) * (x + 0.06f) / 0.24f;
+}
+
+/* Step 7b for channel c. GLSL twin: gcc_grade_log(). */
+G_GNUC_UNUSED static inline gfloat
+gcc_grade_log (const GccGradeConsts * k, int c, gfloat y)
+{
+  gfloat u = (y - k->log_a) * k->log_iw;
+  u = u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u);
+  const gfloat q = 4.0f * u * (1.0f - u);
+  return y + k->log_sh[c] * gcc_grade_knee (k->log_lo - y)
+      + k->log_mid[c] * (q * sqrtf (q))
+      + k->log_hi[c] * gcc_grade_knee (y - k->log_up);
+}
+
 /* Steps 7-9 on y (the result of steps 1-6), in place; ref = R (only read
  * when step 7 is on). GLSL twin: gcc_grade_mid(). */
 G_GNUC_UNUSED static inline void
@@ -707,6 +825,9 @@ gcc_grade_mid (const GccGradeConsts * k, gfloat y[3], const gfloat ref[3])
     y[1] = y[1] + d;
     y[2] = y[2] + d;
   }
+  if (k->use_log > 0.5f)
+    for (int c = 0; c < 3; c++)
+      y[c] = gcc_grade_log (k, c, y[c]);
   if (k->use_tonal > 0.5f) {
     gfloat l = 0.2126f * y[0] + 0.7152f * y[1] + 0.0722f * y[2];
     l = l < 0.0f ? 0.0f : (l > 1.0f ? 1.0f : l);
@@ -779,6 +900,11 @@ gcc_grade_clip (const GccGradeConsts * k, int c, gfloat v, gfloat y)
     "uniform float gp_mpower;\n" \
     "uniform float gp_musepow;\n" \
     "uniform float gp_moffs;\n" \
+    "uniform float gp_uselog;\n" \
+    "uniform vec3 gp_logsh;\n" \
+    "uniform vec3 gp_logmid;\n" \
+    "uniform vec3 gp_loghi;\n" \
+    "uniform vec4 gp_logrange;\n" \
     "uniform float gp_usetonal;\n" \
     "uniform float gp_shadows;\n" \
     "uniform float gp_highlights;\n" \
@@ -837,6 +963,20 @@ gcc_grade_clip (const GccGradeConsts * k, int c, gfloat v, gfloat y)
     "  y = (y - pivot) * contrast + pivot;\n" \
     "  return y;\n" \
     "}\n" \
+    "float gcc_grade_knee (float x)\n" \
+    "{\n" \
+    "  if (x <= -0.06) return 0.0;\n" \
+    "  if (x >= 0.06) return x;\n" \
+    "  return (x + 0.06) * (x + 0.06) / 0.24;\n" \
+    "}\n" \
+    /* gp_logrange: low range, high range, midtone start, 1 / width */ \
+    "float gcc_grade_log (float y, float sh, float mid, float hi)\n" \
+    "{\n" \
+    "  float u = clamp ((y - gp_logrange.z) * gp_logrange.w, 0.0, 1.0);\n" \
+    "  float q = 4.0 * u * (1.0 - u);\n" \
+    "  return y + sh * gcc_grade_knee (gp_logrange.x - y)\n" \
+    "      + mid * (q * sqrt (q)) + hi * gcc_grade_knee (y - gp_logrange.y);\n" \
+    "}\n" \
     "vec3 gcc_grade_mid (vec3 y, vec3 src)\n" \
     "{\n" \
     "  if (gp_uselummix > 0.5) {\n" \
@@ -846,6 +986,10 @@ gcc_grade_clip (const GccGradeConsts * k, int c, gfloat v, gfloat y)
     "    d = d * gp_lummix;\n" \
     "    y = y + vec3 (d);\n" \
     "  }\n" \
+    "  if (gp_uselog > 0.5)\n" \
+    "    y = vec3 (gcc_grade_log (y.r, gp_logsh.r, gp_logmid.r, gp_loghi.r),\n" \
+    "              gcc_grade_log (y.g, gp_logsh.g, gp_logmid.g, gp_loghi.g),\n" \
+    "              gcc_grade_log (y.b, gp_logsh.b, gp_logmid.b, gp_loghi.b));\n" \
     "  if (gp_usetonal > 0.5) {\n" \
     "    float l = clamp (gcc_grade_luma (y), 0.0, 1.0);\n" \
     "    float d;\n" \
@@ -884,6 +1028,12 @@ gcc_grade_set_uniforms (GstGLShader * sh, const GccGradeConsts * k)
   gst_gl_shader_set_uniform_1f (sh, "gp_mpower", k->mpower);
   gst_gl_shader_set_uniform_1f (sh, "gp_musepow", k->muse_pow);
   gst_gl_shader_set_uniform_1f (sh, "gp_moffs", k->moffset);
+  gst_gl_shader_set_uniform_1f (sh, "gp_uselog", k->use_log);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_logsh", 1, k->log_sh);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_logmid", 1, k->log_mid);
+  gst_gl_shader_set_uniform_3fv (sh, "gp_loghi", 1, k->log_hi);
+  gst_gl_shader_set_uniform_4f (sh, "gp_logrange", k->log_lo, k->log_up,
+      k->log_a, k->log_iw);
   gst_gl_shader_set_uniform_1f (sh, "gp_usetonal", k->use_tonal);
   gst_gl_shader_set_uniform_1f (sh, "gp_shadows", k->shadows);
   gst_gl_shader_set_uniform_1f (sh, "gp_highlights", k->highlights);

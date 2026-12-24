@@ -2,6 +2,7 @@
 #include "AppPaths.h"
 #include "TitleClips.h"
 #include "KdenliveImporter.h"
+#include "OtioFormat.h"
 #include "GstElementDiscovery.h"
 #include "Qml6GLSink.h"
 #include <QGuiApplication>
@@ -757,6 +758,43 @@ QVariantMap BackendManager::convertKdenliveProject(const QString &filePath, cons
 bool BackendManager::writeKdenliveImportReport(const QString &projectDir, const QVariantMap &report) const
 {
     return KdenliveImporter::writeReport(projectDir, report);
+}
+
+QVariantMap BackendManager::exportOtio(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
+                                       const QString &projectName) const
+{
+    const QJsonObject r = OtioFormat::write(QJsonDocument::fromJson(timelinesJson.toUtf8()).array(),
+                                            QJsonDocument::fromJson(mediaJson.toUtf8()).object(), projectName, 30.0);
+    QVariantMap out{{"ok", r.value("ok").toBool()}, {"error", r.value("error").toString()},
+                    {"notes", r.value("notes").toArray().toVariantList()}};
+    if (!r.value("ok").toBool() || filePath.isEmpty()) return out;
+    QSaveFile f(filePath);
+    const QByteArray data = r.value("json").toString().toUtf8();
+    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
+        out["ok"] = false;
+        out["error"] = QStringLiteral("Could not write %1: %2").arg(filePath, f.errorString());
+    }
+    return out;
+}
+
+QVariantMap BackendManager::readOtio(const QString &filePath) const
+{
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly))
+        return {{"ok", false}, {"error", QStringLiteral("Could not open %1: %2").arg(filePath, f.errorString())}};
+    const QJsonObject r = OtioFormat::read(f.readAll(), QFileInfo(filePath).absolutePath());
+    if (!r.value("ok").toBool()) return {{"ok", false}, {"error", r.value("error").toString()}};
+    QVariantList names, counts;
+    for (const QJsonValue &t : r.value("timelines").toArray()) {
+        names << t.toObject().value("name").toString();
+        counts << t.toObject().value("state").toObject().value("clips").toArray().size();
+    }
+    QStringList missing;
+    for (const QJsonValue &m : r.value("media").toArray())
+        if (!QFileInfo::exists(m.toString())) missing << m.toString();
+    return {{"ok", true}, {"timelines", QString::fromUtf8(QJsonDocument(r.value("timelines").toArray()).toJson(QJsonDocument::Compact))},
+            {"names", names}, {"clipCounts", counts}, {"media", r.value("media").toArray().toVariantList()},
+            {"missing", missing}, {"notes", r.value("notes").toArray().toVariantList()}};
 }
 
 // GPU detection placeholders - in real app implementation these execute nvidia-smi/vainfo

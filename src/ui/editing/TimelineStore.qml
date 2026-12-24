@@ -739,6 +739,77 @@ QtObject {
         return out
     }
 
+    // --- OpenTimelineIO -------------------------------------------------------
+
+    // The chosen timelines as OtioFormat::write() takes them: {timelines, media} (JSON strings).
+    function otioData(ids) {
+        flushPending()
+        captureActive()
+        var p = timelinePanel()
+        var list = [], media = ({})
+        for (var i = 0; i < order.length; i++) {
+            if (ids.indexOf(order[i]) < 0) continue
+            var it = items.get(order[i])
+            var st = normalizeSettings(it.settings)
+            var clips = (it.state && it.state.clips) || []
+            var first = null
+            clips.forEach(function(c) {
+                if (!c.itemPath) return
+                if (c.hasVideo && c.sourceItemId && (!first || c.startTime < first.startTime)) first = c
+                if (media[c.itemPath] !== undefined) return
+                var len = p ? p.sourceLengthOf(c) : -1
+                media[c.itemPath] = { duration: isFinite(len) && len > 0 ? len : 0 }
+            })
+            // an "auto" rate that was never resolved: the first video's own
+            if (!(parseFloat(st.fps) > 0) && first) {
+                var md = Backend.projectBinModel.getItemMetadata(first.sourceItemId)
+                if (md && parseFloat(md.frameRate) > 0) st.fps = String(md.frameRate)
+            }
+            list.push({ name: it.name, comment: it.comment || "", settings: st, state: it.state })
+        }
+        return { timelines: JSON.stringify(list), media: JSON.stringify(media) }
+    }
+
+    // Adds timelines read from a file (OtioFormat::read(): their clip ids are new
+    // already) to the project, their media to a bin folder, and shows the first one.
+    function importTimelines(list, folderName, dlg) {
+        if (!list.length) return bad("no timeline was chosen.")
+        if (busy()) return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
+        flushPending()
+        captureActive()
+        var bin = Backend.projectBinModel, folder = "", known = new Map(), added = []
+        list.forEach(function(t) {
+            (t.state.clips || []).forEach(function(c) {
+                if (!c.itemPath) return
+                if (!known.has(c.itemPath)) {
+                    var id = bin.itemIdForPath(c.itemPath)
+                    if (id === "") {
+                        if (folder === "") folder = bin.addFolder(folderName, "")
+                        bin.addFile(c.itemPath, folder)
+                        id = bin.itemIdForPath(c.itemPath)
+                    }
+                    known.set(c.itemPath, id)
+                }
+                c.sourceItemId = known.get(c.itemPath)
+            })
+            var alloc = allocTimeline()
+            items.set(alloc.id, { id: alloc.id, name: uniqueName(String(t.name || "").trim() || ("Timeline " + alloc.n)),
+                                  comment: t.comment || "", settings: normalizeSettings(t.settings),
+                                  view: defaultView(), state: t.state })
+            order.push(alloc.id)
+            added.push(alloc.id)
+        })
+        revision++
+        var s = switchTo(added[0], dlg || null)
+        return s.ok ? { ok: true, ids: added } : s
+    }
+
+    function uniqueName(name) {
+        var used = order.map(function(id) { return items.get(id).name })
+        for (var n = 2, out = name; used.indexOf(out) >= 0; n++) out = name + " " + n
+        return out
+    }
+
     function rename(id, name) {
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }

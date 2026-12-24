@@ -65,6 +65,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "gstgllut3d.h"
 #include "gstglcurves.h"
@@ -908,5 +909,8 @@ main (int argc, char **argv)
   if (bar != BAR_NONE && compared[bar_idx])
     printf ("BAR %s (+B-N at neutral points): %d over the bar of %d\n",
         cmp_names[bar_idx], failures, compared[bar_idx]);
-  return failures ? 1 : 0;
+  /* No exit handlers: NVIDIA's EGL one frees state that a GL streaming thread
+   * still ending needs (SIGSEGV in its thread-exit hook, 2026-12-24). */
+  fflush (NULL);
+  _exit (failures ? 1 : 0);
 }

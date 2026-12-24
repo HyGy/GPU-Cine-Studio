@@ -79,6 +79,7 @@ set(SOURCES
     src/core/Exporter.cpp
     src/core/ProjectBinModel.cpp
     src/core/BinSectionModel.cpp
+    src/core/UpdateChecker.cpp
     src/core/MetadataExtractor.cpp
     src/core/BackendManager.cpp
     src/core/RenderEngine.cpp
@@ -101,6 +102,7 @@ set(SOURCES
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
     src/core/KdenliveImporter.cpp
+    src/core/OtioFormat.cpp
     src/core/GesTransitions.cpp
     src/core/ProfileStore.cpp
     src/core/ProjectSettings.cpp
@@ -146,6 +148,7 @@ set(HEADERS
     src/core/Exporter.h
     src/core/ProjectBinModel.h
     src/core/BinSectionModel.h
+    src/core/UpdateChecker.h
     src/core/MetadataExtractor.h
     src/core/BackendManager.h
     src/core/RenderEngine.h
@@ -168,6 +171,8 @@ set(HEADERS
     src/core/NodeThumbs.h
     src/core/TitleClips.h
     src/core/KdenliveImporter.h
+    src/core/OtioFormat.h
+    src/core/MediaTimecode.h
     src/core/GesTransitions.h
     src/core/ProfileStore.h
     src/core/ProjectSettings.h

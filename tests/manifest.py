@@ -90,6 +90,7 @@ for _id, _prog, _title, _desc in (
         ("unit-timeline-compact", "tst_timelinecompact", "Compact timeline JSON", "what get_timeline returns"),
         ("unit-undo-stack", "tst_undostack", "Undo / redo stack", "UndoStack steps and labels"),
         ("unit-push-planner", "tst_pushplanner", "Push planner", "PushPlanner.js: table and random timelines"),
+        ("unit-otio", "tst_otio", "OpenTimelineIO export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 
@@ -118,6 +119,8 @@ T("unlink-transition-drag", "edit", "Dragging an unlinked transition clip does n
 # -- timeline ------------------------------------------------------------------
 T("timelines", "timeline", "Several timelines in one project",
   "switch, duplicate, rename, delete, save and load", [app("test_app_timelines.py")], modes=BOTH)
+T("otio", "timeline", "OpenTimelineIO export and import",
+  "there and back the same, several timelines, missing media, other programs", [app("test_app_otio.py")], modes=BOTH)
 T("timeline-pan", "timeline", "Grab and drag scrolling of the timeline",
   "real mouse drags, throw scroll, clip drag, playback", [app("test_app_timeline_pan.py")], alone=True)
 T("filmstrip", "timeline", "Thumbnails on timeline clips",
@@ -219,6 +222,8 @@ T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and fr
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])
+T("update-notice", "windows", "Notice about a newer release",
+  "local fake release list: newest wins, skip, later, off, once a day, no network", [app("test_app_update_notice.py")])
 T("new-project-early", "windows", "New project right after the start keeps its edits",
   "project created while the Editing page still loads: timeline made, clips saved",
   [app("test_app_new_project_early.py")])

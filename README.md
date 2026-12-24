@@ -44,9 +44,14 @@ codecs where available.
 - Proxy generation and proxy/original switching
 - Hardware-accelerated render (NVENC, VA-API) with software fallback (x264,
   VP9, ...) to MP4/MOV/MKV/WebM
+- Timeline export and import as OpenTimelineIO (`.otio`): the cut and dissolves
+  for other editors; read back here with effects, grades and wipes
 - Kdenlive project import (a subset: clips, tracks, common transitions and
   effects; unsupported items are listed in the import dialog)
 - Undo/redo, autosave with crash recovery
+- Notice about new releases: reads the public release list on GitHub at most
+  once a day, sends nothing about you, downloads nothing; can be switched off
+  in Settings > Updates
 
 ## Colour tab
 
@@ -63,7 +68,7 @@ it (the selection also follows the playhead).
   Tint and a Curves page; a *LUT* node loads a `.cube` file with an intensity
   slider. The corrector's engine also has DaVinci Resolve's other Primaries
   adjustment controls (parameters `hue`, `lum-mix`, `color-boost`,
-  `shadows`, `highlights`; formulas in `src/core/gl/gstgradecommon.h`):
+  `shadows`, `highlights`, the Log wheels `log-*`; formulas in `src/core/gl/gstgradecommon.h`):
   *Hue* rotates all hues around the luma axis (degrees, -180..180; Resolve's
   0..100 knob is (value - 50) * 3.6), *Lum Mix* (0..100) makes the
   per-channel adjustments (white balance, the R/G/B wheel parts) keep the

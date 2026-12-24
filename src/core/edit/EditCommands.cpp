@@ -1009,7 +1009,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 static const QHash<QString, Range> kRanges = [] {
                     QHash<QString, Range> h;
                     const struct { const char *prefix; double lo, hi; } groups[] = {
-                        {"lift-", -2.0, 2.0}, {"gamma-", -8.0, 8.0}, {"gain-", 0.0, 16.0}, {"offset-", -2.0, 2.0}};
+                        {"lift-", -2.0, 2.0}, {"gamma-", -8.0, 8.0}, {"gain-", 0.0, 16.0}, {"offset-", -2.0, 2.0},
+                        {"log-shadow-", -2.0, 2.0}, {"log-midtone-", -2.0, 2.0}, {"log-highlight-", -2.0, 2.0}};
                     for (const auto &gr : groups)
                         for (const char *c : {"master", "r", "g", "b"})
                             h.insert(QLatin1String(gr.prefix) + QLatin1String(c), {gr.lo, gr.hi});
@@ -1022,7 +1023,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                         {"contrast", 0.0, 8.0}, {"pivot", 0.0, 1.0}, {"saturation", 0.0, 8.0},
                         {"temperature", -5.0, 5.0}, {"tint", -5.0, 5.0}, {"hue", -180.0, 180.0},
                         {"lum-mix", 0.0, 100.0}, {"color-boost", -100.0, 100.0},
-                        {"mid-detail", -100.0, 100.0},
+                        {"mid-detail", -100.0, 100.0}, {"log-low-range", 0.0, 1.0}, {"log-high-range", 0.0, 1.0},
                         {"shadows", -100.0, 100.0}, {"highlights", -100.0, 100.0}};
                     for (const auto &sg : singles) h.insert(QLatin1String(sg.name), {sg.lo, sg.hi});
                     return h;

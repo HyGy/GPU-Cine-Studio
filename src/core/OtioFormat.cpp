@@ -1,0 +1,524 @@
+#include "OtioFormat.h"
+#include "FrameRate.h"
+#include "MediaTimecode.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonDocument>
+#include <QMap>
+#include <QSet>
+#include <QUrl>
+#include <QUuid>
+#include <QVector>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace {
+
+const QString kMeta = QStringLiteral("gpu-cine-studio");
+const QString kSchema = QStringLiteral("OTIO_SCHEMA");
+const int kMaxDepth = 32;
+
+// ---- writing -------------------------------------------------------------
+
+QJsonObject rt(double value, double rate)
+{
+    return {{kSchema, "RationalTime.1"}, {"value", value}, {"rate", rate}};
+}
+QJsonObject range(double start, double duration, double rate)
+{
+    return {{kSchema, "TimeRange.1"}, {"start_time", rt(start, rate)}, {"duration", rt(duration, rate)}};
+}
+QJsonObject item(const char *schema, const QString &name)
+{
+    return {{kSchema, schema}, {"name", name}, {"metadata", QJsonObject()}, {"source_range", QJsonValue::Null},
+            {"effects", QJsonArray()}, {"markers", QJsonArray()}, {"enabled", true}};
+}
+QJsonObject ours(const QJsonObject &o) { return {{kMeta, o}}; }
+
+// A clip's itemPath is a plain path or a file:// URL.
+QString localPath(const QString &p)
+{
+    if (!p.startsWith(QLatin1String("file://"))) return p;
+    const QString decoded = QUrl(p).toLocalFile(), raw = p.mid(7);
+    return decoded.isEmpty() || (!QFileInfo::exists(decoded) && QFileInfo::exists(raw)) ? raw : decoded;
+}
+
+struct Placed { QJsonObject clip; qint64 s = 0, e = 0, src = 0; };
+
+// ---- reading -------------------------------------------------------------
+
+double seconds(const QJsonValue &v)
+{
+    const QJsonObject o = v.toObject();
+    const double rate = o.value("rate").toDouble();
+    const double s = rate > 0.0 ? o.value("value").toDouble() / rate : 0.0;
+    return std::isfinite(s) ? s : 0.0;
+}
+bool isKind(const QJsonObject &o, const char *kind)
+{
+    return o.value(kSchema).toString().startsWith(QLatin1String(kind) + QLatin1Char('.'));
+}
+
+struct Reader {
+    QString baseDir;
+    QStringList notes;
+    QStringList media;
+    QHash<QString, MediaTimecode::Start> tc;
+
+    void note(const QString &s) { if (!notes.contains(s)) notes << s; }
+
+    MediaTimecode::Start timecode(const QString &path)
+    {
+        auto it = tc.constFind(path);
+        if (it == tc.constEnd()) it = tc.insert(path, MediaTimecode::read(path));
+        return *it;
+    }
+
+    QString pathOf(const QString &url) const
+    {
+        if (url.isEmpty()) return {};
+        QString p;
+        if (url.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+            const QUrl u(url);
+            p = u.toLocalFile();
+            if (p.isEmpty()) p = QUrl::fromPercentEncoding(url.mid(5).toUtf8());
+            else if (p.startsWith(QLatin1String("//localhost/"))) p = p.mid(11);
+        } else {
+            p = url;
+            // a relative URL may be percent-encoded, a plain path is not
+            if (QDir::isAbsolutePath(p)) return QDir::cleanPath(p);
+            if (!QFileInfo::exists(QDir(baseDir).absoluteFilePath(p)))
+                p = QUrl::fromPercentEncoding(url.toUtf8());
+        }
+        const bool windows = p.size() > 2 && p[1] == QLatin1Char(':');
+        return QDir::cleanPath(QDir::isAbsolutePath(p) || windows ? p : QDir(baseDir).absoluteFilePath(p));
+    }
+
+    static QString newId(const char *prefix)
+    {
+        return QLatin1String(prefix) + QUuid::createUuid().toString(QUuid::WithoutBraces).remove(QLatin1Char('-'));
+    }
+};
+
+struct InClip {
+    QJsonObject o;          // the finished clip record
+    double start = 0, dur = 0, src = 0;
+    double head = 0;        // media before src
+    double tail = 0;        // media after the end; infinity = unknown
+};
+
+// The rate the timeline counts in: the first duration found, depth first.
+double findRate(const QJsonObject &o, int depth = 0)
+{
+    if (depth > kMaxDepth) return 0.0;
+    const double r = o.value("source_range").toObject().value("duration").toObject().value("rate").toDouble();
+    if (r > 0.0) return r;
+    for (const QJsonValue &c : o.value("children").toArray()) {
+        const double x = findRate(c.toObject(), depth + 1);
+        if (x > 0.0) return x;
+    }
+    return 0.0;
+}
+
+QString fpsText(double rate)
+{
+    int n = 0, d = 1;
+    if (!FrameRate::parse(QString::number(rate, 'f', 3), n, d)) return QStringLiteral("25");
+    return d == 1 ? QString::number(n) : QString::number(double(n) / d, 'f', d == 1001 ? 2 : 3);
+}
+
+QJsonObject mediaRef(const QJsonObject &clip)
+{
+    if (clip.contains("media_references")) {
+        const QJsonObject refs = clip.value("media_references").toObject();
+        return refs.value(clip.value("active_media_reference_key").toString("DEFAULT_MEDIA")).toObject();
+    }
+    return clip.value("media_reference").toObject();      // Clip.1
+}
+
+QJsonObject blankClip()
+{
+    return {{"hasTransition", false}, {"transitionDuration", 0}, {"transitionType", ""},
+            {"transitionCutOffset", 0}, {"transitionOriginalBId", ""}, {"transitionOriginalStartB", 0},
+            {"transitionAudioTrimA", 0}, {"linkGroupId", ""}, {"linkedClipId", ""}, {"isLinked", false},
+            {"sourceItemId", ""}, {"waveformPath", ""}, {"effects", ""}, {"clipKind", ""}, {"titleParams", ""}};
+}
+
+QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &trackId, bool audio, double fps)
+{
+    QVector<InClip> out;
+    double cursor = 0.0;
+    int prev = -1;                    // index in out of the clip that touches the cursor
+    QJsonObject pending;              // the transition waiting for its second clip
+    for (const QJsonValue &v : track.value("children").toArray()) {
+        const QJsonObject c = v.toObject();
+        if (isKind(c, "Transition")) {
+            if (prev >= 0) pending = c;
+            else r.note(QStringLiteral("A fade from an empty place was left out."));
+            continue;
+        }
+        QJsonObject sr = c.value("source_range").toObject();
+        const QJsonObject ref = mediaRef(c);
+        const QJsonObject avail = ref.value("available_range").toObject();
+        if (sr.isEmpty()) sr = avail;
+        double dur = seconds(sr.value("duration"));
+        if (sr.isEmpty() && (isKind(c, "Stack") || isKind(c, "Track")))
+            r.note(QStringLiteral("A nested sequence without a length was left out; what follows it may be too early."));
+        if (dur <= 0.0) { pending = {}; continue; }
+        if (!isKind(c, "Clip")) {
+            if (!isKind(c, "Gap"))
+                r.note(QStringLiteral("Nested sequences are not supported yet: \"%1\" is an empty place.").arg(c.value("name").toString()));
+            if (!pending.isEmpty()) r.note(QStringLiteral("A fade to an empty place was left out."));
+            pending = {};
+            prev = -1;
+            cursor += dur;
+            continue;
+        }
+
+        InClip k;
+        const QJsonObject mine = c.value("metadata").toObject().value(kMeta).toObject().value("clip").toObject();
+        k.o = mine.isEmpty() ? blankClip() : mine;
+        const QString path = isKind(ref, "ExternalReference") ? r.pathOf(ref.value("target_url").toString()) : QString();
+        if (path.isEmpty() && k.o.value("clipKind").toString().isEmpty()) {
+            r.note(QStringLiteral("\"%1\" has no media file: an empty place.").arg(c.value("name").toString()));
+            pending = {};
+            prev = -1;
+            cursor += dur;
+            continue;
+        }
+        double s = seconds(sr.value("start_time"));
+        double origin = seconds(avail.value("start_time"));
+        if (avail.isEmpty() && !path.isEmpty()) {
+            const MediaTimecode::Start t = r.timecode(path);
+            if (t.valid && t.frames / t.rate <= s + 0.5 / fps) origin = t.frames / t.rate;
+        }
+        k.src = std::max(0.0, s - origin);
+        k.head = k.src;
+        const double media = seconds(avail.value("duration"));
+        k.tail = media > 0.0 ? std::max(0.0, media - k.src - dur) : std::numeric_limits<double>::infinity();
+        if (path.isEmpty()) { k.head = std::numeric_limits<double>::infinity(); k.tail = k.head; }
+        k.start = cursor;
+        k.dur = dur;
+        if (mine.isEmpty())
+            for (const QJsonValue &e : c.value("effects").toArray())
+                r.note(isKind(e.toObject(), "LinearTimeWarp") || isKind(e.toObject(), "FreezeFrame")
+                       ? QStringLiteral("Clip speed is not supported: \"%1\" plays at normal speed.").arg(c.value("name").toString())
+                       : QStringLiteral("Effects of other programs were left out."));
+
+        k.o["clipId"] = Reader::newId("clip_");
+        k.o["trackId"] = trackId;
+        k.o["itemPath"] = path;
+        if (mine.isEmpty()) {
+            QString name = c.value("name").toString();
+            if (name.isEmpty()) name = QFileInfo(path).fileName();
+            k.o["itemName"] = name;
+        }
+        k.o["hasVideo"] = !audio;
+        k.o["hasAudio"] = audio || mine.value("hasAudio").toBool();     // a picture clip may say its file has sound
+        k.o["sourceItemId"] = "";
+        for (const auto &key : {"transitionType", "transitionOriginalBId", "linkedClipId"}) k.o[QLatin1String(key)] = "";
+        for (const auto &key : {"transitionDuration", "transitionCutOffset", "transitionOriginalStartB", "transitionAudioTrimA"})
+            k.o[QLatin1String(key)] = 0;
+        k.o["hasTransition"] = false;
+        k.o["isLinked"] = false;
+        if (!path.isEmpty() && !r.media.contains(path)) r.media << path;
+
+        cursor += dur;
+        if (!pending.isEmpty() && prev >= 0) {
+            InClip &a = out[prev];
+            const auto frames = [fps](double x) { return std::floor(x * fps + 1e-4) / fps; };
+            const double in = frames(std::min({seconds(pending.value("in_offset")), k.head, a.dur - 1.0 / fps}));
+            const double ou = frames(std::min({seconds(pending.value("out_offset")), a.tail, k.dur - 1.0 / fps}));
+            if (std::max(in, 0.0) + std::max(ou, 0.0) > 0.5 / fps) {
+                const double i = std::max(in, 0.0), o = std::max(ou, 0.0), cut = k.start;
+                a.dur += o;
+                a.tail -= o;
+                k.start -= i;
+                k.src -= i;
+                k.dur += i;
+                k.head -= i;
+                const QJsonObject tm = pending.value("metadata").toObject().value(kMeta).toObject();
+                a.o["hasTransition"] = true;
+                a.o["transitionDuration"] = i + o;
+                // our cut may lie between two frames, OTIO's cannot
+                const double exact = tm.value("cutOffset").toDouble(i);
+                a.o["transitionCutOffset"] = std::fabs(exact - i) < 0.51 / fps ? exact : i;
+                a.o["transitionType"] = audio ? QStringLiteral("crossfade") : tm.value("type").toString("crossfade");
+                a.o["transitionOriginalBId"] = k.o["clipId"];
+                a.o["transitionOriginalStartB"] = cut;
+                if (tm.contains("border")) a.o["transitionBorder"] = tm.value("border");
+                if (tm.contains("invert")) a.o["transitionInvert"] = tm.value("invert");
+                if (tm.isEmpty() && pending.value("transition_type").toString() != QLatin1String("SMPTE_Dissolve"))
+                    r.note(QStringLiteral("Transitions of other programs became dissolves."));
+            } else {
+                r.note(QStringLiteral("A transition without spare media at the cut was left out."));
+            }
+        }
+        pending = {};
+        prev = out.size();
+        out << k;
+    }
+    if (!pending.isEmpty()) r.note(QStringLiteral("A fade to an empty place was left out."));
+    return out;
+}
+
+QJsonObject readTimeline(Reader &r, const QJsonObject &tl)
+{
+    const QJsonObject mine = tl.value("metadata").toObject().value(kMeta).toObject();
+    const QJsonObject stack = tl.value("tracks").toObject();
+    double fps = findRate(stack);
+    if (fps <= 0.0) fps = tl.value("global_start_time").toObject().value("rate").toDouble();
+    if (fps <= 0.0) fps = 25.0;
+
+    QVector<QJsonObject> video, audio;
+    for (const QJsonValue &v : stack.value("children").toArray()) {
+        QJsonObject t = v.toObject();
+        if (!isKind(t, "Track"))         // a bare clip in the stack = a track of one clip
+            t = {{kSchema, "Track.1"}, {"kind", "Video"}, {"children", QJsonArray{v}}};
+        const QString kind = t.value("kind").toString("Video");
+        if (kind == QLatin1String("Audio")) audio << t;
+        else if (kind == QLatin1String("Video")) video << t;
+        else r.note(QStringLiteral("A track of the unknown kind \"%1\" was left out.").arg(kind));
+    }
+
+    QJsonArray tracks;
+    QVector<InClip> clips;
+    const auto addTrack = [&](const QJsonObject &t, const QString &id, bool isAudio) {
+        QJsonObject o = t.value("metadata").toObject().value(kMeta).toObject().value("track").toObject();
+        if (o.isEmpty())
+            o = {{"name", t.value("name").toString() == id ? QString() : t.value("name").toString()},
+                 {"disabled", !t.value("enabled").toBool(true)}, {"hidden", false}, {"muted", false},
+                 {"volume", 1.0}, {"solo", false}, {"pan", 0.0}, {"locked", false}};
+        o["trackId"] = id;
+        o["type"] = isAudio ? "audio" : "video";
+        tracks << o;
+        clips += readTrack(r, t, id, isAudio, fps);
+    };
+    // OTIO: bottom video track first; ours: top first (V2, V1, A1, A2)
+    for (int i = video.size() - 1; i >= 0; --i) addTrack(video[i], QStringLiteral("V%1").arg(i + 1), false);
+    if (video.isEmpty()) addTrack({}, QStringLiteral("V1"), false);
+    for (int i = 0; i < audio.size(); ++i) addTrack(audio[i], QStringLiteral("A%1").arg(i + 1), true);
+    if (audio.isEmpty()) addTrack({}, QStringLiteral("A1"), true);
+
+    // Links: our own groups; between other clips a picture and a sound of the same file at the same place.
+    QMap<QString, QVector<int>> groups;
+    for (int i = 0; i < clips.size(); ++i) {
+        const QString g = clips[i].o.value("linkGroupId").toString();
+        if (!g.isEmpty()) groups[g] << i;
+        clips[i].o["linkGroupId"] = "";
+    }
+    const auto link = [&](int a, int b) {
+        const QString g = Reader::newId("grp_");
+        for (const auto &p : {std::pair<int, int>(a, b), std::pair<int, int>(b, a)}) {
+            clips[p.first].o["linkGroupId"] = g;
+            clips[p.first].o["linkedClipId"] = clips[p.second].o["clipId"];
+            clips[p.first].o["isLinked"] = true;
+        }
+    };
+    for (const QVector<int> &g : groups)
+        if (g.size() == 2) link(g[0], g[1]);
+    if (mine.isEmpty()) {
+        QHash<QString, QVector<int>> sounds;
+        const auto key = [&](const InClip &c) {
+            return c.o.value("itemPath").toString() + QLatin1Char('|') + QString::number(std::llround(c.start * fps))
+                   + QLatin1Char('|') + QString::number(std::llround((c.start + c.dur) * fps))
+                   + QLatin1Char('|') + QString::number(std::llround(c.src * fps));
+        };
+        for (int i = 0; i < clips.size(); ++i)
+            if (clips[i].o.value("hasAudio").toBool()) sounds[key(clips[i])] << i;
+        for (int i = 0; i < clips.size(); ++i) {
+            if (!clips[i].o.value("hasVideo").toBool()) continue;
+            auto it = sounds.find(key(clips[i]));
+            if (it != sounds.end() && !it->isEmpty()) link(i, it->takeFirst());
+        }
+    }
+
+    QJsonArray arr;
+    double total = 0.0;
+    for (InClip &c : clips) {
+        c.o["startTime"] = c.start;
+        c.o["durationSeconds"] = c.dur;
+        c.o["sourceOffset"] = c.src;
+        c.o["xPos"] = c.start * 50.0;
+        total = std::max(total, c.start + c.dur);
+        arr << c.o;
+    }
+    QJsonObject settings = mine.value("settings").toObject();
+    if (settings.isEmpty()) settings["fps"] = fpsText(fps);
+    const QJsonObject state{{"tracks", tracks}, {"clips", arr}, {"pixelsPerSecond", 50}, {"totalSeconds", std::max(120.0, total)},
+                            {"masterVolume", mine.value("masterVolume").toDouble(1.0)}, {"rippleAllTracks", false}};
+    return {{"name", tl.value("name").toString()}, {"comment", mine.value("comment").toString()},
+            {"settings", settings}, {"state", state}};
+}
+
+void collect(const QJsonObject &o, QVector<QJsonObject> &out, int depth = 0)
+{
+    if (depth > kMaxDepth) return;
+    if (isKind(o, "Timeline")) out << o;
+    else if (isKind(o, "SerializableCollection"))
+        for (const QJsonValue &c : o.value("children").toArray()) collect(c.toObject(), out, depth + 1);
+    else if (isKind(o, "Stack"))
+        out << QJsonObject{{kSchema, "Timeline.1"}, {"name", o.value("name")}, {"tracks", o}};
+}
+
+} // namespace
+
+QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &media, const QString &projectName,
+                              double defaultFps)
+{
+    if (timelines.isEmpty()) return {{"ok", false}, {"error", "No timeline to export."}};
+    QStringList notes;
+    const auto note = [&notes](const QString &s) { if (!notes.contains(s)) notes << s; };
+    QHash<QString, MediaTimecode::Start> tc;
+
+    QJsonArray out;
+    for (const QJsonValue &tv : timelines) {
+        const QJsonObject t = tv.toObject(), settings = t.value("settings").toObject(), state = t.value("state").toObject();
+        int num = 0, den = 1;
+        if (!FrameRate::parse(settings.value("fps").toVariant().toString(), num, den)
+            && !FrameRate::parse(QString::number(defaultFps, 'f', 3), num, den)) { num = 25; den = 1; }
+        const double fps = double(num) / den;
+        const auto fr = [fps](double s) { return qint64(std::llround(s * fps)); };
+
+        QHash<QString, QVector<Placed>> byTrack;
+        for (const QJsonValue &cv : state.value("clips").toArray()) {
+            const QJsonObject c = cv.toObject();
+            Placed p{c, fr(c.value("startTime").toDouble()),
+                     fr(c.value("startTime").toDouble() + c.value("durationSeconds").toDouble()),
+                     fr(c.value("sourceOffset").toDouble())};
+            if (p.e > p.s) byTrack[c.value("trackId").toString()] << p;
+        }
+
+        QJsonArray videoTracks, audioTracks;
+        for (const QJsonValue &trv : state.value("tracks").toArray()) {
+            const QJsonObject tr = trv.toObject();
+            const QString id = tr.value("trackId").toString();
+            const bool audio = tr.value("type").toString() == QLatin1String("audio");
+            QVector<Placed> list = byTrack.value(id);
+            std::sort(list.begin(), list.end(), [](const Placed &a, const Placed &b) { return a.s < b.s; });
+
+            QJsonArray children;
+            qint64 cursor = 0;
+            for (int i = 0; i < list.size(); ++i) {
+                Placed &p = list[i];
+                QJsonObject trans;
+                if (i + 1 < list.size() && list[i + 1].s < p.e) {
+                    Placed &b = list[i + 1];
+                    const qint64 end = p.e, start = b.s;
+                    const double cutOffset = p.clip.contains("transitionCutOffset") ? p.clip.value("transitionCutOffset").toDouble()
+                                                                                   : double(end - start) / fps / 2.0;
+                    const qint64 lo = std::max(p.s + 1, start), hi = std::min(end, b.e - 1);
+                    if (lo > hi) return {{"ok", false}, {"error", QStringLiteral("Two clips on track %1 cover each other.").arg(id)}};
+                    const qint64 cut = std::clamp(start + fr(cutOffset), lo, hi);
+                    p.e = cut;
+                    b.src += cut - start;
+                    b.s = cut;
+                    if (p.clip.value("hasTransition").toBool()) {
+                        const QString type = p.clip.value("transitionType").toString();
+                        QJsonObject m{{"type", type}, {"cutOffset", cutOffset}};
+                        if (p.clip.contains("transitionBorder")) m["border"] = p.clip.value("transitionBorder");
+                        if (p.clip.contains("transitionInvert")) m["invert"] = p.clip.value("transitionInvert");
+                        trans = {{kSchema, "Transition.1"}, {"name", type}, {"metadata", ours(m)}, {"enabled", true},
+                                 {"transition_type", "SMPTE_Dissolve"}, {"in_offset", rt(cut - start, fps)},
+                                 {"out_offset", rt(end - cut, fps)}};
+                        if (!audio && !type.isEmpty() && type != QLatin1String("crossfade")
+                            && type != QLatin1String("dissolve"))
+                            note(QStringLiteral("Wipes: other programs show a dissolve."));
+                    }
+                }
+                if (p.s > cursor) {
+                    QJsonObject gap = item("Gap.1", QString());
+                    gap["source_range"] = range(0, p.s - cursor, fps);
+                    children << gap;
+                }
+
+                const QJsonObject &c = p.clip;
+                const QString path = localPath(c.value("itemPath").toString());
+                QString shown = c.value("itemName").toString();
+                if (audio && shown.endsWith(QLatin1String(" (Audio)"))) shown.chop(8);      // our own mark
+                QJsonObject clip = item("Clip.2", shown);
+                QJsonObject ref;
+                double origin = 0.0;
+                if (path.isEmpty()) {
+                    ref = {{kSchema, "MissingReference.1"}, {"name", c.value("itemName")}, {"metadata", QJsonObject()},
+                           {"available_range", QJsonValue::Null}};
+                    note(QStringLiteral("Titles: other programs show an empty clip."));
+                } else {
+                    auto it = tc.constFind(path);
+                    if (it == tc.constEnd()) it = tc.insert(path, MediaTimecode::read(path));
+                    if (it->valid)
+                        origin = std::fabs(it->rate - fps) < 0.001 ? double(it->frames) : std::round(it->frames / it->rate * fps);
+                    const double len = media.value(c.value("itemPath").toString()).toObject().value("duration").toDouble();
+                    ref = {{kSchema, "ExternalReference.1"}, {"name", QFileInfo(path).fileName()}, {"metadata", QJsonObject()},
+                           {"target_url", path},      // DaVinci Resolve does not find file:// URLs
+                           {"available_range", QJsonValue::Null}};
+                    // the real length may be a fraction shorter than the clip's own rounding
+                    if (len > 0.0) ref["available_range"] = range(origin, std::max(fr(len), p.src + p.e - p.s), fps);
+                }
+                clip["source_range"] = range(origin + p.src, p.e - p.s, fps);
+                clip["media_references"] = QJsonObject{{"DEFAULT_MEDIA", ref}};
+                clip["active_media_reference_key"] = "DEFAULT_MEDIA";
+                QJsonObject keep = c;
+                for (const auto &k : {"clipId", "trackId", "startTime", "durationSeconds", "sourceOffset", "xPos", "itemPath",
+                                      "sourceItemId", "waveformPath", "linkedClipId", "isLinked", "hasTransition",
+                                      "transitionDuration", "transitionType", "transitionCutOffset", "transitionOriginalBId",
+                                      "transitionOriginalStartB", "transitionAudioTrimA", "transitionBorder", "transitionInvert"})
+                    keep.remove(QLatin1String(k));
+                clip["metadata"] = ours({{"clip", keep}});
+                const QString fx = c.value("effects").toString();
+                if (!fx.isEmpty() && fx != QLatin1String("[]"))
+                    note(QStringLiteral("Effects, position / zoom and colour grades: other programs show the clip without them."));
+                children << clip;
+                if (!trans.isEmpty()) children << trans;
+                cursor = p.e;
+            }
+
+            QJsonObject track = item("Track.1", tr.value("name").toString().isEmpty() ? id : tr.value("name").toString());
+            track["kind"] = audio ? "Audio" : "Video";
+            track["children"] = children;
+            const bool off = tr.value("disabled").toBool() || (audio ? tr.value("muted").toBool() : tr.value("hidden").toBool());
+            track["enabled"] = !off;
+            QJsonObject keep = tr;
+            keep.remove("trackId");
+            keep.remove("type");
+            track["metadata"] = ours({{"track", keep}});
+            if (audio && std::fabs(tr.value("volume").toDouble(1.0) - 1.0) > 1e-6)
+                note(QStringLiteral("Track volume: other programs play the original level."));
+            if (audio) audioTracks << track;
+            else videoTracks.prepend(track);          // ours: top first; OTIO: bottom first
+        }
+
+        QJsonObject stack = item("Stack.1", QStringLiteral("tracks"));
+        QJsonArray children = videoTracks;
+        for (const QJsonValue &a : audioTracks) children << a;
+        stack["children"] = children;
+        out << QJsonObject{{kSchema, "Timeline.1"}, {"name", t.value("name")}, {"global_start_time", rt(0, fps)},
+                           {"tracks", stack},
+                           {"metadata", ours({{"settings", settings}, {"comment", t.value("comment").toString()},
+                                              {"masterVolume", state.value("masterVolume").toDouble(1.0)}})}};
+    }
+    const QJsonObject root = out.size() == 1 ? out[0].toObject()
+        : QJsonObject{{kSchema, "SerializableCollection.1"}, {"name", projectName}, {"metadata", QJsonObject()}, {"children", out}};
+    return {{"ok", true}, {"json", QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))},
+            {"notes", QJsonArray::fromStringList(notes)}};
+}
+
+QJsonObject OtioFormat::read(const QByteArray &json, const QString &baseDir)
+{
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
+    if (!doc.isObject())
+        return {{"ok", false}, {"error", QStringLiteral("Not an OpenTimelineIO file (%1).").arg(err.errorString())}};
+    QVector<QJsonObject> found;
+    collect(doc.object(), found);
+    if (found.isEmpty()) return {{"ok", false}, {"error", "There is no timeline in this file."}};
+    Reader r;
+    r.baseDir = baseDir;
+    QJsonArray timelines;
+    for (const QJsonObject &t : found) timelines << readTimeline(r, t);
+    return {{"ok", true}, {"timelines", timelines}, {"media", QJsonArray::fromStringList(r.media)},
+            {"notes", QJsonArray::fromStringList(r.notes)}};
+}

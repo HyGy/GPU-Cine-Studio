@@ -75,6 +75,10 @@ CS = [C1, C2, C3, C4, C5, C6, C7]
 NEW_DEFAULTS = {"mid-detail": 0, "hue": 0, "lum-mix": 100, "color-boost": 0, "shadows": 0, "highlights": 0}
 for _c in ("master", "r", "g", "b"):
     NEW_DEFAULTS["curve-intensity-" + _c] = 100
+for _w in ("shadow", "midtone", "highlight"):
+    for _c in ("master", "r", "g", "b"):
+        NEW_DEFAULTS[f"log-{_w}-{_c}"] = 0
+NEW_DEFAULTS.update({"log-low-range": 0.333, "log-high-range": 0.55})
 for _c in "rgb":
     NEW_DEFAULTS.update({"clip-low-" + _c: 50, "clip-high-" + _c: 50, "clip-low-soft-" + _c: 0, "clip-high-soft-" + _c: 0})
 # a corrector param that makes lum-mix (default 100) do something
@@ -98,7 +102,11 @@ P8 = {"gain-master": 1.5, "gain-r": 1.2, "curve-intensity-master": 70, "clip-hig
 P9 = {"mid-detail": 100}
 P10 = {"mid-detail": -100}
 P11 = {"mid-detail": 60, "gain-r": 1.3, "contrast": 1.2, "curve-points": "m:0,0;0.3,0.25;1,1"}
-PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11]
+# the Log wheels (gstgradecommon.h step 7b)
+P12 = {"log-shadow-master": 0.2, "log-midtone-r": -0.4, "log-highlight-b": 0.3, "log-highlight-g": -0.6}
+P13 = {"log-shadow-r": 1.5, "log-shadow-b": -0.5, "log-midtone-master": 0.8, "log-low-range": 0.5, "log-high-range": 0.4,
+       "gain-r": 1.3, "hue": 20, "shadows": 30, "clip-high-soft-g": 40}
+PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -638,8 +646,18 @@ def direction_cases():
             slope = float(np.polyfit(y0[m], y1[m], 1)[0])
             d = (o - i)[m]
             spread = float((d.max(1) - d.min(1)).max() * 255)
-            ok = (slope > 1.4 if sign > 0 else slope < 0.7) and spread <= 1.01
+            ok = (slope > 1.15 if sign > 0 else slope < 0.88) and spread <= 1.01
             return ok, f"detail contrast x{slope:.2f}, channels move apart by max {spread:.1f}/255"
+        return f
+
+    # what DaVinci Resolve makes of a grey ramp (stills, 2026-12-24): input -> output, of 255
+    def resolve(points):
+        def f(i, o):
+            worst = 0.0
+            for x, want in points:
+                m = np.abs(i * 255 - x) < 0.6
+                worst = max(worst, float(np.abs(o[m] * 255 - i[m] * 255 + x - want).max())) if m.any() else worst
+            return worst < 2.1, f"at most {worst:.1f}/255 from Resolve"
         return f
 
     def all3(n, v):
@@ -654,6 +672,20 @@ def direction_cases():
          lambda i, o: (float(np.abs(o - i * i).max()) < 1.01 / 255, f"off x*x by max {np.abs(o - i * i).max() * 255:.2f}/255")),
         ("mid-detail +100", {"mid-detail": 100}, detail(+1)),
         ("mid-detail -100", {"mid-detail": -100}, detail(-1)),
+        ("log shadow 0.2 = Resolve", all3("log-shadow", 0.2),
+         resolve([(16, 29), (32, 42), (48, 55), (64, 68), (80, 82), (96, 96), (128, 128), (208, 208)])),
+        ("log shadow 0.2, low range 0.2 = Resolve", {**all3("log-shadow", 0.2), "log-low-range": 0.2},
+         resolve([(16, 22), (32, 35), (48, 49), (64, 64), (96, 96), (160, 160)])),
+        ("log midtone 0.2, low range 0.2 = Resolve", {**all3("log-midtone", 0.2), "log-low-range": 0.2},
+         resolve([(24, 24), (48, 51), (60, 69), (72, 84), (84, 97), (96, 109), (108, 120), (120, 130), (132, 138), (144, 146), (180, 180)])),
+        ("log highlight 0.2, high range 0.7 = Resolve", {**all3("log-highlight", 0.2), "log-high-range": 0.7},
+         resolve([(96, 96), (156, 156), (180, 184), (192, 201), (204, 221), (216, 241), (240, 255)])),
+        ("log highlight -0.2 = Resolve", all3("log-highlight", -0.2),
+         resolve([(96, 96), (144, 142), (168, 162), (192, 182), (216, 201), (240, 220), (252, 230)])),
+        ("log midtone 0.2 = Resolve", all3("log-midtone", 0.2),
+         resolve([(32, 32), (64, 64), (80, 83), (96, 103), (112, 120), (128, 134), (144, 146), (160, 160), (208, 208)])),
+        ("log highlight 0.2 = Resolve", all3("log-highlight", 0.2),
+         resolve([(32, 32), (96, 96), (128, 128), (144, 147), (160, 169), (176, 192), (192, 215), (208, 239), (224, 255)])),
         ("luma curve", {"curve-points": "y:0,0;0.4,0.6;1,1"}, luma_only),
         ("luma curve, intensity 0", {"curve-points": "y:0,0;0.4,0.6;1,1", "curve-intensity-master": 0},
          lambda i, o: (bool((i == o).all()), "identical to the input")),

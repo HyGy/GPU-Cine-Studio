@@ -219,6 +219,7 @@ Window {
                 SidebarButton { width: 140; text: "Editing"; current: sidebar.currentIndex === 5; onClicked: sidebar.currentIndex = 5 }
                 SidebarButton { objectName: "settingsCodecsTab"; width: 140; text: "Codecs"; current: sidebar.currentIndex === 6; onClicked: sidebar.currentIndex = 6 }
                 SidebarButton { objectName: "settingsAiTab"; width: 140; text: "AI"; current: sidebar.currentIndex === 7; onClicked: sidebar.currentIndex = 7 }
+                SidebarButton { objectName: "settingsUpdatesTab"; width: 140; text: "Updates"; current: sidebar.currentIndex === 8; onClicked: sidebar.currentIndex = 8 }
             }
 
             Rectangle {
@@ -1263,6 +1264,37 @@ Window {
                             }
                             CopyBox { boxName: "aiJsonBox"; value: AiControl.clientJson }
                             Item { Layout.preferredHeight: 4 }
+                        }
+                    }
+                }
+
+                // --- Updates ---
+                Item {
+                    ColumnLayout {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 8
+                        CheckBox {
+                            id: updatesCheck
+                            objectName: "settingsUpdatesCheck"
+                            text: "Look for a new version at the start (once a day)"
+                            checked: Updates.enabled
+                            onToggled: { Updates.enabled = checked; checked = Qt.binding(function() { return Updates.enabled }) }
+                            contentItem: Label {
+                                text: updatesCheck.text
+                                color: settingsWindow.colorText
+                                font.pixelSize: 12
+                                verticalAlignment: Text.AlignVCenter
+                                leftPadding: updatesCheck.indicator.width + updatesCheck.spacing
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                            text: "Only the public list of releases on GitHub is read. Nothing about you or your projects is sent, and nothing is downloaded or installed by itself. Help > Check for Updates asks at any time."
                         }
                     }
                 }

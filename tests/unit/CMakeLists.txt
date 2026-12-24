@@ -31,3 +31,10 @@ target_link_libraries(tst_pushplanner PRIVATE Qt6::Test Qt6::Qml)
 target_compile_definitions(tst_pushplanner PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 set_target_properties(tst_pushplanner PROPERTIES AUTOMOC ON)
 add_test(NAME tst_pushplanner COMMAND tst_pushplanner)
+
+# OtioFormat: OpenTimelineIO export / import (Qt Core only).
+add_executable(tst_otio tst_otio.cpp ${CMAKE_SOURCE_DIR}/src/core/OtioFormat.cpp)
+target_include_directories(tst_otio PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_otio PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_otio PROPERTIES AUTOMOC ON)
+add_test(NAME tst_otio COMMAND tst_otio)

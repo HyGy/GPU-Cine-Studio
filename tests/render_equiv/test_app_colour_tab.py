@@ -1503,14 +1503,14 @@ def check_new_primaries(api, t, NE):
 
 
 def check_log_wheels(api, t, NE):
-    """Primaries - Log Wheels (UI-first round: Shadow / Midtone / Highlights and the ranges are not in the grade yet)."""
+    """Primaries - Log Wheels (live: in the grade, on the monitor, undoable)."""
     G.set_grade(api, "c1", serial1({"lift-r": 0.1}), "log wheels"); t.idle()
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ni = f"{CL}.nodeInspector"
     title = lambda: t.js(f"return F({ni},'paletteTitle').text")
     val = lambda n: t.js(f"var f=F({ni},{json.dumps(n)}); return f && f.visible ? f.field.text : null")
     typed = lambda n, v: (t.js(f"F({ni},{json.dumps(n)}).typed({v}); return true"), settle())
-    u0, g0 = t.undo_count(), json.dumps(t.grade("c1"))
+    u0 = t.undo_count()
     b = t.rect("paletteTab_logWheels", ni)
     t.click(b[0] + b[2] / 2, b[1] + b[3] / 2); settle()
     got = {n: val(n) for n in ("log-shadow_r", "log-midtone_g", "log-highlight_b", "offset_r", "slider_log-low-range",
@@ -1528,7 +1528,19 @@ def check_log_wheels(api, t, NE):
           float(sh[2]) > 0.1 and low == "0.550", {"shadow": sh, "low": low})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_log.png"))
-    check("not wired yet: no undo step, the grade is untouched", t.undo_count() == u0 and json.dumps(t.grade("c1")) == g0, {"undo": [u0, t.undo_count()]})
+    p = t.grade("c1")["nodes"][0]["params"]
+    check("they land in the node, one undo step each", t.undo_count() == u0 + 2 and p.get("log-low-range") == 0.55
+          and abs(p.get("log-shadow-b", 0) - float(sh[2])) < 0.006, {"undo": [u0, t.undo_count()], "params": p})
+    t.idle(True)
+    f0 = canvas_frame(api, "log_0.rgba").astype(int)
+    typed("log-highlight_r", -0.5); t.idle(True)
+    f1 = canvas_frame(api, "log_1.rgba").astype(int)
+    typed("log-highlight_r", 0); t.idle(True)
+    f2 = canvas_frame(api, "log_2.rgba").astype(int)
+    d = (f1 - f0)[..., :3]
+    check("Highlights R -0.50 darkens red only on the monitor, 0 takes it back",
+          int(d[..., 0].min()) < -5 and int(abs(d[..., 1:]).max()) <= 1 and int(abs(f2 - f0).max()) <= 1,
+          {"red": int(d[..., 0].min()), "others": int(abs(d[..., 1:]).max()), "back": int(abs(f2 - f0).max())})
     typed("offset_g", 0.1)
     p = t.grade("c1")["nodes"][0]["params"]
     check("Offset on the Log page is the node's Offset (in the grade)", abs(p.get("offset-g", 0) - 0.1) < 1e-6, {"params": p})
