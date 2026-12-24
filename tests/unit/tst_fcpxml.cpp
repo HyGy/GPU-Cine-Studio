@@ -137,7 +137,8 @@ private slots:
         const QJsonArray all{a, as, b, bs};
         const QString xml = write({timeline("25", all)}, "apart");
         QCOMPARE(xml.count("srcEnable=\"audio\""), 2);
-        QCOMPARE(xml.count("srcEnable=\"video\""), 2);
+        QCOMPARE(xml.count("srcEnable=\"video\""), 0);
+        QCOMPARE(xml.count("<video "), 2);
         QVERIFY(same(clips(readBack(xml)[0]), all));
         // a dissolve on the picture only: the pairs are kept apart too
         QJsonObject c = clip("C", "V1", 0, 4, 1), cs = clip("C", "A1", 0, 4, 1), d = clip("D", "V1", 3, 4, 1), ds = clip("D", "A1", 4, 3, 2);

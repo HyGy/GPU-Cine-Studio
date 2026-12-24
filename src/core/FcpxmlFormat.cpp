@@ -358,7 +358,8 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
         } else {
             const QString r = asset(path, fmt);
             const bool still = isImage(path);
-            n = make(still ? "video" : "asset-clip");
+            // picture only: DaVinci Resolve adds the sound of an asset-clip in spite of srcEnable="video"
+            n = make(still || (!audio && p.partner < 0) ? "video" : "asset-clip");
             n->set("ref", r);
             origin = still ? Time(3600) : starts.value(plainLocalPath(path));     // a still has no time of its own
         }
