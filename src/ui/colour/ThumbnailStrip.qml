@@ -136,6 +136,7 @@ Rectangle {
             required property string name
             required property string kind
             required property bool graded
+            required property bool fx
             required property bool missing
             readonly property bool selected: clipId === root.selectedId
             readonly property bool inSelection: root.selectedIds.indexOf(clipId) >= 0
@@ -187,6 +188,17 @@ Rectangle {
                         wrapMode: Text.Wrap
                         elide: Text.ElideRight
                     }
+                }
+                // the clip has effects: the timeline's mark
+                Rectangle {
+                    objectName: "fxMark"
+                    visible: cell.fx
+                    anchors.top: parent.top; anchors.left: parent.left
+                    anchors.margins: 4
+                    width: fxText.implicitWidth + 8; height: 16; radius: 3
+                    color: "#333333"
+                    opacity: 0.85
+                    Text { id: fxText; anchors.centerIn: parent; text: "fx"; color: "#7ad1ff"; font.pixelSize: 11; font.bold: true }
                 }
                 // grade mark
                 Rectangle {

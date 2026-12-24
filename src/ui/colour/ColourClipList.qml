@@ -51,7 +51,7 @@ Item {
                 clipId: c.clipId, trackId: c.trackId, trackRow: rows[c.trackId],
                 start: c.startTime, dur: c.durationSeconds, offset: c.sourceOffset || 0,
                 path: c.itemPath || "", name: c.itemName || "", kind: kind,
-                graded: gradeEnabled(c.effects || ""), missing: !!c.mediaMissing
+                graded: gradeEnabled(c.effects || ""), fx: timelinePanel.hasListEffects(c.effects || ""), missing: !!c.mediaMissing
             })
         }
         items.sort(function(a, b) { return a.start !== b.start ? a.start - b.start : a.trackRow - b.trackRow })

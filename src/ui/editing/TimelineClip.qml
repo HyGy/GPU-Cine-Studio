@@ -546,12 +546,8 @@ Item {
             }
         }
 
-        // Effects badge - top-left (link icon above already owns
-        // top-right). hasEffects is plain text comparison, not JSON.parse:
-        // this runs once per model-role change for every visible clip
-        // delegate, and the only question is "non-empty array or not" -
-        // parsing the full JSON just to check that would be wasted work
-        // repeated per clip per redraw.
+        // Effects badge - top-left (link icon above already owns top-right).
+        // A clip with only a colour grade (Colour tab) has none.
         Rectangle {
             objectName: "fxBadge"
             anchors.top: parent.top
@@ -563,20 +559,7 @@ Item {
             height: 14
             radius: 3
             color: "#333"
-            // A clip with ONLY a colour grade (Colour tab) has no list
-            // effects: the badge stays off. The JSON is parsed only when the
-            // text mentions a grade entry.
-            visible: {
-                var e = model.effects || ""
-                if (e === "" || e === "[]") return false
-                if (e.indexOf("\"grade\"") < 0) return true
-                try {
-                    var arr = JSON.parse(e)
-                    for (var i = 0; i < arr.length; i++)
-                        if (!arr[i] || arr[i].type !== "grade") return true
-                    return false
-                } catch (err) { return true }
-            }
+            visible: timeline.hasListEffects(model.effects || "")
             opacity: 0.85
 
             Text {

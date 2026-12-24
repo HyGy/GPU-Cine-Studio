@@ -460,11 +460,24 @@ Rectangle {
     // saves/loads it), default off; not part of undo.
     property bool rippleAllTracks: false
 
+    // Has a clip with these `effects` (JSON text) an effect besides its colour
+    // grade? For the fx mark here and on the Colour workspace.
+    function hasListEffects(e) {
+        if (e === "" || e === "[]") return false
+        if (e.indexOf("\"grade\"") < 0) return true
+        try {
+            return JSON.parse(e).some(function(x) { return !x || x.type !== "grade" })
+        } catch (err) { return true }
+    }
+
     // Selected transition (owner clip id = the outgoing clip A that owns it),
-    // "" = none. Edited in EditingWorkspace's Transition tab. Independent of
-    // the clip selection; any clip selection change deselects it.
+    // "" = none. Edited in EditingWorkspace's Transition tab. Either clips or a
+    // transition are selected, never both.
     property string selectedTransitionId: ""
-    function selectTransition(ownerClipId) { selectedTransitionId = ownerClipId }
+    function selectTransition(ownerClipId) {
+        selectOnly("")
+        selectedTransitionId = ownerClipId
+    }
     function clearTransitionSelection() { selectedTransitionId = "" }
     onClipSelectionTouched: clearTransitionSelection()
     // Bumped on any clipsModel change; Transition tab bindings depend on it.
@@ -4700,7 +4713,7 @@ Rectangle {
                     clip: true
 
                     // Empty timeline space: drag (mouse or finger) scrolls,
-                    // a plain click deselects the transition. Clips,
+                    // a plain click deselects everything. Clips,
                     // transitions and scrollbars lie above and accept their
                     // own presses first.
                     TimelinePanArea {
@@ -4720,7 +4733,12 @@ Rectangle {
                             timelineContainer.mouseTimeSeconds = 0
                         }
 
-                        onClicked: if (!moved) timelineContainer.clearTransitionSelection()
+                        // (Ctrl / Shift: a miss while picking several clips keeps them)
+                        onClicked: function(mouse) {
+                            if (moved || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return
+                            timelineContainer.selectOnly("")
+                            timelineContainer.clearTransitionSelection()
+                        }
                     }
 
                     // Middle button: scrolls from anywhere, over clips too.

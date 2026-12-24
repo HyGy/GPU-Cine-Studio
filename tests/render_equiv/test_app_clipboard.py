@@ -9,6 +9,7 @@
   6  another timeline with another size; a new project empties the clipboard
   7  Ctrl+X / C / V, rebinding shown in the menu, text fields keep the keys
   8  Paste Attributes
+  9  clicks: clips or a transition are selected, never both; empty space deselects
 
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
@@ -316,6 +317,34 @@ def check_other_timeline(api):
           p == {"fposx": 5, "fposy": 10, "fwidth": 160, "fheight": 90}, {"params": p})
 
 
+def check_selection(api):
+    """Real clicks on a clip, a transition and the empty space."""
+    load(api, "selection")
+    api.exec(f"{P}.applyTransitionById('a1'); return true;")
+    idle(api)
+
+    def click(at, mod=None):
+        C.xdo("mousemove", "--sync", at[0], at[1])
+        if mod:
+            C.xdo("keydown", mod)
+        C.xdo("click", 1)
+        if mod:
+            C.xdo("keyup", mod)
+        settle()
+        return api.eval(f"[{P}.selectedClipId, {P}.selectedClipIds, {P}.selectedTransitionId]")
+    trans = api.eval(f"(function(){{var t={P}.transitionItemsByOwner.get('a1'); var p=t.mapToGlobal(t.width/2, 20);"
+                     " return [Math.round(p.x), Math.round(p.y)]})()")
+    a1 = C.clip_point(api, "a1", 0.3, 0.2)     # (the lower half of V1 is out of view)
+    end = api.eval(f"(function(){{var t={P}.transitionItemsByOwner.get('a1'), m=0; {P}.clipsArray().forEach(function(c) {{"
+                   " if (c.trackId === 'V1') m = Math.max(m, c.startTime + c.durationSeconds) });"
+                   f" var p=t.mapToGlobal(m * {P}.pixelsPerSecond - t.x + 60, 20); return [Math.round(p.x), Math.round(p.y)]}})()")
+    one = ["a1", ["a1"], ""]
+    got = [click(a1), click(trans), click(a1), click(end), click(trans), click(end), click(a1), click(end, "ctrl")]
+    none, only = ["", [], ""], ["", [], "a1"]
+    check("a click selects a clip or a transition, not both; on empty space nothing (Ctrl keeps)",
+          got == [one, only, one, none, only, none, one, one], {"got": got})
+
+
 def main():
     api = C.connect()
     load(api, "clipboard", FIX)
@@ -328,6 +357,7 @@ def main():
     check_menu_and_keys(api)
     check_attributes(api)
     check_other_timeline(api)
+    check_selection(api)
     load(api, "clipboard2", FIX)
     check_append(api)
     load(api, "clipboard3", FIX)
