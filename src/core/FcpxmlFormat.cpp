@@ -939,7 +939,9 @@ QJsonObject FcpxmlFormat::write(const QJsonArray &timelines, const QJsonObject &
     x.writeStartElement("fcpxml");
     x.writeAttribute("version", "1.9");
     put(x, *w.resources);
+    x.writeStartElement("library");      // optional in the DTD, DaVinci Resolve refuses a file without it
     put(x, *event);
+    x.writeEndElement();
     x.writeEndDocument();
     return {{"ok", true}, {"xml", xml}, {"notes", QJsonArray::fromStringList(w.notes)}};
 }

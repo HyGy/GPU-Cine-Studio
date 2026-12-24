@@ -104,7 +104,7 @@ def main():
     root = ET.parse(one).getroot()
     assets = {a.get("name"): a for a in root.iter("asset")}
     check("a well-formed file: one project, the inner timeline as a compound clip, sources with their data",
-          ok is True and root.get("version") == "1.9" and len(root.findall("event/project")) == 1 and len(root.findall("resources/media")) == 1
+          ok is True and root.get("version") == "1.9" and len(root.findall("library/event/project")) == 1 and len(root.findall("resources/media")) == 1
           and assets["pic_a"].get("hasAudio") == "1" and assets["pic"].get("hasAudio") is None and assets["pic"].get("duration") == "4s",
           {"assets": {k: dict(a.attrib) for k, a in assets.items()}})
     api.exec("timelineExportDialog.present('fcpxml'); timelineExportDialog.choose('tl2', true); return true;"); settle()

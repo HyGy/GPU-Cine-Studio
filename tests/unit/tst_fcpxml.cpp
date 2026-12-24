@@ -113,6 +113,7 @@ private slots:
         QVERIFY(xml.contains("src=\"file:///m/a%20b%231%20%C3%A9.mov\""));
         if (fps == "23.98") QVERIFY(xml.contains("frameDuration=\"1001/24000s\""));
         QCOMPARE(xml.count("<asset "), 2);
+        QVERIFY(xml.indexOf("<library>") > 0 && xml.indexOf("<library>") < xml.indexOf("<event "));   // DaVinci Resolve needs it
         QCOMPARE(xml.count("<transition "), 2);                    // picture and sound of A | B together
         const QJsonArray t = readBack(xml);
         QCOMPARE(t.size(), 1);
