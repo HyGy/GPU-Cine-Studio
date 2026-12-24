@@ -146,6 +146,55 @@ def check_connected(api):
     settle()
 
 
+def check_length(api):
+    """The inner timeline (tl1, active) gets longer and shorter again; tl2 holds it three times in a row."""
+    old = round(api.eval(f"{P}.contentEndSeconds"), 3)
+    n1, n2 = api.eval(f"{P}.clipsModel.count"), len(api.eval(f"{S}.items.get('tl2').state.clips"))
+
+    def spans(track="V1"):
+        return [[round(c["startTime"], 2), round(c["durationSeconds"], 2)] for c in
+                sorted(api.eval(f"{P}.clipsArray()"), key=lambda c: c["startTime"]) if c["trackId"] == track]
+
+    def open_outer():
+        clear_notice(api)
+        T.switch(api, "tl2", n2)
+        idle(api)
+        return [spans(), spans("A1"), undo_count(api)]
+
+    was = open_outer()
+    check("nothing moves while the inner one is the same", notice(api) == "", {"notice": notice(api), "spans": was})
+    T.switch(api, "tl1", n1)
+    last = sorted([c for c in api.eval(f"{P}.clipsArray()") if c["hasVideo"]], key=lambda c: c["startTime"])[-1]["clipId"]
+    api.exec(f"{P}.selectOnly({J(last)}); {CB}.area = 'timeline'; {CB}.copy(); return true;")
+    seek(api, old)
+    api.exec(f"{CB}.run('paste'); return true;")
+    idle(api)
+    n1b, new = api.eval(f"{P}.clipsModel.count"), round(api.eval(f"{P}.contentEndSeconds"), 3)
+    grow = new - old
+    now = open_outer()
+    want = [[[round(a + i * grow, 2), round(d + grow, 2)] for i, (a, d) in enumerate(t)] for t in was[:2]]
+    near = lambda a, b: len(a) == len(b) and all(abs(x - y) < 0.03 for p, q in zip(a, b) for x, y in zip(p, q))  # noqa: E731
+    check("inner longer: every clip of it follows and what is behind moves", grow > 0.5 and near(now[0], want[0]) and near(now[1], want[1]),
+          {"was": was, "now": now, "want": want, "grow": grow})
+    check("as one undo step, and it is said", now[2] == was[2] + 1 and "changed length" in notice(api), {"label": undo_label(api), "notice": notice(api)})
+    end = api.eval(f"{E}.totalDuration") / 1000
+    check("the engine plays the new length", abs(end - api.eval(f"{P}.contentEndSeconds")) < 0.1, {"engine": end})
+    call(api, "undo()")
+    idle(api)
+    check("undone here: the old lengths", near(spans(), was[0]) and near(spans("A1"), was[1]), {"spans": spans()})
+    T.switch(api, "tl1", n1b)
+    again = open_outer()
+    check("and it stays undone", near(again[0], was[0]) and again[2] == was[2], {"spans": again})
+    call(api, "redo()")
+    idle(api)
+    T.switch(api, "tl1", n1b)
+    call(api, "undo()")
+    idle(api)
+    back = open_outer()
+    check("undone in the inner one: it goes back here too", near(back[0], was[0]) and near(back[1], was[1]), {"was": was, "back": back})
+    T.switch(api, "tl1", n1)
+
+
 def main():
     api = GcsApi(timeout=90)
     wait_until(lambda: api.eval(f"!!(editingWorkspaceLoader.item && {P})") is True, 60, "workspace")
@@ -220,6 +269,7 @@ def main():
     settle()
     check("a circle is refused, with the reason", state(api) == base and "already contains" in notice(api), {"notice": notice(api)})
 
+    check_length(api)
     check_connected(api)
 
     # --- Automatic takes the size over

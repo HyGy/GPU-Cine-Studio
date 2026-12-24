@@ -1,6 +1,7 @@
 import QtQuick
 import VideoEditor 1.0
 import "NestedTimelines.js" as Nested
+import "PushPlanner.js" as Planner
 
 // TimelineStore: a project's multiple timelines (id -> {id, name, settings,
 // view, state}). One instance lives in EditingWorkspace.qml. The store holds
@@ -105,6 +106,55 @@ QtObject {
     // active one) as the engine takes them. An inner timeline is never the
     // active one, so the stored states are current.
     function nestedClipsOf(ref, outerId) { return Nested.engineClips(items, ref, [outerId || activeId]) }
+    // An inner timeline may have got longer or shorter since this one was last
+    // open: its clips follow, what is behind them by the Push setting, as one
+    // undo step here (PushPlanner.followLengths()). Inner ones first. Only for
+    // stored timelines; run when one is opened, rendered or read.
+    // Returns the texts for the user.
+    function followNested(id, above) {
+        var told = [], path = (above || []).concat([id])
+        if (id === activeId || !items.has(id)) return told
+        var it = items.get(id)
+        Nested.innerIds(it).forEach(function(x) {
+            if (path.indexOf(x) < 0) followNested(x, path).forEach(function(t) { if (told.indexOf(t) < 0) told.push(t) })
+        })
+        var p = timelinePanel(), clips = Nested.clipsOf(it)
+        if (!p || !clips.some(Nested.isNested)) return told
+        var locked = (it.state.tracks || []).filter(function(t) { return t.locked }).map(function(t) { return t.trackId })
+        var r = Planner.followLengths(clips, function(ref) { return items.has(ref) ? Nested.lengthOf(items.get(ref)) : -1 }, locked,
+                                      p.activePushMode, Nested.rateOf(normalizeSettings(it.settings).fps))
+        function names(ids) {
+            var out = []
+            clips.forEach(function(c) {
+                var n = ids.has(c.clipId) && Nested.isNested(c) ? "\"" + items.get(c.timelineRef).name + "\"" : ""
+                if (n !== "" && out.indexOf(n) < 0) out.push(n)
+            })
+            return out.join(", ")
+        }
+        r.refused.forEach(function(x) {
+            var t = names(new Map([[x.clipId, 1]])) + " in \"" + it.name + "\" could not follow its new length: " + x.reason + "."
+            if (told.indexOf(t) < 0) told.push(t)
+        })
+        if (r.lengths.size === 0) return told
+        // the known inner length is no edit: an undo leaves it as it is now
+        var measured = clips.map(function(c) { return r.lengths.has(c.clipId) ? Object.assign({}, c, { nestedLength: r.lengths.get(c.clipId) }) : c })
+        it.state = Object.assign({}, it.state, { clips: measured })
+        if (r.changes.size === 0) return told
+        var before = snapshotOfState(it.state)
+        it.state = Object.assign({}, it.state, { clips: measured.map(function(c) {
+            var ch = r.changes.get(c.clipId)
+            if (!ch) return c
+            var o = Object.assign({}, c, { startTime: ch.start, durationSeconds: ch.duration })
+            // the cut of a transition goes with the clip's end
+            if (c.hasTransition && c.transitionOriginalStartB)
+                o.transitionOriginalStartB = c.transitionOriginalStartB + ch.start + ch.duration - c.startTime - c.durationSeconds
+            return o
+        }) })
+        var h = undoHistory()
+        if (h) h.pushSettingsStep(id, before, snapshotOfState(it.state), "", "", "Timeline clip follows its new length")
+        told.push(names(r.changes) + " changed length: its clips in \"" + it.name + "\" follow.")
+        return told
+    }
     // May `innerId` be put into `outerId`? {ok, reason, takeCanvas}
     function nestingCheck(outerId, innerId) {
         captureActive()
@@ -158,6 +208,7 @@ QtObject {
     // trackId -> {silenced, volume, pan}} by the rules of the live timeline
     // (hidden video, muted / not soloed audio). null = no such timeline.
     function storedTracksOf(id) {
+        followNested(id)
         var it = items.get(id)
         if (!it || !it.state) return null
         var tracks = it.state.tracks || [], solo = false, map = new Map(), i, t
@@ -716,6 +767,7 @@ QtObject {
         captureActive()
         var h = undoHistory()
         if (h) h.stash(activeId)
+        var followed = followNested(id)
         var it = items.get(id)
         // Read the target's view NOW: after loadProjectJSON (below) a
         // binding-triggered captureActive can overwrite it with the
@@ -749,6 +801,7 @@ QtObject {
         // panel before its view is restored.
         Qt.callLater(restorePendingView)
         switched(id)
+        if (followed.length > 0) Qt.callLater(function() { timelinePanel().showTimelineNotice(followed.join(" ")) })
         return { ok: true, id: id, name: it.name }
     }
 

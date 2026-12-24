@@ -37,7 +37,7 @@ private slots:
     void table_data()
     {
         QTest::addColumn<QString>("name");
-        const QStringList names = run("Object.keys(cases).join(',')").split(',');
+        const QStringList names = run("Object.keys(cases).join('|')").split('|');
         for (const QString &n : names) QTest::newRow(qPrintable(n)) << n;
     }
     void table()

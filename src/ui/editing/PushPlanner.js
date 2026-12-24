@@ -213,3 +213,131 @@ function simulate(pieces, clips, shifts) {
     })
     return problem
 }
+
+// ---- timelines inside this one whose own length changed -----------------------
+
+// clips: the outer timeline's clip records; lengthOf(ref): the inner timeline's
+// length now, seconds (0 = empty, < 0 = not there); mode as for plan().
+// A clip that reached the inner end follows it, both ways; one whose end was
+// cut only gets shorter when the inner one no longer reaches there. "all" and
+// "off": what starts behind it moves by the same amount, on every unlocked
+// track. "next": only the next clip, and only when there is no room.
+// -> {changes: Map clipId -> {start, duration}, lengths: Map clipId -> the new
+//     nestedLength, refused: [{clipId, reason}]}
+// A refused clip stays as it was, its nestedLength too: it is tried again.
+function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
+    var rate = fps > 0 ? fps : 25, tol = 0.5 / rate, frame = 1 / rate
+    var locked = new Set(lockedTracks || [])
+    var now = clips.map(function(c) { return Object.assign({}, c) })
+    var out = { changes: new Map(), lengths: new Map(), refused: [] }
+    var todo = []
+    now.forEach(function(c) {
+        if (c.clipKind !== "timeline" || !(c.nestedLength > 0)) return
+        var len = lengthOf(c.timelineRef), offset = c.sourceOffset || 0, end = offset + c.durationSeconds
+        // nothing left of it (or no such timeline): kept, it may come back
+        if (!(len - offset >= frame - EPS) || Math.abs(len - c.nestedLength) <= EPS) return
+        var follows = Math.abs(end - c.nestedLength) <= tol
+        if (!follows && end <= len + tol) { out.lengths.set(c.clipId, len); return }
+        todo.push({ c: c, len: len, delta: len - end })
+    })
+    while (todo.length > 0) {
+        // those that end together change together (picture and sound)
+        var end = Infinity
+        todo.forEach(function(t) { end = Math.min(end, endOf(t.c)) })
+        var group = todo.filter(function(t) { return endOf(t.c) <= end + tol })
+        todo = todo.filter(function(t) { return group.indexOf(t) < 0 })
+        var problem = followOne(now, group, locked, mode, tol, frame)
+        group.forEach(function(t) {
+            if (problem === "") out.lengths.set(t.c.clipId, t.len)
+            else out.refused.push({ clipId: t.c.clipId, reason: problem })
+        })
+    }
+    now.forEach(function(c, i) {
+        if (Math.abs(c.startTime - clips[i].startTime) > EPS || Math.abs(c.durationSeconds - clips[i].durationSeconds) > EPS)
+            out.changes.set(c.clipId, { start: c.startTime, duration: c.durationSeconds })
+    })
+    return out
+}
+
+// One group of followLengths(); writes into `now` only when it returns "".
+function followOne(now, group, locked, mode, tol, frame) {
+    var grown = new Set(), delta = -Infinity, T = Infinity, i
+    group.forEach(function(t) { grown.add(t.c.clipId); delta = Math.max(delta, t.delta) })
+    var starts = new Map()
+    now.forEach(function(c) { starts.set(c.clipId, c.startTime) })
+    for (i = 0; i < group.length; i++) {
+        var g = group[i].c, tied = g.hasTransition && starts.has(g.transitionOriginalBId)
+        if (locked.has(g.trackId)) return "track " + g.trackId + " is locked"
+        if (tied && Math.abs(group[i].delta - delta) > EPS) return "another clip ends at the same place"
+        T = Math.min(T, tied ? starts.get(g.transitionOriginalBId) : endOf(g))
+        // it must stay longer than its transitions
+        var used = 0
+        now.forEach(function(c) {
+            if (c !== g && c.trackId === g.trackId) used += Math.max(0, overlapLength(g.startTime, endOf(g), c.startTime, endOf(c)))
+        })
+        if (g.durationSeconds + group[i].delta < used + frame - EPS) return "it is too short for its transitions now"
+    }
+    // the clips behind; without the changing ones a chain falls into its parts
+    var units = buildUnits(now.filter(function(c) { return !grown.has(c.clipId) }), locked)
+    var shifts = new Map()
+    function shift(u, d) { u.clips.forEach(function(c) { shifts.set(c.clipId, d) }) }
+    if (mode !== "next") {
+        units.forEach(function(u) {
+            if (!u.locked && u.clips.every(function(c) { return c.startTime >= T - tol })) shift(u, delta)
+        })
+    } else {
+        group.forEach(function(t) {
+            var b = t.c.hasTransition ? units.get(t.c.transitionOriginalBId) : null
+            if (b) { if (!b.locked) shift(b, t.delta); return }
+            var first = null
+            now.forEach(function(c) {
+                if (c.trackId === t.c.trackId && !grown.has(c.clipId) && c.startTime >= T - tol
+                        && (!first || c.startTime < first.startTime)) first = c
+            })
+            var missing = first ? endOf(t.c) + t.delta - first.startTime : 0
+            var u = missing > EPS ? units.get(first.clipId) : null
+            if (u && !u.locked) shift(u, Math.max(shifts.get(first.clipId) || 0, missing))
+        })
+    }
+    var deltas = new Map()
+    group.forEach(function(t) { deltas.set(t.c.clipId, t.delta) })
+    function moved() {
+        return now.map(function(c) {
+            return { trackId: c.trackId, startTime: c.startTime + (shifts.get(c.clipId) || 0),
+                     durationSeconds: c.durationSeconds + (deltas.get(c.clipId) || 0) }
+        })
+    }
+    var after = moved()
+    if (clash(now, after)) {
+        // shorter, and something is in the way of closing the gap: it stays
+        if (delta > 0 || group.some(function(t) { return t.c.hasTransition })) return "there is no room for its new length"
+        shifts = new Map()
+        after = moved()
+        if (clash(now, after)) return "there is no room for its new length"
+    }
+    // a transition must keep its overlap (a tied clip that could not move)
+    for (i = 0; i < now.length; i++) {
+        var a = now[i]
+        if (!a.hasTransition || !starts.has(a.transitionOriginalBId)) continue
+        var dEnd = (shifts.get(a.clipId) || 0) + (deltas.get(a.clipId) || 0)
+        if (Math.abs(dEnd - (shifts.get(a.transitionOriginalBId) || 0)) > 1e-5) return "its transition cannot move"
+    }
+    now.forEach(function(c, n) {
+        c.startTime = after[n].startTime
+        c.durationSeconds = after[n].durationSeconds
+    })
+    return ""
+}
+
+// Do clips on a track overlap more than before, or change places?
+function clash(before, after) {
+    for (var a = 0; a < before.length; a++)
+        for (var b = a + 1; b < before.length; b++) {
+            var x = before[a], y = before[b], mx = after[a], my = after[b]
+            if (x.trackId !== y.trackId) continue
+            var was = Math.max(0, overlapLength(x.startTime, endOf(x), y.startTime, endOf(y)))
+            var is = overlapLength(mx.startTime, endOf(mx), my.startTime, endOf(my))
+            if (is > was + EPS || (x.startTime - y.startTime) * (mx.startTime - my.startTime) < 0) return true
+        }
+    return false
+}

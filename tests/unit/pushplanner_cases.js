@@ -24,7 +24,69 @@ function expect(r, ok, shifts, reason) {
 function all(list) { return list.filter(function(x) { return x !== "" }).join("; ") }
 var MODES = ["off", "all", "next"]
 
+// a clip that is a timeline: `nested` = the inner length it was made for
+function tl(id, track, start, dur, nested, extra) {
+    return clip(id, track, start, dur, Object.assign({ clipKind: "timeline", timelineRef: "in", nestedLength: nested, sourceOffset: 0 }, extra || {}))
+}
+// "id start dur, ..." of what changed, then "!id" of the refused ones
+function follow(clips, len, locked, mode) {
+    var before = JSON.stringify(clips), out = []
+    var r = followLengths(clips, function() { return len }, locked, mode, 25)
+    if (JSON.stringify(clips) !== before) return "the input was changed"
+    r.changes.forEach(function(v, k) { out.push(k + " " + Math.round(v.start * 1000) / 1000 + " " + Math.round(v.duration * 1000) / 1000) })
+    r.refused.forEach(function(x) { out.push("!" + x.clipId) })
+    return out.sort().join(", ")
+}
+function same(got, want) { return got === want ? "" : "got '" + got + "', expected '" + want + "'" }
+
 var cases = {
+    "inner longer: everything behind moves": function() {
+        var c = linked(tl("n", "V1", 2, 10, 10), tl("m", "A1", 2, 10, 10))
+                .concat([clip("a", "V1", 0, 2), clip("b", "V1", 12, 3), clip("c", "V2", 20, 3), clip("over", "V2", 5, 9)])
+        var want = "b 14 3, c 22 3, m 2 12, n 2 12"
+        return all([same(follow(c, 12, [], "off"), want), same(follow(c, 12, [], "all"), want),
+                    same(follow(c, 12, [], "next"), "b 14 3, m 2 12, n 2 12")])
+    },
+    "inner longer: next clip only moves when it must": function() {
+        var c = [tl("n", "V1", 0, 10, 10), clip("b", "V1", 11, 3), clip("c", "V1", 20, 3)]
+        return all([same(follow(c, 12, [], "next"), "b 12 3, n 0 12"), same(follow(c, 10.5, [], "next"), "n 0 10.5")])
+    },
+    "inner shorter: back again": function() {
+        var c = [tl("n", "V1", 0, 12, 12), clip("b", "V1", 12, 3), clip("c", "A1", 14, 3)]
+        return all([same(follow(c, 10, [], "off"), "b 10 3, c 12 3, n 0 10"), same(follow(c, 10, [], "next"), "n 0 10")])
+    },
+    "inner shorter, no way back: the gap stays": function() {
+        var c = [tl("n", "V1", 0, 12, 12), clip("b", "V1", 12, 3), clip("x", "V2", 5, 9), clip("y", "V2", 14, 3)]
+        return same(follow(c, 10, [], "off"), "n 0 10")
+    },
+    "a cut end stays, a start offset counts": function() {
+        return all([same(follow([tl("n", "V1", 0, 6, 10)], 12, [], "off"), ""), same(follow([tl("n", "V1", 0, 6, 10)], 8, [], "off"), ""),
+                    same(follow([tl("n", "V1", 0, 6, 10)], 4, [], "off"), "n 0 4"),
+                    same(follow([tl("n", "V1", 0, 7, 10, { sourceOffset: 3 })], 12, [], "off"), "n 0 9"),
+                    same(follow([tl("n", "V1", 0, 7, 10, { sourceOffset: 3 })], 2, [], "off"), ""),
+                    same(follow([tl("n", "V1", 0, 10, 10)], -1, [], "off"), "")])
+    },
+    "its transition goes along": function() {
+        var c = trans(tl("n", "V1", 0, 10, 10), clip("b", "V1", 9, 4)).concat([clip("d", "V1", 13, 2)])
+        return all([same(follow(c, 12, [], "off"), "b 11 4, d 15 2, n 0 12"), same(follow(c, 8, [], "off"), "b 7 4, d 11 2, n 0 8"),
+                    same(follow(c, 12, [], "next"), "!n")])
+    },
+    "too short for its transitions": function() {
+        var a = clip("a", "V1", 0, 3), n = tl("n", "V1", 2, 5, 5), b = clip("b", "V1", 6, 4)
+        trans(a, n); trans(n, b)
+        return same(follow([a, n, b], 1.5, [], "off"), "!n")
+    },
+    "locked tracks": function() {
+        var c = [tl("n", "V1", 0, 10, 10), clip("b", "V1", 10, 3), clip("l", "V2", 10, 3)]
+        return all([same(follow(c, 12, ["V1"], "off"), "!n"), same(follow(c, 12, ["V2"], "off"), "b 12 3, n 0 12"),
+                    same(follow([tl("n", "V1", 0, 10, 10)].concat(linked(clip("b", "V1", 10, 3), clip("l", "A1", 10, 3))), 12, ["A1"], "off"), "!n")])
+    },
+    "the same timeline twice": function() {
+        return all([same(follow([tl("n", "V1", 0, 10, 10), tl("m", "V1", 10, 10, 10), clip("b", "V1", 20, 1)], 12, [], "off"),
+                         "b 24 1, m 12 12, n 0 12"),
+                    same(follow([tl("n", "V1", 0, 10, 10), tl("m", "V2", 0, 10, 10), clip("b", "V1", 10, 1)], 12, [], "off"),
+                         "b 12 1, m 0 12, n 0 12")])
+    },
     "fits": function() {
         var c = [clip("a", "V1", 0, 2), clip("b", "V1", 6, 2)]
         return all(MODES.map(function(m) { return expect(plan([piece("V1", 3, 2)], c, [], m, 25), true) }))
