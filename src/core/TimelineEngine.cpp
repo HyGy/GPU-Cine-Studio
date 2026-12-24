@@ -2011,7 +2011,10 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                     for (auto it = timingChangedClips.constBegin(); it != timingChangedClips.constEnd(); ++it) touched.insert(it.key());
                     for (auto it = trackChangedClips.constBegin(); it != trackChangedClips.constEnd(); ++it) touched.insert(it.key());
                     for (const QString &cid : removedIds) touched.insert(cid);
+                    // A nested timeline has mixers and transitions of its own.
                     bool touchesTransition = false;
+                    for (const QString &cid : touched)
+                        if (m_appliedClips.value(cid).value("clipKind") == QLatin1String("timeline")) touchesTransition = true;
                     for (auto layerIt = m_layers.constBegin(); layerIt != m_layers.constEnd() && !touchesTransition; ++layerIt) {
                         GList *layerClips = ges_layer_get_clips(layerIt.value());   // new refs
                         for (GList *l = layerClips; l && !touchesTransition; l = l->next) {
@@ -2318,7 +2321,9 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
         const bool canvasChange = m_hasAppliedClips && !canvasUnchanged && hasLiveClips();
         GstState curState = GST_STATE_NULL, pendState = GST_STATE_VOID_PENDING;
         gst_element_get_state(GST_ELEMENT(m_pipeline), &curState, &pendState, 0);
-        bool hasTransition = false;
+        bool hasTransition = false;     // or a nested timeline, which has mixers and transitions of its own
+        for (const QVariantMap &a : m_appliedClips)
+            if (a.value("clipKind") == QLatin1String("timeline")) hasTransition = true;
         for (GESLayer *layer : m_layers.values()) {
             GList *layerClips = ges_layer_get_clips(layer);
             for (GList *l = layerClips; l && !hasTransition; l = l->next)
