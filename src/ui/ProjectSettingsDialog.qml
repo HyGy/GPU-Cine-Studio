@@ -2781,6 +2781,7 @@ Window {
     Dialog {
         id: connectedDialog
         objectName: "connectedDialog"
+        width: 500
         modal: true
         anchors.centerIn: parent
         closePolicy: Popup.CloseOnEscape
@@ -2799,7 +2800,7 @@ Window {
         }
         Label {
             objectName: "connectedText"
-            width: 460
+            width: connectedDialog.availableWidth
             wrapMode: Text.WordWrap
             text: connectedDialog.message
         }
