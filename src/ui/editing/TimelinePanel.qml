@@ -574,6 +574,14 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            objectName: "menuOpenNested"
+            readonly property bool usable: timelineContainer.nestedRefOf(timelineContainer.menuClipId) !== ""
+            text: "Open Timeline"
+            visible: usable
+            height: usable ? implicitHeight : 0
+            onTriggered: timelineContainer.openNested(timelineContainer.menuClipId)
+        }
+        MenuItem {
             objectName: "menuShowSource"
             text: "Show Source in Project Bin"
             enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
@@ -591,6 +599,21 @@ Rectangle {
             enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
             onTriggered: timelineContainer.workspace.openSourceOfClip(timelineContainer.menuClipId)
         }
+    }
+
+    // The timeline a clip is made of, "" for any other clip.
+    function nestedRefOf(clipId) {
+        var row = clipId === "" ? -1 : findClipRowById(clipId)
+        return row >= 0 && clipsModel.get(row).clipKind === "timeline" ? (clipsModel.get(row).timelineRef || "") : ""
+    }
+    // Opens it; the playhead, when it stands on the clip, on the same frame.
+    function openNested(clipId) {
+        var ref = nestedRefOf(clipId)
+        if (ref === "") return
+        var c = clipsModel.get(findClipRowById(clipId))
+        var inside = timelineEngine.position / 1000 - c.startTime
+        var at = inside >= 0 && inside < c.durationSeconds ? inside + (c.sourceOffset || 0) : -1
+        Qt.callLater(workspace.openTimelineAt, ref, at)      // it ends the clip that was clicked
     }
 
     // The bin item of a clip's source file, "" for a title or an unknown one.
@@ -2367,7 +2390,8 @@ Rectangle {
     // clip"). Extracted from TimelineDropArea.onDropped so the drag-and-drop
     // and EditCommands.addClip() (MCP add_clip) share one code path. The
     // CALLER validates (tracks, overlap, locks) and picks the tracks.
-    //   o: {sourceItemId, itemName, itemPath, clipKind ("title" | ""),
+    //   o: {sourceItemId, itemName, itemPath, clipKind ("title" | "timeline" | ""),
+    //       timelineRef + nestedLength (a "timeline"),
     //       titleParams, videoTrackId (the main track: video, or an audio
     //       track for audio-only media), audioTrackId ("" = no linked
     //       audio), startTime, durationSeconds, sourceOffset (default 0),
@@ -2397,6 +2421,17 @@ Rectangle {
         if (lockedTrack !== "") {
             lockedNotice(lockedTrack)
             return { videoClipId: "", audioClipId: "", clipId: "", effects: [] }
+        }
+        // another timeline (TimelineStore.nestedPlacement() gives the values)
+        var nested = o.clipKind === "timeline"
+        var refused = nested ? workspace.timelineStore.prepareNesting([o.timelineRef]) : ""
+        if (refused !== "") {
+            showTimelineNotice("Cannot place it: " + refused)
+            return { videoClipId: "", audioClipId: "", clipId: "", effects: [] }
+        }
+        function clipRow(r) {
+            if (nested) { r.clipKind = "timeline"; r.timelineRef = o.timelineRef; r.nestedLength = o.nestedLength }
+            return r
         }
         beginUndoableEdit()
         var sourceItemId = o.sourceItemId || ""
@@ -2484,7 +2519,7 @@ Rectangle {
         } else if (targetTrackType === "audio") {
             // Audio track: single audio-only clip
             var audioOnlyClipId = "clip_a_" + timestamp
-            clipsModel.append({
+            clipsModel.append(clipRow({
                 clipId: audioOnlyClipId,
                 trackId: videoTrackId,
                 itemName: o.itemName,
@@ -2500,7 +2535,7 @@ Rectangle {
                 isLinked: false,
                 sourceItemId: sourceItemId,
                 waveformPath: waveformPath
-            })
+            }))
             Backend.logOperation(ui ? "clip_drop" : "mcp_add_clip", {
                 clipId: audioOnlyClipId, trackId: videoTrackId,
                 startTime: dropTime, durationSeconds: ds, itemName: o.itemName
@@ -2535,7 +2570,7 @@ Rectangle {
             }
             if (videoStack.length > 0) videoFitJson = JSON.stringify(videoStack)
 
-            clipsModel.append({
+            clipsModel.append(clipRow({
                 clipId: videoClipId,
                 trackId: videoTrackId,
                 itemName: o.itemName,
@@ -2553,12 +2588,12 @@ Rectangle {
                 waveformPath: "",
                 // Project "Clip fitting" default (null = nothing to add).
                 effects: videoFitJson
-            })
+            }))
             res.videoClipId = videoClipId
             res.clipId = videoClipId
 
             if (canCreateAudioClip) {
-                clipsModel.append({
+                clipsModel.append(clipRow({
                     clipId: audioClipId,
                     trackId: audioTrackId,
                     itemName: o.itemName + " (Audio)",
@@ -2574,7 +2609,7 @@ Rectangle {
                     isLinked: true,
                     sourceItemId: sourceItemId,
                     waveformPath: waveformPath
-                })
+                }))
                 res.audioClipId = audioClipId
                 applyNewEffects(audioClipId, afx)
             }
@@ -4601,6 +4636,10 @@ Rectangle {
                 // that existed before titles). "title" = a generated text
                 // clip with NO itemPath at all - see TitleClips.cpp.
                 clipKind: "",
+                // clipKind "timeline": the inner timeline's id and its length
+                // when the clip was made (NestedTimelines.js).
+                timelineRef: "",
+                nestedLength: 0,
                 // Title clip parameters, JSON object string ("" = none).
                 // Keys are 1:1 the GES title-source child-property names,
                 // same string-blob convention as `effects` above.

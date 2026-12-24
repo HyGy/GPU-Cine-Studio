@@ -110,6 +110,38 @@ QtObject {
         captureActive()
         return Nested.check(items, outerId, innerId)
     }
+    // What placing timeline `innerId` on the active one needs: {ok, reason,
+    // takeCanvas, clip: the placeBinClip() / clip row values}.
+    function nestedPlacement(innerId) {
+        var r = nestingCheck(activeId, innerId)
+        if (!r.ok) return r
+        var it = items.get(innerId), len = Nested.lengthOf(it)
+        r.clip = { clipKind: "timeline", timelineRef: innerId, nestedLength: len, itemName: it.name, itemPath: "",
+                   sourceItemId: "", durationSeconds: len, sourceOffset: 0,
+                   hasVideo: Nested.hasPicture(it), hasAudio: Nested.hasSound(it) }
+        return r
+    }
+    // Before inner timelines are placed: "" or why not. An Automatic active
+    // timeline takes over the size and rate of the first one, as it does from
+    // the first video.
+    function prepareNesting(innerIds) {
+        for (var i = 0; i < innerIds.length; i++) {
+            var r = nestingCheck(activeId, innerIds[i])
+            if (!r.ok) return r.reason
+            if (!r.takeCanvas) continue
+            var own = liveSettings(), st = normalizeSettings(items.get(innerIds[i]).settings)
+            own.width = st.width; own.height = st.height; own.fps = st.fps
+            applySettingsToProject(own)
+            syncActiveSettings()
+            activeProfileChanged()
+        }
+        return ""
+    }
+    // The name a "timeline" clip shows: the inner one's, now ("" = it is gone).
+    function nestedName(ref) {
+        revision
+        return items.has(ref) ? items.get(ref).name : ""
+    }
     // "" or why it cannot be deleted; `alsoDeleted`: ids that go with it.
     function deleteProblem(id, alsoDeleted) {
         if (!items.has(id)) return ""
@@ -410,7 +442,8 @@ QtObject {
                 clips.push({ clipId: c.clipId, name: c.itemName, sourcePath: c.itemPath || "", src: c.sourceItemId || "",
                              track: c.trackId, start: c.startTime, dur: c.durationSeconds,
                              off: c.sourceOffset || 0, v: c.hasVideo === true, a: c.hasAudio === true,
-                             link: c.linkedClipId || "", clipKind: c.clipKind || "", titleParams: c.titleParams || "" })
+                             link: c.linkedClipId || "", clipKind: c.clipKind || "", titleParams: c.titleParams || "",
+                             timelineRef: c.timelineRef || "" })
             }
             out.push({ id: id, name: it.name, clips: clips })
         }

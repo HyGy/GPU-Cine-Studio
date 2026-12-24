@@ -179,6 +179,9 @@ T("replace-and-seek", "timeline", "A jump right after the clip list was replaced
 T("nested-rules", "timeline", "A timeline as a clip: saved, split, undone; not deleted while used",
   "loads and shows the inner picture, circles and other sizes refused, connected timelines change size together",
   [app("test_app_nested_rules.py")], modes=BOTH, needs=("numpy",))
+T("nested-ui", "timeline", "Timelines dragged, pasted and opened with the mouse",
+  "from the Timelines tab, copy and paste, double click, refusals, Automatic size",
+  [app("test_app_nested_ui.py")], modes=BOTH, needs=("numpy",))
 T("nested-live", "timeline", "A timeline inside another in the preview",
   "playing, Preview Scale, scrubbing, replaced while paused and playing, nothing left after closing",
   [app("test_app_nested.py", env={"NESTED_PART": "live"})], default=False, modes=BOTH, needs=("numpy",))

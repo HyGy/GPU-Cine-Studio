@@ -37,7 +37,7 @@ Rectangle {
             width: Math.max(2, dur * root.pps - 1)
             height: root.laneH - 1
             radius: 1
-            color: kind === "title" ? "#7a5aa6" : "#3d6c99"
+            color: kind === "title" ? "#7a5aa6" : kind === "timeline" ? "#6a5a9e" : "#3d6c99"
             border.color: selected ? "#ffffff" : "transparent"
             border.width: selected ? 1 : 0
             // graded: a bright stripe along the lower edge

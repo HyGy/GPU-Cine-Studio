@@ -242,6 +242,9 @@ QtObject {
         var m = Backend.projectBinModel
         if (!id) return null
         var idx = m.indexFromItemId(id)
+        if (idx.valid && m.data(idx, ProjectBinModel.TypeRole) === "timeline"
+                && m.data(idx, ProjectBinModel.ClipRefRole).clipId === undefined)
+            return { itemId: id, clipKind: "timeline", timelineRef: m.data(idx, ProjectBinModel.ClipRefRole).timelineId }
         if (!idx.valid || m.data(idx, ProjectBinModel.IsFolderRole) || m.data(idx, ProjectBinModel.PseudoRole)) return null
         var title = m.data(idx, ProjectBinModel.TypeRole) === "title"
         return { itemId: id, itemName: m.data(idx, ProjectBinModel.NameRole), itemPath: m.data(idx, ProjectBinModel.PathRole),
@@ -259,13 +262,20 @@ QtObject {
     // paste rules.
     function placeBinItem(item) {
         var m = Backend.projectBinModel
-        if (!m.indexFromItemId(item.itemId).valid) {
+        var nested = null
+        if (item.clipKind === "timeline") {
+            nested = timeline.workspace.timelineStore.nestedPlacement(item.timelineRef)
+            if (!nested.ok) {
+                timeline.showTimelineNotice("Cannot paste: " + nested.reason)
+                return false
+            }
+        } else if (!m.indexFromItemId(item.itemId).valid) {
             timeline.showTimelineNotice("Cannot paste: the item is no longer in the Project Bin.")
             return false
         }
         var title = item.clipKind === "title"
-        var hasVideo = title || m.itemHasVideo(item.itemId)
-        var hasAudio = !title && m.itemHasAudio(item.itemId)
+        var hasVideo = nested ? nested.clip.hasVideo : title || m.itemHasVideo(item.itemId)
+        var hasAudio = nested ? nested.clip.hasAudio : !title && m.itemHasAudio(item.itemId)
         var trackId = (hasVideo ? "V" : "A") + trackNumber(timeline.activeTrackId)
         if (timeline.getTrackIndexFromId(trackId) < 0) {
             timeline.showTimelineNotice("Cannot paste: track " + trackId + " does not exist.")
@@ -273,11 +283,13 @@ QtObject {
         }
         var audioTrackId = hasVideo && hasAudio ? (timeline.getCorrespondingAudioTrack(trackId) || "") : ""
         var tracks = audioTrackId !== "" ? [trackId, audioTrackId] : [trackId]
-        var length = timeline.durationToSeconds(item.duration)
+        var length = nested ? nested.clip.durationSeconds : timeline.durationToSeconds(item.duration)
         var plan = planAtPlayhead(tracks, length)
         if (!plan) return false
         var at = plan.start
-        var res = placeWithPlan({
+        var res = placeWithPlan(nested ? Object.assign(nested.clip, {
+            videoTrackId: trackId, audioTrackId: audioTrackId, startTime: at, logKind: "drop"
+        }) : {
             sourceItemId: item.itemId, itemName: item.itemName, itemPath: item.itemPath,
             clipKind: item.clipKind, titleParams: item.titleParams,
             videoTrackId: trackId, audioTrackId: audioTrackId, startTime: at,
@@ -563,6 +575,16 @@ QtObject {
             return false
         }
         at += plan.offset
+
+        // timelines among them: no circle, the same size and rate
+        var inner = []
+        recs.forEach(function(x) { if (x.clipKind === "timeline" && inner.indexOf(x.timelineRef) < 0) inner.push(x.timelineRef) })
+        var refused = inner.length > 0 ? store.prepareNesting(inner) : ""
+        if (refused !== "") {
+            timeline.showTimelineNotice("Cannot paste: " + refused)
+            Backend.logOperation("clip_paste_refused", { at: at, reason: refused })
+            return false
+        }
 
         timeline.beginUndoableEdit()
         applyShifts(plan)

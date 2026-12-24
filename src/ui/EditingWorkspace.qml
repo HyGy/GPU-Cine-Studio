@@ -1011,6 +1011,11 @@ Item {
         if (!r.ok) timelinePanel.showTimelineNotice("Cannot switch timeline: " + r.message)
         return r.ok
     }
+    // ... with the playhead at `seconds` (< 0: where it was left there).
+    function openTimelineAt(timelineId, seconds) {
+        if (!openTimeline(timelineId) || seconds < 0) return
+        Qt.callLater(function() { timelineEngine.seek(Math.round(seconds * 1000)) })
+    }
     function showClipOnTimeline(timelineId, clipId) {
         if (!openTimeline(timelineId)) return
         root.currentWorkspace = "Editing"

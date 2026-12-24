@@ -1716,7 +1716,9 @@ void ProjectBinModel::syncVirtualClips()
                 m_partnerRows.insert(tlId + '/' + clipId, prefix + ":c:" + link);
                 continue;
             }
-            const bool isTitle = c.value(QLatin1String("clipKind")).toString() == QLatin1String("title");
+            // titles and inner timelines: no file behind them
+            const QString made = c.value(QLatin1String("clipKind")).toString();
+            const bool isTitle = made == QLatin1String("title") || made == QLatin1String("timeline");
             const QString path = c.value(QLatin1String("sourcePath")).toString();
             QString source = c.value(QLatin1String("src")).toString();
             if (!isTitle && !files.contains(source)) {
@@ -1728,13 +1730,13 @@ void ProjectBinModel::syncVirtualClips()
             n.id = prefix + ":c:" + clipId;
             n.name = c.value(QLatin1String("name")).toString();
             n.path = isTitle ? QString() : path;
-            n.kind = isTitle ? QStringLiteral("title") : QString();
+            n.kind = made;
             n.duration = binDuration(c.value(QLatin1String("dur")).toDouble());
             n.ref = c;
             n.ref.insert(QLatin1String("timelineId"), tlId);
             n.ref.insert(QLatin1String("timeline"), folder.name);
             n.ref.insert(QLatin1String("sourceItemId"), source);
-            n.ref.insert(QLatin1String("hasVideo"), video || isTitle);
+            n.ref.insert(QLatin1String("hasVideo"), video || made == QLatin1String("title"));
             n.ref.insert(QLatin1String("hasAudio"),
                          c.value(QLatin1String("a")).toBool() || (video && !link.isEmpty()));
             if (isTitle) { titles.append(n); continue; }

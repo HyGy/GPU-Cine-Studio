@@ -63,7 +63,7 @@ Rectangle {
     property var range: null
     function openClip(rowId) {
         var ref = Backend.projectBinModel.virtualClip(rowId)
-        if (!ref.clipId || ref.clipKind === "title" || !ref.sourcePath) return
+        if (!ref.clipId || ref.clipKind === "title" || ref.clipKind === "timeline" || !ref.sourcePath) return
         openPath(ref.sourceItemId, ref.sourcePath, false)
         ref.rowId = rowId
         range = ref
@@ -411,7 +411,8 @@ Rectangle {
             rows.push({ l: "Out:", v: tc(Math.max(ref.off, ref.off + ref.dur - frame)) })
         }
         rows.push({ l: "Length:", v: tcSec(ref.dur) })
-        if (ref.clipKind !== "title") rows.push(fileRow(ref.sourcePath))
+        if (ref.clipKind === "timeline") rows.push({ l: "Source:", v: "Timeline" })
+        else if (ref.clipKind !== "title") rows.push(fileRow(ref.sourcePath))
         else rows.push({ l: "Source:", v: "Title" })
         rows.push({ l: "Clip id:", v: ref.clipId })
         return rows
@@ -451,15 +452,16 @@ Rectangle {
         var cid = c.clipId
         var pm = Backend.projectBinModel
         var isTitle = (c.clipKind || "") === "title"
+        var isNested = c.clipKind === "timeline"
         var srcId = c.sourceItemId || ""
-        var key = srcId !== "" ? srcId : (c.itemPath || "")
+        var key = isNested ? c.timelineRef : srcId !== "" ? srcId : (c.itemPath || "")
         var st = c.startTime, dur = c.durationSeconds, off = c.sourceOffset || 0
         var binIdx = srcId !== "" ? pm.indexFromItemId(srcId) : null
         var binOk = !!binIdx && binIdx.valid
         var itemType = binOk ? pm.data(binIdx, ProjectBinModel.TypeRole) : ""
         var isImage = itemType === "image"
         var audioOnly = !c.hasVideo && c.hasAudio && !isTitle
-        var total = (binOk && !isTitle && !isImage)
+        var total = isNested ? (c.nestedLength || -1) : (binOk && !isTitle && !isImage)
             ? parseDurationSec(pm.data(binIdx, ProjectBinModel.DurationRole)) : -1
         var linkedId = c.linkedClipId || ""
 
@@ -473,7 +475,7 @@ Rectangle {
             if (o.hasTransition && o.transitionOriginalBId === cid && o.transitionDuration > 0)
                 tIn = { type: o.transitionType, d: o.transitionDuration }
             if (total > 0 && (o.clipKind || "") !== "title") {
-                var ok = (o.sourceItemId || "") !== "" ? o.sourceItemId : (o.itemPath || "")
+                var ok = o.clipKind === "timeline" ? o.timelineRef : (o.sourceItemId || "") !== "" ? o.sourceItemId : (o.itemPath || "")
                 if (ok === key) {
                     var os = o.sourceOffset || 0
                     cands.push({ id: oid, link: o.linkedClipId || "", hv: !!o.hasVideo,
@@ -529,6 +531,12 @@ Rectangle {
             txt = txt.replace(/\s*\n\s*/g, " / ")
             if (txt.length > 60) txt = txt.substring(0, 57) + "..."
             sections.push({ title: "Title clip", rows: txt !== "" ? [{ l: "Text:", v: txt }] : [] })
+        } else if (isNested) {
+            var tl = tp.workspace.timelineStore.nestedName(c.timelineRef)
+            sections.push({ title: "Timeline clip", rows: [
+                { l: "Timeline:", v: tl !== "" ? tl : c.itemName + " (deleted)" },
+                { l: "Duration:", v: tcSec(c.nestedLength || 0) }
+            ] })
         } else {
             var rows = [fileRow(c.itemPath)]
             if (!isImage) rows.push({ l: "Duration:", v: binValue(srcId, R.DurationRole) })

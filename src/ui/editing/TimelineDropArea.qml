@@ -49,6 +49,11 @@ DropArea {
     // can never be mistaken for a create-a-clip drag here.
     keys: ["project-bin-clip", "new-title-clip"]
 
+    // A dragged timeline: TimelineStore.nestedPlacement(), else null; refusal:
+    // why it cannot be placed on this timeline ("" = it can).
+    property var nested: null
+    property string refusal: ""
+
     // Recalculate preview position when flickable scrolls
     Connections {
         target: flickable
@@ -69,6 +74,15 @@ DropArea {
             var md = drag.source.Drag.mimeData
             if (md["application/x-video-clip"]) {
                 var cd = JSON.parse(md["application/x-video-clip"])
+                refusal = ""
+                if (cd.clipKind === "timeline") {      // only its id is dragged: asked now
+                    nested = timeline.workspace.timelineStore.nestedPlacement(cd.timelineRef)
+                    if (!nested.ok) refusal = "Cannot place it: " + nested.reason
+                    // (a clip's row of the Virtual tab drags its part of it)
+                    if (nested.ok && cd.durationSeconds !== undefined)
+                        Object.assign(nested.clip, { sourceOffset: cd.sourceOffset, durationSeconds: cd.durationSeconds })
+                    cd = nested.ok ? nested.clip : { durationSeconds: 0, itemName: "" }
+                } else nested = null
                 // (the Clip Monitor drags a part of the source)
                 previewDuration = cd.durationSeconds !== undefined ? cd.durationSeconds
                                                                    : timeline.durationToSeconds(cd.duration)
@@ -117,7 +131,7 @@ DropArea {
         lockedTrack = ""
         pushPlan = null
 
-        if (!targetTrackId) {
+        if (!targetTrackId || refusal !== "") {
             previewIsValid = false
             hidePreviewShowProxy()
             return
@@ -333,7 +347,8 @@ DropArea {
 
         // Only accept if preview was valid
         if (!previewIsValid) {
-            if (lockedTrack !== "") timeline.lockedNotice(lockedTrack)
+            if (refusal !== "") timeline.showTimelineNotice(refusal)
+            else if (lockedTrack !== "") timeline.lockedNotice(lockedTrack)
             else if (drop.source.Drag.keys.indexOf("project-bin-clip") >= 0
                      && String(drop.source.Drag.mimeData["application/x-video-clip"] || "").indexOf('"fromMonitor":true') >= 0)
                 timeline.showTimelineNotice("Cannot insert the clip there.")
@@ -350,7 +365,7 @@ DropArea {
         }
 
         if (md["application/x-video-clip"]) {
-            var cd = JSON.parse(md["application/x-video-clip"])
+            var cd = nested ? nested.clip : JSON.parse(md["application/x-video-clip"])
             // The placement itself (title / audio-only / video + linked
             // audio, ONE undo step "Add clip") lives in
             // TimelinePanel.placeBinClip() - shared with the MCP add_clip
@@ -361,6 +376,8 @@ DropArea {
                 itemPath: cd.itemPath,
                 clipKind: cd.clipKind || "",
                 titleParams: cd.titleParams || "",
+                timelineRef: cd.timelineRef || "",
+                nestedLength: cd.nestedLength || 0,
                 videoTrackId: previewVideoTrackId,
                 audioTrackId: cd.ownStreams && !cd.hasAudio ? "" : previewAudioTrackId,
                 startTime: dropTime,

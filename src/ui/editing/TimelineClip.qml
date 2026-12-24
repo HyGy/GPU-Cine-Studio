@@ -326,11 +326,18 @@ Item {
     // placeholder" notes in TODO.txt) and it plays normally again on
     // its own, with no re-import, the next time setClips() runs after
     // the file becomes available.
-    property bool isMediaMissing: model.mediaMissing || false
+    property bool isMediaMissing: model.mediaMissing || (isNested && nestedName === "")
+
+    // Another timeline as a clip: own colour, the inner timeline's present name.
+    readonly property bool isNested: model.clipKind === "timeline"
+    readonly property string nestedName: isNested && timeline.workspace ? timeline.workspace.timelineStore.nestedName(model.timelineRef || "") : ""
+    readonly property string shownName: nestedName !== "" ? "☰ " + nestedName : (model.itemName || "")
+    property bool openOnRelease: false
 
     Rectangle {
         anchors.fill: parent
         color: clipItem.isMediaMissing ? "#5a5a5a"
+             : clipItem.isNested ? (timeline.getTrackType(model.trackId) === "video" ? "#6a5a9e" : "#4b7f8f")
              : (timeline.getTrackType(model.trackId) === "video" ? "#43769f" : "#448f64")   // Resolve's clip blue / green
         readonly property bool isPrimary: timeline.selectedClipId === model.clipId
         readonly property bool inSelection: !isPrimary && timeline.isClipInSelection && timeline.isClipInSelection(model.clipId)
@@ -445,7 +452,7 @@ Item {
         // Clip name
         Text {
             anchors.centerIn: parent
-            text: (clipItem.isMediaMissing ? "⚠ " : "") + (model.itemName || "?")
+            text: (clipItem.isMediaMissing ? "⚠ " : "") + (clipItem.shownName || "?")
             color: clipItem.isMediaMissing ? "#ffcc66" : "white"
             elide: Text.ElideRight
             width: parent.width - 20
@@ -469,7 +476,7 @@ Item {
             anchors.bottom: parent.bottom
             height: 24
             linked: clipItem.isLinked
-            label: model.itemName || ""
+            label: clipItem.shownName
             lengthLabel: clipItem.lengthLabel
             nameObjectName: "audioClipNameText"
             lengthObjectName: "audioClipInfoText"
@@ -1125,7 +1132,13 @@ Item {
             }
         }
 
+        // (opened on release: the clip is gone once the other timeline is loaded)
+        onDoubleClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton && clipItem.isNested) clipItem.openOnRelease = true
+        }
+
         onPressed: function(mouse) {
+            clipItem.openOnRelease = false
             if (mouse.button === Qt.RightButton) return
             // A click on a clip also makes its track the active track.
             timeline.setActiveTrack(model.trackId)
@@ -1412,6 +1425,8 @@ Item {
                 timeline.selectOnly(model.clipId)
             }
             clipItem.pendingSelectOnlyOnRelease = false
+            if (clipItem.openOnRelease && !clipItem.actuallyMoved) timeline.openNested(model.clipId)
+            clipItem.openOnRelease = false
 
             // Csak akkor írjuk vissza az adatmodellbe, ha tényleg mozgott a klip
             if (clipItem.actuallyMoved && clipItem.isDropValid) {

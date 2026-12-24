@@ -426,7 +426,7 @@ Rectangle {
                     // "Virtual > Timeline clips": the mirrored clip, else {}
                     required property var clipRef
                     readonly property bool isClipRow: !!clipRef && clipRef.clipId !== undefined
-                    readonly property bool isTimelineRow: itemType === "timeline"
+                    readonly property bool isTimelineRow: itemType === "timeline" && !isClipRow
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: "Project bin " + (itemIsFolder ? "folder " : "item ") + itemName
@@ -458,6 +458,9 @@ Rectangle {
                         // a timeline clip's row: the same part of the source
                         function clipData() {
                             var r = treeDelegate.clipRef, m = Backend.projectBinModel
+                            if (r.clipKind === "timeline")
+                                return { "application/x-video-clip": JSON.stringify({ clipKind: "timeline", timelineRef: r.timelineRef,
+                                                                                      sourceOffset: r.off, durationSeconds: r.dur }) }
                             return { "text/plain": r.sourcePath, "application/x-video-clip": JSON.stringify({
                                 itemId: r.sourceItemId && m.indexFromItemId(r.sourceItemId).valid ? r.sourceItemId : "",
                                 itemName: r.name, itemPath: r.sourcePath,
@@ -466,7 +469,11 @@ Rectangle {
                                 ownStreams: true, hasAudio: r.hasAudio, hasVideo: r.hasVideo
                             }) }
                         }
-                        Drag.mimeData: treeDelegate.isClipRow ? clipData() : {
+                        Drag.mimeData: treeDelegate.isClipRow ? clipData()
+                                     : treeDelegate.isTimelineRow ? {
+                            "application/x-video-clip": JSON.stringify({ clipKind: "timeline",
+                                                                         timelineRef: treeDelegate.clipRef.timelineId })
+                        } : {
                             "text/plain": treeDelegate.itemPath,
                             "application/x-video-clip": JSON.stringify({
                                 itemId: treeDelegate.itemId,
@@ -614,7 +621,7 @@ Rectangle {
                         }
 
                         onPositionChanged: function(mouse) {
-                            if (!treeDelegate.itemIsFolder && !treeDelegate.isTimelineRow && pressed) {
+                            if (!treeDelegate.itemIsFolder && pressed) {
                                 // Update drag proxy position
                                 var globalPos = mapToItem(projectBinPanel.workspaceRoot, mouse.x, mouse.y)
                                 dragProxy.x = globalPos.x - (dragProxy.width - 100)
