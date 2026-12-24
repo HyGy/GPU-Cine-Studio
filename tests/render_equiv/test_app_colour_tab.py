@@ -2429,6 +2429,23 @@ def part_strip(api, t, path):
     marks = api.eval(f"(function(){{var o=[];FA({CL}.thumbnailStrip,'gradeMark',o);return o.filter(function(m){{return m.visible}}).length}})()"
                      .replace("FA(", FIND + "FA("))
     check("grade mark on the graded clip only", marks == 1, {"marks": marks})
+    # fx mark: clips with an effect besides the grade, as on the timeline
+    fx_ids = (f"(function(){{var o=[];FA({CL}.thumbnailStrip,'fxMark',o);return o.filter(function(m){{return m.visible}})"
+              ".map(function(m){return m.parent.parent.clipId}).sort()})()").replace("FA(", FIND + "FA(")
+    check("no fx mark for a grade alone", api.eval(fx_ids) == [], {"marked": api.eval(fx_ids)})
+    bright = {"id": "fx_b", "type": "brightness", "name": "brightness", "enabled": True, "params": {"brightness": 0.1}}
+    old = {c: api.eval(f"{cm}.get({P}.findClipRowById('{c}')).effects") for c in ("c1", "c2")}
+    for c in old:
+        fxs = json.dumps(json.loads(old[c] or "[]") + [bright])
+        api.exec(f"{cm}.setProperty({P}.findClipRowById('{c}'), 'effects', {json.dumps(fxs)}); return true;")
+    t.wait(f"JSON.stringify({fx_ids}) === '[\"c1\",\"c2\"]'", 10, "fx marks on c1 and c2")
+    check("fx mark on clips with an effect, beside the grade mark", True, {})
+    if os.environ.get("RE_SCREENSHOT"):
+        time.sleep(0.5)      # drawn
+        subprocess.run(["import", "-window", "root", os.path.join(os.environ.get("GCS_TEST_RESULT_DIR", WORK), "fx_marks.png")], check=False)
+    for c in old:
+        api.exec(f"{cm}.setProperty({P}.findClipRowById('{c}'), 'effects', {json.dumps(old[c])}); return true;")
+    t.wait(f"{fx_ids}.length === 0", 10, "fx marks gone")
 
     # mini-timeline click -> seek
     mt = t.rect("miniTimelineArea")
