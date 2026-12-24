@@ -219,17 +219,18 @@ function simulate(pieces, clips, shifts) {
 // clips: the outer timeline's clip records; lengthOf(ref): the inner timeline's
 // length now, seconds (0 = empty, < 0 = not there); mode as for plan().
 // A clip that reached the inner end follows it, both ways; one whose end was
-// cut only gets shorter when the inner one no longer reaches there. "all" and
+// cut only gets shorter when the inner one no longer reaches there; the cut is
+// kept in nestedCut, and it gets back to it when the inner one is longer again. "all" and
 // "off": what starts behind it moves by the same amount, on every unlocked
 // track. "next": only the next clip, and only when there is no room.
-// -> {changes: Map clipId -> {start, duration}, lengths: Map clipId -> the new
-//     nestedLength, refused: [{clipId, reason}]}
+// -> {changes: Map clipId -> {start, duration, cut}, lengths: Map clipId -> the new
+//     nestedLength, cuts: Map clipId -> nestedCut to remember without a change, refused: [{clipId, reason}]}
 // A refused clip stays as it was, its nestedLength too: it is tried again.
 function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
     var rate = fps > 0 ? fps : 25, tol = 0.5 / rate, frame = 1 / rate
     var locked = new Set(lockedTracks || [])
     var now = clips.map(function(c) { return Object.assign({}, c) })
-    var out = { changes: new Map(), lengths: new Map(), refused: [] }
+    var out = { changes: new Map(), lengths: new Map(), cuts: new Map(), refused: [] }
     var todo = []
     now.forEach(function(c) {
         if (c.clipKind !== "timeline" || !(c.nestedLength > 0)) return
@@ -237,8 +238,17 @@ function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
         // nothing left of it (or no such timeline): kept, it may come back
         if (!(len - offset >= frame - EPS) || Math.abs(len - c.nestedLength) <= EPS) return
         var follows = Math.abs(end - c.nestedLength) <= tol
-        if (!follows && end <= len + tol) { out.lengths.set(c.clipId, len); return }
-        todo.push({ c: c, len: len, delta: len - end })
+        if (!follows && end <= len + tol) {
+            out.lengths.set(c.clipId, len)
+            // the inner end is just at the cut now: from here it would look uncut
+            if (Math.abs(end - len) <= tol) out.cuts.set(c.clipId, end)
+            return
+        }
+        // the cut it once had, when the inner timeline got shorter than that
+        var cut = !follows ? end : c.nestedCut > end - tol ? c.nestedCut : 0
+        var target = cut > 0 ? Math.min(len, cut) : len
+        if (Math.abs(target - end) <= EPS) { out.lengths.set(c.clipId, len); return }
+        todo.push({ c: c, len: len, delta: target - end, cut: cut > len - tol ? cut : 0 })
     })
     while (todo.length > 0) {
         // those that end together change together (picture and sound)
@@ -248,13 +258,13 @@ function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
         todo = todo.filter(function(t) { return group.indexOf(t) < 0 })
         var problem = followOne(now, group, locked, mode, tol, frame)
         group.forEach(function(t) {
-            if (problem === "") out.lengths.set(t.c.clipId, t.len)
+            if (problem === "") { out.lengths.set(t.c.clipId, t.len); t.c.nestedCut = t.cut }
             else out.refused.push({ clipId: t.c.clipId, reason: problem })
         })
     }
     now.forEach(function(c, i) {
         if (Math.abs(c.startTime - clips[i].startTime) > EPS || Math.abs(c.durationSeconds - clips[i].durationSeconds) > EPS)
-            out.changes.set(c.clipId, { start: c.startTime, duration: c.durationSeconds })
+            out.changes.set(c.clipId, { start: c.startTime, duration: c.durationSeconds, cut: c.nestedCut || 0 })
     })
     return out
 }

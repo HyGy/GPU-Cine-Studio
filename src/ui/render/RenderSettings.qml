@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtQuick.Window
 import VideoEditor 1.0
+import "../editing/NestedTimelines.js" as Nested
 
 Rectangle {
     id: renderSettings
@@ -826,10 +827,11 @@ Rectangle {
         var files = new Map()
         var clipCount = 0
         for (var j = 0; j < clips.length; j++) {
-            var p = mav.localPath(clips[j].itemPath || "")
-            if (!missingSet.has(p)) continue
+            var gone = Nested.mediaPaths([clips[j]], rangeOn ? rangeFrom : 0, rangeOn ? rangeEnd : Infinity)
+                             .map(function(p) { return mav.localPath(p) }).filter(function(p) { return missingSet.has(p) })
+            if (gone.length === 0) continue
             clipCount++
-            files.set(p, true)
+            gone.forEach(function(p) { files.set(p, true) })
         }
         if (files.size === 0) return false
         missingWarnWindow.pendingOutputPath = outputPath

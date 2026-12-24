@@ -573,6 +573,8 @@ Rectangle {
         if (tIn) trText.push("In: " + transitionLabel(tIn.type) + ", " + tIn.d.toFixed(1) + " s")
         if (tOut) trText.push("Out: " + transitionLabel(tOut.type) + ", " + tOut.d.toFixed(1) + " s")
         if (trText.length) trows.push({ l: "Transition:", v: trText.join("; ") })
+        var inside = isNested ? tp.workspace.timelineStore.nestedMissing(c.timelineRef, off, off + dur).length : 0
+        if (inside > 0) trows.push({ l: "Warning:", v: inside + (inside === 1 ? " source file" : " source files") + " missing inside it", warn: true })
         if (c.mediaMissing) trows.push({ l: "Warning:", v: "Source media file is missing", warn: true })
         sections.push({ title: "On timeline", rows: trows })
 

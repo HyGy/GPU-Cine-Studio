@@ -106,6 +106,14 @@ QtObject {
     // active one) as the engine takes them. An inner timeline is never the
     // active one, so the stored states are current.
     function nestedClipsOf(ref, outerId) { return Nested.engineClips(items, ref, [outerId || activeId]) }
+    // Its source files that are not on disk, of the part [from, to) in seconds.
+    function nestedMissing(ref, from, to) {
+        revision
+        var mav = Backend.mediaAvailability
+        if (mav.missingCount === 0) return []
+        var gone = new Set(mav.missing.map(function(m) { return m.path }))
+        return Nested.mediaPaths(nestedClipsOf(ref), from, to).map(function(p) { return mav.localPath(p) }).filter(function(p) { return gone.has(p) })
+    }
     // An inner timeline may have got longer or shorter since this one was last
     // open: its clips follow, what is behind them by the Push setting, as one
     // undo step here (PushPlanner.followLengths()). Inner ones first. Only for
@@ -137,7 +145,12 @@ QtObject {
         })
         if (r.lengths.size === 0) return told
         // the known inner length is no edit: an undo leaves it as it is now
-        var measured = clips.map(function(c) { return r.lengths.has(c.clipId) ? Object.assign({}, c, { nestedLength: r.lengths.get(c.clipId) }) : c })
+        var measured = clips.map(function(c) {
+            if (!r.lengths.has(c.clipId)) return c
+            var o = Object.assign({}, c, { nestedLength: r.lengths.get(c.clipId) })
+            if (r.cuts.has(c.clipId)) o.nestedCut = r.cuts.get(c.clipId)
+            return o
+        })
         it.state = Object.assign({}, it.state, { clips: measured })
         if (r.changes.size === 0) return told
         var before = snapshotOfState(it.state)
@@ -145,6 +158,7 @@ QtObject {
             var ch = r.changes.get(c.clipId)
             if (!ch) return c
             var o = Object.assign({}, c, { startTime: ch.start, durationSeconds: ch.duration })
+            if (Nested.isNested(c)) o.nestedCut = ch.cut
             // the cut of a transition goes with the clip's end
             if (c.hasTransition && c.transitionOriginalStartB)
                 o.transitionOriginalStartB = c.transitionOriginalStartB + ch.start + ch.duration - c.startTime - c.durationSeconds

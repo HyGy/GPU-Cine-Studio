@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import VideoEditor 1.0
+import "NestedTimelines.js" as Nested
 
 Item {
     id: clipItem
@@ -297,10 +298,10 @@ Item {
     // switch Backend.timelineThumbnails. Titles / missing media / tiny clips
     // keep the plain look.
     readonly property bool isVideoTrack: timeline.getTrackType(model.trackId) === "video"
-    readonly property bool filmstripMode: isVideoTrack && !isMediaMissing && (model.itemPath || "") !== ""
+    readonly property bool filmstripMode: isVideoTrack && !isMediaMissing && ((model.itemPath || "") !== "" || isNested)
                                           && Backend.timelineThumbnails && height >= 36
-    readonly property string filmMediaPath: {
-        var p = model.itemPath || ""
+    readonly property string filmMediaPath: playedPath(model.itemPath || "")
+    function playedPath(p) {
         if (p === "") return ""
         var px = Backend.installedProxyFor(p)
         return px !== "" ? px : p
@@ -329,6 +330,20 @@ Item {
     readonly property bool isNested: model.clipKind === "timeline"
     readonly property string nestedName: isNested && timeline.workspace ? timeline.workspace.timelineStore.nestedName(model.timelineRef || "") : ""
     readonly property string shownName: nestedName !== "" ? "☰ " + nestedName : (model.itemName || "")
+    // What is in it: for the pictures, and its files that are not on disk.
+    readonly property var nestedClips: {
+        if (!isNested || !isVideoTrack || nestedName === "") return []
+        var store = timeline.workspace.timelineStore
+        store.revision
+        return store.nestedClipsOf(model.timelineRef)
+    }
+    readonly property var nestedMissing: isNested && nestedName !== ""
+        ? timeline.workspace.timelineStore.nestedMissing(model.timelineRef, model.sourceOffset || 0, (model.sourceOffset || 0) + model.durationSeconds) : []
+    function nestedPicture(seconds) {
+        var p = Nested.pictureAt(nestedClips, seconds)
+        if (p) p.path = playedPath(p.path)
+        return p
+    }
     property bool openOnRelease: false
 
     Rectangle {
@@ -434,6 +449,7 @@ Item {
             visible: clipItem.filmstripMode
             enabled: false
             mediaPath: clipItem.filmstripMode ? clipItem.filmMediaPath : ""
+            pictureAt: clipItem.filmstripMode && clipItem.isNested ? clipItem.nestedPicture : null
             srcStart: (clipItem.trimPreviewActive ? clipItem.trimPreviewSourceOffset : (model.sourceOffset || 0))
                       + (clipItem.overlapAmount > 0 ? clipItem.incomingCutOffset : 0)
             durationSeconds: clipItem.width / Math.max(1e-6, timeline.pixelsPerSecond)
@@ -442,7 +458,7 @@ Item {
             clipX: clipItem.x
             aspect: clipItem.canvasAspect
             linked: clipItem.isLinked
-            label: model.itemName || "?"
+            label: clipItem.shownName || "?"
             lengthLabel: clipItem.lengthLabel
         }
 
@@ -501,6 +517,33 @@ Item {
                 font.bold: true
                 font.pixelSize: 10
             }
+        }
+
+        // A file inside this timeline clip is not on disk (that part is black / silent).
+        Rectangle {
+            objectName: "nestedMissingBadge"
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 5
+            anchors.rightMargin: clipItem.isLinked && !clipItem.filmstripMode && clipItem.isVideoTrack ? 21 : 5
+            width: 16
+            height: 16
+            radius: 8
+            color: "#c0392b"
+            border.color: "white"
+            border.width: 1
+            visible: clipItem.nestedMissing.length > 0
+            Text {
+                anchors.centerIn: parent
+                text: "!"
+                color: "white"
+                font.bold: true
+                font.pixelSize: 11
+            }
+            HoverHandler { id: nestedMissingHover }
+            ToolTip.visible: nestedMissingHover.hovered
+            ToolTip.text: "Missing inside this timeline:\n" + clipItem.nestedMissing.slice(0, 5).map(function(p) { return p.split("/").pop() }).join("\n")
+                          + (clipItem.nestedMissing.length > 5 ? "\n+ " + (clipItem.nestedMissing.length - 5) + " more" : "")
         }
 
         // Link icon - drawn as two overlapping ring outlines rather than the

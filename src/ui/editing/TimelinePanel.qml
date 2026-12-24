@@ -1933,6 +1933,7 @@ Rectangle {
         if (c.transitionInvert) o.transitionInvert = true
         // another timeline as a clip (NestedTimelines.js)
         if (c.timelineRef) { o.timelineRef = c.timelineRef; o.nestedLength = c.nestedLength || 0 }
+        if (c.nestedCut) o.nestedCut = c.nestedCut
         return o
     }
 
@@ -3251,7 +3252,7 @@ Rectangle {
                                    && Backend.cacheManager.getWaveformPath(c.sourceItemId)) || c.waveformPath || "",
                     effects: c.effects || "",
                     clipKind: c.clipKind || "", titleParams: c.titleParams || "",
-                    timelineRef: c.timelineRef || "", nestedLength: c.nestedLength || 0
+                    timelineRef: c.timelineRef || "", nestedLength: c.nestedLength || 0, nestedCut: c.nestedCut || 0
                 })
             }
 
@@ -4096,7 +4097,7 @@ Rectangle {
                     waveformPath: cd.waveformPath || "",
                     effects: keepFades ? origEffectsStr : splitEffectsJson(origEffectsStr, true),
                     clipKind: cd.clipKind || "", titleParams: cd.titleParams || "",
-                    timelineRef: cd.timelineRef || "", nestedLength: cd.nestedLength || 0
+                    timelineRef: cd.timelineRef || "", nestedLength: cd.nestedLength || 0, nestedCut: cd.nestedCut || 0
                 })
 
                 // === LINKELT KLIP (pl. audio) SPLIT ===
@@ -4138,7 +4139,7 @@ Rectangle {
                     waveformPath: linkedClipData.waveformPath || "",
                     effects: keepFades ? origLinkedEffectsStr : splitEffectsJson(origLinkedEffectsStr, true),
                     clipKind: linkedClipData.clipKind || "", titleParams: linkedClipData.titleParams || "",
-                    timelineRef: linkedClipData.timelineRef || "", nestedLength: linkedClipData.nestedLength || 0
+                    timelineRef: linkedClipData.timelineRef || "", nestedLength: linkedClipData.nestedLength || 0, nestedCut: linkedClipData.nestedCut || 0
                 })
 
                 // Megjelöljük, hogy mindkét klipet feldolgoztuk
@@ -4195,7 +4196,7 @@ Rectangle {
                     waveformPath: cd.waveformPath || "",
                     effects: keepFades ? origEffectsStr : splitEffectsJson(origEffectsStr, true),
                     clipKind: cd.clipKind || "", titleParams: cd.titleParams || "",
-                    timelineRef: cd.timelineRef || "", nestedLength: cd.nestedLength || 0
+                    timelineRef: cd.timelineRef || "", nestedLength: cd.nestedLength || 0, nestedCut: cd.nestedCut || 0
                 })
 
                 processedClipIds[cd.clipId] = true
@@ -4594,6 +4595,9 @@ Rectangle {
                 // when the clip was made (NestedTimelines.js).
                 timelineRef: "",
                 nestedLength: 0,
+                // where its end was cut, when the inner timeline got shorter than
+                // that (PushPlanner.followLengths()); 0 = not
+                nestedCut: 0,
                 // Title clip parameters, JSON object string ("" = none).
                 // Keys are 1:1 the GES title-source child-property names,
                 // same string-blob convention as `effects` above.

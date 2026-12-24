@@ -236,6 +236,7 @@ Item {
             if (clip.timelineRef) {     // another timeline as a clip
                 clips[clips.length - 1].timelineRef = clip.timelineRef
                 clips[clips.length - 1].nestedLength = clip.nestedLength || 0
+                if (clip.nestedCut) clips[clips.length - 1].nestedCut = clip.nestedCut
             }
         }
 
@@ -365,7 +366,8 @@ Item {
                         clipKind: clip.clipKind || "",
                         titleParams: clip.titleParams || "",
                         timelineRef: clip.timelineRef || "",
-                        nestedLength: clip.nestedLength || 0
+                        nestedLength: clip.nestedLength || 0,
+                        nestedCut: clip.nestedCut || 0
                     })
                 }
             }

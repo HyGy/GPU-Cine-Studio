@@ -104,6 +104,29 @@ var cases = {
                     same(follow([tl("n", "V1", 0, 7, 10, { sourceOffset: 3 })], 2, [], "off"), ""),
                     same(follow([tl("n", "V1", 0, 10, 10)], -1, [], "off"), "")])
     },
+    "a cut end comes back when the inner one is long enough again": function() {
+        // [inner lengths one after the other] -> "duration/kept cut" after each
+        function run(c, lens) {
+            var list = [c, clip("b", "V1", c.startTime + c.durationSeconds, 1)], out = []
+            lens.forEach(function(len) {
+                var r = followLengths(list, function() { return len }, [], "off", 25)
+                list = list.map(function(x) {
+                    var ch = r.changes.get(x.clipId), o = Object.assign({}, x)
+                    if (r.lengths.has(x.clipId)) o.nestedLength = r.lengths.get(x.clipId)
+                    if (r.cuts.has(x.clipId)) o.nestedCut = r.cuts.get(x.clipId)
+                    if (ch) { o.startTime = ch.start; o.durationSeconds = ch.duration; if (x.clipKind) o.nestedCut = ch.cut }
+                    return o
+                })
+                out.push(list[0].durationSeconds + "/" + (list[0].nestedCut || 0) + "/" + list[1].startTime)
+            })
+            return out.join(" ")
+        }
+        return all([same(run(tl("n", "V1", 0, 6, 10), [4, 10]), "4/6/4 6/0/6"),
+                    same(run(tl("n", "V1", 0, 6, 10), [6, 10, 12]), "6/6/6 6/6/6 6/6/6"),
+                    same(run(tl("n", "V1", 0, 6, 10), [4, 3, 5, 6, 10]), "4/6/4 3/6/3 5/6/5 6/6/6 6/6/6"),
+                    same(run(tl("n", "V1", 0, 10, 10), [4, 12]), "4/0/4 12/0/12"),
+                    same(run(tl("n", "V1", 0, 4, 10, { sourceOffset: 3 }), [5, 10]), "2/7/2 4/0/4")])
+    },
     "its transition goes along": function() {
         var c = trans(tl("n", "V1", 0, 10, 10), clip("b", "V1", 9, 4)).concat([clip("d", "V1", 13, 2)])
         return all([same(follow(c, 12, [], "off"), "b 11 4, d 15 2, n 0 12"), same(follow(c, 8, [], "off"), "b 7 4, d 11 2, n 0 8"),

@@ -82,6 +82,68 @@ def ok_and_ask(api, pick=1):
     return api.eval(f"{D}.connectedForTests()")
 
 
+def check_inside(api):
+    """The clips of tl1 on tl2: pictures of what is in it, a mark for its missing files."""
+    n1, n2 = api.eval(f"{P}.clipsModel.count"), len(api.eval(f"{S}.items.get('tl2').state.clips"))
+    T.switch(api, "tl2", n2)
+    idle(api)
+    first = sorted([c for c in api.eval(f"{P}.clipsArray()") if c.get("timelineRef") == "tl1"], key=lambda c: (c["startTime"], c["trackId"]))
+    vid = [c for c in first if c["trackId"][0] == "V"][0]["clipId"]
+    aud = [c for c in first if c["trackId"][0] == "A"][0]["clipId"]
+    tiles = (f"(function(){{var out=[]; function F(o){{ if (o.source !== undefined && o.tileIdx !== undefined && o.inRange) out.push([o.tileIdx, String(o.source), o.status]);"
+             f" var c=o.children||[]; for (var i=0;i<c.length;i++) F(c[i]) }} F({P}.clipItemsById.get({J(vid)})); return out}})()")
+    wait_until(lambda: (lambda t: len(t) > 0 and all(x[2] == 1 for x in t))(api.eval(tiles)), 20, "the filmstrip of a timeline clip")
+    got = api.eval(tiles)
+    files = {x[1].split("clipthumb/")[-1].split("/")[0] for x in got}
+    check("a timeline clip shows the pictures of the files in it", len(files) > 1, {"tiles": len(got), "files": len(files)})
+
+    badge = lambda cid: api.eval(f"(function(){{function F(o){{if(o.objectName==='nestedMissingBadge')return o; var c=o.children||[];"  # noqa: E731
+                                 f" for(var i=0;i<c.length;i++){{var r=F(c[i]);if(r)return r}} return null}}"
+                                 f" return F({P}.clipItemsById.get({J(cid)})).visible}})()")
+    check("no mark while every file is there", not badge(vid) and not badge(aud), {})
+    old = [c["itemPath"] for c in api.eval(f"{S}.items.get('tl1').state.clips") if c["hasVideo"] and c.get("itemPath")][0]
+    recheck = ("root.startMediaCheck(root.liveTimelineClips()); return true;")
+    api.exec(f"{S}.relinkStoredClips(new Map([[Backend.mediaAvailability.localPath({J(old)}), '/nonexistent/gone.mp4']]), new Map()); " + recheck)
+    wait_until(lambda: api.eval("!Backend.mediaAvailability.checking && Backend.mediaAvailability.missingCount === 1"), 15, "media check")
+    settle()
+    check("a missing file inside is marked on picture and sound clip", badge(vid) and badge(aud),
+          {"missing": api.eval(f"{P}.clipItemsById.get({J(vid)}).nestedMissing")})
+    snap("nested_missing.png")
+    rs = find_js("o.warnMissingMedia")
+    api.exec('root.currentWorkspace = "Render"; return true;')
+    wait_until(lambda: api.eval(f"{rs} !== null"), 15, "render page")
+    asked = api.eval(f"(function(){{var r={rs}; var a=r.warnMissingMedia('/nonexistent/out.mp4'), d=r.missingDialog;"
+                     " var o={asked: a, files: d.fileCount, clips: d.clipCount}; d.visible=false; return o})()")
+    api.exec('root.currentWorkspace = "Editing"; return true;')
+    settle()
+    check("the render asks first too", asked["asked"] and asked["files"] == 1 and asked["clips"] >= 2, asked)
+    api.exec(f"{S}.relinkStoredClips(new Map([['/nonexistent/gone.mp4', {J(old)}]]), new Map()); " + recheck)
+    wait_until(lambda: api.eval("!Backend.mediaAvailability.checking && Backend.mediaAvailability.missingCount === 0"), 15, "media check")
+    settle()
+    check("found again: no mark", not badge(vid) and not badge(aud), {})
+    T.switch(api, "tl1", n1)
+
+
+def check_name_enter(api):
+    """Enter in a timeline's name field ends the editing; the window stays."""
+    T.open_dialog(api)
+    field = find_js("o.objectName==='tlName_0'").replace("F(root.contentItem)", f"F({D}.contentItem)")
+    pt = api.eval(f"(function(){{var f={field}, p=f.mapToGlobal(30, f.height/2); return [Math.round(p.x), Math.round(p.y)]}})()")
+    xdo("mousemove", "--sync", pt[0], pt[1])
+    xdo("click", 1)
+    settle()
+    had = api.eval(f"{field}.activeFocus")
+    xdo("key", "End")
+    xdo("type", "x")
+    xdo("key", "Return")
+    settle()
+    st = api.eval(f"({{focus: {field}.activeFocus, text: {field}.text, open: {D}.visible}})")
+    check("Enter leaves the name field, keeps the name and the window", had and not st["focus"] and st["text"].endswith("x") and st["open"], {"had": had, "now": st})
+    api.exec(f"{D}.tlModel.setProperty(0, 'name', {field}.text.slice(0, -1)); return true;")
+    T.press_ok(api)
+    idle(api)
+
+
 def check_order(api):
     """Rows of Project Settings > Timelines dragged and moved: every list follows."""
     def lists():
@@ -387,6 +449,8 @@ def main():
     check("a circle is refused, with the reason", state(api) == base and "already contains" in notice(api), {"notice": notice(api)})
 
     check_length(api)
+    check_inside(api)
+    check_name_enter(api)
     check_order(api)
     check_connected(api)
 

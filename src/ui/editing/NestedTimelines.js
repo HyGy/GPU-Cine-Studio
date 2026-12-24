@@ -172,3 +172,37 @@ function engineClips(items, id, above) {
     })
     return out
 }
+
+// ---- looking into such a list -------------------------------------------------
+
+// The source files used between `from` and `to` (seconds), each once, at every depth.
+function mediaPaths(clips, from, to) {
+    var out = []
+    function add(p) { if (p && out.indexOf(p) < 0) out.push(p) }
+    clips.forEach(function(c) {
+        var a = Math.max(from, c.startTime), b = Math.min(to, c.startTime + c.durationSeconds)
+        if (b - a <= 1e-6 || c.clipKind === "title") return
+        var shift = (c.sourceOffset || 0) - c.startTime
+        if (isNested(c)) mediaPaths(c.nestedClips || [], a + shift, b + shift).forEach(add)
+        else add(c.itemPath)
+    })
+    return out
+}
+
+// The file seen at `t` (seconds): {path, seconds in it, from: where its used
+// part begins}, or null. The topmost picture; titles are looked through.
+function pictureAt(clips, t) {
+    var best = null, bestTrack = -1
+    clips.forEach(function(c) {
+        if (!c.hasVideo || c.clipKind === "title" || t < c.startTime - 1e-6 || t >= c.startTime + c.durationSeconds - 1e-6) return
+        var track = parseInt(String(c.trackId).substring(1)) || 0
+        // in a transition the clip that comes in
+        if (track < bestTrack || (track === bestTrack && best && best.at > c.startTime)) return
+        var off = c.sourceOffset || 0, sec = off + Math.max(0, t - c.startTime)
+        var p = isNested(c) ? pictureAt(c.nestedClips || [], sec) : c.itemPath ? { path: c.itemPath, seconds: sec, from: off } : null
+        if (!p) return
+        best = { path: p.path, seconds: p.seconds, from: p.from, at: c.startTime }
+        bestTrack = track
+    })
+    return best
+}

@@ -15,6 +15,9 @@ Item {
     id: root
 
     property string mediaPath: ""      // proxy if installed, else the source
+    // Instead of mediaPath: function(seconds) -> {path, seconds, from} or null
+    // (a timeline as a clip: the file seen there).
+    property var pictureAt: null
     property real srcStart: 0          // source seconds at the clip's left edge
     property real durationSeconds: 0
     property real pps: 100
@@ -45,7 +48,7 @@ Item {
     // dependents only change when a tile boundary is crossed.
     readonly property int firstTile: Math.max(0, Math.floor(viewL / tileW))
     readonly property int lastTile: Math.min(Math.ceil(width / tileW) - 1, Math.floor(viewR / tileW))
-    readonly property int tileCount: showThumbs && showPictures && mediaPath !== "" && stripH >= 12 ? Math.max(0, lastTile - firstTile + 1) : 0
+    readonly property int tileCount: showThumbs && showPictures && (mediaPath !== "" || pictureAt) && stripH >= 12 ? Math.max(0, lastTile - firstTile + 1) : 0
     // Delegates: a ring of a FIXED size (the widest possible tile range, from the
     // view width only), so scrolling never changes the ring and a delegate keeps
     // its tile while that tile stays in range.
@@ -61,11 +64,17 @@ Item {
 
     property string lengthLabel: ""
 
-    function tileMs(i) {
+    function tileUrl(i) {
         var t = srcStart + (i * tileW + Math.min(tileW, width - i * tileW) / 2) / Math.max(1e-6, pps)
-        t = Math.min(t, srcStart + durationSeconds - 0.04)
-        var ms = Math.max(0, t * 1000)
-        return Math.floor(ms / stepMs) * stepMs   // floor: never past the clip/source end
+        t = Math.max(0, Math.min(t, srcStart + durationSeconds - 0.04))
+        var path = mediaPath, from = 0
+        if (pictureAt) {
+            var p = pictureAt(t)
+            if (!p) return ""
+            path = p.path; t = p.seconds; from = Math.ceil(p.from * 1000)
+        }
+        // floor: never past the clip/source end
+        return path === "" ? "" : ClipThumbs.url(path, Math.max(from, Math.floor(t * 1000 / stepMs) * stepMs), decodeW)
     }
 
     // Anything that re-lays the strip out holds the new requests back briefly.
@@ -96,8 +105,7 @@ Item {
                 readonly property int tileIdx: root.firstTile + (((index - root.firstTile) % root.ringSize) + root.ringSize) % root.ringSize
                 readonly property bool inRange: tileIdx <= root.lastTile
                 visible: inRange
-                readonly property string want: root.mediaPath === "" || !inRange ? ""
-                    : ClipThumbs.url(root.mediaPath, root.tileMs(tileIdx), root.decodeW)
+                readonly property string want: inRange ? root.tileUrl(tileIdx) : ""
                 x: tileIdx * root.tileW
                 y: 0
                 width: root.tileW

@@ -1481,6 +1481,7 @@ Window {
                                                     background: Rectangle { color: "transparent"; border.color: parent.activeFocus ? colorHighlight : "transparent"; radius: 2 }
                                                     onActiveFocusChanged: if (activeFocus) projectSettingsWindow.tlSelect(index)
                                                     onTextEdited: tlModel.setProperty(index, "name", text)
+                                                    onAccepted: focus = false      // Enter ends the editing
                                                 }
                                                 // the beginning of the notes (one line)
                                                 Text {

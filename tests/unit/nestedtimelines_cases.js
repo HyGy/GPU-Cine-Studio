@@ -57,6 +57,20 @@ var cases = {
         return all([same(connected(f, "a"), ["a"]), same(contains(f, "a", "x"), false),
                     same(engineClips(f, "a")[0].nestedClips, [])])
     },
+    "the files of a part": function() {
+        var f = family(), a = engineClips(f, "a")
+        return all([same(mediaPaths(a, 0, 1.5), ["/m/6.mov", "/m/7.mov"]), same(mediaPaths(a, 3, 5), []),
+                    same(mediaPaths(engineClips(f, "b"), 2.5, 3), ["/m/5.mov"]),
+                    same(mediaPaths(engineClips(f, "b"), 0, Infinity), ["/m/6.mov", "/m/7.mov", "/m/5.mov"]),
+                    same(mediaPaths([media("t", "V1", 0, 2, { clipKind: "title" })], 0, 9), [])])
+    },
+    "the picture seen": function() {
+        var f = family(), b = engineClips(f, "b")
+        function at(clips, t) { var p = pictureAt(clips, t); return p ? p.path + " " + p.seconds + " " + p.from : "" }
+        var two = [media("x", "V2", 1, 1, { sourceOffset: 4 }), media("y", "V1", 0, 3), media("z", "V1", 2, 3), media("t", "V3", 0, 9, { clipKind: "title" }), media("s", "A1", 0, 9)]
+        return all([same(at(b, 0.5), "/m/6.mov 0.5 0"), same(at(b, 2.5), "/m/5.mov 0.5 0"), same(at(b, 4), ""),
+                    same(at(two, 1.5), "/m/x.mov 4.5 4"), same(at(two, 0.5), "/m/y.mov 0.5 0"), same(at(two, 2.5), "/m/z.mov 0.5 0"), same(at(two, 6), "")])
+    },
     "frame rates": function() {
         return all([same(rateOf("23.98") === rateOf("24000/1001"), true), same(rateOf("23.976") === rateOf("23.98"), true),
                     same(rateOf("24") === rateOf("23.98"), false), same(rateOf("29.97") === rateOf("30000/1001"), true),
