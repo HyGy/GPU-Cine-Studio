@@ -85,6 +85,36 @@ def differ(a, b):
     return {"clips": [x for x in d if x][:5], "count": [len(a["clips"]), len(b["clips"])], "tracks": [a["tracks"], b["tracks"]], "size": [a["size"], b["size"]]}
 
 
+def step(api, what):
+    """undo / redo from the panel, as the keys and the menu do; what the notice said ("" = done)."""
+    ok = api.eval(f"{P}.stepHistory({-1 if what == 'undo' else 1})")
+    wait_until(lambda: api.eval(f"!loadingDialog.visible && !{S}.suppressCapture") is True, 60, what)
+    settle()
+    return ok
+
+
+def undo_import(api, now, mine, bin0, bin1):
+    """The import is the first step of every timeline that came with it."""
+    ids = api.eval(f"{S}.order")
+    first, a, b = ids[0], ids[-2], ids[-1]
+    names = lambda: list(cut(api))                                          # noqa: E731
+    label = api.eval(f"[{P}.canUndo, {P}.undoHistory.undoLabel, {P}.undoCount]")
+    api.exec(f"var p={P}, i=0; while (p.tracksModel.get(i).type !== 'audio') i++; p.setTrackVolume(i, 0.3); return true;"); settle()
+    edited = undo_count(api)
+    api.exec(f"{S}.switchTo({J(b)}, null); return true;"); settle()
+    refused = step(api, "undo")
+    check("import undo: the first step; refused while another timeline of it was changed since",
+          label == [True, "Import timeline", 1] and edited == 2 and refused is False and names() == list(now),
+          {"label": label, "edited": edited, "refused": refused})
+    api.exec(f"{S}.switchTo({J(a)}, null); return true;"); settle()
+    one, two = step(api, "undo"), step(api, "undo")
+    check("import undo: both timelines are gone, the one before is open, the bin is as it was", one is True and two is True
+          and cut(api) == mine and api.eval(f"{S}.activeId") == first and api.eval(F.BIN) == bin0, {"names": names()})
+    back = [step(api, "redo"), undo_count(api), api.eval(f"{P}.undoHistory.redoCount")]
+    check("import redo: both are back with their later steps", back == [True, 1, 1] and cut(api) == now and api.eval(f"{S}.activeId") == a
+          and api.eval(f"{S}.order") == ids and api.eval(F.BIN) == bin1, {"back": back})
+
+
 def main():
     api = GcsApi(timeout=90)
     wait_until(lambda: api.eval(f"!!(editingWorkspaceLoader.item && {P})") is True, 60, "workspace")
@@ -138,11 +168,14 @@ def main():
     check("the same pictures, in the dissolve and in the inner timeline too", F.worst(got, pics) <= 1, {})
     if os.environ.get("RE_SCREENSHOT"):
         C.snap("fcpxml_timeline.png")
+    undo_import(api, now, mine, bin0, bin1)
 
     # --- save and load
     api.exec("root.saveProject(); return true;")
     F.open_project(api, dst, 4)
     check("the same after saving and loading", cut(api) == now, {})
+    gone = [step(api, "undo"), list(cut(api)) == list(mine)]
+    check("the import can be undone then too, and redone", gone == [True, True] and step(api, "redo") is True and cut(api) == now, {"gone": gone})
 
     # --- newer FCPXML is a folder <name>.fcpxmld with Info.fcpxml in it: the folder or the file in it can be chosen
     folder = os.path.join(OUT, "bundle.fcpxmld")

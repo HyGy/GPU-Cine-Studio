@@ -63,6 +63,7 @@ QtObject {
     }
     // Other data comes into the store: ids repeat between projects.
     function clearAllHistories() {
+        undoneImports = new Map()
         var h = undoHistory()
         if (h) h.clearAll()
     }
@@ -297,6 +298,7 @@ QtObject {
         var h = undoHistory(), plan = h.groupPlan(steps), verb = steps < 0 ? "undo" : "redo"
         var out = { reason: "", parts: [] }
         if (plan.groups === 0) return out
+        plan.blocked = plan.blocked.filter(function(b) { return items.has(b.id) })      // not of an undone import
         if (plan.blocked.length > 0) {
             var b = plan.blocked[0]
             out.reason = "Cannot " + verb + ": it also changes \"" + items.get(b.id).name + "\", where \"" + b.label
@@ -966,7 +968,7 @@ QtObject {
         if (busy()) return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
         flushPending()
         captureActive()
-        var bin = Backend.projectBinModel, folder = "", known = new Map(), added = []
+        var bin = Backend.projectBinModel, folder = "", known = new Map(), added = [], from = activeId, binIds = []
         var ids = new Map()              // the file's key -> the new timeline's id
         list.forEach(function(t) { t.alloc = allocTimeline(); ids.set(t.key, t.alloc.id) })
         list.forEach(function(t) {
@@ -976,9 +978,10 @@ QtObject {
                 if (!known.has(c.itemPath)) {
                     var id = bin.itemIdForPath(c.itemPath)
                     if (id === "") {
-                        if (folder === "") folder = bin.addFolder(folderName, "")
+                        if (folder === "") { folder = bin.addFolder(folderName, ""); binIds.push(folder) }
                         bin.addFile(c.itemPath, folder)
                         id = bin.itemIdForPath(c.itemPath)
+                        binIds.push(id)
                     }
                     known.set(c.itemPath, id)
                 }
@@ -993,7 +996,84 @@ QtObject {
         })
         revision++
         var s = switchTo(added[0], dlg || null)
+        if (s.ok) markImport(added, from, binIds)
         return s.ok ? { ok: true, ids: added } : s
+    }
+
+    // ---- the import as an undo step ----
+    // The first step of every timeline that came with one import has the group
+    // "import:" + {ids, from (the timeline that was open), bin (the items it added)}.
+    // Undo in any of them takes all of them away and opens `from`, where the redo
+    // step waits; what redo puts back is kept in undoneImports until the project
+    // is closed.
+    property var undoneImports: new Map()       // group -> {items: [store entries], bin, shown}
+    function markImport(ids, from, binIds) {
+        var h = undoHistory()
+        if (!h) return
+        var group = "import:" + JSON.stringify({ ids: ids, from: from, bin: binIds })
+        ids.forEach(function(id) { h.addMark(id === activeId ? "" : id, "Import timeline", group) })
+    }
+    // The first import step among the next `steps` ones of the open timeline:
+    // {group, label, before: the steps to do ahead of it} or null.
+    function importStepIn(steps) {
+        var h = undoHistory(), e = h.entriesOf(""), done = h.undoCount
+        for (var i = 0; i < Math.abs(steps); i++) {
+            var x = e[steps < 0 ? done - 1 - i : done + i]
+            if (x && x.group.indexOf("import:") === 0) return { group: x.group, label: x.label, before: steps < 0 ? -i : i }
+        }
+        return null
+    }
+    // Both return "" or why not.
+    function undoImport(group) {
+        var h = undoHistory(), info = JSON.parse(group.substring(7))
+        if (busy()) return "The timeline is busy."
+        captureActive()
+        var ids = info.ids.filter(function(id) { return items.has(id) })
+        var rest = order.filter(function(id) { return ids.indexOf(id) < 0 })
+        if (rest.length === 0) return "Cannot undo the import: a project needs a timeline, and there is no other one."
+        for (var i = 0; i < ids.length; i++) {
+            var name = "\"" + items.get(ids[i]).name + "\""
+            var done = h.entriesOf(ids[i] === activeId ? "" : ids[i]).filter(function(e) { return !e.undone })
+            if (done.length === 0) return "Cannot undo the import: the history of " + name + " was cleared. Delete the timeline instead."
+            if (done.length > 1 || done[0].group !== group)
+                return "Cannot undo the import: " + name + " came with it, and \"" + done[done.length - 1].label + "\" was done there since. Undo that there first."
+            var used = deleteProblem(ids[i], ids)
+            if (used !== "") return "Cannot undo the import: " + used
+        }
+        var shown = activeId
+        h.move(-1)
+        var s = switchTo(rest.indexOf(info.from) >= 0 ? info.from : rest[0], null)
+        if (!s.ok) { h.move(1); return s.message }
+        var data = { shown: shown, items: ids.map(function(id) { return items.get(id) }), bin: "[]" }
+        ids.forEach(function(id) { if (id !== shown) h.moveStored(id, -1); items.delete(id) })
+        order = rest
+        revision++
+        // sources that another timeline uses by now stay
+        var inUse = new Set()
+        items.forEach(function(it) { (it.state.clips || []).forEach(function(c) { inUse.add(c.sourceItemId) }) })
+        var gone = info.bin.filter(function(id) { return !inUse.has(id) })
+        if (gone.indexOf(Backend.selectedProjectBinItemId) >= 0) Backend.selectedProjectBinItemId = ""
+        data.bin = Backend.projectBinModel.takeItems(gone)
+        undoneImports.set(group, data)
+        h.addMark("", "Import timeline", group, true)
+        return ""
+    }
+    function redoImport(group) {
+        var h = undoHistory(), data = undoneImports.get(group)
+        if (!data) return "Cannot redo the import. Import the file again."
+        if (busy()) return "The timeline is busy."
+        Backend.projectBinModel.addPlannedItems(data.bin)
+        data.items.forEach(function(it) {
+            it.name = uniqueName(it.name)
+            items.set(it.id, it)
+            order.push(it.id)
+            h.moveStored(it.id, 1)
+        })
+        h.takeRedoMark()
+        undoneImports.delete(group)
+        revision++
+        var s = switchTo(data.shown, null)
+        return s.ok ? "" : s.message
     }
 
     // The timelines of the project as TimelineFile::write() takes them (JSON string).
@@ -1013,7 +1093,7 @@ QtObject {
         captureActive()
         var plan = Backend.planTimelineImport(fileJson, keys, order.map(function(id) { return items.get(id).name }), nextId)
         if (!plan.ok) return { ok: false, code: "invalid_file", message: plan.error }
-        var list = JSON.parse(plan.timelines)
+        var list = JSON.parse(plan.timelines), from = activeId, ids = list.map(function(t) { return t.id })
         Backend.projectBinModel.addPlannedItems(plan.bin)
         nextId = plan.nextId
         list.forEach(function(t) {
@@ -1023,7 +1103,8 @@ QtObject {
         })
         revision++
         var s = switchTo(list.find(function(t) { return !t.inner }).id, dlg || null)
-        return s.ok ? { ok: true, ids: list.map(function(t) { return t.id }), notes: plan.notes } : s
+        if (s.ok) markImport(ids, from, JSON.parse(plan.bin).map(function(b) { return b.item.id }))
+        return s.ok ? { ok: true, ids: ids, notes: plan.notes } : s
     }
 
     function uniqueName(name) {

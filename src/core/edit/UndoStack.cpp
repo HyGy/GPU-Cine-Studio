@@ -246,6 +246,8 @@ void applyRows(Rows *rows, const QJsonObject &d, bool forward)
     }
 }
 
+bool isMark(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("import:")); }
+
 } // namespace
 
 UndoStack::UndoStack(QObject *parent)
@@ -325,6 +327,32 @@ void UndoStack::pushSettingsStep(const QString &storedId, const QString &beforeS
     m_lastCommitRevision = m_revision;
     emit stacksChanged();
     emit committed(e.label, e.source, e.clientName);
+}
+
+void UndoStack::addMark(const QString &storedId, const QString &label, const QString &group, bool redo)
+{
+    Entry e;
+    e.ops = qCompress(QByteArray("{}"));
+    e.label = label;
+    e.ts = QDateTime::currentMSecsSinceEpoch();
+    e.source = m_source;
+    e.clientName = m_client;
+    e.group = group;
+    QVector<Entry> &stack = storedId.isEmpty() ? (redo ? m_redo : m_undo) : redo ? m_stored[storedId].redo : m_stored[storedId].undo;
+    stack.append(e);
+    trim(stack);
+    if (!storedId.isEmpty()) return;
+    bump();
+    emit stacksChanged();
+}
+
+bool UndoStack::takeRedoMark()
+{
+    if (m_redo.isEmpty() || !isMark(m_redo.last())) return false;
+    m_redo.removeLast();
+    bump();
+    emit stacksChanged();
+    return true;
 }
 
 void UndoStack::commit(const QString &label, const QString &afterState)
@@ -631,6 +659,7 @@ QVariantList UndoStack::entriesOf(const QString &storedId) const
     for (qsizetype i = 0; i < out.size(); ++i) {
         QVariantMap m = out.at(i).toMap();
         m.insert(QStringLiteral("undone"), i >= h.undo.size());
+        m.insert(QStringLiteral("group"), all.at(i).group);
         out[i] = m;
     }
     return out;
@@ -638,7 +667,8 @@ QVariantList UndoStack::entriesOf(const QString &storedId) const
 
 bool UndoStack::saveFile(const QString &path, const QString &storedId, const QString &state) const
 {
-    const History h = storedId.isEmpty() ? History{m_undo, m_redo} : m_stored.value(storedId);
+    History h = storedId.isEmpty() ? History{m_undo, m_redo} : m_stored.value(storedId);
+    h.redo.removeIf(isMark);
     if (h.undo.isEmpty() && h.redo.isEmpty()) return true;
     const auto list = [](const QVector<Entry> &stack) {
         QJsonArray a;

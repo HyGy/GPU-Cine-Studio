@@ -94,6 +94,15 @@ public:
                                       const QString &beforeSettings, const QString &afterSettings, const QString &label,
                                       const QString &group = QString());
 
+    // A step without operations: what it stands for is done by the caller, who
+    // knows it by its `group` (entriesOf()). TimelineStore: "import:...", the
+    // import of a timeline. Undoing it takes the timeline away, so the redo step
+    // waits in another one's history (redo = true); takeRedoMark() removes that
+    // one again. saveFile() leaves a waiting one out: what it brings back is
+    // only in memory.
+    Q_INVOKABLE void addMark(const QString &storedId, const QString &label, const QString &group, bool redo = false);
+    Q_INVOKABLE bool takeRedoMark();
+
     // Steps with a group go together: what moving the live history by `steps`
     // takes along in the stored ones. {groups: how many of the steps have one,
     // items: [{id, steps}], blocked: [{id, label}]} - blocked: that timeline
@@ -105,7 +114,7 @@ public:
     Q_INVOKABLE bool moveStored(const QString &storedId, int steps);
 
     // The steps of a timeline ("" = the live one), oldest first, the undone
-    // ones after the done ones: [{label, ts, source, clientName, undone}].
+    // ones after the done ones: [{label, ts, source, clientName, undone, group}].
     Q_INVOKABLE QVariantList entriesOf(const QString &storedId) const;
 
     // Keeping the history after exit: one file per timeline. `state` is the

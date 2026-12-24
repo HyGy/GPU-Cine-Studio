@@ -68,6 +68,38 @@ private slots:
         QCOMPARE(stamps(s.redoEntries()), QList<qint64>{});
         QCOMPARE(s.undoLabels(), (QStringList{"A", "B", "C"}));
     }
+    // A step the caller does (the import of a timeline): no operations, known by its group.
+    void marks()
+    {
+        UndoStack s;
+        s.addMark("", "Import timeline", "import:1");
+        s.addMark("tl2", "Import timeline", "import:1");
+        edit(s, "s0", "A");
+        QCOMPARE(s.undoLabels(), (QStringList{"Import timeline", "A"}));
+        QCOMPARE(s.entriesOf("")[0].toMap()["group"].toString(), QString("import:1"));
+        QCOMPARE(s.entriesOf("tl2").size(), 1);
+        QVERIFY(s.move(-1));
+        QCOMPARE(spec(s.stateAfter(st("s0"), -1)), spec(st("s0")));       // changes nothing by itself
+
+        // waiting in another timeline: on top of its own redo steps, gone with a new edit, not in the file
+        UndoStack o;
+        edit(o, "s0", "B", "s1");
+        QVERIFY(o.move(-1));
+        QVERIFY(!o.takeRedoMark());
+        o.addMark("", "Import timeline", "import:1", true);
+        QCOMPARE(o.redoLabel(), QString("Import timeline"));
+        QTemporaryDir dir;
+        const QString f = dir.filePath("h.json");
+        QVERIFY(o.saveFile(f, "", st("s0")));
+        UndoStack back;
+        QVERIFY(back.loadFile(f, "", st("s0")));
+        QCOMPARE(back.redoLabels(), QStringList{"B"});
+        QVERIFY(o.takeRedoMark());
+        QCOMPARE(o.redoLabels(), QStringList{"B"});
+        o.addMark("", "Import timeline", "import:1", true);
+        edit(o, "s0", "C");
+        QCOMPARE(o.redoCount(), 0);
+    }
     void commitClearsRedoAndBumpsRevision()
     {
         UndoStack s;

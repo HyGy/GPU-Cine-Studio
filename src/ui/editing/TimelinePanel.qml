@@ -3064,11 +3064,19 @@ Rectangle {
     function stepHistory(steps) {
         aboutToUndoRedo()
         if (undoBusy || steps === 0 || (steps < 0 ? undoCount < -steps : redoCount < steps)) return false
+        var store = workspace.timelineStore, imp = store.importStepIn(steps)
+        if (imp) {              // the steps before it first; it takes the timeline away / brings it back
+            if (imp.before !== 0 && !stepHistory(imp.before)) return false
+            var why = steps < 0 ? store.undoImport(imp.group) : store.redoImport(imp.group)
+            if (why !== "") { showTimelineNotice(why); return false }
+            Backend.logOperation(steps < 0 ? "undo" : "redo", { label: imp.label, steps: 1, undoLeft: undoCount, redoLeft: redoCount })
+            return true
+        }
         var label = steps < 0 ? undoHistory.undoLabel : undoHistory.redoLabel
         var target = undoHistory.stateAfter(serializeTimelineState(), steps)
         if (target === "") return false
         // the other timelines changed by the same step go along
-        var store = workspace.timelineStore, group = store.planGroupStep(steps)
+        var group = store.planGroupStep(steps)
         if (group.reason !== "") { showTimelineNotice(group.reason); return false }
         var putBack = store.applyGroupStep(group.parts)
         if (!restoreTimelineState(target, undoHistory.settingsAfter(steps))) { putBack(); return false }   // stacks left intact

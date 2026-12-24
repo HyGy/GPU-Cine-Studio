@@ -996,6 +996,18 @@ void ProjectBinModel::addPlannedItems(const QString &json)
     if (!list.isEmpty()) scheduleVirtualSync();
 }
 
+QString ProjectBinModel::takeItems(const QStringList &ids)
+{
+    QJsonArray taken;
+    for (auto it = ids.crbegin(); it != ids.crend(); ++it) {      // what is in a folder came after it
+        ProjectBinItem *item = m_rootItem->findItemById(*it);
+        if (!item || item->isPseudo() || (item->isFolder() && item->childCount() > 0)) continue;
+        taken.prepend(QJsonObject{{"parent", parentFolderId(*it)}, {"item", itemToJson(item)}});
+        removeItem(*it);
+    }
+    return QString::fromUtf8(QJsonDocument(taken).toJson(QJsonDocument::Compact));
+}
+
 bool ProjectBinModel::isCacheValid(ProjectBinItem *item) const
 {
     if (!item || !item->hasCachedMetadata()) return false;

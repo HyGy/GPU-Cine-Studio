@@ -247,12 +247,20 @@ def main():
     before = digest(src), sorted(os.listdir(SRC))
     dst2, _a, _b = T.load_fixture(api, "tf_dst2", lambda t: json.dumps(
         dict(json.loads(t), projectBin={"sourceFiles": [s for s in json.loads(t)["projectBin"]["sourceFiles"] if s["name"] != "full.mp4"]})))
+    mine, bin0 = store(api), api.eval(BIN)
     w = do_import(api, src, ["Outer"])
     check("from a project file: every timeline is listed, the one inside comes along", w["rows"] == ["Outer", "Alone", "Inner"]
           and w["along"] == ['"Inner"'], {"window": w})
     check("two came over, whole", list(store(api)) == ["Timeline 1", "Short", "Outer", "Inner"] and store(api)["Outer"] == was["Outer"]
           and store(api)["Inner"] == was["Inner"], {"names": list(store(api))})
     check("its bin folders came over", "Cam/A/full.mp4" in tree(api.eval(BIN)), {"bin": tree(api.eval(BIN))})
+    whole2, bin1 = store(api), api.eval(BIN)
+    done = []
+    for n, what in ((-1, mine), (1, whole2)):
+        done.append(api.eval(f"{P}.stepHistory({n})"))
+        wait_until(lambda: api.eval(f"!loadingDialog.visible && !{S}.suppressCapture") is True, 60, "undo / redo of the import"); settle()
+        done += [store(api) == what, tree(api.eval(BIN)) == tree(bin0 if n < 0 else bin1)]
+    check("undo takes the timelines, the sources and the folders away, redo brings them back", done == [True] * 6, {"done": done})
     check("the other project was only read", (digest(src), sorted(os.listdir(SRC))) == before, {})
 
     # --- the media and the LUT are gone

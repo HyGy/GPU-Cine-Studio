@@ -271,6 +271,9 @@ public:
     // Adds what TimelineFile::plan() lists ([{parent, item}], items as toJson()
     // writes them, ids already new), with their stored metadata.
     Q_INVOKABLE void addPlannedItems(const QString &json);
+    // Removes the items (a folder only when nothing else is left in it); returns
+    // what addPlannedItems() needs to put them back.
+    Q_INVOKABLE QString takeItems(const QStringList &ids);
     Q_INVOKABLE void clear();
     Q_INVOKABLE QModelIndex indexFromItemId(const QString &itemId) const;
     // Live hasAudio/hasVideo lookup by id, for callers (like
