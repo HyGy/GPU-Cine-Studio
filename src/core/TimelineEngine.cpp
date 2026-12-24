@@ -2498,6 +2498,7 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
 
     // Pitivi pattern: mentjük az aktuális pozíciót a seek-hez
     m_nextSeek = m_position;
+    m_nextSeekFast = false;      // the last one may have been a scrub drag
     m_nextSeekScrub = false;
 
     // Pitivi pattern: Számoljuk meg a klipeket (was_empty check)
@@ -2985,6 +2986,7 @@ void TimelineEngine::wakeUpForVideoOutput() {
         if (gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_PAUSED) != GST_STATE_CHANGE_FAILURE) {
             // Pitivi pattern: mentjük az aktuális pozíciót seek-hez
             m_nextSeek = m_position;
+            m_nextSeekFast = false;
             m_nextSeekScrub = false;
             addAsyncTimeout("wakeUpForVideoOutput: waking up", 5);
         }
@@ -3516,6 +3518,7 @@ void TimelineEngine::setDecoderPreference(const QString &decoder) {
     // pipeline's bus_sync_handler can embed into it immediately once a clip
     // is loaded again.
     m_nextSeek = resumePos;
+    m_nextSeekFast = false;
     m_nextSeekScrub = false;
     m_resumePlayAfterDecoderChange = wasPlaying;
 
