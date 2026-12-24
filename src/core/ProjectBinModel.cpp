@@ -1718,6 +1718,17 @@ void ProjectBinModel::syncVirtualClips()
     for (const QJsonValue &tv : std::as_const(m_timelineClips)) {
         const QJsonObject tl = tv.toObject();
         const QString tlId = tl.value(QLatin1String("id")).toString();
+        if (tl.contains(QLatin1String("linked"))) {      // of another project: only in the Timelines group
+            VirtualNode n;
+            n.id = QStringLiteral("timeline:") + tlId;
+            n.name = tl.value(QLatin1String("name")).toString();
+            n.kind = QStringLiteral("timeline");
+            n.duration = binDuration(tl.value(QLatin1String("length")).toDouble());
+            n.ref = tl;
+            n.ref.insert(QLatin1String("timelineId"), tlId);
+            whole.append(n);
+            continue;
+        }
         const QString prefix = kTimelineClipsId + ':' + tlId;
         VirtualNode folder;
         folder.id = prefix;

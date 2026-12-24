@@ -1,7 +1,7 @@
 {
   "name": "list_timelines",
   "title": "List timelines",
-  "description": "Every timeline in the project, in display order: id, name, whether it is the active timeline, its clip count, its track counts and its settings (profile: width/height/fps, \"auto\" = Automatic; clip fitting of newly added clips). Each timeline has its own profile; the active timeline's is the live one (get_project). The active timeline is the one the other tools (list_clips, get_timeline, edits, ...) act on.",
+  "description": "Every timeline in the project, in display order: id, name, whether it is the active timeline, its clip count, its track counts and its settings (profile: width/height/fps, \"auto\" = Automatic; clip fitting of newly added clips). Each timeline has its own profile; the active timeline's is the live one (get_project). The active timeline is the one the other tools (list_clips, get_timeline, edits, ...) act on. `linked` (only when there are any): timelines of OTHER projects; add_clip takes their id as timelineId, nothing else can be done with them here (they are changed in their own project; `problem` not empty = missing).",
   "inputSchema": {
     "type": "object",
     "properties": {},

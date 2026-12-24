@@ -104,6 +104,7 @@ set(SOURCES
     src/core/KdenliveImporter.cpp
     src/core/OtioFormat.cpp
     src/core/FcpxmlFormat.cpp
+    src/core/FileWatch.cpp
     src/core/TimelineFile.cpp
     src/core/GesTransitions.cpp
     src/core/ProfileStore.cpp
@@ -175,6 +176,7 @@ set(HEADERS
     src/core/KdenliveImporter.h
     src/core/OtioFormat.h
     src/core/FcpxmlFormat.h
+    src/core/FileWatch.h
     src/core/TimelineFile.h
     src/core/LocalPath.h
     src/core/MediaTimecode.h

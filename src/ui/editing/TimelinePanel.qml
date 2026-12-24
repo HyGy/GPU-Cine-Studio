@@ -606,6 +606,15 @@ Rectangle {
             onTriggered: timelineContainer.openNested(timelineContainer.menuClipId)
         }
         MenuItem {
+            objectName: "menuLocateLink"
+            readonly property string link: timelineContainer.workspace.timelineStore.missingLinkOf(
+                                               timelineContainer.nestedRefOf(timelineContainer.menuClipId))
+            text: "Locate Project..."
+            visible: link !== ""
+            height: visible ? implicitHeight : 0
+            onTriggered: timelineContainer.workspace.locateLink(link)
+        }
+        MenuItem {
             objectName: "menuShowSource"
             text: "Show Source in Project Bin"
             enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""

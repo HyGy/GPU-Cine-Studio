@@ -27,6 +27,9 @@ function same(got, want) {
 function all(list) { return list.filter(function(x) { return x !== "" }).join("; ") }
 function refuses(r, part) { return !r.ok && r.reason.indexOf(part) >= 0 ? "" : "ok=" + r.ok + " reason: " + r.reason }
 
+function file(dir, items, linked) { return { dir: dir, timelines: { items: items, linked: linked || [] } } }
+function reader(files) { return function(link) { var f = files[link.project]; return f ? Object.assign({ key: link.project }, f) : null } }
+
 var cases = {
     "who contains whom": function() {
         var f = family()
@@ -123,5 +126,44 @@ var cases = {
         var f = store([tl("a", [nested("1", "V1", 0, 2, "b")]), tl("b", [nested("2", "V1", 0, 2, "a")])])
         var x = engineClips(f, "a")
         return all([same(x[0].nestedClips[0].nestedClips, []), same(connected(f, "a"), ["a", "b"]), same(contains(f, "a", "zz"), false)])
+    },
+    "linked: ids, inner ones, bin ids, relative files": function() {
+        var fx = JSON.stringify([{ type: "lut3d", params: { location: "luts/a.cube" } }, { type: "grade", nodes: [{ params: { "lut-file": "/abs/b.cube" } }] }])
+        var r = linkedItems("lnk1", { project: "/p/i/i.gpucs", timelineId: "a" }, reader({ "/p/i/i.gpucs": file("/p/i", [
+            tl("a", [nested("1", "V1", 0, 2, "b"), media("2", "V1", 2, 1, { sourceItemId: "item_3", effects: fx })]),
+            tl("b", [media("3", "V1", 0, 2)]), tl("c", [])]) }), ["/me"])
+        var m = store(r.items)
+        return all([same(r.reason, ""), same(r.items.map(function(x) { return x.id }).sort(), ["lnk1", "lnk1:b"]),
+                    same(m.get("lnk1").state.clips[0].timelineRef, "lnk1:b"), same(m.get("lnk1").state.clips[1].sourceItemId, ""),
+                    same(JSON.parse(m.get("lnk1").state.clips[1].effects)[0].params.location, "/p/i/luts/a.cube"),
+                    same(JSON.parse(m.get("lnk1").state.clips[1].effects)[1].nodes[0].params["lut-file"], "/abs/b.cube"),
+                    same(mediaPaths(engineClips(m, "lnk1")), ["/m/3.mov", "/m/2.mov"]), same(isLinked(m.get("lnk1:b")), true)])
+    },
+    "linked: a link inside the other project": function() {
+        var files = { "/p/x": file("/p", [tl("a", [nested("1", "V1", 0, 2, "lnk7")])], [{ id: "lnk7", project: "/q/y", timelineId: "z" }]),
+                      "/q/y": file("/q", [tl("z", [nested("2", "V1", 0, 2, "w")]), tl("w", [media("3", "V1", 0, 2)])]) }
+        var r = linkedItems("lnk1", { project: "/p/x", timelineId: "a" }, reader(files), ["/me"])
+        return all([same(r.reason, ""), same(r.items.map(function(x) { return x.id }).sort(), ["lnk1", "lnk1:lnk7", "lnk1:lnk7:w"]),
+                    same(mediaPaths(engineClips(store(r.items), "lnk1")), ["/m/3.mov"])])
+    },
+    "linked: circles, gone file, gone timeline": function() {
+        var files = { "/p/x": file("/p", [tl("a", [nested("1", "V1", 0, 2, "lnk7")]), tl("ok", [media("2", "V1", 0, 1)])], [{ id: "lnk7", project: "/me", timelineId: "m" }]),
+                      "/me": file("/", [tl("m", [media("3", "V1", 0, 2)])]) }
+        var go = function(project, id) { return linkedItems("lnk1", { project: project, timelineId: id }, reader(files), ["/me"]) }
+        return all([same(go("/me", "m").reason, "The two projects would contain each other."), same(go("/p/x", "a").reason, "The two projects would contain each other."),
+                    same(go("/p/x", "a").items, []), same(go("/p/x", "ok").reason, ""),
+                    same(go("/gone", "a").reason, "The project file was not found."), same(go("/p/x", "zz").reason, "The timeline is no longer in that project.")])
+    },
+    "linked: a change is noticed, a renamed or moved view is not": function() {
+        var get = function(dur, view) {
+            var t = tl("a", [media("1", "V1", 0, dur)]); t.view = view
+            return linkedState(linkedItems("lnk1", { project: "/p/x", timelineId: "a" }, reader({ "/p/x": file("/p", [t]) }), []).items)
+        }
+        return all([same(get(2, 1) === get(2, 5), true), same(get(2, 1) === get(3, 1), false)])
+    },
+    "linked: located source files": function() {
+        var c = media("1", "V1", 0, 2, { itemPath: "file:///m/a%20b.mov" })
+        var r = linkedItems("lnk1", { project: "/p/x", timelineId: "a", paths: { "/m/a b.mov": "/new/a b.mov" } }, reader({ "/p/x": file("/p", [tl("a", [c])]) }), [])
+        return same(r.items[0].state.clips[0].itemPath, "/new/a b.mov")
     }
 }

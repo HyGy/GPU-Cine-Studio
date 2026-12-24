@@ -829,6 +829,35 @@ QVariantMap BackendManager::readTimelines(const QString &chosenPath) const
             {"file", own ? QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact)) : QString()}};
 }
 
+QVariantMap BackendManager::readProjectTimelines(const QString &filePath) const
+{
+    const QFileInfo info(filePath);
+    if (filePath.isEmpty() || !info.isFile())
+        return {{"ok", false}, {"gone", true}, {"error", QStringLiteral("The project file was not found.")}};
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly))
+        return {{"ok", false}, {"gone", false}, {"error", QStringLiteral("Could not open %1: %2").arg(filePath, f.errorString())}};
+    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    const QJsonObject timelines = root.value("timelines").toObject();
+    if (timelines.value("items").toArray().isEmpty())
+        return {{"ok", false}, {"gone", false}, {"error", QStringLiteral("%1 is not a project of this program, or it is damaged.").arg(info.fileName())}};
+    const QString name = root.value("projectSettings").toObject().value("name").toString();
+    return {{"ok", true}, {"gone", false}, {"path", info.canonicalFilePath()}, {"dir", info.canonicalPath()},
+            {"name", name.isEmpty() ? info.completeBaseName() : name},
+            {"timelines", QString::fromUtf8(QJsonDocument(timelines).toJson(QJsonDocument::Compact))}};
+}
+
+QString BackendManager::canonicalPath(const QString &path) const
+{
+    const QString c = QFileInfo(path).canonicalFilePath();
+    return c.isEmpty() ? path : c;
+}
+
+QString BackendManager::relativeTo(const QString &dir, const QString &path) const
+{
+    return dir.isEmpty() ? QString() : QDir(dir).relativeFilePath(path);
+}
+
 QVariantMap BackendManager::planTimelineImport(const QString &fileJson, const QStringList &keys, const QStringList &names, int nextId) const
 {
     const QJsonObject r = TimelineFile::plan(QJsonDocument::fromJson(fileJson.toUtf8()).object(), keys,

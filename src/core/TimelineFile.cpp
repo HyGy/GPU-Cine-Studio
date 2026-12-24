@@ -232,6 +232,33 @@ QSet<QString> withInner(const QHash<QString, QJsonObject> &all, const QStringLis
     return need;
 }
 
+// A project's clips that show timelines of further projects (its `linked` list): only
+// the project itself knows how to read those. Returns how many were taken out.
+int dropLinked(QJsonObject &timeline, const QSet<QString> &links)
+{
+    QJsonObject state = timeline.value("state").toObject();
+    QJsonArray kept;
+    QSet<QString> gone;
+    int seen = 0;
+    for (const QJsonValue &v : clipsOf(timeline)) {
+        const QJsonObject c = v.toObject();
+        if (!links.contains(refOf(c))) { kept << c; continue; }
+        gone.insert(str(c, "clipId"));
+        if (c.value("hasVideo").toBool() || str(c, "linkedClipId").isEmpty()) ++seen;       // picture and sound: one
+    }
+    if (gone.isEmpty()) return 0;
+    for (int i = 0; i < kept.size(); ++i) {
+        QJsonObject c = kept[i].toObject();
+        if (!gone.contains(str(c, "transitionOriginalBId"))) continue;
+        c["hasTransition"] = false;
+        c["transitionOriginalBId"] = "";
+        kept[i] = c;
+    }
+    state["clips"] = kept;
+    timeline["state"] = state;
+    return seen;
+}
+
 // "" or why the timelines cannot be inside each other the way they say.
 QString badNesting(const QHash<QString, QJsonObject> &all)
 {
@@ -351,15 +378,23 @@ QJsonObject TimelineFile::read(const QByteArray &json, const QString &baseDir, c
     const QJsonValue listed = own ? root.value("timelines") : root.value("timelines").toObject().value("items");
     if (!listed.isArray() || listed.toArray().isEmpty()) return fail(QStringLiteral("There is no timeline in this file."));
 
+    QStringList notes, media;
+    QSet<QString> links;
+    if (project)
+        for (const QJsonValue &l : root.value("timelines").toObject().value("linked").toArray()) links.insert(str(l.toObject(), "id"));
     QJsonArray timelines;
     QHash<QString, QJsonObject> all;
     for (const QJsonValue &v : listed.toArray()) {
-        const QJsonObject t = v.toObject();
+        QJsonObject t = v.toObject();
         const QString id = str(t, "id"), name = str(t, "name").trimmed();
         const QString shown = name.isEmpty() ? QStringLiteral("Timeline %1").arg(timelines.size() + 1) : name;
         if (id.isEmpty() || all.contains(id)) return fail(QStringLiteral("The file is damaged: a timeline has no id of its own."));
         if (const QString bad = badState(t); !bad.isEmpty())
             return fail(QStringLiteral("The file is damaged: in \"%1\" %2.").arg(shown, bad));
+        if (const int n = links.isEmpty() ? 0 : dropLinked(t, links); n > 0)
+            notes << QStringLiteral("In \"%1\", %2 that show%3 a linked timeline of another project %4 left out: link it here and place it again.")
+                         .arg(shown, n == 1 ? QStringLiteral("1 clip") : QStringLiteral("%1 clips").arg(n), n == 1 ? QStringLiteral("s") : QString(),
+                              n == 1 ? QStringLiteral("is") : QStringLiteral("are"));
         QJsonObject settings = t.value("settings").toObject();
         if (project) {                           // older projects: from the project's own settings
             for (const char *k : {"width", "height", "fps"})
@@ -378,7 +413,6 @@ QJsonObject TimelineFile::read(const QByteArray &json, const QString &baseDir, c
     const QString home = own ? QString() : str(ps, "location");    // where a moved project's files were relative to
     const QStringList dirs = own ? QStringList{baseDir, projectDir} : QStringList{baseDir};
 
-    QStringList notes, media;
     QHash<QString, QString> moved;               // bin id -> the path the clips get
     QSet<QString> used;
     for (const QJsonValue &t : timelines)

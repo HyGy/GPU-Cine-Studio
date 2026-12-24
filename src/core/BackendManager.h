@@ -9,6 +9,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include "ProjectBinModel.h"
+#include "FileWatch.h"
 #include "MediaAvailability.h"
 #include "RenderEngine.h"
 #include "CacheManager.h"
@@ -59,6 +60,8 @@ class BackendManager : public QObject
     Q_PROPERTY(ProjectBinModel* projectBinModel READ projectBinModel CONSTANT)
     Q_PROPERTY(RenderEngine* renderEngine READ renderEngine CONSTANT)
     Q_PROPERTY(CacheManager* cacheManager READ cacheManager CONSTANT)
+    // The files of the projects whose timelines are linked into the open one.
+    Q_PROPERTY(FileWatch* linkedProjects READ linkedProjects CONSTANT)
     Q_PROPERTY(MediaAvailability* mediaAvailability READ mediaAvailability CONSTANT)
     Q_PROPERTY(ProfileStore* profileStore READ profileStore CONSTANT)
     Q_PROPERTY(WaveformGenerator* waveformGenerator READ waveformGenerator CONSTANT)
@@ -124,6 +127,7 @@ public:
     ProjectBinModel* projectBinModel() { return &m_projectBinModel; }
     RenderEngine* renderEngine() { return &m_renderEngine; }
     CacheManager* cacheManager() { return &m_cacheManager; }
+    FileWatch* linkedProjects() { return &m_linkedProjects; }
     MediaAvailability* mediaAvailability() { return &m_mediaAvailability; }
     ProfileStore* profileStore() { return &m_profileStore; }
     WaveformGenerator* waveformGenerator() { return &m_waveformGenerator; }
@@ -308,6 +312,11 @@ public:
     // {ok, error, timelines (JSON string), rows: [{key, name, clips, inner}], media, missing, notes,
     //  file (JSON string, our own files only: for planTimelineImport())}
     Q_INVOKABLE QVariantMap readTimelines(const QString &chosenPath) const;
+    // Another project's timelines as its file has them (for a linked timeline); it is only read.
+    // {ok, gone: no such file, error, path (the same for the same file), dir, name, timelines (JSON string)}
+    Q_INVOKABLE QVariantMap readProjectTimelines(const QString &filePath) const;
+    Q_INVOKABLE QString canonicalPath(const QString &path) const;      // the path itself when there is no such file
+    Q_INVOKABLE QString relativeTo(const QString &dir, const QString &path) const;
     // TimelineFile::plan() for the open project. {ok, error, timelines (JSON), nextId, bin (JSON), notes}
     Q_INVOKABLE QVariantMap planTimelineImport(const QString &fileJson, const QStringList &keys, const QStringList &names,
                                                int nextId) const;
@@ -517,6 +526,7 @@ private:
     RenderEngine m_renderEngine;
     CacheManager m_cacheManager;
     QVariantList m_newProjectVariants;   // see setProxyVariantsForNewProject()
+    FileWatch m_linkedProjects;
     MediaAvailability m_mediaAvailability;
     ProfileStore m_profileStore;
     WaveformGenerator m_waveformGenerator;

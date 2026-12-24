@@ -97,6 +97,13 @@ ApplicationWindow {
             historyRefusedDialog.open()
             return
         }
+        var store = root.timelineStoreRef
+        if (store && store.links.size > 0 && !store.linksFollowed) {
+            store.linksFollowed = true
+            store.followLinked()
+            if (store.linksChangedAtOpen.length > 0)
+                root.showMediaStatus("Changed in their own projects since this one was saved: " + store.linksChangedAtOpen.join(", ") + ". The new version is shown.")
+        }
         if (Backend.mediaAvailability.checking) {
             root.awaitingMissingAtLoad = true
             return
@@ -1381,6 +1388,73 @@ ApplicationWindow {
         onAccepted: function(list, fileName) { done(root.timelineStoreRef.importTimelines(list, fileName, loadingDialog)) }
         onAcceptedFile: function(fileJson, keys) { done(root.timelineStoreRef.importTimelineFile(fileJson, keys, loadingDialog)) }
     }
+    // ---- timelines of other projects (TimelineStore.links) ----
+    property alias linkDialog: linkTimelineDialog
+    LinkTimelineDialog {
+        id: linkTimelineDialog
+        transientParent: root
+        store: root.timelineStoreRef
+        onDone: function(id) {
+            Backend.projectBinModel.setTimelineClips(root.timelineStoreRef.virtualClipData())
+            root.startMediaCheck(root.liveTimelineClips())
+        }
+    }
+    function loadLinkedTimelines(ids) {
+        root.timelineStoreRef.loadLinks(ids)
+        root.startMediaCheck(root.liveTimelineClips())
+    }
+    Dialog {
+        id: linkedChangedDialog
+        objectName: "linkedChangedDialog"
+        title: "Linked project changed"
+        modal: true
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape
+        property var list: []           // [{id, name, projectName}]
+        function present(changed) {
+            var ids = changed.map(function(x) { return x.id })
+            list = (visible ? list.filter(function(x) { return ids.indexOf(x.id) < 0 }) : []).concat(changed)
+            open()
+        }
+        ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.preferredWidth: 440
+                wrapMode: Text.WordWrap
+                color: "#eff0f1"
+                text: linkedChangedDialog.list.map(function(x) { return "\"" + x.name + "\" was changed in the project \"" + x.projectName + "\"." }).join("\n")
+            }
+            Label {
+                Layout.preferredWidth: 440
+                wrapMode: Text.WordWrap
+                color: "#a0a4a8"
+                font.pixelSize: 12
+                text: "If its length is different now, what is behind it moves by the Push setting. Later: right-click it in the Timelines tab of the Project Bin."
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Button { objectName: "linkedLater"; text: "Later"; onClicked: linkedChangedDialog.close() }
+                Button {
+                    objectName: "linkedLoadNow"
+                    text: "Load Now"
+                    onClicked: {
+                        linkedChangedDialog.close()
+                        root.loadLinkedTimelines(linkedChangedDialog.list.map(function(x) { return x.id }))
+                    }
+                }
+            }
+        }
+    }
+    Connections {
+        target: root.timelineStoreRef
+        ignoreUnknownSignals: true
+        function onLinkedProjectsChanged(list) { linkedChangedDialog.present(list) }
+        function onLinkProblem(text) { root.showMediaStatus(text) }
+    }
+    Connections {       // network drives tell nothing about their files
+        target: Qt.application
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) Backend.linkedProjects.check() }
+    }
     HistoryWindow {
         id: historyWindow
         transientParent: root
@@ -2590,6 +2664,13 @@ ApplicationWindow {
                 enabled: isProjectOpen
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: timelineImportDialog.pick()
+            }
+
+            MenuItem {
+                text: "Link Timeline of Another Project..."
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: linkTimelineDialog.pick("")
             }
 
             MenuItem {

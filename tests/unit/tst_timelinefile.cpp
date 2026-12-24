@@ -249,13 +249,24 @@ private slots:
         QJsonObject first = items[0].toObject(), state = first["state"].toObject();
         QJsonArray cs = state["clips"].toArray();
         cs << clip("x", "V1", 20, 1, "/was/media/two.mp4", "gone");
+        // a timeline of a further project, and a clip with a transition into it
+        QJsonObject before = clip("y", "V1", 30, 2, "/was/media/two.mp4", "gone"), linked = clip("z", "V1", 31, 4, "", "");
+        before["hasTransition"] = true; before["transitionOriginalBId"] = "z";
+        linked["clipKind"] = "timeline"; linked["timelineRef"] = "lnk1";
+        cs << before << linked;
         state["clips"] = cs; first["state"] = state; items[0] = first;
         const QJsonObject gpucs{{"version", "1.0"},
                                 {"projectSettings", QJsonObject{{"name", "Day 1"}, {"location", "/was"}, {"clipFitting", QJsonObject{{"scaling", "crop"}}}}},
                                 {"projectBin", QJsonObject{{"sourceFiles", project["bin"]}}},
-                                {"timelines", QJsonObject{{"active", "tl1"}, {"items", items}}}};
+                                {"timelines", QJsonObject{{"active", "tl1"}, {"items", items},
+                                                          {"linked", QJsonArray{QJsonObject{{"id", "lnk1"}, {"project", "/was/intro.gpucs"}}}}}}};
         const QJsonObject r = TimelineFile::read(bytes(gpucs), a, b);
         QVERIFY2(r["ok"].toBool(), qPrintable(r["error"].toString()));
+        const QJsonObject read = r["timelines"].toArray()[0].toObject();
+        QVERIFY(byName(clips(read), "z").isEmpty());
+        QCOMPARE(byName(clips(read), "y")["hasTransition"].toBool(), false);
+        QCOMPARE(byName(clips(read), "y")["transitionOriginalBId"].toString(), QString());
+        QVERIFY(r["notes"].toArray()[0].toString().contains("1 clip that shows a linked timeline"));
         const QJsonArray t = r["timelines"].toArray();
         QCOMPARE(t.size(), 4);
         for (const auto &x : t) QVERIFY(!x.toObject()["inner"].toBool());      // all can be chosen

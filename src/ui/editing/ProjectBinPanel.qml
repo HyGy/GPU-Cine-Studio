@@ -145,6 +145,18 @@ Rectangle {
             tree: projectBinTree
         }
 
+        Button {
+            objectName: "linkTimelineButton"
+            visible: binTabs.section === "timelines"
+            text: "Link Timeline..."
+            height: 28
+            Layout.preferredHeight: 28
+            onClicked: projectBinPanel.workspaceRoot.linkTimeline()
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: "Use a timeline of another project as a clip here; it follows its project"
+        }
+
         // Toolbar
         Row {
             Layout.fillWidth: true
@@ -427,6 +439,8 @@ Rectangle {
                     required property var clipRef
                     readonly property bool isClipRow: !!clipRef && clipRef.clipId !== undefined
                     readonly property bool isTimelineRow: itemType === "timeline" && !isClipRow
+                    readonly property bool isLinkRow: isTimelineRow && clipRef.linked !== undefined     // of another project
+                    readonly property string linkProblem: isLinkRow ? clipRef.problem : ""
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: "Project bin " + (itemIsFolder ? "folder " : "item ") + itemName
@@ -562,6 +576,24 @@ Rectangle {
                     }
 
                     Menu {
+                        id: linkRowMenu
+                        readonly property string linkId: treeDelegate.isLinkRow ? treeDelegate.clipRef.timelineId : ""
+                        MenuItem {
+                            text: "Load New Version"
+                            enabled: treeDelegate.isLinkRow && treeDelegate.clipRef.newer === true
+                            onTriggered: projectBinPanel.workspaceRoot.loadLink(linkRowMenu.linkId)
+                        }
+                        MenuItem {
+                            text: "Locate Project..."
+                            onTriggered: projectBinPanel.workspaceRoot.locateLink(linkRowMenu.linkId)
+                        }
+                        MenuItem {
+                            text: "Remove Link"
+                            onTriggered: projectBinPanel.workspaceRoot.removeLink(linkRowMenu.linkId)
+                        }
+                    }
+
+                    Menu {
                         id: timelineRowMenu
                         MenuItem {
                             text: "Open Timeline"
@@ -663,6 +695,10 @@ Rectangle {
                             if (mouse.button === Qt.RightButton) {
                                 if (treeDelegate.isClipRow) {
                                     clipRowMenu.popup()
+                                    return
+                                }
+                                if (treeDelegate.isLinkRow) {
+                                    linkRowMenu.popup()
                                     return
                                 }
                                 if (treeDelegate.isTimelineRow) {
@@ -919,8 +955,29 @@ Rectangle {
 
                             Text {
                                 visible: treeDelegate.duration !== "" && !treeDelegate.itemIsFolder
-                                text: treeDelegate.duration
-                                color: "#aaaaaa"
+                                width: treeDelegate.isLinkRow ? nameColumn.width : implicitWidth
+                                elide: Text.ElideRight
+                                leftPadding: treeDelegate.isLinkRow ? 14 : 0
+                                Button {        // an Image cannot be coloured
+                                    objectName: "linkMark"
+                                    visible: treeDelegate.isLinkRow
+                                    enabled: false
+                                    opacity: 1
+                                    padding: 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 11
+                                    height: 11
+                                    background: Item {}
+                                    display: AbstractButton.IconOnly
+                                    icon.source: "qrc:/icons/link.svg"
+                                    icon.color: "#4a9eff"
+                                    icon.width: 11
+                                    icon.height: 11
+                                }
+                                text: !treeDelegate.isLinkRow ? treeDelegate.duration
+                                      : treeDelegate.clipRef.linked + " \u00b7 "
+                                        + (treeDelegate.linkProblem !== "" ? "missing" : treeDelegate.clipRef.newer ? "new version not loaded" : treeDelegate.duration)
+                                color: treeDelegate.linkProblem !== "" || (treeDelegate.isLinkRow && treeDelegate.clipRef.newer) ? "#ffcc66" : "#aaaaaa"
                                 font.pixelSize: 10
                             }
                         }
@@ -944,6 +1001,19 @@ Rectangle {
                             anchors.rightMargin: binVBar.size < 1.0 ? binVBar.width : 0
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
+
+                            Text {
+                                objectName: "linkMissingMark"
+                                visible: treeDelegate.linkProblem !== ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "\u26a0"
+                                font.pixelSize: 14
+                                color: "#ffcc66"
+                                HoverHandler { id: linkMissingHover }
+                                ToolTip.visible: linkMissingHover.hovered
+                                ToolTip.delay: 300
+                                ToolTip.text: treeDelegate.isLinkRow ? treeDelegate.linkProblem + "\n" + treeDelegate.clipRef.project : ""
+                            }
 
                             // Source file not found
                             Text {

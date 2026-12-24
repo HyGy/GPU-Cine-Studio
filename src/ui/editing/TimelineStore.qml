@@ -120,9 +120,10 @@ QtObject {
     // undo step here (PushPlanner.followLengths()). Inner ones first. Only for
     // stored timelines; run when one is opened, rendered or read.
     // Returns the texts for the user.
-    function followNested(id, above) {
+    // live: also for the open one (followLinked()).
+    function followNested(id, above, live) {
         var told = [], path = (above || []).concat([id])
-        if (id === activeId || !items.has(id)) return told
+        if ((id === activeId && !live) || !items.has(id)) return told
         var it = items.get(id)
         Nested.innerIds(it).forEach(function(x) {
             if (path.indexOf(x) < 0) followNested(x, path).forEach(function(t) { if (told.indexOf(t) < 0) told.push(t) })
@@ -153,7 +154,10 @@ QtObject {
             return o
         })
         it.state = Object.assign({}, it.state, { clips: measured })
-        if (r.changes.size === 0) return told
+        if (r.changes.size === 0) {
+            if (live) p.restoreTimelineState(snapshotOfState(it.state), "")
+            return told
+        }
         var before = snapshotOfState(it.state)
         it.state = Object.assign({}, it.state, { clips: measured.map(function(c) {
             var ch = r.changes.get(c.clipId)
@@ -165,8 +169,10 @@ QtObject {
                 o.transitionOriginalStartB = c.transitionOriginalStartB + ch.start + ch.duration - c.startTime - c.durationSeconds
             return o
         }) })
-        var h = undoHistory()
-        if (h) h.pushSettingsStep(id, before, snapshotOfState(it.state), "", "", "Timeline clip follows its new length")
+        if (it.linked) return []            // another project's: as it will look there
+        var h = undoHistory(), after = snapshotOfState(it.state)
+        if (live) p.restoreTimelineState(after, "")
+        if (h) h.pushSettingsStep(live ? "" : id, before, after, "", "", "Timeline clip follows its new length")
         told.push(names(r.changes) + " changed length: its clips in \"" + it.name + "\" follow.")
         return told
     }
@@ -221,6 +227,239 @@ QtObject {
         revision
         return items.has(ref) ? items.get(ref).name : ""
     }
+    // ---- timelines of other projects ("linked") -------------------------------
+    // Looked at, never written; nothing of them is stored here but where they are.
+    // Their content is in `items` under the link's id ("lnk1", what is inside it
+    // "lnk1:tl3") with the field `linked`, and not in `order`: whatever goes over
+    // the project's own timelines does not see them. A link that cannot be read
+    // has no item: its clips stay, marked as missing.
+    property var links: new Map()       // id -> {id, project, projectRel, timelineId, name, seen, paths, | projectName, problem, files}
+    // Other projects were saved: [{id, name, projectName}]. loadLinks() takes them over.
+    signal linkedProjectsChanged(var list)
+    signal linkProblem(string text)
+
+    function projectDir() { return String(Backend.getSetting("project/location", "")) }
+    function projectFile() {
+        var name = String(Backend.getSetting("project/fileName", ""))
+        return Backend.canonicalPath(projectDir() + "/" + name + (name.endsWith(".gpucs") ? "" : ".gpucs"))
+    }
+    // An error for what only the project's own timelines can do, or null.
+    function notOwn(id) {
+        var it = items.get(id), l = links.get(String(id).split(":")[0])
+        if (!l || (it && !it.linked)) return null
+        return { ok: false, code: "read_only", message: "\"" + l.name + "\" belongs to the project \"" + l.projectName + "\": open and change it there." }
+    }
+    function readLink(link) {
+        var files = [], broken = "", top = null
+        var r = Nested.linkedItems(link.id, link, function(l, dir) {
+            var tries = [l.project]
+            if (l.projectRel) tries.push((dir || projectDir()) + "/" + l.projectRel)
+            for (var i = 0; i < tries.length; i++) {
+                files.push(tries[i])
+                var p = Backend.readProjectTimelines(tries[i])
+                if (p.gone) continue
+                if (!p.ok) { broken = p.error; return null }
+                if (l === link) top = p
+                files.push(p.path)
+                return { key: p.path, dir: p.dir, timelines: JSON.parse(p.timelines) }
+            }
+            return null
+        }, [projectFile()], "")
+        r.items.forEach(function(it) { it.settings = normalizeSettings(it.settings) })
+        return { items: r.items, reason: broken || r.reason, broken: broken !== "", files: files, project: top,
+                 seen: r.items.length > 0 ? String(Qt.md5(Nested.linkedState(r.items))) : "" }
+    }
+    // It must have the size and rate of the timelines it is used in.
+    function linkCanvasProblem(id, r) {
+        var top = r.items.filter(function(it) { return it.id === id })[0]
+        var c = top ? Nested.canvasOf(top.settings) : null
+        for (var i = 0; top && i < order.length; i++) {
+            var o = items.get(order[i])
+            if (Nested.innerIds(o).indexOf(id) < 0) continue
+            var own = Nested.canvasOf(o.settings)
+            if (own && (!c || !Nested.sameCanvas(own, c)))
+                return "It is " + (c ? Nested.canvasText(c) : "Automatic") + " now, \"" + o.name + "\" is " + Nested.canvasText(own) + ". They must be the same."
+        }
+        return ""
+    }
+    function putLinked(link, r) {
+        Array.from(items.keys()).forEach(function(id) { if (id === link.id || id.indexOf(link.id + ":") === 0) items.delete(id) })
+        link.files = r.files
+        link.newer = false
+        link.problem = r.reason || linkCanvasProblem(link.id, r)
+        if (r.project) { link.project = r.project.path; link.projectName = r.project.name }
+        if (link.problem !== "") return
+        r.items.forEach(function(it) { items.set(it.id, it) })
+        link.name = items.get(link.id).name
+        link.seen = r.seen
+    }
+    function watchLinks() {
+        var files = []
+        links.forEach(function(l) { files = files.concat(l.files || []) })
+        Backend.linkedProjects.setPaths(files)
+    }
+    // From the project file. Returns the names of those that are not as they were seen last.
+    function initLinks(list) {
+        links = new Map()
+        var changed = []
+        ;(list || []).forEach(function(x) {
+            if (!x || !/^lnk\d+$/.test(String(x.id)) || links.has(x.id)) return
+            var l = { id: x.id, project: String(x.project || ""), projectRel: String(x.projectRel || ""), timelineId: String(x.timelineId || ""),
+                      name: String(x.name || ""), seen: String(x.seen || ""), paths: x.paths || ({}), problem: "", files: [],
+                      projectName: String(x.project || "").replace(/^.*\//, "").replace(/\.gpucs$/, "") }
+            links.set(l.id, l)
+            var was = l.seen
+            putLinked(l, readLink(l))
+            if (l.problem === "" && was !== "" && was !== l.seen) changed.push(l.name)
+        })
+        watchLinks()
+        return changed
+    }
+    function linksForSave() {
+        var out = [], dir = projectDir()
+        links.forEach(function(l) {
+            var o = { id: l.id, project: l.project, projectRel: Backend.relativeTo(dir, l.project), timelineId: l.timelineId, name: l.name, seen: l.seen }
+            if (Object.keys(l.paths).length > 0) o.paths = l.paths
+            out.push(o)
+        })
+        return out
+    }
+    function addLink(project, timelineId) {
+        var path = Backend.canonicalPath(project), found = ""
+        links.forEach(function(l) { if (l.project === path && l.timelineId === timelineId) found = l.id })
+        if (found !== "") return { ok: true, id: found }
+        var n = 1
+        links.forEach(function(l) { n = Math.max(n, parseInt(l.id.substring(3)) + 1) })
+        var l = { id: "lnk" + n, project: path, projectRel: "", timelineId: timelineId, name: "", seen: "", paths: ({}), problem: "", projectName: "", files: [] }
+        var r = readLink(l)
+        if (r.reason !== "") return bad(r.reason)
+        links.set(l.id, l)
+        putLinked(l, r)
+        followNested(l.id)
+        watchLinks()
+        revision++
+        return { ok: true, id: l.id, name: l.name }
+    }
+    function removeLink(id) {
+        if (!links.has(id)) return bad("unknown link " + id)
+        captureActive()
+        var users = Nested.usersOf(items, id)       // a missing one has no item
+        if (users.length > 0)
+            return { ok: false, code: "in_use", message: "\"" + links.get(id).name + "\" is used in " + users.map(function(u) { return "\"" + u.name + "\"" }).join(", ")
+                                                         + ". Remove it there first." }
+        putLinked(links.get(id), { items: [], reason: "removed", files: [], project: null })
+        links.delete(id)
+        watchLinks()
+        revision++
+        return { ok: true, id: id }
+    }
+    // "Locate...": the same clips, from another file or timeline.
+    function relocateLink(id, project, timelineId) {
+        var l = links.get(id)
+        if (!l) return bad("unknown link " + id)
+        captureActive()
+        var next = Object.assign({}, l, { project: Backend.canonicalPath(project), projectRel: "", timelineId: timelineId })
+        var r = readLink(next), why = r.reason || linkCanvasProblem(id, r)
+        if (why !== "") return bad(why)
+        links.set(id, next)
+        putLinked(next, r)
+        // the others that were missing with the same file
+        links.forEach(function(o) {
+            if (o.problem === "" || o.project !== l.project) return
+            var there = Object.assign({}, o, { project: next.project, projectRel: "" }), q = readLink(there)
+            if (q.reason !== "" || linkCanvasProblem(o.id, q) !== "") return
+            links.set(o.id, there)
+            putLinked(there, q)
+        })
+        afterLinksChanged()
+        return { ok: true, id: id }
+    }
+    // Takes over what the other projects have now.
+    function loadLinks(ids) {
+        captureActive()
+        ids.forEach(function(id) {
+            var l = links.get(id), r = l ? readLink(l) : null
+            if (r && !r.broken) putLinked(l, r)
+        })
+        afterLinksChanged()
+    }
+    function afterLinksChanged() {
+        watchLinks()
+        revision++
+        followLinked()
+    }
+    // The clips of linked timelines follow a new length in every timeline, also in
+    // the open one, by the Push setting; one undo step each. The preview shows the new content.
+    function followLinked() {
+        if (busy()) { followLater.restart(); return }
+        captureActive()
+        var told = []
+        order.forEach(function(id) { followNested(id, [], id === activeId).forEach(function(t) { if (told.indexOf(t) < 0) told.push(t) }) })
+        if (workspace && workspace.updateTimelineEngine) workspace.updateTimelineEngine()
+        revision++
+        if (told.length > 0) timelinePanel().showTimelineNotice(told.join(" "))
+    }
+    property Timer followLater: Timer { interval: 200; onTriggered: followLinked() }       // a drag is going on
+
+    // One of the files was written, deleted or is there again.
+    function checkLinks(paths) {
+        var changed = [], now = []
+        links.forEach(function(l) {
+            if (!(l.files || []).some(function(f) { return paths.indexOf(f) >= 0 })) return
+            var r = readLink(l)
+            if (r.broken) return                    // being written, or damaged: what was read stays
+            var gone = r.reason !== ""
+            if (gone && l.problem !== "") { l.files = r.files; return }
+            if (gone || l.problem !== "") now.push(l.id)
+            else if (r.seen === l.seen) l.newer = false
+            else if ((l.newer = true)) changed.push({ id: l.id, name: l.name, projectName: l.projectName })
+        })
+        revision++
+        if (now.length > 0) loadLinks(now)
+        else watchLinks()
+        now.forEach(function(id) {
+            var l = links.get(id)
+            if (l.problem !== "") linkProblem("The linked timeline \"" + l.name + "\" is missing: " + l.problem)
+        })
+        if (changed.length > 0) linkedProjectsChanged(changed)
+    }
+    property Connections linkWatch: Connections {
+        target: Backend.linkedProjects
+        function onChanged(paths) { checkLinks(paths) }
+    }
+    // [{id, name, projectName, project, problem, clips, length}] for lists
+    function linkRows() {
+        revision
+        var out = []
+        links.forEach(function(l) {
+            var it = items.get(l.id)
+            out.push({ id: l.id, name: l.name, projectName: l.projectName, project: l.project, timelineId: l.timelineId, problem: l.problem,
+                       newer: l.newer === true,         // its project was saved since, and that was not loaded
+                       clips: it ? Nested.clipsOf(it).length : 0, length: it ? Nested.lengthOf(it) : 0 })
+        })
+        return out
+    }
+    // The missing link a clip's timeline belongs to, "" = none.
+    function missingLinkOf(ref) {
+        revision
+        return links.has(ref) && links.get(ref).problem !== "" ? ref : ""
+    }
+    // Links that cannot be read and are used on timeline `id` ("" = anywhere), at any depth: [{id, name}].
+    function missingLinks(id) {
+        var out = [], used = new Set()
+        captureActive()
+        ;(id ? [id] : order).forEach(function(x) {
+            var todo = [x], seen = new Set(todo)
+            while (todo.length > 0) Nested.innerIds(items.get(todo.pop())).forEach(function(y) {
+                if (seen.has(y)) return
+                seen.add(y); used.add(y)
+                if (items.has(y)) todo.push(y)
+            })
+        })
+        links.forEach(function(l) { if (l.problem !== "" && used.has(l.id)) out.push({ id: l.id, name: l.name }) })
+        return out
+    }
+
     // "" or why it cannot be deleted; `alsoDeleted`: ids that go with it.
     function deleteProblem(id, alsoDeleted) {
         if (!items.has(id)) return ""
@@ -569,6 +808,9 @@ QtObject {
             }
             out.push({ id: id, name: it.name, clips: clips })
         }
+        linkRows().forEach(function(l) {
+            out.push({ id: l.id, name: l.name, linked: l.projectName, project: l.project, problem: l.problem, newer: l.newer, clipCount: l.clips, length: l.length })
+        })
         return JSON.stringify(out)
     }
 
@@ -584,7 +826,9 @@ QtObject {
     }
     function storedMediaPaths() {
         var out = []
-        forEachStoredClip(function(c) { out.push({ itemPath: c.itemPath || "", clipKind: c.clipKind || "" }) })
+        var add = function(c) { out.push({ itemPath: c.itemPath || "", clipKind: c.clipKind || "" }) }
+        forEachStoredClip(add)
+        items.forEach(function(it) { if (it.linked) Nested.clipsOf(it).forEach(add) })
         return out
     }
     // Relink (TimelinePanel.relinkSourcePaths()): the clips whose path, in any
@@ -599,6 +843,18 @@ QtObject {
             spellings.set(c.itemPath, oldToNew.get(plain))
             c.itemPath = oldToNew.get(plain)
             n++
+        })
+        // of a linked timeline: remembered here, its project is not written
+        items.forEach(function(it) {
+            if (it.linked) Nested.clipsOf(it).forEach(function(c) {
+                var plain = c.itemPath ? Backend.mediaAvailability.localPath(c.itemPath) : "", to = oldToNew.get(plain)
+                if (!to) return
+                var paths = links.get(it.id.split(":")[0]).paths
+                Object.keys(paths).forEach(function(k) { if (paths[k] === plain) paths[k] = to })
+                paths[plain] = to
+                c.itemPath = to
+                n++
+            })
         })
         if (n > 0) revision++
         return n
@@ -637,12 +893,16 @@ QtObject {
 
     // --- init ----------------------------------------------------------------
 
+    // Names of linked timelines that changed since this project was saved (main.qml says it).
+    property var linksChangedAtOpen: []
+    property bool linksFollowed: false      // their clips have been given the present lengths since the opening
     // Fill the store from a parsed `timelines` object. Returns false (and
     // leaves the store empty) when the object has no items.
     function initFromProject(tl) {
         suppressCapture = true
         clearAllHistories()
         items = new Map()
+        links = new Map()
         order = []
         activeId = ""
         nextId = 1
@@ -668,6 +928,8 @@ QtObject {
         }
         if (tl.nextId && typeof tl.nextId === "number" && tl.nextId > nextId) nextId = tl.nextId
         activeId = (tl.active && items.has(String(tl.active))) ? String(tl.active) : order[0]
+        linksChangedAtOpen = initLinks(tl.linked)
+        linksFollowed = false
         revision++
         return order.length > 0
     }
@@ -678,6 +940,7 @@ QtObject {
         suppressCapture = true
         clearAllHistories()
         items = new Map()
+        initLinks([])
         order = []
         nextId = 2
         var id = "tl1"
@@ -744,7 +1007,9 @@ QtObject {
             var it = items.get(order[i])
             arr.push({ id: it.id, name: it.name, comment: it.comment || "", settings: normalizeSettings(it.settings), view: it.view, state: it.state })
         }
-        return { count: order.length, active: activeId, nextId: nextId, items: arr }
+        var out = { count: order.length, active: activeId, nextId: nextId, items: arr }
+        if (links.size > 0) out.linked = linksForSave()
+        return out
     }
 
     // --- view restore --------------------------------------------------------
@@ -785,6 +1050,7 @@ QtObject {
 
     function switchTo(id, dlg) {
         if (id === activeId) return { ok: true }
+        if (notOwn(id)) return notOwn(id)
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
         if (busy())
@@ -860,6 +1126,7 @@ QtObject {
     }
 
     function duplicate(id, name) {
+        if (notOwn(id)) return notOwn(id)
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
         if (id === activeId) { flushPending(); captureActive() }
@@ -929,9 +1196,12 @@ QtObject {
         var list = [], media = ({})
         var need = new Set(ids)          // and those inside them
         need.forEach(function(id) { Nested.innerIds(items.get(id)).forEach(function(x) { need.add(x) }) })
-        for (var i = 0; i < order.length; i++) {
-            if (!need.has(order[i])) continue
-            var it = items.get(order[i])
+        need.forEach(function(id) { if (links.has(id) && !items.has(id)) need.delete(id) })
+        var ids2 = Array.from(items.keys()).filter(function(id) { return need.has(id) && items.get(id).linked })
+        var all = order.concat(ids2)
+        for (var i = 0; i < all.length; i++) {
+            if (!need.has(all[i])) continue
+            var it = items.get(all[i])
             var st = normalizeSettings(it.settings)
             var clips = (it.state && it.state.clips) || []
             var first = null
@@ -956,7 +1226,7 @@ QtObject {
                 var md = Backend.projectBinModel.getItemMetadata(first.sourceItemId)
                 if (md && parseFloat(md.frameRate) > 0) st.fps = String(md.frameRate)
             }
-            list.push({ id: order[i], inner: ids.indexOf(order[i]) < 0, name: it.name, comment: it.comment || "", settings: st, state: it.state })
+            list.push({ id: all[i], inner: ids.indexOf(all[i]) < 0, name: it.name, comment: it.comment || "", settings: st, state: it.state })
         }
         return { timelines: JSON.stringify(list), media: JSON.stringify(media) }
     }
@@ -1080,7 +1350,9 @@ QtObject {
     function timelineFileData() {
         flushPending()
         captureActive()
-        return JSON.stringify(order.map(function(id) {
+        // the content of linked ones goes along like that of the project's own
+        var linked = Array.from(items.keys()).filter(function(id) { return items.get(id).linked })
+        return JSON.stringify(order.concat(linked).map(function(id) {
             var it = items.get(id)
             return { id: id, name: it.name, comment: it.comment || "", settings: normalizeSettings(it.settings), state: it.state }
         }))
@@ -1114,6 +1386,7 @@ QtObject {
     }
 
     function rename(id, name) {
+        if (notOwn(id)) return notOwn(id)
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
         var nm = (name !== undefined && name !== null) ? String(name).trim() : ""
@@ -1127,6 +1400,7 @@ QtObject {
     }
 
     function remove(id) {
+        if (notOwn(id)) return notOwn(id)
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
         if (order.length <= 1)
@@ -1348,7 +1622,9 @@ QtObject {
     // --- MCP JSON wrappers ----------------------------------------------------
 
     function listTimelinesJson() {
-        return JSON.stringify({ ok: true, timelines: listItems() })
+        var out = { ok: true, timelines: listItems() }
+        if (links.size > 0) out.linked = linkRows()         // of other projects: can be placed, not changed
+        return JSON.stringify(out)
     }
 
     function switchTimelineJson(id) {
@@ -1516,6 +1792,7 @@ QtObject {
     // transforms rescaled when asked). One undo step of that timeline.
     function setSettings(id, a) {
         a = a || {}
+        if (notOwn(id)) return notOwn(id)
         if (!items.has(id))
             return { ok: false, code: "not_found", message: "unknown timelineId " + id + " (known: " + order.join(", ") + ")" }
         var isActive = id === activeId
@@ -1539,6 +1816,8 @@ QtObject {
         var before = Nested.canvasOf(cur), after = Nested.canvasOf(next)
         if (ties.length > 0 && before && after && !Nested.sameCanvas(before, after)) {
             var names = ties.map(function(x) { return items.get(x).name })
+            var foreign = ties.filter(function(x) { return items.get(x).linked })
+            if (foreign.length > 0) return bad("This timeline is tied to a timeline of another project, which cannot be changed here. " + notOwn(foreign[0]).message)
             if (a.connected !== true)
                 return { ok: false, code: "connected_timelines", timelines: names,
                          message: "This timeline is tied to " + names.join(", ") + " (one is inside the other); they must have the same"

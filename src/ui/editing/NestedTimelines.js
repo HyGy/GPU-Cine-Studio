@@ -127,6 +127,90 @@ function check(items, outerId, innerId) {
     return { ok: true, reason: "", takeCanvas: false }
 }
 
+// ---- timelines of other projects ("linked": looked at, never written) --------
+
+// A file name in a clip's effects (LUT, picture) that is relative to `dir`, the
+// folder of the project it comes from, made absolute.
+function absoluteAssets(effects, dir) {
+    var list
+    try { list = typeof effects === "string" ? JSON.parse(effects || "[]") : effects } catch (e) { return effects }
+    var changed = false
+    function walk(o) {
+        if (!o || typeof o !== "object") return
+        Object.keys(o).forEach(function(k) {
+            var v = o[k]
+            if ((k === "location" || k === "lut-file") && typeof v === "string") {
+                if (v !== "" && v[0] !== "/") { o[k] = dir + "/" + v; changed = true }
+            } else walk(v)
+        })
+    }
+    if (typeof effects !== "string") list = JSON.parse(JSON.stringify(list || []))
+    walk(list)
+    return !changed ? effects : typeof effects === "string" ? JSON.stringify(list) : list
+}
+
+// The store items of a linked timeline: itself under the id `linkId`, the ones
+// inside it as "<linkId>:<their id>". `link`: {project, timelineId, paths: {old:
+// new} source files that were located here}; its other fields are the caller's. `read(link, dir)`: the other project, {key (the same
+// for the same file), dir (its folder), timelines (as in the project file)} or
+// null; `dir` is the folder of the project the link is in ("" = the open one).
+// `above`: keys of the projects around it, the open one first.
+// -> {items: [], reason: "" or why there is none}
+function linkedItems(linkId, link, read, above, dir) {
+    var no = function(reason) { return { items: [], reason: reason } }
+    var p = read(link, dir || "")
+    if (!p) return no("The project file was not found.")
+    if ((above || []).indexOf(p.key) >= 0) return no("The two projects would contain each other.")
+    var byId = new Map(), links = new Map(), out = [], problem = ""
+    ;((p.timelines && p.timelines.items) || []).forEach(function(t) { byId.set(t.id, t) })
+    ;((p.timelines && p.timelines.linked) || []).forEach(function(l) { links.set(l.id, l) })
+    if (!byId.has(link.timelineId)) return no("The timeline is no longer in that project.")
+    var name = function(id) { return id === link.timelineId ? linkId : linkId + ":" + id }
+    var seen = new Set([link.timelineId]), todo = [link.timelineId]
+    while (todo.length > 0) {
+        var t = byId.get(todo.pop())
+        innerIds(t).forEach(function(id) {
+            if (seen.has(id)) return
+            seen.add(id)
+            if (byId.has(id)) { todo.push(id); return }
+            if (!links.has(id)) return          // gone there too: shown as missing here
+            var r = linkedItems(name(id), links.get(id), read, (above || []).concat([p.key]), p.dir)
+            if (r.reason.indexOf("contain each other") >= 0) problem = r.reason
+            out = out.concat(r.items)
+        })
+        var state = Object.assign({}, t.state, { clips: clipsOf(t).map(function(c) {
+            // bin ids are the other project's own
+            var o = Object.assign({}, c, { sourceItemId: "", waveformPath: "" })
+            if (isNested(c)) o.timelineRef = name(c.timelineRef)
+            var located = c.itemPath && link.paths ? link.paths[plainPath(c.itemPath)] : undefined
+            if (located) o.itemPath = located
+            if (c.effects) o.effects = absoluteAssets(c.effects, p.dir)
+            return o
+        }) })
+        out.push({ id: name(t.id), name: t.name, comment: t.comment || "", settings: t.settings, view: t.view, state: state, linked: linkId })
+    }
+    return problem !== "" ? no(problem) : { items: out, reason: "" }
+}
+
+// "file:///a%20b.mov" -> "/a b.mov"
+function plainPath(path) {
+    if (path.indexOf("file://") !== 0) return path
+    try { return decodeURIComponent(path.substring(7)) } catch (e) { return path.substring(7) }
+}
+
+function isLinked(item) { return !!(item && item.linked) }
+
+// A text that differs when what is seen or heard of the linked timeline does
+// (not its zoom, scroll position or name).
+function linkedState(list) {
+    return JSON.stringify(list.map(function(t) {
+        var s = t.settings || {}, st = t.state || {}
+        return [t.id, s.width, s.height, s.fps, st.tracks || [], st.masterVolume, clipsOf(t).map(function(c) {
+            return Object.assign({}, c, { xPos: 0 })
+        })]
+    }))
+}
+
 // ---- the engine's clip list -------------------------------------------------
 
 // Which tracks are heard and seen, by the rules of the live timeline:

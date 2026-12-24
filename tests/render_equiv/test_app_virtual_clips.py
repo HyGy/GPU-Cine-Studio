@@ -343,6 +343,10 @@ def check_jumps(api):
           {"selected": selected(api)})
     menu(api, "menuShowVirtual", True)
     settle()
+    try:        # the folders above it open one after the other
+        wait_until(lambda: shown(api, "vtc:tl1:c:c3")[0] >= 0, 10, "row of the pair")
+    except Exception as e:
+        print(e)
     check("Show in Virtual: the pair's row", tab(api) == "virtual" and selected(api) == "vtc:tl1:c:c3" and shown(api, "vtc:tl1:c:c3")[0] >= 0,
           {"selected": selected(api)})
     api.exec(f"{P}.menuClipId = 'c2'; return true;")

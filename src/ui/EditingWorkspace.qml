@@ -1009,6 +1009,8 @@ Item {
     // ---- between the timeline, the Project Bin and the Clip Monitor ----
     function openTimeline(timelineId) {
         if (timelineStore.activeId === timelineId) return true
+        var foreign = timelineStore.notOwn(timelineId)
+        if (foreign) { timelinePanel.showTimelineNotice(foreign.message); return false }
         var r = timelineStore.switchTo(timelineId, null)
         if (!r.ok) timelinePanel.showTimelineNotice("Cannot switch timeline: " + r.message)
         return r.ok
@@ -1017,6 +1019,14 @@ Item {
     function openTimelineAt(timelineId, seconds) {
         if (!openTimeline(timelineId) || seconds < 0) return
         Qt.callLater(function() { timelineEngine.seek(Math.round(seconds * 1000)) })
+    }
+    // Timelines of other projects (TimelineStore.links)
+    function linkTimeline() { root.linkDialog.pick("") }
+    function locateLink(linkId) { root.linkDialog.pick(linkId) }
+    function loadLink(linkId) { root.loadLinkedTimelines([linkId]) }
+    function removeLink(linkId) {
+        var r = timelineStore.removeLink(linkId)
+        if (!r.ok) timelinePanel.showTimelineNotice(r.message)
     }
     function showClipOnTimeline(timelineId, clipId) {
         if (!openTimeline(timelineId)) return

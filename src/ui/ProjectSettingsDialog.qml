@@ -408,6 +408,10 @@ Window {
             if (old && (!now || !Nested.sameCanvas(old, now))) changed.push(r.id)
         }
         for (i = 0; i < changed.length; i++) {
+            var foreign = Nested.connected(timelineStore.items, changed[i]).filter(function(x) { return timelineStore.links.has(x) && timelineStore.items.has(x) })
+            if (foreign.length > 0)
+                return { problem: "\"" + row.get(changed[i]).name + "\" contains \"" + timelineStore.items.get(foreign[0]).name + "\" of the project \""
+                                  + timelineStore.links.get(foreign[0]).projectName + "\", which must have the same size and frame rate and can only be changed there." }
             var all = Nested.connected(map, changed[i]).filter(function(x) { return row.has(x) })
             if (all.length < 2) continue
             var target = row.get(changed[i]).now

@@ -815,9 +815,11 @@ Rectangle {
     // when the warning window was shown instead of starting the render.
     function warnMissingMedia(outputPath) {
         var mav = Backend.mediaAvailability
-        if (!mav || mav.missingCount === 0) return false
         var mainWindow = renderSettings.Window.window
         if (!mainWindow) return false
+        // timelines of other projects that cannot be read
+        var gone = mainWindow.timelineStoreRef ? mainWindow.timelineStoreRef.missingLinks(exportTimelineId || mainWindow.timelineStoreRef.activeId) : []
+        if (!mav || (mav.missingCount === 0 && gone.length === 0)) return false
         var missingSet = new Map()
         var cur = mav.missing
         for (var i = 0; i < cur.length; i++) missingSet.set(cur[i].path, true)
@@ -827,13 +829,14 @@ Rectangle {
         var files = new Map()
         var clipCount = 0
         for (var j = 0; j < clips.length; j++) {
-            var gone = Nested.mediaPaths([clips[j]], rangeOn ? rangeFrom : 0, rangeOn ? rangeEnd : Infinity)
+            var lost = Nested.mediaPaths([clips[j]], rangeOn ? rangeFrom : 0, rangeOn ? rangeEnd : Infinity)
                              .map(function(p) { return mav.localPath(p) }).filter(function(p) { return missingSet.has(p) })
-            if (gone.length === 0) continue
+            if (lost.length === 0) continue
             clipCount++
-            gone.forEach(function(p) { files.set(p, true) })
+            lost.forEach(function(p) { files.set(p, true) })
         }
-        if (files.size === 0) return false
+        if (files.size === 0 && gone.length === 0) return false
+        missingWarnWindow.linked = gone
         missingWarnWindow.pendingOutputPath = outputPath
         missingWarnWindow.fileCount = files.size
         missingWarnWindow.clipCount = clipCount
@@ -854,6 +857,7 @@ Rectangle {
         property string pendingOutputPath: ""
         property int fileCount: 0
         property int clipCount: 0
+        property var linked: []         // [{id, name}] timelines of other projects
 
         property var mainWin: renderSettings.Window.window
         transientParent: mainWin
@@ -876,10 +880,12 @@ Rectangle {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: renderSettings.colorText
-                text: (missingWarnWindow.fileCount === 1 ? "1 source file is" : missingWarnWindow.fileCount + " source files are")
+                text: (missingWarnWindow.linked.length === 0 ? "" : "Linked timelines of other projects are missing: "
+                          + missingWarnWindow.linked.map(function(l) { return l.name }).join(", ") + (missingWarnWindow.fileCount > 0 ? ".\n" : ".\nThose parts will render as black / silence. Render anyway?"))
+                      + (missingWarnWindow.fileCount === 0 ? "" : (missingWarnWindow.fileCount === 1 ? "1 source file is" : missingWarnWindow.fileCount + " source files are")
                       + " missing (used by " + missingWarnWindow.clipCount
                       + (missingWarnWindow.clipCount === 1 ? " clip" : " clips")
-                      + " in this render).\nThose parts will render as black / silence. Render anyway?"
+                      + " in this render).\nThose parts will render as black / silence. Render anyway?")
             }
 
             Item { Layout.fillHeight: true }
@@ -890,6 +896,16 @@ Rectangle {
 
                 Button {
                     focusPolicy: Qt.NoFocus
+                    visible: missingWarnWindow.linked.length > 0
+                    text: "Locate Project..."
+                    onClicked: {
+                        missingWarnWindow.visible = false
+                        missingWarnWindow.mainWin.linkDialog.pick(missingWarnWindow.linked[0].id)
+                    }
+                }
+                Button {
+                    focusPolicy: Qt.NoFocus
+                    visible: missingWarnWindow.fileCount > 0
                     text: "Show missing media..."
                     onClicked: {
                         missingWarnWindow.visible = false
