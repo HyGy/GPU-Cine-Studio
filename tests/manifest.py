@@ -173,6 +173,9 @@ T("nested-mix", "timeline", "Clips and timelines mixed on one track",
   "dissolve at every kind of join, wipe between timelines, the linked sound's crossfades",
   [app("test_app_nested.py", env={"NESTED_PART": "mix", "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(400)))})],
   default=False, modes=BOTH, alone=True, needs=("numpy",))
+T("replace-and-seek", "timeline", "A jump right after the clip list was replaced",
+  "a plain list with dissolves, replaced for a minute: no jump is refused or lost",
+  [app("test_app_nested.py", env={"NESTED_PART": "replace"})], default=False, modes=BOTH, needs=("numpy",))
 T("nested-rules", "timeline", "A timeline as a clip: saved, split, undone; not deleted while used",
   "loads and shows the inner picture, circles and other sizes refused, connected timelines change size together",
   [app("test_app_nested_rules.py")], modes=BOTH, needs=("numpy",))

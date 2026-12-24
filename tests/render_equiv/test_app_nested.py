@@ -12,6 +12,8 @@ NESTED_PART:
           the same as with the inner timelines rendered to files first
   live    the window (qml6glsink) plays it; Preview Scale; scrubbing; the nested
           clip replaced while paused and while playing; opening and closing
+  replace NESTED_SECONDS (60) of replacing a plain clip list, a jump right after
+          each: no jump may be lost
 """
 import glob
 import json
@@ -392,13 +394,49 @@ def part_live(api, inner):
     check("nothing left after closing", alive["alive"] == 0, dict(alive, mem_mb=[mem[0], mem[-1]], retain=st))
 
 
+def part_replace(api, inner):
+    tone = [F.tone(f"tone{f}.mov", f) for f in (440, 1000)]
+    lists = []
+    for k in range(2):
+        rows, t = [], 0.0
+        for i, name in enumerate(("pic.mp4", "bars.mp4", "full.mp4", "bars.mp4", "pic.mp4", "full.mp4", "bars.mp4")):
+            c = {"startTime": t, "durationSeconds": 2.4 + 0.4 * (k == i % 2), "sourceOffset": 0.0, "effects": "",
+                 "hasTransition": i < 6, "transitionDuration": 0.8, "transitionType": "dissolve"}
+            rows.append(dict(c, clipId=f"v{k}{i}", trackId="V1", itemPath="file://" + os.path.join(R.MEDIA, name),
+                             hasVideo=True, hasAudio=False))
+            rows.append(dict(c, clipId=f"a{k}{i}", trackId="A1", itemPath="file://" + tone[i % 2],
+                             hasVideo=False, hasAudio=True))
+            t = round(t + c["durationSeconds"] - 0.8, 3)
+        lists.append(rows)
+    p0, before = R.log_pos(), commits(api)
+    ms, lost, i, end = [], [], 0, time.time() + float(os.environ.get("NESTED_SECONDS", "60"))
+    while time.time() < end:
+        api.exec(f"{E}.setClips({json.dumps(lists[i % 2])}); return true;")
+        if i % 3:                       # at once, or when the new list is there
+            settle(f"{E}.previewSettled()", 20)
+        for n in (3, 60 + i % 80):
+            t = time.time()
+            api.exec(f"{E}.seek({n * 1000 // FPS}); return true;")
+            try:
+                api.wait_for(f"Math.floor({E}.lastCanvasPtsNs() * {FPS} / 1e9) === {n}", 8)
+                ms.append((time.time() - t) * 1000)
+            except Exception:
+                lost.append([i, n])
+        i += 1
+    bad = [x for x in R.log_tail_since(p0).splitlines() if "timed out!" in x or "eek failed" in x]
+    print("\n".join(bad))
+    check("every jump arrives", not lost and not any("timed out!" in x or "eek failed" in x for x in bad),
+          {"replaced": i, "lost": lost[:5], "median_ms": round(median(ms)), "max_ms": round(max(ms)),
+           "timeouts": commits(api).get("asyncTimeouts", 0) - before.get("asyncTimeouts", 0)})
+
+
 def main():
     api = F.connect()
     F.load(api)
     print(json.dumps({"glMode": api.eval(f"{E}.glMode")}), flush=True)
     inner = api.eval('root.getTimelineClipsForRender("tl1")') or api.eval("root.getTimelineClipsForRender()")
     check("inner timeline", len(inner) == 7, {"clips": len(inner)})
-    {"match": part_match, "mix": part_mix, "live": part_live}[os.environ.get("NESTED_PART", "match")](api, inner)
+    {"match": part_match, "mix": part_mix, "live": part_live, "replace": part_replace}[os.environ.get("NESTED_PART", "match")](api, inner)
     print("FAILS", R.fails)
     return 1 if R.fails else 0
 

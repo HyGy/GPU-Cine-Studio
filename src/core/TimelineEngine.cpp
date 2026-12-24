@@ -149,12 +149,12 @@ CanvasSpec TimelineEngine::canvasFor(const QVariantList &clips) const
 
 // The seek whose data the sinks hold right now: the seqnum of the segment on
 // every sink, or GST_SEQNUM_INVALID while they are not on the same one.
-static guint32 prerolledSeek(GstMessage *asyncDone)
+static guint32 prerolledSeek(GstObject *pipeline)
 {
-    if (!GST_IS_PIPELINE(GST_MESSAGE_SRC(asyncDone))) return GST_SEQNUM_INVALID;
+    if (!GST_IS_PIPELINE(pipeline)) return GST_SEQNUM_INVALID;
     guint32 common = GST_SEQNUM_INVALID;
     bool same = true;
-    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(GST_MESSAGE_SRC(asyncDone)));
+    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(pipeline));
     GValue v = G_VALUE_INIT;
     GstIteratorResult r;
     while (same && (r = gst_iterator_next(it, &v)) != GST_ITERATOR_DONE && r != GST_ITERATOR_ERROR) {
@@ -183,6 +183,38 @@ static guint32 prerolledSeek(GstMessage *asyncDone)
     return same ? common : GST_SEQNUM_INVALID;
 }
 
+// For the log: what each sink holds and in which state it is.
+static QString sinkSeeks(GstElement *pipeline)
+{
+    QStringList out;
+    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(pipeline));
+    GValue v = G_VALUE_INIT;
+    while (gst_iterator_next(it, &v) == GST_ITERATOR_OK) {
+        GstElement *e = GST_ELEMENT(g_value_get_object(&v));
+        if (GST_OBJECT_FLAG_IS_SET(e, GST_ELEMENT_FLAG_SINK) && !GST_IS_BIN(e)) {
+            guint32 seq = GST_SEQNUM_INVALID;
+            bool flushing = false;
+            if (GstPad *pad = gst_element_get_static_pad(e, "sink")) {
+                flushing = GST_PAD_IS_FLUSHING(pad);
+                if (GstEvent *seg = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0)) {
+                    seq = gst_event_get_seqnum(seg);
+                    gst_event_unref(seg);
+                }
+                gst_object_unref(pad);
+            }
+            GstState cur = GST_STATE_NULL, pend = GST_STATE_VOID_PENDING;
+            gst_element_get_state(e, &cur, &pend, 0);
+            out << QString("%1 seek %2 %3>%4%5").arg(GST_OBJECT_NAME(e)).arg(seq)
+                       .arg(gst_element_state_get_name(cur), gst_element_state_get_name(pend),
+                            flushing ? " flushing" : "");
+        }
+        g_value_reset(&v);
+    }
+    g_value_unset(&v);
+    gst_iterator_free(it);
+    return out.join("; ");
+}
+
 static GstBusSyncReply bus_sync_handler(GstBus *bus, GstMessage *message, gpointer user_data)
 {
     Q_UNUSED(bus);
@@ -191,7 +223,7 @@ static GstBusSyncReply bus_sync_handler(GstBus *bus, GstMessage *message, gpoint
     // GStreamer gives ASYNC_DONE a number of its own; it gets the number of
     // the seek it belongs to here, while the sinks still hold that data.
     if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ASYNC_DONE) {
-        const guint32 seq = prerolledSeek(message);
+        const guint32 seq = prerolledSeek(GST_MESSAGE_SRC(message));
         if (seq != GST_SEQNUM_INVALID) gst_message_set_seqnum(message, seq);
     }
 
@@ -2686,6 +2718,26 @@ bool TimelineEngine::sendSeek(qint64 positionMs, GstSeekFlags flags, bool scrub)
     return false;
 }
 
+// After an ASYNC_DONE that came too early (one sink was on the new seek, the
+// other still on the old one) GStreamer may send no second one. So its end is
+// looked up on the sinks until it is there; the seek's watchdog bounds this.
+void TimelineEngine::awaitSeekOnSinks(guint32 seek)
+{
+    QTimer::singleShot(10, this, [this, seek]() {
+        if (!m_pipeline || !m_isSeeking || m_sentSeek != seek) return;   // ended or given up
+        GstState cur = GST_STATE_NULL, pend = GST_STATE_VOID_PENDING;
+        const GstStateChangeReturn ret = gst_element_get_state(GST_ELEMENT(m_pipeline), &cur, &pend, 0);
+        if (ret == GST_STATE_CHANGE_SUCCESS && cur >= GST_STATE_PAUSED && pend == GST_STATE_VOID_PENDING
+            && prerolledSeek(GST_OBJECT(m_pipeline)) == seek) {
+            qDebug() << "seek" << seek << "is on every sink - its ASYNC_DONE had come too early";
+            gst_element_post_message(GST_ELEMENT(m_pipeline),
+                                     gst_message_new_async_done(GST_OBJECT(m_pipeline), GST_CLOCK_TIME_NONE));
+            return;
+        }
+        awaitSeekOnSinks(seek);
+    });
+}
+
 void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool queuedReplay) {
     if (!m_pipeline) return;
     // Any seek that is not a (still eligible) frame step cancels a pending
@@ -2794,7 +2846,17 @@ void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool que
         ? (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT | GST_SEEK_FLAG_SNAP_BEFORE)
         : (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE);
 
-    if (!sendSeek(positionMs, flags, scrub)) {
+    const bool sent = sendSeek(positionMs, flags, scrub);
+    if (!sent && gst_element_get_state(GST_ELEMENT(m_pipeline), nullptr, nullptr, 0) == GST_STATE_CHANGE_ASYNC) {
+        // Refused because the seek before it, given up by its (short)
+        // watchdog, was only slow and is still running: this one waits for
+        // that end instead of being lost.
+        qDebug() << "seek(): the previous one is still running - queuing" << positionMs;
+        m_nextSeek = positionMs;
+        m_nextSeekFast = fast;
+        m_nextSeekScrub = scrub;
+        addAsyncTimeout("seek: waiting for the previous one", 3);
+    } else if (!sent) {
         ++m_seekFailures;
         qWarning() << "Seek failed to position" << positionMs << "ms";
         // The seek never actually started, so no ASYNC_DONE will ever
@@ -3827,7 +3889,9 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
         // by GES or never end. The watchdog stays armed for the real end.
         if (engine->m_isSeeking && engine->m_sentSeek != GST_SEQNUM_INVALID
             && gst_message_get_seqnum(msg) != engine->m_sentSeek) {
-            qDebug() << "ASYNC_DONE: not of the running seek - waiting on";
+            qDebug() << "ASYNC_DONE: not of the running seek - waiting on" << engine->m_sentSeek
+                     << "got" << gst_message_get_seqnum(msg) << sinkSeeks(GST_ELEMENT(engine->m_pipeline));
+            engine->awaitSeekOnSinks(engine->m_sentSeek);
             break;
         }
         engine->m_sentSeek = GST_SEQNUM_INVALID;
@@ -4140,6 +4204,11 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
         // now-superseded cycle's seek/refresh/ready work is skipped on
         // purpose. m_nextSeek is intentionally left untouched - setClips()
         // re-samples it from the current m_position.
+        // In READY nothing prerolls after this commit, so no ASYNC_DONE will
+        // end its watchdog: the list would wait the 5 s out.
+        GstState cur = GST_STATE_NULL, pend = GST_STATE_VOID_PENDING;
+        if (m_pipeline) gst_element_get_state(GST_ELEMENT(m_pipeline), &cur, &pend, 0);
+        if (cur < GST_STATE_PAUSED && pend == GST_STATE_VOID_PENDING) removeAsyncTimeout();
         applyPendingClips();
         return;
     }
@@ -4198,7 +4267,13 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
             if (m_nextSeek >= 0) {
                 qDebug() << "onCommitCompleted: Performing seek to" << m_nextSeek;
                 qint64 seekPos = m_nextSeek;
-                m_nextSeek = -1;
+                // Still on its way up to PAUSED (a full rebuild came from
+                // READY): a seek sent now is lost - the sinks preroll with the
+                // start of the timeline and its end never comes. As in
+                // seekImpl(), the ASYNC_DONE of the preroll runs it.
+                const bool waitForPreroll = current < GST_STATE_PAUSED;
+                m_nextSeek = waitForPreroll ? seekPos : -1;
+                if (waitForPreroll) m_nextSeekFast = false;
 
                 // This is a real seek on the live pipeline, so it needs
                 // the exact same DR/seek bookkeeping seek() itself does -
@@ -4214,9 +4289,12 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
                 m_skipSmoothingTicks = 0;
                 emit positionChanged();
 
-                addAsyncTimeout("onCommitCompleted seek", 3);
+                addAsyncTimeout("onCommitCompleted seek", waitForPreroll ? 5 : 3);
                 GstSeekFlags flags = (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE);
-                if (!sendSeek(seekPos, flags, false)) {
+                if (waitForPreroll) {
+                    qDebug() << "onCommitCompleted: not prerolled yet - ASYNC_DONE runs the seek";
+                    m_sentSeek = GST_SEQNUM_INVALID;
+                } else if (!sendSeek(seekPos, flags, false)) {
                     ++m_seekFailures;
                     qWarning() << "onCommitCompleted: seek failed";
                     removeAsyncTimeout();
@@ -4319,7 +4397,8 @@ gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
         engine->m_asyncTimeoutId = g_timeout_add(GlWorkload::kStepMs, asyncTimeoutCallback, engine);
         return G_SOURCE_REMOVE;
     }
-    qWarning() << "Async operation timed out! Pipeline may be stuck.";
+    qWarning() << "Async operation timed out! Pipeline may be stuck." << "running seek" << engine->m_sentSeek
+               << (engine->m_pipeline ? sinkSeeks(GST_ELEMENT(engine->m_pipeline)) : QString());
     ++engine->m_asyncTimeouts;
     engine->m_asyncTimeoutId = 0;
     engine->m_restoreAfterQuiesce = false;
