@@ -89,9 +89,9 @@
  *        read back bilinearly
  *    d = Lum (x) - B ;  d = d / (1 + 4 |d|)       (strong edges get less:
  *                                                  no wide halos)
- *    k = mid-detail / 100, * 0.386 when positive (measured on a pair of
- *        DaVinci Resolve stills, Mid/Detail 0 and 100, 2026-12-24; this shape
- *        explains 80% of Resolve's change; negative is not measured)
+ *    k = 0.39 * mid-detail / 100   (measured on DaVinci Resolve stills of one
+ *        frame at Mid/Detail 0, 100 and -100, 2026-12-24: 0.388 and -0.391;
+ *        this shape explains 80% of Resolve's change)
  *    x = clamp (x + k * 4 B (1 - B) * d, 0, 1)    (all three channels:
  *                                                  midtones most, colour
  *                                                  differences kept)
@@ -985,7 +985,7 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
           }
         } else if (strcmp (params->keys[i], "mid-detail") == 0) {
           if (v->k == GJ_NUM && v->num >= -100.0 && v->num <= 100.0)
-            n->md = (gfloat) (v->num / 100.0 * (v->num > 0.0 ? 0.386 : 1.0));
+            n->md = (gfloat) (v->num / 100.0 * 0.39);
         } else if (v->k == GJ_NUM) {
           gcc_grade_set_double_by_name (&p, params->keys[i], v->num);
         }

@@ -31,19 +31,22 @@
  *                      lo = min (log-low-range, log-high-range), hi =
  *                      log-high-range, K (x) = max (x, 0) with a round knee
  *                      of +-0.06: (x + 0.06)^2 / 0.24 inside it
- *                      y += 0.95 * s * K (lo - y)          (shadow, s <= 1)
- *                      y += 0.4725 * s * (b - a) * (4 u (1 - u))^1.5
+ *                      y += g * K (lo - y)                 (shadow)
+ *                           g = 0.95 s (s <= 1), for s < 0: s / lo
+ *                      y += 0.75 * s * (hi - lo) * (4 u (1 - u))^1.5
  *                           a = lo - 0.073, b = hi + 0.047,
- *                           u = clamp ((y - a) / (b - a), 0, 1)
- *                                                (midtone, |s| <= 0.6)
+ *                           u = clamp ((y - a) / (b - a), 0, 1)     (midtone)
  *                      y += g * K (y - hi)                 (highlight)
- *                           g = 2.258 s, for s < 0: 1 / (1 - 2.258 s) - 1
+ *                           g = s / (1 - hi), for s < 0: 0.99 s (s >= -1)
  *                      Measured on stills of DaVinci Resolve (2026-12-24, a
- *                      grey / colour ramp with each wheel at +0.20, Shadow at
- *                      Low Range 0.333 and 0.200): within 1/255 everywhere.
- *                      Ours, not measured: negative values, the limits on s
- *                      (they keep the tones in order), what the ranges do to
- *                      Midtone and Highlights, and the place in the order.
+ *                      grey / colour ramp, wheels at +0.20: Shadow at Low
+ *                      Range 0.333 and 0.200, Midtone at 0.333 and 0.200,
+ *                      Highlights at High Range 0.550 and 0.700 and at -0.20):
+ *                      within 2/255 everywhere. Ours, not measured: negative
+ *                      Shadow (taken as the mirror of positive Highlights),
+ *                      the limits on s (they keep the tones in order; lo and
+ *                      1 - hi count as at least 0.05 in the divisions), and
+ *                      the place in the order.
  *   8. shadows /       l = clamp (Lum (y), 0, 1),  S = shadows / 100,
  *      highlights      H = highlights / 100
  *                      d = l < 0.5 ? S * l * (1 - 2 l)^2
@@ -685,10 +688,13 @@ gcc_grade_derive (const GccGradeParams * p, const guint8 * table,
         if (s[i] != 0.0)
           k->use_log = 1.0f;
       }
-      k->log_sh[c] = (gfloat) (0.95 * MIN (s[0], 1.0));
-      k->log_mid[c] = (gfloat) (0.4725 * CLAMP (s[1], -0.6, 0.6) * width);
-      k->log_hi[c] = (gfloat) (s[2] >= 0.0 ? 2.258 * s[2]
-          : 1.0 / (1.0 - 2.258 * s[2]) - 1.0);
+      k->log_sh[c] = (gfloat) (s[0] >= 0.0 ? 0.95 * MIN (s[0], 1.0)
+          : s[0] / MAX (lo, 0.05));
+      /* steepest slope of the band = 2.25 s (hi - lo) / width: below 1 */
+      const gdouble m = 0.44 * width;
+      k->log_mid[c] = (gfloat) (0.75 * CLAMP (s[1] * (hi - lo), -m, m));
+      k->log_hi[c] = (gfloat) (s[2] >= 0.0 ? s[2] / MAX (1.0 - hi, 0.05)
+          : 0.99 * MAX (s[2], -1.0));
     }
   }
   k->shadows = (gfloat) (p->shadows / 100.0);

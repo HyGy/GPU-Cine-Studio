@@ -646,7 +646,7 @@ def direction_cases():
             slope = float(np.polyfit(y0[m], y1[m], 1)[0])
             d = (o - i)[m]
             spread = float((d.max(1) - d.min(1)).max() * 255)
-            ok = (slope > 1.15 if sign > 0 else slope < 0.7) and spread <= 1.01
+            ok = (slope > 1.15 if sign > 0 else slope < 0.88) and spread <= 1.01
             return ok, f"detail contrast x{slope:.2f}, channels move apart by max {spread:.1f}/255"
         return f
 
@@ -676,6 +676,12 @@ def direction_cases():
          resolve([(16, 29), (32, 42), (48, 55), (64, 68), (80, 82), (96, 96), (128, 128), (208, 208)])),
         ("log shadow 0.2, low range 0.2 = Resolve", {**all3("log-shadow", 0.2), "log-low-range": 0.2},
          resolve([(16, 22), (32, 35), (48, 49), (64, 64), (96, 96), (160, 160)])),
+        ("log midtone 0.2, low range 0.2 = Resolve", {**all3("log-midtone", 0.2), "log-low-range": 0.2},
+         resolve([(24, 24), (48, 51), (60, 69), (72, 84), (84, 97), (96, 109), (108, 120), (120, 130), (132, 138), (144, 146), (180, 180)])),
+        ("log highlight 0.2, high range 0.7 = Resolve", {**all3("log-highlight", 0.2), "log-high-range": 0.7},
+         resolve([(96, 96), (156, 156), (180, 184), (192, 201), (204, 221), (216, 241), (240, 255)])),
+        ("log highlight -0.2 = Resolve", all3("log-highlight", -0.2),
+         resolve([(96, 96), (144, 142), (168, 162), (192, 182), (216, 201), (240, 220), (252, 230)])),
         ("log midtone 0.2 = Resolve", all3("log-midtone", 0.2),
          resolve([(32, 32), (64, 64), (80, 83), (96, 103), (112, 120), (128, 134), (144, 146), (160, 160), (208, 208)])),
         ("log highlight 0.2 = Resolve", all3("log-highlight", 0.2),
