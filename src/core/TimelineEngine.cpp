@@ -3309,7 +3309,7 @@ qint64 TimelineEngine::lastCanvasPtsNs() const
 bool TimelineEngine::previewSettled() const
 {
     return !m_commitPending && !m_commitInFlight && !m_hasPendingClips && !isBusyAsync() && !m_isSeeking
-           && !m_reloadingAssets;
+           && !m_reloadingAssets && !m_hasAssetWaitClips;
 }
 
 void TimelineEngine::setTransientSeek(bool on)

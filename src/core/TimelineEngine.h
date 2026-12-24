@@ -223,7 +223,8 @@ public:
     // keyed per engine; registered in main.cpp).
     static QQuickImageProvider *createHeldFrameProvider();
     Q_INVOKABLE QVariantList frameWatchLog();
-    // No commit / rebuild / seek / asset reload in flight: the preview shows
+    // No commit / rebuild / seek / asset reload in flight and no clip list
+    // waiting for its media: the preview shows
     // the settled state of the timeline.
     Q_INVOKABLE bool previewSettled() const;
     // Incremented by every seek()/stepSeek() call (not by the queued
