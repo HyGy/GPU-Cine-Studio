@@ -974,6 +974,28 @@ void ProjectBinModel::loadFromJson(const QString &json)
     qDebug() << "ProjectBinModel::loadFromJson: revalidateTree took" << loadTimer.elapsed() << "ms";
 }
 
+void ProjectBinModel::addPlannedItems(const QString &json)
+{
+    const QJsonArray list = QJsonDocument::fromJson(json.toUtf8()).array();
+    for (const QJsonValue &v : list) {
+        const QJsonObject obj = v.toObject().value("item").toObject();
+        ProjectBinItem *parentItem = obj["type"].toString() == QLatin1String("title")
+            ? m_virtualRoot : resolveFileParent(v.toObject().value("parent").toString());
+        const QModelIndex parentIndex = indexFromItem(parentItem);
+        const int row = parentItem->childCount();
+        beginInsertRows(parentIndex, row, row);
+        ProjectBinItem *item = itemFromJson(obj, parentItem);
+        parentItem->appendChild(item);
+        endInsertRows();
+        // see addFile()
+        if (row == 0 && parentIndex.isValid())
+            emit dataChanged(parentIndex, parentIndex);
+        emit itemAdded(item->id());
+        revalidateItem(item);
+    }
+    if (!list.isEmpty()) scheduleVirtualSync();
+}
+
 bool ProjectBinModel::isCacheValid(ProjectBinItem *item) const
 {
     if (!item || !item->hasCachedMetadata()) return false;

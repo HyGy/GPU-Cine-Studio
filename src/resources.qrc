@@ -11,8 +11,8 @@
 		<file>ui/About.qml</file>
 		<file>ui/GPUInfoDialog.qml</file>
 		<file>ui/UpdateDialog.qml</file>
-		<file>ui/OtioExportDialog.qml</file>
-		<file>ui/OtioImportDialog.qml</file>
+		<file>ui/TimelineExportDialog.qml</file>
+		<file>ui/TimelineImportDialog.qml</file>
         <file>ui/LoggingWorkspace.qml</file>
         <file>ui/EditingWorkspace.qml</file>
         <file>ui/ProjectSettingsDialog.qml</file>

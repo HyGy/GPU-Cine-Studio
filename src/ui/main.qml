@@ -1366,17 +1366,20 @@ ApplicationWindow {
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
     UpdateDialog { id: updateDialog; transientParent: root }
-    OtioExportDialog { id: otioExportDialog; transientParent: root; store: root.timelineStoreRef }
-    OtioImportDialog {
-        id: otioImportDialog
+    TimelineExportDialog { id: timelineExportDialog; transientParent: root; store: root.timelineStoreRef }
+    TimelineImportDialog {
+        id: timelineImportDialog
         transientParent: root
-        onAccepted: function(list, fileName) {
-            var r = root.timelineStoreRef.importTimelines(list, fileName, loadingDialog)
+        // the timelines are in the project: show them, look for their media
+        function done(r) {
             if (!r.ok) { showError(r.message); return }
             root.currentWorkspace = "Editing"
             root.startMediaCheck(root.liveTimelineClips())
             close()
+            if (r.notes && r.notes.length > 0) root.showMediaStatus(r.notes.join(" "))
         }
+        onAccepted: function(list, fileName) { done(root.timelineStoreRef.importTimelines(list, fileName, loadingDialog)) }
+        onAcceptedFile: function(fileJson, keys) { done(root.timelineStoreRef.importTimelineFile(fileJson, keys, loadingDialog)) }
     }
     HistoryWindow {
         id: historyWindow
@@ -2583,17 +2586,17 @@ ApplicationWindow {
             MenuSeparator {}
 
             MenuItem {
-                text: "Import Timeline (OTIO)..."
+                text: "Import Timeline..."
                 enabled: isProjectOpen
                 opacity: enabled ? 1.0 : 0.5
-                onTriggered: otioImportDialog.pick()
+                onTriggered: timelineImportDialog.pick()
             }
 
             MenuItem {
-                text: "Export Timeline (OTIO)..."
+                text: "Export Timeline..."
                 enabled: isProjectOpen
                 opacity: enabled ? 1.0 : 0.5
-                onTriggered: otioExportDialog.present()
+                onTriggered: timelineExportDialog.present()
             }
 
             MenuSeparator {}

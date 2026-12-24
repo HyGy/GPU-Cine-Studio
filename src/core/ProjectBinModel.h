@@ -268,6 +268,9 @@ public:
     Q_INVOKABLE void toggleExpanded(const QString &itemId);
     Q_INVOKABLE QString toJson() const;
     Q_INVOKABLE void loadFromJson(const QString &json);
+    // Adds what TimelineFile::plan() lists ([{parent, item}], items as toJson()
+    // writes them, ids already new), with their stored metadata.
+    Q_INVOKABLE void addPlannedItems(const QString &json);
     Q_INVOKABLE void clear();
     Q_INVOKABLE QModelIndex indexFromItemId(const QString &itemId) const;
     // Live hasAudio/hasVideo lookup by id, for callers (like

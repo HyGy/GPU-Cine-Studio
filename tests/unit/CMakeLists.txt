@@ -45,3 +45,10 @@ target_include_directories(tst_otio PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_otio PRIVATE Qt6::Test Qt6::Core)
 set_target_properties(tst_otio PROPERTIES AUTOMOC ON)
 add_test(NAME tst_otio COMMAND tst_otio)
+
+# TimelineFile: our own timeline file and import from projects (Qt Core only).
+add_executable(tst_timelinefile tst_timelinefile.cpp ${CMAKE_SOURCE_DIR}/src/core/TimelineFile.cpp)
+target_include_directories(tst_timelinefile PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_timelinefile PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_timelinefile PROPERTIES AUTOMOC ON)
+add_test(NAME tst_timelinefile COMMAND tst_timelinefile)

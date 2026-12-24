@@ -5,7 +5,8 @@ import QtQuick.Layouts
 import QtQuick.Window
 import VideoEditor 1.0
 
-// File > Import Timeline (OTIO)...: the timelines of a file, added to the open project.
+// File > Import Timeline...: the timelines of a file, or of another project (which
+// is only read), added to the open project.
 Window {
     id: dlg
     title: "Import Timeline — GPU Cine Studio"
@@ -55,11 +56,14 @@ Window {
             delegate: CheckBox {
                 required property var modelData
                 required property int index
-                objectName: "otioRow" + index
+                objectName: "timelineRow" + index
                 width: ListView.view.width
                 text: modelData.name + "  (" + modelData.clips + (modelData.clips === 1 ? " clip)" : " clips)")
                 checked: dlg.chosen.indexOf(modelData.id) >= 0
-                onToggled: dlg.choose(modelData.id, checked)
+                onToggled: {
+                    dlg.choose(modelData.id, checked)
+                    checked = Qt.binding(function() { return dlg.chosen.indexOf(modelData.id) >= 0 })
+                }
             }
         }
     }
@@ -74,11 +78,12 @@ Window {
     property string fileName: ""
     property var found: ({})
     property var rows: []
-    signal accepted(var list, string fileName)
+    signal accepted(var list, string fileName)          // other programs' files
+    signal acceptedFile(string fileJson, var keys)       // our own
 
-    // The chosen ones and every timeline inside them.
-    function withInner(all, ids) {
-        var need = new Set(ids.map(function(i) { return all[i].key }))
+    // The chosen ones (keys) and every timeline inside them.
+    function withInner(all, keys) {
+        var need = new Set(keys)
         for (var grew = true; grew;) {
             grew = false
             all.forEach(function(t) {
@@ -89,22 +94,36 @@ Window {
         }
         return all.filter(function(t) { return need.has(t.key) })
     }
+    // Names of those that come along without being chosen.
+    readonly property var comeAlong: {
+        if (!found.ok || !chosen.length) return []
+        return withInner(JSON.parse(found.timelines), chosen).filter(function(t) { return chosen.indexOf(t.key) < 0 })
+                                                             .map(function(t) { return "\"" + t.name + "\"" })
+    }
     function pick() { fileDialog.open() }
     function load(path) {
         error = ""
-        fileName = path.substring(path.lastIndexOf("/") + 1).replace(/\.otio$/i, "")
-        found = Backend.readOtio(path)
-        rows = found.ok ? found.names.map(function(n, i) { return { id: i, name: n || ("Timeline " + (i + 1)), clips: found.clipCounts[i] } }) : []
+        fileName = path.substring(path.lastIndexOf("/") + 1).replace(/\.[a-z]+$/i, "")
+        chosen = []
+        found = Backend.readTimelines(path)
+        rows = found.ok ? found.rows.filter(function(r) { return !r.inner })
+                                    .map(function(r, i) { return { id: r.key, name: r.name || ("Timeline " + (i + 1)), clips: r.clips } }) : []
         chosen = rows.map(function(r) { return r.id })
         if (!found.ok) error = found.error
         open()
+    }
+
+    function doImport() {
+        if (found.file) { acceptedFile(found.file, chosen); return }
+        accepted(withInner(JSON.parse(found.timelines), chosen), fileName)
     }
 
     FileDialog {
         id: fileDialog
         title: "Import Timeline"
         fileMode: FileDialog.OpenFile
-        nameFilters: ["OpenTimelineIO (*.otio)"]
+        nameFilters: ["Timelines and projects (*.gpucst *.gpucs *.otio)", "GPU Cine Studio timelines (*.gpucst)",
+                      "GPU Cine Studio projects (*.gpucs)", "OpenTimelineIO (*.otio)"]
         onAccepted: dlg.load(decodeURIComponent(selectedFile.toString().replace("file://", "")))
     }
 
@@ -113,17 +132,32 @@ Window {
         anchors.margins: 16
         spacing: 10
 
-        Info { text: "The timelines of \"" + dlg.fileName + "\" are added to this project; nothing in it changes." }
+        Info { visible: !!dlg.found.ok; text: "The timelines of \"" + dlg.fileName + "\" are added to this project; no timeline in it changes." }
+        CheckBox {
+            objectName: "allTimelines"
+            text: "All timelines"
+            visible: dlg.rows.length > 1
+            checked: dlg.chosen.length === dlg.rows.length
+            onClicked: {
+                dlg.chosen = checked ? dlg.rows.map(function(r) { return r.id }) : []
+                checked = Qt.binding(function() { return dlg.chosen.length === dlg.rows.length })
+            }
+        }
         TimelineList { model: dlg.rows }
         Info {
-            objectName: "otioMissing"
+            objectName: "comeAlong"
+            visible: dlg.comeAlong.length > 0
+            text: "Used inside them, so also imported: " + dlg.comeAlong.join(", ")
+        }
+        Info {
+            objectName: "importMissing"
             visible: !!dlg.found.ok && dlg.found.missing.length > 0
             color: "#e5c07b"
             text: visible ? dlg.found.missing.length + " of " + dlg.found.media.length
                             + " media files are not found; File > Missing Media... can locate them after the import." : ""
         }
         Info {
-            objectName: "otioNotes"
+            objectName: "importNotes"
             visible: !!dlg.found.ok && dlg.found.notes.length > 0
             text: visible ? "\u2022 " + dlg.found.notes.join("\n\u2022 ") : ""
         }
@@ -133,13 +167,10 @@ Window {
             Item { Layout.fillWidth: true }
             Button { text: "Cancel"; onClicked: dlg.close() }
             Button {
-                objectName: "otioImport"
+                objectName: "importButton"
                 text: "Import"
                 enabled: dlg.chosen.length > 0
-                onClicked: {
-                    var all = JSON.parse(dlg.found.timelines)
-                    dlg.accepted(dlg.withInner(all, dlg.chosen), dlg.fileName)
-                }
+                onClicked: dlg.doImport()
             }
         }
     }

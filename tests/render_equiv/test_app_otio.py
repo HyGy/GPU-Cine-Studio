@@ -55,46 +55,46 @@ def main():
     ops = undo_count(api)
 
     # --- export through the window
-    api.exec("otioExportDialog.present(); return true;")
-    api.wait_for("otioExportDialog.visible"); settle()
-    d = api.eval("[otioExportDialog.chosen, otioExportDialog.rows.length, otioExportDialog.notes]")
+    api.exec("timelineExportDialog.present('otio'); return true;")
+    api.wait_for("timelineExportDialog.visible"); settle()
+    d = api.eval("[timelineExportDialog.chosen, timelineExportDialog.rows.length, timelineExportDialog.notes]")
     check("export window: both timelines listed, the open one chosen, what others will not show is said",
           d[0] == ["tl1"] and d[1] == 2 and any("grades" in n for n in d[2]), {"window": d})
     if os.environ.get("RE_SCREENSHOT"):
         C.snap("otio_export.png")
     one = os.path.join(OUT, "one.otio")
-    ok = api.eval(f"otioExportDialog.exportTo({J(one[:-5])})")
+    ok = api.eval(f"timelineExportDialog.exportTo({J(one[:-5])})")
     check("one timeline is written (the ending is added) and the window closes", ok is True and os.path.exists(one)
-          and api.eval("otioExportDialog.visible") is False, {})
-    api.exec("otioExportDialog.present(); otioExportDialog.choose('tl2', true); return true;"); settle()
+          and api.eval("timelineExportDialog.visible") is False, {})
+    api.exec("timelineExportDialog.present('otio'); timelineExportDialog.choose('tl2', true); return true;"); settle()
     both = os.path.join(OUT, "both.otio")
-    api.eval(f"otioExportDialog.exportTo({J(both)})")
-    api.exec("otioExportDialog.present(); otioExportDialog.choose('tl2', true); otioExportDialog.oneEach = true; return true;"); settle()
-    api.eval(f"otioExportDialog.exportTo({J(OUT)})")
+    api.eval(f"timelineExportDialog.exportTo({J(both)})")
+    api.exec("timelineExportDialog.present('otio'); timelineExportDialog.choose('tl2', true); timelineExportDialog.oneEach = true; return true;"); settle()
+    api.eval(f"timelineExportDialog.exportTo({J(OUT)})")
     files = sorted(os.listdir(OUT))
     check("both in one file, and a file for each", files == ["Short.otio", "Timeline 1.otio", "both.otio", "one.otio"]
           and json.load(open(both))["OTIO_SCHEMA"] == "SerializableCollection.1", {"files": files})
-    api.exec("otioExportDialog.present(); return true;"); settle()
-    r = api.eval("otioExportDialog.exportTo('/nonexistent/x.otio')")
+    api.exec("timelineExportDialog.present('otio'); return true;"); settle()
+    r = api.eval("timelineExportDialog.exportTo('/nonexistent/x.otio')")
     check("a place that cannot be written: said in the window, nothing closes",
-          r is False and api.eval("otioExportDialog.visible && otioExportDialog.error !== ''") is True, {})
-    api.exec("otioExportDialog.close(); return true;")
+          r is False and api.eval("timelineExportDialog.visible && timelineExportDialog.error !== ''") is True, {})
+    api.exec("timelineExportDialog.close(); return true;")
     check("the export changes nothing in the project", rec(api) == before and undo_count(api) == ops, {})
 
     # --- and back
     bin0 = api.eval("Backend.projectBinModel.toJson()")
     shots = {s: shot(api, s, f"a{i}") for i, s in enumerate((1.0, 3.5, 5.0, 8.0))}
-    api.exec(f"otioImportDialog.load({J(both)}); return true;"); settle()
-    w = api.eval("[otioImportDialog.rows.map(function(r){return r.name}), otioImportDialog.chosen.length, otioImportDialog.found.missing.length]")
+    api.exec(f"timelineImportDialog.load({J(both)}); return true;"); settle()
+    w = api.eval("[timelineImportDialog.rows.map(function(r){return r.name}), timelineImportDialog.chosen.length, timelineImportDialog.found.missing.length]")
     check("import window: two timelines, both chosen, no media missing", w == [["Timeline 1", "Short"], 2, 0], {"window": w})
     if os.environ.get("RE_SCREENSHOT"):
         C.snap("otio_import.png")
-    api.exec("""(function(){function G(o){if(!o)return null;if(o.objectName==='otioImport')return o;var c=o.children||[];
-        for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null} G(otioImportDialog.contentItem).clicked()})(); return true;""")
+    api.exec("""(function(){function G(o){if(!o)return null;if(o.objectName==='importButton')return o;var c=o.children||[];
+        for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null} G(timelineImportDialog.contentItem).clicked()})(); return true;""")
     ready(api, "tl3", n0)
     names = api.eval("root.timelineStoreRef.listItems().map(function(t){return t.name})")
     check("two new timelines with free names, the first one is open, the old ones are kept",
-          names == ["Timeline 1", "Short", "Timeline 1 2", "Short 2"] and api.eval("otioImportDialog.visible") is False, {"names": names})
+          names == ["Timeline 1", "Short", "Timeline 1 2", "Short 2"] and api.eval("timelineImportDialog.visible") is False, {"names": names})
     after = rec(api)
     check("the cut came back the same: places, transition, link, grade", after == before,
           {"differ": [{k: [x[k], y[k]] for k in x if x[k] != y[k]} for x, y in zip(before, after)], "count": [len(before), len(after)]})
@@ -120,9 +120,9 @@ def main():
     strip(o)
     foreign = os.path.join(OUT, "foreign.otio")
     json.dump(o, open(foreign, "w"))
-    api.exec(f"otioImportDialog.load({J(foreign)}); return true;"); settle()
-    m = api.eval("otioImportDialog.found.missing")
-    api.exec("otioImportDialog.accepted(JSON.parse(otioImportDialog.found.timelines), otioImportDialog.fileName); return true;")
+    api.exec(f"timelineImportDialog.load({J(foreign)}); return true;"); settle()
+    m = api.eval("timelineImportDialog.found.missing")
+    api.exec("timelineImportDialog.accepted(JSON.parse(timelineImportDialog.found.timelines), timelineImportDialog.fileName); return true;")
     ready(api, "tl5", n0)
     got = rec(api)
     strip_keys = lambda rs: [{k: r[k] for k in ("trackId", "startTime", "durationSeconds", "sourceOffset", "hasTransition", "isLinked")} for r in rs]
@@ -145,12 +145,12 @@ def main():
     pics = {s: shot(api, at + s, f"n{i}") for i, s in enumerate((1.0, 3.5))}
     count = len(api.eval(f"{S}.order"))
     nested = os.path.join(OUT, "nested.otio")
-    api.exec("otioExportDialog.present(); return true;"); settle()
-    check("a timeline with another one in it is written", api.eval(f"otioExportDialog.exportTo({J(nested)})") is True, {})
-    api.exec(f"otioImportDialog.load({J(nested)}); return true;"); settle()
-    check("import window: only the timeline itself is to choose", api.eval("otioImportDialog.rows.length") == 1, {})
-    api.exec("otioImportDialog.accepted(otioImportDialog.withInner(JSON.parse(otioImportDialog.found.timelines), otioImportDialog.chosen),"
-             " otioImportDialog.fileName); return true;")
+    api.exec("timelineExportDialog.present('otio'); return true;"); settle()
+    check("a timeline with another one in it is written", api.eval(f"timelineExportDialog.exportTo({J(nested)})") is True, {})
+    api.exec(f"timelineImportDialog.load({J(nested)}); return true;"); settle()
+    check("import window: only the timeline itself is to choose", api.eval("timelineImportDialog.rows.length") == 1, {})
+    api.exec("timelineImportDialog.accepted(timelineImportDialog.withInner(JSON.parse(timelineImportDialog.found.timelines), timelineImportDialog.chosen),"
+             " timelineImportDialog.fileName); return true;")
     wait_until(lambda: api.eval(f"{S}.order.length === {count + 2} && {S}.activeId === {S}.order[{count}] && !loadingDialog.visible"
                                 f" && {P}.clipsModel.count === {n}") is True, 60, "nested import")
     settle()
@@ -162,10 +162,10 @@ def main():
 
     bad = os.path.join(OUT, "bad.otio")
     open(bad, "w").write("{ no")
-    api.exec(f"otioImportDialog.load({J(bad)}); return true;"); settle()
+    api.exec(f"timelineImportDialog.load({J(bad)}); return true;"); settle()
     check("a broken file: said in the window, nothing to import",
-          api.eval("otioImportDialog.error !== '' && otioImportDialog.rows.length === 0") is True, {})
-    api.exec("otioImportDialog.close(); return true;")
+          api.eval("timelineImportDialog.error !== '' && timelineImportDialog.rows.length === 0") is True, {})
+    api.exec("timelineImportDialog.close(); return true;")
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1
 

@@ -3,6 +3,7 @@
 #include "TitleClips.h"
 #include "KdenliveImporter.h"
 #include "OtioFormat.h"
+#include "TimelineFile.h"
 #include "GstElementDiscovery.h"
 #include "Qml6GLSink.h"
 #include <QGuiApplication>
@@ -760,42 +761,72 @@ bool BackendManager::writeKdenliveImportReport(const QString &projectDir, const 
     return KdenliveImporter::writeReport(projectDir, report);
 }
 
-QVariantMap BackendManager::exportOtio(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
-                                       const QString &projectName) const
+namespace {
+QString compact(const QJsonArray &a) { return QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)); }
+
+// A format's write() result -> the file ("" = only the notes) and what QML gets.
+QVariantMap finishExport(const QJsonObject &r, const char *content, const QString &filePath)
 {
-    const QJsonObject r = OtioFormat::write(QJsonDocument::fromJson(timelinesJson.toUtf8()).array(),
-                                            QJsonDocument::fromJson(mediaJson.toUtf8()).object(), projectName, 30.0);
     QVariantMap out{{"ok", r.value("ok").toBool()}, {"error", r.value("error").toString()},
                     {"notes", r.value("notes").toArray().toVariantList()}};
     if (!r.value("ok").toBool() || filePath.isEmpty()) return out;
     QSaveFile f(filePath);
-    const QByteArray data = r.value("json").toString().toUtf8();
+    const QByteArray data = r.value(QLatin1String(content)).toString().toUtf8();
     if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
         out["ok"] = false;
         out["error"] = QStringLiteral("Could not write %1: %2").arg(filePath, f.errorString());
     }
     return out;
 }
+} // namespace
 
-QVariantMap BackendManager::readOtio(const QString &filePath) const
+QVariantMap BackendManager::exportOtio(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
+                                       const QString &projectName) const
+{
+    return finishExport(OtioFormat::write(QJsonDocument::fromJson(timelinesJson.toUtf8()).array(),
+                                          QJsonDocument::fromJson(mediaJson.toUtf8()).object(), projectName, 30.0), "json", filePath);
+}
+
+QVariantMap BackendManager::exportTimelineFile(const QString &filePath, const QString &timelinesJson, const QStringList &ids, bool embed) const
+{
+    const QJsonObject project{{"name", getSetting("project/name", "").toString()}, {"dir", getSetting("project/location", "").toString()},
+                              {"timelines", QJsonDocument::fromJson(timelinesJson.toUtf8()).array()},
+                              {"bin", QJsonDocument::fromJson(m_projectBinModel.toJson().toUtf8()).array()}};
+    return finishExport(TimelineFile::write(project, ids, embed), "json", filePath);
+}
+
+QVariantMap BackendManager::readTimelines(const QString &filePath) const
 {
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly))
         return {{"ok", false}, {"error", QStringLiteral("Could not open %1: %2").arg(filePath, f.errorString())}};
-    const QJsonObject r = OtioFormat::read(f.readAll(), QFileInfo(filePath).absolutePath());
+    const QString dir = QFileInfo(filePath).absolutePath(), kind = QFileInfo(filePath).suffix().toLower();
+    const bool own = kind == QLatin1String("gpucst") || kind == QLatin1String("gpucs");
+    const QJsonObject r = own ? TimelineFile::read(f.readAll(), dir, getSetting("project/location", "").toString())
+                              : OtioFormat::read(f.readAll(), dir);
     if (!r.value("ok").toBool()) return {{"ok", false}, {"error", r.value("error").toString()}};
-    QVariantList names, counts;      // of those to choose from; the ones inside them come after them
-    for (const QJsonValue &t : r.value("timelines").toArray()) {
-        if (t.toObject().value("inner").toBool()) continue;
-        names << t.toObject().value("name").toString();
-        counts << t.toObject().value("state").toObject().value("clips").toArray().size();
+    QVariantList rows;
+    for (const QJsonValue &v : r.value("timelines").toArray()) {
+        const QJsonObject t = v.toObject();
+        rows << QVariantMap{{"key", t.value("key").toString()}, {"name", t.value("name").toString()}, {"inner", t.value("inner").toBool()},
+                            {"clips", int(t.value("state").toObject().value("clips").toArray().size())}};
     }
     QStringList missing;
     for (const QJsonValue &m : r.value("media").toArray())
         if (!QFileInfo::exists(m.toString())) missing << m.toString();
-    return {{"ok", true}, {"timelines", QString::fromUtf8(QJsonDocument(r.value("timelines").toArray()).toJson(QJsonDocument::Compact))},
-            {"names", names}, {"clipCounts", counts}, {"media", r.value("media").toArray().toVariantList()},
-            {"missing", missing}, {"notes", r.value("notes").toArray().toVariantList()}};
+    return {{"ok", true}, {"timelines", compact(r.value("timelines").toArray())}, {"rows", rows},
+            {"media", r.value("media").toArray().toVariantList()}, {"missing", missing}, {"notes", r.value("notes").toArray().toVariantList()},
+            {"file", own ? QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact)) : QString()}};
+}
+
+QVariantMap BackendManager::planTimelineImport(const QString &fileJson, const QStringList &keys, const QStringList &names, int nextId) const
+{
+    const QJsonObject r = TimelineFile::plan(QJsonDocument::fromJson(fileJson.toUtf8()).object(), keys,
+                                             {{"dir", getSetting("project/location", "").toString()}, {"names", QJsonArray::fromStringList(names)},
+                                              {"nextId", nextId}, {"bin", QJsonDocument::fromJson(m_projectBinModel.toJson().toUtf8()).array()}});
+    if (!r.value("ok").toBool()) return {{"ok", false}, {"error", r.value("error").toString()}};
+    return {{"ok", true}, {"timelines", compact(r.value("timelines").toArray())}, {"nextId", r.value("nextId").toInt()},
+            {"bin", compact(r.value("bin").toArray())}, {"notes", r.value("notes").toArray().toVariantList()}};
 }
 
 // GPU detection placeholders - in real app implementation these execute nvidia-smi/vainfo

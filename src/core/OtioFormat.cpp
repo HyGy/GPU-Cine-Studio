@@ -1,5 +1,6 @@
 #include "OtioFormat.h"
 #include "FrameRate.h"
+#include "LocalPath.h"
 #include "MediaTimecode.h"
 
 #include <QDir>
@@ -38,14 +39,6 @@ QJsonObject item(const char *schema, const QString &name)
             {"effects", QJsonArray()}, {"markers", QJsonArray()}, {"enabled", true}};
 }
 QJsonObject ours(const QJsonObject &o) { return {{kMeta, o}}; }
-
-// A clip's itemPath is a plain path or a file:// URL.
-QString localPath(const QString &p)
-{
-    if (!p.startsWith(QLatin1String("file://"))) return p;
-    const QString decoded = QUrl(p).toLocalFile(), raw = p.mid(7);
-    return decoded.isEmpty() || (!QFileInfo::exists(decoded) && QFileInfo::exists(raw)) ? raw : decoded;
-}
 
 struct Placed { QJsonObject clip; qint64 s = 0, e = 0, src = 0; };
 
@@ -546,7 +539,7 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                 }
 
                 const QJsonObject &c = p.clip;
-                const QString path = localPath(c.value("itemPath").toString());
+                const QString path = plainLocalPath(c.value("itemPath").toString());
                 QString shown = c.value("itemName").toString();
                 if (audio && shown.endsWith(QLatin1String(" (Audio)"))) shown.chop(8);      // our own mark
                 const QString inner = c.value("clipKind").toString() == QLatin1String("timeline") ? c.value("timelineRef").toString() : QString();

@@ -917,7 +917,7 @@ QtObject {
         return out
     }
 
-    // --- OpenTimelineIO -------------------------------------------------------
+    // --- timeline files: ours (TimelineFile.h) and OpenTimelineIO ---------------
 
     // The chosen timelines as OtioFormat::write() takes them: {timelines, media} (JSON strings).
     function otioData(ids) {
@@ -985,6 +985,36 @@ QtObject {
         revision++
         var s = switchTo(added[0], dlg || null)
         return s.ok ? { ok: true, ids: added } : s
+    }
+
+    // The timelines of the project as TimelineFile::write() takes them (JSON string).
+    function timelineFileData() {
+        flushPending()
+        captureActive()
+        return JSON.stringify(order.map(function(id) {
+            var it = items.get(id)
+            return { id: id, name: it.name, comment: it.comment || "", settings: normalizeSettings(it.settings), state: it.state }
+        }))
+    }
+    // Adds the timelines `keys` of one of our files (Backend.readTimelines().file),
+    // those inside them and their sources, and shows the first chosen one.
+    function importTimelineFile(fileJson, keys, dlg) {
+        if (busy()) return { ok: false, code: "busy", message: "the timeline is busy (a drag/trim/edit is in progress)" }
+        flushPending()
+        captureActive()
+        var plan = Backend.planTimelineImport(fileJson, keys, order.map(function(id) { return items.get(id).name }), nextId)
+        if (!plan.ok) return { ok: false, code: "invalid_file", message: plan.error }
+        var list = JSON.parse(plan.timelines)
+        Backend.projectBinModel.addPlannedItems(plan.bin)
+        nextId = plan.nextId
+        list.forEach(function(t) {
+            items.set(t.id, { id: t.id, name: t.name, comment: t.comment, settings: normalizeSettings(t.settings),
+                              view: defaultView(), state: t.state })
+            order.push(t.id)
+        })
+        revision++
+        var s = switchTo(list.find(function(t) { return !t.inner }).id, dlg || null)
+        return s.ok ? { ok: true, ids: list.map(function(t) { return t.id }), notes: plan.notes } : s
     }
 
     function uniqueName(name) {
