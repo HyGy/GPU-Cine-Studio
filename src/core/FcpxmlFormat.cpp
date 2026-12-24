@@ -18,6 +18,8 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <QPointF>
+#include <QSizeF>
 
 namespace {
 
@@ -37,6 +39,13 @@ bool isSound(const QString &path)
 {
     static const QStringList kinds{"mp3", "wav", "flac", "aac", "ogg", "m4a", "wma", "opus", "aiff", "aif", "ac3", "caf"};
     return kinds.contains(QFileInfo(path).suffix().toLower());
+}
+
+// The size (pixels) of a w x h picture in a W x H frame before any zoom: adjust-conform.
+QSizeF conformed(double w, double h, double W, double H, const QString &type)
+{
+    const double k = type == QLatin1String("fill") ? std::max(W / w, H / h) : type == QLatin1String("none") ? 1.0 : std::min(W / w, H / h);
+    return {w * k, h * k};
 }
 
 // One element; attributes in the order given.
@@ -148,13 +157,15 @@ struct Writer {
         return formats.value(key);
     }
 
-    QString asset(const QString &itemPath, const QString &sequenceFormat)
+    // soundOnly: the file as one without a picture. DaVinci Resolve shows the picture of a video
+    // file's clip in spite of srcEnable="audio".
+    QString asset(const QString &itemPath, const QString &sequenceFormat, bool soundOnly = false)
     {
-        const QString path = plainLocalPath(itemPath);
-        if (assets.contains(path)) return assets.value(path);
+        const QString path = plainLocalPath(itemPath), key = (soundOnly ? QStringLiteral("sound:") : QStringLiteral("all:")) + path;
+        if (assets.contains(key)) return assets.value(key);
         const QJsonObject m = media.value(itemPath).toObject();
         const bool sound = isSound(path), image = isImage(path);
-        const bool hasVideo = m.value("hasVideo").toBool(!sound), hasAudio = m.value("hasAudio").toBool(!image);
+        const bool hasVideo = !soundOnly && m.value("hasVideo").toBool(!sound), hasAudio = soundOnly || m.value("hasAudio").toBool(!image);
         Rate own;
         QString fmt = sequenceFormat;
         const bool known = FrameRate::parse(m.value("fps").toVariant().toString(), own.num, own.den);
@@ -175,7 +186,7 @@ struct Writer {
         }
         starts.insert(path, start);
         const QString a = id();
-        assets.insert(path, a);
+        assets.insert(key, a);
         Node &n = *resources->add("asset");
         n.set("id", a).set("name", QFileInfo(path).completeBaseName()).set("start", start.text());
         const double seconds = m.value("duration").toDouble();
@@ -229,11 +240,39 @@ struct Writer {
                 if (!e.value("enabled").toBool(true)) continue;
                 if (x.isDouble()) g *= x.toDouble();
                 else note(QStringLiteral("Volume keyframes are left out."));
-            } else {
-                note(QStringLiteral("Effects, position / zoom and colour grades are left out."));
+            } else if (str(e, "type") != QLatin1String("transform")) {           // that one: place()
+                note(QStringLiteral("Effects and colour grades are left out."));
             }
         }
         return g;
+    }
+    // Position and Zoom. Ours: the rectangle of the picture in pixels. There: its middle from the middle
+    // of the frame in percent of the frame's height (up is plus), and a factor on the size that fits.
+    void place(Node &n, const QJsonObject &clip, double W, double H)
+    {
+        for (const QJsonValue &v : QJsonDocument::fromJson(str(clip, "effects").toUtf8()).array()) {
+            const QJsonObject e = v.toObject(), q = e.value("params").toObject();
+            if (str(e, "type") != QLatin1String("transform") || !e.value("enabled").toBool(true)) continue;
+            double r[4];
+            const char *keys[] = {"fposx", "fposy", "fwidth", "fheight"};
+            for (int i = 0; i < 4; ++i) {
+                if (q.value(QLatin1String(keys[i])).isObject()) { note(QStringLiteral("Position / zoom keyframes are left out.")); return; }
+                r[i] = q.value(QLatin1String(keys[i])).toDouble();
+            }
+            const bool nested = str(clip, "clipKind") == QLatin1String("timeline");
+            const QJsonObject m = media.value(str(clip, "itemPath")).toObject();
+            const double w = nested ? W : m.value("width").toDouble(), h = nested ? H : m.value("height").toDouble();
+            if (w <= 0 || h <= 0 || r[2] <= 0 || r[3] <= 0) {
+                if (r[0] != 0 || r[1] != 0 || r[2] > 0 || r[3] > 0) note(QStringLiteral("Position / zoom is left out where the size of the picture is not known."));
+                return;
+            }
+            const QSizeF fit = conformed(w, h, W, H, "fit");
+            const auto pair = [](double a, double b) { return QString::number(a, 'g', 9) + QLatin1Char(' ') + QString::number(b, 'g', 9); };
+            n.add("adjust-conform")->set("type", "fit");
+            n.add("adjust-transform")->set("position", pair((r[0] + r[2] / 2 - W / 2) / H * 100, (H / 2 - r[1] - r[3] / 2) / H * 100))
+                .set("scale", pair(r[2] / fit.width(), r[3] / fit.height())).set("anchor", "0 0");
+            return;
+        }
     }
 };
 
@@ -249,7 +288,8 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
         width = m.value("width").toInt();
         height = m.value("height").toInt();
     }
-    const QString fmt = format(width > 0 ? width : 1920, height > 0 ? height : 1080, rate);
+    if (width <= 0 || height <= 0) { width = 1920; height = 1080; }
+    const QString fmt = format(width, height, rate);
 
     // --- the clips of every track, meeting at their cuts
     QVector<QVector<Placed>> videos, audios;             // bottom first; A1 first
@@ -356,7 +396,7 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
             n = make("ref-clip");
             n->set("ref", r);
         } else {
-            const QString r = asset(path, fmt);
+            const QString r = asset(path, fmt, audio && !isSound(path));
             const bool still = isImage(path);
             // picture only: DaVinci Resolve adds the sound of an asset-clip in spite of srcEnable="video"
             n = make(still || (!audio && p.partner < 0) ? "video" : "asset-clip");
@@ -368,6 +408,7 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
         n->set("name", name).set("start", (origin + rate.frames(p.src)).text()).set("duration", rate.frames(p.e - p.s).text());
         if (p.off) n->set("enabled", "0");
         if (n->name != QLatin1String("video") && p.partner < 0) n->set("srcEnable", audio ? "audio" : "video");
+        if (!audio) place(*n, p.clip, width, height);
         return n;
     };
     const auto volume = [](Node &n, double gain) { if (std::fabs(gain - 1.0) > 1e-6) n.add("adjust-volume")->set("amount", decibel(gain)); };
@@ -490,6 +531,7 @@ struct InClip {
     double head = 0, tail = kUnknown;   // media before / after
     int chain = -1;                     // clips joined by a dissolve stay on one track
     int track = 0;
+    double w = 0, h = 0;                // size of the picture, 0 = not known
 };
 
 struct Reader {
@@ -541,6 +583,42 @@ struct Walk {
     double fps;
     QJsonObject settings;
     QVector<InClip> out;
+    QVector<const Node *> holders;      // the clip elements around the one being read
+
+    // Position and zoom -> our transform effect ("" = the picture just fits the frame); see Writer::place().
+    QString placed(const InClip &c, const Node &n)
+    {
+        const Node *t = n.child("adjust-transform"), *f = n.child("adjust-conform");
+        for (int i = holders.size(); i-- > 0;) {
+            if (!t) t = holders[i]->child("adjust-transform");
+            if (!f) f = holders[i]->child("adjust-conform");
+        }
+        if (!t && !f) return {};
+        const auto pair = [t](const char *key, double def) {
+            const QStringList v = t ? t->get(key).split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+            bool a = false, b = false;
+            const QPointF q(v.value(0).toDouble(&a), v.value(1).toDouble(&b));
+            return a && b && std::isfinite(q.x()) && std::isfinite(q.y()) ? q : QPointF(def, def);
+        };
+        const QPointF pos = pair("position", 0), scale = pair("scale", 1), anchor = pair("anchor", 0);
+        if (t && !t->children.isEmpty()) r.note(QStringLiteral("Position / zoom keyframes were left out."));
+        if (t && std::fabs(t->get("rotation").toDouble()) > 1e-6) r.note(QStringLiteral("Rotation was left out."));
+        const QString type = f ? f->get("type", "fit") : QStringLiteral("fit");
+        const double W = settings.value("width").toDouble(), H = settings.value("height").toDouble();
+        const bool plain = pos.isNull() && anchor.isNull() && scale == QPointF(1, 1) && type == QLatin1String("fit");
+        if (plain) return {};
+        if (W <= 0 || H <= 0 || c.w <= 0 || c.h <= 0 || scale.x() <= 0 || scale.y() <= 0) {
+            r.note(QStringLiteral("Position / zoom was left out where it cannot be shown here (mirrored, or the size of the picture is not in the file)."));
+            return {};
+        }
+        const QSizeF base = conformed(c.w, c.h, W, H, type), fit = conformed(c.w, c.h, W, H, "fit");
+        const double w = base.width() * scale.x(), h = base.height() * scale.y();
+        const double x = W / 2 + (pos.x() - anchor.x() * scale.x()) / 100 * H - w / 2, y = H / 2 - (pos.y() - anchor.y() * scale.y()) / 100 * H - h / 2;
+        if (std::fabs(w - fit.width()) < 0.05 && std::fabs(h - fit.height()) < 0.05 && std::fabs(x - (W - w) / 2) < 0.05 && std::fabs(y - (H - h) / 2) < 0.05) return {};
+        const auto r2 = [](double v) { return std::round(v * 100) / 100; };
+        return QString::fromUtf8(QJsonDocument(QJsonArray{QJsonObject{{"id", newId("fx_")}, {"type", "transform"}, {"enabled", true},
+            {"params", QJsonObject{{"fposx", r2(x)}, {"fposy", r2(y)}, {"fwidth", r2(w)}, {"fheight", r2(h)}}}}}).toJson(QJsonDocument::Compact));
+    }
 
     double snap(double s) const { return std::round(s * fps) / fps; }
 
@@ -564,7 +642,10 @@ struct Walk {
             c.o["clipKind"] = "timeline";
             c.o["timelineRef"] = innerKey;
             c.o["nestedLength"] = r.lengths.value(innerKey);
+            c.w = settings.value("width").toDouble();
+            c.h = settings.value("height").toDouble();
         }
+        if (!c.audio) c.o["effects"] = placed(c, n);
         if (const Node *v = n.child("adjust-volume"); v && c.audio) {
             QString amount = v->get("amount", "0dB").trimmed();
             if (amount.endsWith(QLatin1String("dB"), Qt::CaseInsensitive)) amount.chop(2);
@@ -596,8 +677,9 @@ struct Walk {
         c.off = off;
         if (n.child("timeMap")) r.note(QStringLiteral("Clip speed is not supported: such clips play at normal speed."));
         for (const auto &x : n.children)
-            if (x->name.startsWith(QLatin1String("filter-")) || (x->name.startsWith(QLatin1String("adjust-")) && x->name != QLatin1String("adjust-volume")))
-                r.note(QStringLiteral("Effects, position / zoom and colours of other programs were left out."));
+            if (x->name.startsWith(QLatin1String("filter-")) || (x->name.startsWith(QLatin1String("adjust-")) && x->name != QLatin1String("adjust-volume")
+                                                                 && x->name != QLatin1String("adjust-transform") && x->name != QLatin1String("adjust-conform")))
+                r.note(QStringLiteral("Effects and colours of other programs were left out."));
 
         const bool plain = kind == QLatin1String("video") || kind == QLatin1String("audio");
         if (kind == QLatin1String("asset-clip") || plain) {
@@ -619,6 +701,10 @@ struct Walk {
                 c.src = isImage(path) ? 0.0 : start - origin;
                 const auto tail = [&](double src, double d) { return length > 0.0 && !isImage(path) ? std::max(0.0, length - src - d) : kUnknown; };
                 c.tail = tail(c.src, dur);
+                double unused = 0;
+                const QJsonObject size = settingsOf(r.formats.value(a->get("format")), unused);
+                c.w = size.value("width").toDouble();
+                c.h = size.value("height").toDouble();
                 if (path.isEmpty()) r.note(QStringLiteral("Titles, generators and clips without a media file became empty places."));
                 else {
                     if (hasV && video && kind != QLatin1String("audio")) add(c, n, path, {}, lo, hi);
@@ -660,11 +746,13 @@ struct Walk {
         } else if (kind == QLatin1String("clip") || kind == QLatin1String("sync-clip")) {
             // what it contains, as far as its own range shows it
             const double a = std::max(lo, at), b = std::min(hi, at + dur);
+            holders << &n;
             for (const auto &x : n.children) {
                 if (x->has("lane") && x->get("lane") != QLatin1String("0") && x->name != QLatin1String("audio")) continue;      // connected: below
                 if (x->name == QLatin1String("spine")) spine(*x, at - start, lane, off, a, b, true, depth + 1);
                 else if (isStory(x->name)) element(*x, at - start + seconds(x->get("offset")), lane, off, a, b, true, depth + 1);
             }
+            holders.removeLast();
         } else if (kind == QLatin1String("audition")) {
             for (const auto &x : n.children)
                 if (isStory(x->name)) { element(*x, at, lane, off, lo, hi, contained, depth + 1); break; }

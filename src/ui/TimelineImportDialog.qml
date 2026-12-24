@@ -103,7 +103,8 @@ Window {
     function pick() { fileDialog.open() }
     function load(path) {
         error = ""
-        fileName = path.substring(path.lastIndexOf("/") + 1).replace(/\.[a-z]+$/i, "")
+        // <name>.fcpxmld is a folder with Info.fcpxml in it: its name counts
+        fileName = path.replace(/\.fcpxmld\/Info\.fcpxml$/i, ".fcpxmld").replace(/\/+$/, "").replace(/^.*\//, "").replace(/\.[a-z]+$/i, "")
         chosen = []
         found = Backend.readTimelines(path)
         rows = found.ok ? found.rows.filter(function(r) { return !r.inner })

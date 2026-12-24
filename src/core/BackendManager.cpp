@@ -803,8 +803,10 @@ QVariantMap BackendManager::exportTimelineFile(const QString &filePath, const QS
     return finishExport(TimelineFile::write(project, ids, embed), "json", filePath);
 }
 
-QVariantMap BackendManager::readTimelines(const QString &filePath) const
+QVariantMap BackendManager::readTimelines(const QString &chosenPath) const
 {
+    // Final Cut Pro and DaVinci Resolve write newer FCPXML as a folder <name>.fcpxmld with Info.fcpxml in it
+    const QString filePath = QFileInfo(chosenPath).isDir() ? chosenPath + QStringLiteral("/Info.fcpxml") : chosenPath;
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly))
         return {{"ok", false}, {"error", QStringLiteral("Could not open %1: %2").arg(filePath, f.errorString())}};

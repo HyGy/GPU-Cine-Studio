@@ -86,7 +86,7 @@ Window {
         { ext: "otio", name: "OpenTimelineIO (*.otio)", filter: "OpenTimelineIO (*.otio)",
           info: "The cut, not the video files. DaVinci Resolve, Kdenlive and others can open it." },
         { ext: "fcpxml", name: "Final Cut Pro XML (*.fcpxml)", filter: "Final Cut Pro XML (*.fcpxml)",
-          info: "The cut with its dissolves and volumes, not the video files. For Final Cut Pro and DaVinci Resolve." }
+          info: "The cut with its dissolves, volumes, positions and zooms, not the video files. For Final Cut Pro and DaVinci Resolve." }
     ]
     property int formatIndex: 0
     readonly property var format: formats[formatIndex]

@@ -139,6 +139,8 @@ private slots:
         QCOMPARE(xml.count("srcEnable=\"audio\""), 2);
         QCOMPARE(xml.count("srcEnable=\"video\""), 0);
         QCOMPARE(xml.count("<video "), 2);
+        QCOMPARE(xml.count("<asset "), 2);              // with its picture, and as a sound only
+        QCOMPARE(xml.count("hasVideo=\"1\""), 1);
         QVERIFY(same(clips(readBack(xml)[0]), all));
         // a dissolve on the picture only: the pairs are kept apart too
         QJsonObject c = clip("C", "V1", 0, 4, 1), cs = clip("C", "A1", 0, 4, 1), d = clip("D", "V1", 3, 4, 1), ds = clip("D", "A1", 4, 3, 2);
@@ -201,6 +203,60 @@ private slots:
                 return;
             }
         QFAIL("the inner timeline is not there");
+    }
+
+    static bool rect(const QJsonObject &c, double x, double y, double w, double h)
+    {
+        const QJsonArray fx = QJsonDocument::fromJson(c["effects"].toString().toUtf8()).array();
+        const QJsonObject p = fx.isEmpty() ? QJsonObject() : fx[0].toObject()["params"].toObject();
+        const bool ok = fx.size() == 1 && fx[0].toObject()["type"] == "transform" && qAbs(p["fposx"].toDouble() - x) < 0.02 && qAbs(p["fposy"].toDouble() - y) < 0.02
+            && qAbs(p["fwidth"].toDouble() - w) < 0.02 && qAbs(p["fheight"].toDouble() - h) < 0.02;
+        if (!ok) qWarning() << c["itemName"].toString() << c["effects"].toString();
+        return ok;
+    }
+    void positionAndZoom()
+    {
+        // as DaVinci Resolve 21 writes Zoom 1.5, Position 200 / 50 and Zoom 0.5 on a 640 x 360 timeline
+        const QByteArray res = "<format id=\"r0\" name=\"FFVideoFormatRateUndefined\" frameDuration=\"1/30s\" width=\"640\" height=\"360\"/>"
+            "<format id=\"r4\" name=\"FFVideoFormat3840x2160p30\" frameDuration=\"1/30s\" width=\"3840\" height=\"2160\"/>"
+            "<format id=\"r5\" frameDuration=\"1/30s\" width=\"400\" height=\"400\"/>"
+            "<asset id=\"v\" start=\"0s\" duration=\"60s\" hasVideo=\"1\" format=\"r4\"><media-rep kind=\"original-media\" src=\"file:///m/v.mov\"/></asset>"
+            "<asset id=\"q\" start=\"0s\" duration=\"60s\" hasVideo=\"1\" format=\"r5\"><media-rep kind=\"original-media\" src=\"file:///m/q.mov\"/></asset>";
+        const auto item = [](const char *ref, const char *name, int at, const char *inside) {
+            return QString("<asset-clip ref=\"%1\" name=\"%2\" offset=\"%3s\" start=\"0s\" duration=\"2s\">%4</asset-clip>").arg(ref, name).arg(at).arg(inside).toUtf8();
+        };
+        const QJsonObject r = FcpxmlFormat::read(doc(res,
+            item("v", "In", 0, "<adjust-conform type=\"fit\"/><adjust-transform position=\"55.5556 13.8889\" scale=\"1.5 1.5\" anchor=\"0 0\"/>")
+            + item("v", "Plain", 2, "<adjust-conform type=\"fit\"/><adjust-transform position=\"0 0\" scale=\"1 1\" anchor=\"0 0\"/>")
+            + item("v", "Out", 4, "<adjust-conform type=\"fit\"/><adjust-transform position=\"0 0\" scale=\"0.5 0.5\" anchor=\"0 0\"/>")
+            + item("q", "Fill", 6, "<adjust-conform type=\"fill\"/>") + item("q", "None", 8, "<adjust-conform type=\"none\"/>")
+            + "<clip name=\"Held\" offset=\"10s\" start=\"0s\" duration=\"2s\"><adjust-transform scale=\"2 2\"/><video ref=\"v\" name=\"Held\" offset=\"0s\" duration=\"60s\"><adjust-conform type=\"fit\"/></video></clip>",
+            "format=\"r0\""), "/x");
+        QVERIFY2(r["ok"].toBool(), qPrintable(r["error"].toString()));
+        const QJsonArray c = clips(r["timelines"].toArray()[0]);
+        QCOMPARE(c.size(), 6);
+        QVERIFY(rect(byName(c, "In"), 40, -140, 960, 540));
+        QCOMPARE(byName(c, "Plain")["effects"].toString(), QString());
+        QVERIFY(rect(byName(c, "Out"), 160, 90, 320, 180));
+        QVERIFY(rect(byName(c, "Fill"), 0, -140, 640, 640));
+        QVERIFY(rect(byName(c, "None"), 120, -20, 400, 400));
+        QVERIFY(rect(byName(c, "Held"), -320, -180, 1280, 720));
+        QCOMPARE(r["notes"].toArray().size(), 0);
+
+        // ours there and back: a picture without its sound, one with it, a connected one
+        const char *fx = "[{\"id\":\"f\",\"type\":\"transform\",\"enabled\":true,\"params\":{\"fposx\":-100.5,\"fposy\":33.25,\"fwidth\":1500,\"fheight\":700}}]";
+        QJsonObject a = clip("A", "V1", 0, 2, 0), b = clip("B", "V1", 2, 2, 0), bs = clip("B", "A1", 2, 2, 0), d = clip("D", "V2", 1, 2, 0), k = clip("K", "V1", 4, 2, 0);
+        bs["clipId"] = "Bs";
+        link(b, bs);
+        a["effects"] = b["effects"] = d["effects"] = fx;
+        bs["effects"] = "[{\"type\":\"volume\",\"enabled\":true,\"params\":{\"volume\":0.5}}]";
+        k["effects"] = "[{\"type\":\"transform\",\"enabled\":true,\"params\":{\"fposx\":{\"kf\":[]},\"fposy\":0,\"fwidth\":10,\"fheight\":10}}]";
+        QStringList notes;
+        const QJsonArray back = clips(readBack(write({timeline("25", {a, b, bs, d, k})}, "position_zoom", &notes))[0]);
+        QCOMPARE(notes, QStringList{"Position / zoom keyframes are left out."});
+        for (const char *n : {"A", "B", "D"}) QVERIFY(rect(byName(back, n, n[0] == 'D' ? "V2" : "V1"), -100.5, 33.25, 1500, 700));
+        QVERIFY(byName(back, "B", "A1")["effects"].toString().contains("volume"));
+        QCOMPARE(byName(back, "K")["effects"].toString(), QString());
     }
 
     void finalCutFiles()

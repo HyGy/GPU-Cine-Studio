@@ -307,7 +307,7 @@ public:
     // Any timeline file this program reads (.gpucst, .gpucs, .otio, .fcpxml); it is only read.
     // {ok, error, timelines (JSON string), rows: [{key, name, clips, inner}], media, missing, notes,
     //  file (JSON string, our own files only: for planTimelineImport())}
-    Q_INVOKABLE QVariantMap readTimelines(const QString &filePath) const;
+    Q_INVOKABLE QVariantMap readTimelines(const QString &chosenPath) const;
     // TimelineFile::plan() for the open project. {ok, error, timelines (JSON), nextId, bin (JSON), notes}
     Q_INVOKABLE QVariantMap planTimelineImport(const QString &fileJson, const QStringList &keys, const QStringList &names,
                                                int nextId) const;

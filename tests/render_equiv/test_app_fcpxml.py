@@ -22,7 +22,8 @@ from gcs_api import GcsApi, settle  # noqa: E402
 check, wait_until, P, S, J = R.check, R.wait_until, R.P, F.S, json.dumps
 SRC, OUT = (os.path.join(R.WORK, d) for d in ("fx_src", "fx_out"))
 VOLUME = J([{"id": "v", "type": "volume", "name": "volume", "enabled": True, "params": {"volume": 0.5}}])
-TIMES = (1.0, 3.5, 5.0, 12.0, 16.0)     # A, the dissolve, B, the two clips of the inner timeline
+ZOOM = J([{"id": "z", "type": "transform", "enabled": True, "params": {"fposx": -40.5, "fposy": 25, "fwidth": 300, "fheight": 210}}])
+TIMES = (1.0, 3.5, 5.0, 12.0, 16.0)     # A (zoomed), the dissolve, B, the two clips of the inner timeline
 
 
 def make_source():
@@ -39,6 +40,7 @@ def make_source():
         T.clip("nv", "V1", "Short", 11, 7, link="na", group="g9", **nest),
         T.clip("na", "A1", "Short", 11, 7, link="nv", group="g9", vid=False, **nest)]
     next(c for c in main["state"]["clips"] if c["clipId"] == "c4")["effects"] = VOLUME
+    next(c for c in main["state"]["clips"] if c["clipId"] == "c1")["effects"] = ZOOM
     main["state"]["tracks"] = [T.tr("V2", "video")] + main["state"]["tracks"]
     for c in short["state"]["clips"]:
         c["effects"] = ""
@@ -64,6 +66,8 @@ def cut(api):
             r["inner"] = names[c["timelineRef"]] if c.get("timelineRef") else ""
             r["linked"], r["next"] = at.get(c["linkedClipId"]), at.get(c["transitionOriginalBId"])
             r["volume"] = [round(e["params"]["volume"], 2) for e in json.loads(c["effects"] or "[]") if e["type"] == "volume"]
+            r["place"] = [[round(e["params"][k], 1) for k in ("fposx", "fposy", "fwidth", "fheight")]
+                          for e in json.loads(c["effects"] or "[]") if e["type"] == "transform"]
             rows.append(r)
         out[t["name"]] = {"clips": rows, "tracks": [[x["trackId"], x["type"]] for x in t["state"]["tracks"]],
                           "size": [int(t["settings"]["width"]), int(t["settings"]["height"]), float(t["settings"]["fps"])]}
@@ -139,6 +143,17 @@ def main():
     api.exec("root.saveProject(); return true;")
     F.open_project(api, dst, 4)
     check("the same after saving and loading", cut(api) == now, {})
+
+    # --- newer FCPXML is a folder <name>.fcpxmld with Info.fcpxml in it: the folder or the file in it can be chosen
+    folder = os.path.join(OUT, "bundle.fcpxmld")
+    os.makedirs(folder)
+    shutil.copy(one, os.path.join(folder, "Info.fcpxml"))
+    seen = {}
+    for path in (folder, os.path.join(folder, "Info.fcpxml")):
+        api.exec(f"timelineImportDialog.load({J(path)}); return true;"); settle()
+        seen[path] = api.eval("[timelineImportDialog.error, timelineImportDialog.fileName, timelineImportDialog.rows.length]")
+    api.exec("timelineImportDialog.close(); return true;")
+    check("a .fcpxmld folder opens like the file", list(seen.values()) == [["", "bundle", 1]] * 2, seen)
 
     # --- a source that is not there, and files that cannot be read
     text = open(one).read()
