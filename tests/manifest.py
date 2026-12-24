@@ -90,6 +90,7 @@ for _id, _prog, _title, _desc in (
         ("unit-timeline-compact", "tst_timelinecompact", "Compact timeline JSON", "what get_timeline returns"),
         ("unit-undo-stack", "tst_undostack", "Undo / redo stack", "UndoStack steps and labels"),
         ("unit-push-planner", "tst_pushplanner", "Push planner", "PushPlanner.js: table and random timelines"),
+        ("unit-otio", "tst_otio", "OpenTimelineIO export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 

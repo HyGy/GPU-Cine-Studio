@@ -100,6 +100,7 @@ set(SOURCES
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
     src/core/KdenliveImporter.cpp
+    src/core/OtioFormat.cpp
     src/core/GesTransitions.cpp
     src/core/ProfileStore.cpp
     src/core/ProjectSettings.cpp
@@ -164,6 +165,8 @@ set(HEADERS
     src/core/NodeThumbs.h
     src/core/TitleClips.h
     src/core/KdenliveImporter.h
+    src/core/OtioFormat.h
+    src/core/MediaTimecode.h
     src/core/GesTransitions.h
     src/core/ProfileStore.h
     src/core/ProjectSettings.h
