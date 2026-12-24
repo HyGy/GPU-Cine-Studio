@@ -201,6 +201,22 @@ InnerPtr innerOf(gpointer object)
 
 std::atomic<int> s_alive{0};
 
+// The bin around the inner timeline. It keeps back the message with which GES
+// lets the outer track choose among the inner timeline's tracks: there is only
+// one, and answering it (ges_timeline_send_event(), 1.28.8 and main of 2026-12)
+// loses a reference to that track, which then stays forever with its decoders.
+typedef struct { GstBin parent; } GcsNestedBin;
+typedef struct { GstBinClass parent; } GcsNestedBinClass;
+G_DEFINE_TYPE(GcsNestedBin, gcs_nested_bin, GST_TYPE_BIN)
+static void gcs_nested_bin_class_init(GcsNestedBinClass *k)
+{
+    GST_BIN_CLASS(k)->handle_message = [](GstBin *bin, GstMessage *m) {
+        if (gst_message_has_name(m, "ges-timeline-collection")) gst_message_unref(m);
+        else GST_BIN_CLASS(gcs_nested_bin_parent_class)->handle_message(bin, m);
+    };
+}
+static void gcs_nested_bin_init(GcsNestedBin *) {}
+
 GstElement *createSource(GESSource *source, GESTrackType type)
 {
     const InnerPtr in = innerOf(source);
@@ -213,10 +229,10 @@ GstElement *createSource(GESSource *source, GESTrackType type)
     GESTimeline *timeline = buildTimeline(*in, type);
     ++s_alive;
     g_object_weak_ref(G_OBJECT(timeline), [](gpointer, GObject *) { --s_alive; }, nullptr);
-    GstElement *bin = gst_bin_new(nullptr);
+    GstElement *bin = GST_ELEMENT(g_object_new(gcs_nested_bin_get_type(), nullptr));
     GstElement *last = gst_element_factory_make("gessrc", nullptr);
+    gst_bin_add(GST_BIN(bin), last);      // before it gets the timeline, whose first message comes at once
     g_object_set(last, "timeline", timeline, nullptr);
-    gst_bin_add(GST_BIN(bin), last);
     const char *padName = video ? "video_0" : "audio_0";
     if (gl) {
         GstElement *straight = gst_element_factory_make("gccunpremult", nullptr);
