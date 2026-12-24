@@ -3118,8 +3118,14 @@ Rectangle {
         if (undoBusy || steps === 0 || (steps < 0 ? undoCount < -steps : redoCount < steps)) return false
         var label = steps < 0 ? undoHistory.undoLabel : undoHistory.redoLabel
         var target = undoHistory.stateAfter(serializeTimelineState(), steps)
-        if (target === "" || !restoreTimelineState(target, undoHistory.settingsAfter(steps))) return false   // stacks left intact
+        if (target === "") return false
+        // the other timelines changed by the same step go along
+        var store = workspace.timelineStore, group = store.planGroupStep(steps)
+        if (group.reason !== "") { showTimelineNotice(group.reason); return false }
+        var putBack = store.applyGroupStep(group.parts)
+        if (!restoreTimelineState(target, undoHistory.settingsAfter(steps))) { putBack(); return false }   // stacks left intact
         undoHistory.move(steps)
+        for (var g = 0; g < group.parts.length; g++) undoHistory.moveStored(group.parts[g].id, group.parts[g].steps)
         Backend.logOperation(steps < 0 ? "undo" : "redo",
                              { label: label, steps: Math.abs(steps), undoLeft: undoCount, redoLeft: redoCount })
         return true

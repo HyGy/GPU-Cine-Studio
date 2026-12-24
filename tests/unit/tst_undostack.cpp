@@ -183,6 +183,32 @@ private slots:
         s.take("tl2");
         QCOMPARE(s.settingsAfter(-1), QString("wide"));
     }
+    void stepsOfOneGroupGoTogether()
+    {
+        UndoStack s;
+        edit(s, "a0", "A", "a1");
+        QCOMPARE(s.groupPlan(-1).value("groups").toInt(), 0);
+        s.pushSettingsStep("tl2", st("b0"), st("b1"), "big", "small", "Size", "g1");
+        s.pushSettingsStep("tl3", st("c0"), st("c0"), "big", "small", "Size");      // alone
+        s.pushSettingsStep("", st("a1"), st("a2"), "big", "small", "Size", "g1");
+        QVariantMap p = s.groupPlan(-1);
+        QCOMPARE(p.value("groups").toInt(), 1);
+        QCOMPARE(p.value("items").toList(), QVariantList{(QVariantMap{{"id", "tl2"}, {"steps", -1}})});
+        QVERIFY(p.value("blocked").toList().isEmpty());
+        QCOMPARE(spec(s.storedStateAfter("tl2", st("b1"), -1)), QString("c:b0"));
+        QCOMPARE(s.storedSettingsAfter("tl2", -1), QString("big"));
+        QVERIFY(s.move(-1) && s.moveStored("tl2", -1) && !s.moveStored("tl2", -1) && !s.moveStored("nope", -1));
+        QCOMPARE(s.groupPlan(1).value("items").toList(), QVariantList{(QVariantMap{{"id", "tl2"}, {"steps", 1}})});
+        QVERIFY(s.move(1) && s.moveStored("tl2", 1));
+        s.stash("tl1");                                   // an edit in the other one since
+        s.take("tl2");
+        edit(s, "b1", "B", "b2");
+        s.stash("tl2");
+        s.take("tl1");
+        p = s.groupPlan(-2);
+        QVERIFY(p.value("items").toList().isEmpty());
+        QCOMPARE(p.value("blocked").toList(), QVariantList{(QVariantMap{{"id", "tl2"}, {"label", "B"}})});
+    }
     void storedHistoriesFollowRewriteAndLimit()
     {
         UndoStack s;

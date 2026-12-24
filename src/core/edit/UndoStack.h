@@ -53,6 +53,7 @@ public:
         QString clientName;   // AI client ("" for user edits)
         QString settingsFrom; // timeline settings JSON before / after ("" = the step does not touch them)
         QString settingsTo;
+        QString group;        // steps of several timelines made at once share it ("" = alone)
     };
 
     explicit UndoStack(QObject *parent = nullptr);
@@ -90,7 +91,18 @@ public:
     // size, frame rate, clip fitting). storedId "" = the live history, else
     // that stored timeline's (created when it has none).
     Q_INVOKABLE void pushSettingsStep(const QString &storedId, const QString &beforeState, const QString &afterState,
-                                      const QString &beforeSettings, const QString &afterSettings, const QString &label);
+                                      const QString &beforeSettings, const QString &afterSettings, const QString &label,
+                                      const QString &group = QString());
+
+    // Steps with a group go together: what moving the live history by `steps`
+    // takes along in the stored ones. {groups: how many of the steps have one,
+    // items: [{id, steps}], blocked: [{id, label}]} - blocked: that timeline
+    // has a newer step (label) on top of the group's.
+    Q_INVOKABLE QVariantMap groupPlan(int steps) const;
+    // stateAfter() / settingsAfter() / move() of a stored history.
+    Q_INVOKABLE QString storedStateAfter(const QString &storedId, const QString &currentState, int steps) const;
+    Q_INVOKABLE QString storedSettingsAfter(const QString &storedId, int steps) const;
+    Q_INVOKABLE bool moveStored(const QString &storedId, int steps);
 
     // The steps of a timeline ("" = the live one), oldest first, the undone
     // ones after the done ones: [{label, ts, source, clientName, undone}].
@@ -160,6 +172,8 @@ private:
     void trim(QVector<Entry> &stack);
     Entry makeEntry(const QString &before, const QString &after, const QString &label) const;
     void bump();
+    static QString stateAfterOf(const QVector<Entry> &stack, const QString &currentState, int steps);
+    static QString settingsAfterOf(const QVector<Entry> &stack, int steps);
     static QVariantList entriesToVariant(const QVector<Entry> &stack);
 
     struct History {

@@ -304,11 +304,13 @@ UndoStack::Entry UndoStack::makeEntry(const QString &before, const QString &afte
 }
 
 void UndoStack::pushSettingsStep(const QString &storedId, const QString &beforeState, const QString &afterState,
-                                 const QString &beforeSettings, const QString &afterSettings, const QString &label)
+                                 const QString &beforeSettings, const QString &afterSettings, const QString &label,
+                                 const QString &group)
 {
     Entry e = makeEntry(beforeState, afterState, label);
     e.settingsFrom = beforeSettings;
     e.settingsTo = afterSettings;
+    e.group = group;
     if (!storedId.isEmpty()) {
         History &h = m_stored[storedId];
         h.undo.append(e);
@@ -364,7 +366,11 @@ void UndoStack::abort()
 
 QString UndoStack::stateAfter(const QString &currentState, int steps) const
 {
-    const QVector<Entry> &stack = steps < 0 ? m_undo : m_redo;
+    return stateAfterOf(steps < 0 ? m_undo : m_redo, currentState, steps);
+}
+
+QString UndoStack::stateAfterOf(const QVector<Entry> &stack, const QString &currentState, int steps)
+{
     const int n = qAbs(steps);
     if (n == 0 || n > stack.size()) return QString();
     const bool forward = steps > 0;
@@ -405,7 +411,11 @@ QString UndoStack::stateAfter(const QString &currentState, int steps) const
 
 QString UndoStack::settingsAfter(int steps) const
 {
-    const QVector<Entry> &stack = steps < 0 ? m_undo : m_redo;
+    return settingsAfterOf(steps < 0 ? m_undo : m_redo, steps);
+}
+
+QString UndoStack::settingsAfterOf(const QVector<Entry> &stack, int steps)
+{
     QString out;
     for (int i = 0; i < qMin(qAbs(steps), int(stack.size())); ++i) {
         const Entry &e = stack.at(stack.size() - 1 - i);
@@ -425,6 +435,63 @@ bool UndoStack::move(int steps)
     trim(to);
     bump();
     emit stacksChanged();
+    return true;
+}
+
+QVariantMap UndoStack::groupPlan(int steps) const
+{
+    const QVector<Entry> &live = steps < 0 ? m_undo : m_redo;
+    QSet<QString> groups;
+    for (int i = 0; i < qMin(qAbs(steps), int(live.size())); ++i) {
+        const QString &g = live.at(live.size() - 1 - i).group;
+        if (!g.isEmpty()) groups.insert(g);
+    }
+    QVariantList items, blocked;
+    if (!groups.isEmpty()) {
+        for (const QString &id : storedIds()) {
+            const History h = m_stored.value(id);
+            const QVector<Entry> &stack = steps < 0 ? h.undo : h.redo;
+            int n = 0, deepest = 0;
+            for (int i = 0; i < stack.size(); ++i)
+                if (groups.contains(stack.at(stack.size() - 1 - i).group)) { ++n; deepest = i + 1; }
+            if (n == 0) continue;
+            if (deepest == n) {
+                items << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("steps"), steps < 0 ? -n : n}};
+                continue;
+            }
+            for (int i = 0; i < deepest; ++i) {
+                const Entry &e = stack.at(stack.size() - 1 - i);
+                if (groups.contains(e.group)) continue;
+                blocked << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("label"), e.label}};
+                break;
+            }
+        }
+    }
+    return {{QStringLiteral("groups"), int(groups.size())}, {QStringLiteral("items"), items}, {QStringLiteral("blocked"), blocked}};
+}
+
+QString UndoStack::storedStateAfter(const QString &storedId, const QString &currentState, int steps) const
+{
+    const History h = m_stored.value(storedId);
+    return stateAfterOf(steps < 0 ? h.undo : h.redo, currentState, steps);
+}
+
+QString UndoStack::storedSettingsAfter(const QString &storedId, int steps) const
+{
+    const History h = m_stored.value(storedId);
+    return settingsAfterOf(steps < 0 ? h.undo : h.redo, steps);
+}
+
+bool UndoStack::moveStored(const QString &storedId, int steps)
+{
+    const auto it = m_stored.find(storedId);
+    if (it == m_stored.end()) return false;
+    QVector<Entry> &from = steps < 0 ? it->undo : it->redo;
+    QVector<Entry> &to = steps < 0 ? it->redo : it->undo;
+    const int n = qAbs(steps);
+    if (n == 0 || n > from.size()) return false;
+    for (int i = 0; i < n; ++i) to.append(from.takeLast());
+    trim(to);
     return true;
 }
 
@@ -581,6 +648,7 @@ bool UndoStack::saveFile(const QString &path, const QString &storedId, const QSt
             if (!e.clientName.isEmpty()) o.insert(QStringLiteral("clientName"), e.clientName);
             if (!e.settingsFrom.isEmpty()) o.insert(QStringLiteral("settingsFrom"), e.settingsFrom);
             if (!e.settingsTo.isEmpty()) o.insert(QStringLiteral("settingsTo"), e.settingsTo);
+            if (!e.group.isEmpty()) o.insert(QStringLiteral("group"), e.group);
             a.append(o);
         }
         return a;
@@ -617,6 +685,7 @@ bool UndoStack::loadFile(const QString &path, const QString &storedId, const QSt
             e.clientName = eo.value(QStringLiteral("clientName")).toString();
             e.settingsFrom = eo.value(QStringLiteral("settingsFrom")).toString();
             e.settingsTo = eo.value(QStringLiteral("settingsTo")).toString();
+            e.group = eo.value(QStringLiteral("group")).toString();
             out->append(e);
         }
         return true;

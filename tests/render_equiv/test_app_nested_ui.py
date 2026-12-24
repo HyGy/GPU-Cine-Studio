@@ -16,6 +16,7 @@ from test_app_push import AREA, bin_point, find_js  # noqa: E402
 
 S = "root.timelineStoreRef"
 CB = f"{P}.clipboard"
+D = T.D
 
 
 def edit(text):
@@ -55,6 +56,94 @@ def drag_timeline(api, name, seconds, track="V1"):
     settle()
     idle(api)
     return seen
+
+
+def sizes(api):
+    """{timeline: "WxH fps"} of the store, the active one's from the project."""
+    api.exec(f"{S}.captureActive(); return true;")
+    return api.eval(f"{S}.order.map(function(i) {{ var s = {S}.normalizeSettings({S}.items.get(i).settings);"
+                    " return i + ' ' + s.width + 'x' + s.height + ' ' + s.fps })")
+
+
+def ok_and_ask(api, pick=1):
+    """Project Settings: the tiny profile for row `pick`, OK -> the Connected Timelines window."""
+    T.open_dialog(api)
+    api.exec(f"{D}.tlSelect({pick}); {D}.pickProfileForTests({J(T.TINY)}); {D}.pressOkForTests(); return true;")
+    settle()
+    return api.eval(f"{D}.connectedForTests()")
+
+
+def check_connected(api):
+    """tl1 (Intro) is inside tl2; 'Alone' is not connected."""
+    api.exec(f"Backend.profileStore.addCustom({{name: {J(T.TINY)}, w: 320, h: 180, fps: '25', description: ''}});"
+             f" {S}.create('Alone'); return true;")
+    settle()
+    n2 = len(api.eval(f"{S}.items.get('tl2').state.clips"))
+    T.switch(api, "tl2", n2)
+    old, count = sizes(api), undo_count(api)
+    q = ok_and_ask(api)
+    check("a new size asks first and names the connected timelines", q["open"] and q["asks"] and '"Intro"' in q["text"]
+          and "Alone" not in q["text"] and "320x180" in q["text"], {"question": q})
+    snap("nested_connected.png")
+    api.exec(f"{D}.answerConnectedForTests('reject'); return true;")
+    settle()
+    check("Cancel changes nothing", sizes(api) == old and api.eval(f"{D}.visible") is True and undo_count(api) == count, {"sizes": sizes(api)})
+    api.exec(f"{D}.close(); return true;")
+    settle()
+
+    ok_and_ask(api)
+    api.exec(f"{D}.answerConnectedForTests('accept'); return true;")
+    settle()
+    asked = 0
+    while api.eval(f"{D}.rescaleQuestionForTests().open") is True and asked < 4:
+        asked += 1
+        api.exec(f"{D}.answerRescaleForTests('rescale'); return true;")
+        settle()
+    wait_until(lambda: api.eval(f"{D}.visible") is False, 20, "dialog closes")
+    T.wait_canvas(api, 320, 180)
+    idle(api)
+    new = sizes(api)
+    check("Change All: both change, the third does not, one Rescale question at most",
+          [n.split()[1] == "320x180" for n in new] == [True, True, False] and asked <= 1, {"old": old, "new": new, "asked": asked})
+    check("the inner timeline still fits in", api.eval(f"{S}.nestingCheck('tl2','tl1').ok") is True, {})
+
+    call(api, "undo()")
+    T.wait_canvas(api, 640, 360)
+    idle(api)
+    check("one undo gives both sizes back", sizes(api) == old, {"sizes": sizes(api)})
+    call(api, "redo()")
+    T.wait_canvas(api, 320, 180)
+    idle(api)
+    check("one redo changes both again", sizes(api) == new, {"sizes": sizes(api)})
+
+    # --- an edit of the other one since: nothing falls apart, the user is told
+    n1 = len(api.eval(f"{S}.items.get('tl1').state.clips"))
+    T.switch(api, "tl1", n1)
+    T.write_fx(api, api.eval(f"{P}.clipsArray().filter(function(c) {{ return c.hasVideo }})[0].clipId"), 0.2, "Edit X")
+    T.switch(api, "tl2", n2)
+    clear_notice(api)
+    call(api, "undo()")
+    idle(api)
+    check("an edit made there since blocks it, and it says which", sizes(api) == new and "Edit X" in notice(api) and "Intro" in notice(api),
+          {"notice": notice(api), "sizes": sizes(api)})
+    T.switch(api, "tl1", n1)
+    call(api, "undo()")
+    idle(api)
+    call(api, "undo()")
+    T.wait_canvas(api, 640, 360)
+    idle(api)
+    check("undone from the inner one too: both back", sizes(api) == old, {"sizes": sizes(api)})
+
+    # --- deleting a used one in the dialog
+    T.open_dialog(api)
+    rows0 = api.eval(f"{D}.tlModelCount()")
+    api.exec(f"{D}.tlDelete(0); return true;")
+    settle()
+    q = api.eval(f"{D}.connectedForTests()")
+    check("a used timeline is not deleted, and it says where it is used",
+          api.eval(f"{D}.tlModelCount()") == rows0 and q["open"] and not q["asks"] and "is used in" in q["text"], {"message": q})
+    api.exec(f"{D}.answerConnectedForTests('accept'); {D}.close(); return true;")
+    settle()
 
 
 def main():
@@ -130,6 +219,8 @@ def main():
              f" timelineRef: 'tl2'}}}}); {CB}.run('paste'); return true;")
     settle()
     check("a circle is refused, with the reason", state(api) == base and "already contains" in notice(api), {"notice": notice(api)})
+
+    check_connected(api)
 
     # --- Automatic takes the size over
     size = api.eval(f"[{E}.canvasWidth, {E}.canvasHeight]")

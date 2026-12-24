@@ -195,7 +195,9 @@ QtObject {
     // step of that timeline, active or not. Call it BEFORE its clips are
     // rescaled; `rescale` ({oldW,oldH,newW,newH} | null) is what will be done
     // to them: the step holds the settings and the transforms.
-    function pushSettingsStep(id, from, to, rescale) {
+    // `group`: the same text on the steps of timelines changed together, undone
+    // and redone together (planGroupStep()).
+    function pushSettingsStep(id, from, to, rescale, group) {
         var h = undoHistory()
         if (!h || !items.has(id)) return
         var size = String(from.width) !== String(to.width) || String(from.height) !== String(to.height)
@@ -205,7 +207,46 @@ QtObject {
         var before = active ? timelinePanel().serializeTimelineState() : snapshotOfState(items.get(id).state)
         var after = rescale ? JSON.stringify(rescaleStateTransforms(JSON.parse(before), rescale)) : before
         h.pushSettingsStep(active ? "" : id, before, after, JSON.stringify(from), JSON.stringify(to),
-                           size ? "Change timeline size" : rate ? "Change frame rate" : "Change clip fitting")
+                           size ? "Change timeline size" : rate ? "Change frame rate" : "Change clip fitting", group || "")
+    }
+    function newStepGroup() { return "g" + Date.now() + "_" + Math.floor(Math.random() * 100000) }
+
+    // Undo / redo of a step that changed several timelines at once: the
+    // others' part of it. -> {reason ("" = possible), parts}; applyGroupStep()
+    // does it and returns what puts it back.
+    function planGroupStep(steps) {
+        var h = undoHistory(), plan = h.groupPlan(steps), verb = steps < 0 ? "undo" : "redo"
+        var out = { reason: "", parts: [] }
+        if (plan.groups === 0) return out
+        if (plan.blocked.length > 0) {
+            var b = plan.blocked[0]
+            out.reason = "Cannot " + verb + ": it also changes \"" + items.get(b.id).name + "\", where \"" + b.label
+                         + "\" was done since. " + (steps < 0 ? "Undo" : "Redo") + " that there first."
+            return out
+        }
+        var ids = plan.items.map(function(x) { return x.id })
+        var lost = connectedTimelines(activeId).filter(function(x) { return ids.indexOf(x) < 0 })
+        if (lost.length > 0) {
+            out.reason = "Cannot " + verb + ": \"" + items.get(lost[0]).name + "\" is connected and must change too, but this step is no longer in its history."
+            return out
+        }
+        for (var i = 0; i < plan.items.length; i++) {
+            var p = plan.items[i]
+            if (!items.has(p.id)) continue
+            var state = h.storedStateAfter(p.id, snapshotOfState(items.get(p.id).state), p.steps)
+            if (state === "") { out.reason = "Cannot " + verb + " it in \"" + items.get(p.id).name + "\"."; return out }
+            out.parts.push({ id: p.id, steps: p.steps, state: JSON.parse(state), settings: h.storedSettingsAfter(p.id, p.steps) })
+        }
+        return out
+    }
+    function applyGroupStep(parts) {
+        var old = parts.map(function(p) {
+            var it = items.get(p.id), was = { id: p.id, state: it.state, settings: it.settings }
+            it.state = Object.assign({}, it.state, p.state)
+            if (p.settings !== "") it.settings = normalizeSettings(JSON.parse(p.settings))
+            return was
+        })
+        return function() { old.forEach(function(o) { var it = items.get(o.id); it.state = o.state; it.settings = o.settings }) }
     }
     // A stored timeline's state as TimelinePanel.serializeTimelineState()
     // would give it. A file never opened in this run may hold old waveform
@@ -946,7 +987,17 @@ QtObject {
             keyToId.set(String(r.key), alloc.id)
         }
 
-        // 2. names, notes, settings (+ stored rescale)
+        // 2. names, notes, settings (+ stored rescale); connected timelines
+        // that change size or rate do it in one undo step
+        var groups = new Map()
+        function groupFor(id, from, to) {
+            var x = Nested.canvasOf(from), y = Nested.canvasOf(to)
+            if (!x || !y || Nested.sameCanvas(x, y)) return ""
+            var all = Nested.connected(items, id)
+            if (all.length < 2) return ""
+            if (!groups.has(all[0])) groups.set(all[0], newStepGroup())
+            return groups.get(all[0])
+        }
         for (var j = 0; j < rows.length; j++) {
             var e = rows[j]
             if (e.isNew || !items.has(e.id)) continue
@@ -955,7 +1006,8 @@ QtObject {
             it.comment = e.comment || ""
             var oldSettings = (e.id === liveId && liveBefore) ? liveBefore : normalizeSettings(it.settings)
             pushSettingsStep(e.id, oldSettings, normalizeSettings(e.settings),
-                             (e.id === liveId && liveStays) ? plan.liveRescale : e.rescale)
+                             (e.id === liveId && liveStays) ? plan.liveRescale : e.rescale,
+                             groupFor(e.id, oldSettings, e.settings))
             if (!(e.id === liveId && liveStays) && e.rescale)
                 it.state = rescaleStateTransforms(it.state, e.rescale)
             it.settings = normalizeSettings(e.settings)
@@ -1290,8 +1342,9 @@ QtObject {
             ties.concat([id]).forEach(function(x) { withTransforms += countStateTransforms(items.get(x).state) })
             var ask = rescaleNeeded(withTransforms, sc, a)
             if (ask) return ask
+            a = Object.assign({}, a, { group: newStepGroup() })
             for (var t = 0; t < ties.length; t++) {
-                var part = { partOfGroup: true, rescale: a.rescale === true }
+                var part = { partOfGroup: true, group: a.group, rescale: a.rescale === true }
                 if (a.width !== undefined) { part.width = a.width; part.height = a.height }
                 if (a.fps !== undefined) part.fps = a.fps
                 var pr = setSettings(ties[t], part)
@@ -1307,7 +1360,7 @@ QtObject {
         var rescaled = 0
 
         if (a.notes !== undefined) it.comment = String(a.notes)
-        pushSettingsStep(id, cur, next, doRescale ? sc : null)
+        pushSettingsStep(id, cur, next, doRescale ? sc : null, a.group)
         if (!isActive) {
             if (doRescale) { it.state = rescaleStateTransforms(it.state, sc); rescaled = transforms }
             it.settings = next

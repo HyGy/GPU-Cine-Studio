@@ -5,6 +5,7 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import VideoEditor 1.0
 import "components"
+import "editing/NestedTimelines.js" as Nested
 
 Window {
     id: projectSettingsWindow
@@ -38,6 +39,7 @@ Window {
             tlLoading = true
             timelinesPlan = null
             rescaleDecisions = ({})
+            tlTied = []
             loadSettings()
             loadTimelines()
             tlLoading = false
@@ -111,7 +113,7 @@ Window {
     }
     function anyPopupOpen() {
         return profileEditor.opened || deleteProfileDialog.opened || pxRemoveDialog.opened
-               || rescaleDialog.opened || unsavedDialog.opened
+               || rescaleDialog.opened || connectedDialog.opened || unsavedDialog.opened
                || timelinePreviewCombo.popup.visible || pxAddRes.popup.visible || pxAddFmt.popup.visible
                || proxyComputeDeviceCombo.popup.visible
     }
@@ -225,6 +227,9 @@ Window {
         return { open: rescaleDialog.opened, text: rescaleText.text,
                  key: rescaleDialog.sizeChange ? rescaleDialog.sizeChange.key : "" }
     }
+    // the same for the Connected Timelines window ("accept" | "reject")
+    function connectedForTests() { return { open: connectedDialog.opened, asks: !!connectedDialog.change, text: connectedDialog.message } }
+    function answerConnectedForTests(a) { if (a === "accept") connectedDialog.accept(); else connectedDialog.reject() }
     function answerRescaleForTests(d) { rescaleDialog.decide(d) }
     function selectedProfileNameForTests() {
         return profileList.currentIndex >= 0 ? profileModel.get(profileList.currentIndex).name : ""
@@ -380,8 +385,50 @@ Window {
                          fitS: src.fitS, fitH: src.fitH, fitV: src.fitV, info: src.info })
         tlSelect(tlModel.count - 1)
     }
+    // ---- timelines inside each other (editing/NestedTimelines.js) ----
+    // The rows as store items (a Duplicate with its source's clips), with the
+    // settings from before this dialog.
+    function tlNestedItems() {
+        var map = new Map(), s = timelineStore
+        for (var i = 0; i < tlModel.count; i++) {
+            var r = tlModel.get(i), src = s ? s.items.get(r.isNew ? r.srcId : r.id) : null
+            map.set(r.id, { id: r.id, name: r.name, settings: src ? src.settings : null, state: src ? src.state : null })
+        }
+        return map
+    }
+    // Rows whose size or rate was changed while other rows must have the same:
+    // {problem} (cannot be done like this), or {names, keys, from: the changed
+    // row's index} of what has to change too; null = nothing to ask.
+    function tlConnectedChange() {
+        if (isNewProject || !timelineStore) return null
+        var map = tlNestedItems(), row = new Map(), i, changed = []
+        for (i = 0; i < tlModel.count; i++) {
+            var r = tlModel.get(i), old = Nested.canvasOf(map.get(r.id).settings), now = Nested.canvasOf(tlSettingsOf(r))
+            row.set(r.id, { index: i, now: now, name: r.name })
+            if (old && (!now || !Nested.sameCanvas(old, now))) changed.push(r.id)
+        }
+        for (i = 0; i < changed.length; i++) {
+            var all = Nested.connected(map, changed[i]).filter(function(x) { return row.has(x) })
+            if (all.length < 2) continue
+            var target = row.get(changed[i]).now
+            var own = "\"" + row.get(changed[i]).name + "\""
+            if (!target) return { problem: own + " is connected to other timelines (one is inside the other), so it needs a fixed size and frame rate, not Automatic." }
+            var others = all.filter(function(x) { return !row.get(x).now || !Nested.sameCanvas(row.get(x).now, target) })
+            if (others.length === 0) continue
+            var clash = others.filter(function(x) { return changed.indexOf(x) >= 0 })
+            if (clash.length > 0)
+                return { problem: own + " and \"" + row.get(clash[0]).name + "\" are connected (one is inside the other), but you chose different sizes or frame rates for them. Choose the same for both." }
+            return { problem: "", name: row.get(changed[i]).name, from: row.get(changed[i]).index, keys: all, others: others,
+                     names: others.map(function(x) { return row.get(x).name }), text: Nested.canvasText(target) }
+        }
+        return null
+    }
+    property var tlTied: []         // keys changed together in this OK press: one Rescale answer for all
+
     function tlDelete(i) {
         if (tlModel.count <= 1 || i < 0 || i >= tlModel.count) return
+        var used = Nested.deleteProblem(tlNestedItems(), tlModel.get(i).id)
+        if (used !== "") { connectedDialog.tell("Timeline In Use", used); return }
         var wasActive = tlModel.get(i).active
         tlModel.remove(i)
         if (wasActive) tlModel.setProperty(Math.min(i, tlModel.count - 1), "active", true)
@@ -2728,6 +2775,56 @@ Window {
         onAccepted: if (row) pxRemove(row.key)
     }
 
+    // A changed size or rate of a timeline that is inside another one, or has
+    // one inside: all of them change, or none. Also the message when a change
+    // or a delete is not possible (tell()).
+    Dialog {
+        id: connectedDialog
+        objectName: "connectedDialog"
+        modal: true
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape
+        property var change: null           // tlConnectedChange(), null = only a message
+        property string message: ""
+        property string effectiveLocation: ""
+        function tell(t, m) { title = t; message = m; change = null; open() }
+        function ask(c, loc) {
+            title = "Connected Timelines"
+            change = c
+            effectiveLocation = loc
+            message = "\"" + c.name + "\" is connected to: " + c.names.map(function(n) { return "\"" + n + "\"" }).join(", ")
+                      + " (one is inside the other). They must have the same size and frame rate, so ALL of them change to "
+                      + c.text + "."
+            open()
+        }
+        Label {
+            objectName: "connectedText"
+            width: 460
+            wrapMode: Text.WordWrap
+            text: connectedDialog.message
+        }
+        footer: DialogButtonBox {
+            Button { text: connectedDialog.change ? "Change All" : "OK"; highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: "Cancel"; visible: !!connectedDialog.change; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: {
+            var c = change
+            if (!c) return
+            var src = tlModel.get(c.from)
+            for (var i = 0; i < tlModel.count; i++) {
+                if (c.others.indexOf(tlModel.get(i).id) < 0) continue
+                var keys = ["pw", "ph", "pfps", "pname"]
+                for (var k = 0; k < keys.length; k++) tlModel.setProperty(i, keys[k], src[keys[k]])
+                tlRefreshInfo(i)
+            }
+            tlTied = tlTied.concat(c.keys)
+            tlSelect(tlSelected)
+            var loc = effectiveLocation
+            Qt.callLater(function() { projectSettingsWindow.commitSettings(loc) })
+        }
+        onRejected: tlTied = []
+    }
+
     Dialog {
         id: rescaleDialog
         title: "Frame Size Changes"
@@ -2744,7 +2841,9 @@ Window {
             width: 460
             wrapMode: Text.WordWrap
             text: rescaleDialog.sizeChange
-                  ? ((rescaleDialog.sizeChange.live
+                  ? ((tlTied.indexOf(rescaleDialog.sizeChange.key) >= 0
+                      ? "The frame size of the connected timelines changes from "
+                      : rescaleDialog.sizeChange.live
                       ? "The project frame size changes from "
                       : "The frame size of the timeline \"" + rescaleDialog.sizeChange.name + "\" changes from ")
                      + rescaleDialog.sizeChange.oldW + "x" + rescaleDialog.sizeChange.oldH
@@ -2762,6 +2861,8 @@ Window {
         function decide(d) {
             var m = projectSettingsWindow.rescaleDecisions
             m[sizeChange.key] = d
+            if (tlTied.indexOf(sizeChange.key) >= 0)
+                for (var i = 0; i < tlTied.length; i++) m[tlTied[i]] = d
             projectSettingsWindow.rescaleDecisions = m
             var loc = effectiveLocation
             close()
@@ -2771,7 +2872,7 @@ Window {
         onAccepted: decide("rescale")
         onDiscarded: decide("keep")
         // Cancel: leave everything (profile included) as it was; the settings dialog stays open.
-        onRejected: projectSettingsWindow.rescaleDecisions = ({})
+        onRejected: { projectSettingsWindow.rescaleDecisions = ({}); tlTied = [] }
     }
 
     // Split out of the OK button's onClicked so the Part J.3 conflict
@@ -2789,6 +2890,12 @@ Window {
         // other (the live one's answer is applied by main.qml, the others'
         // on their stored clips by TimelineStore.applyDialogPlan()).
         rescaleRequest = null
+        var connected = tlConnectedChange()
+        if (connected) {
+            if (connected.problem !== "") connectedDialog.tell("Connected Timelines", connected.problem)
+            else connectedDialog.ask(connected, effectiveLocation)
+            return
+        }
         var cands = tlRescaleCandidates()
         var rescaleFor = ({})
         for (var ci = 0; ci < cands.length; ci++) {
@@ -2806,6 +2913,7 @@ Window {
             else rescaleFor[cd.key] = rq
         }
         rescaleDecisions = ({})
+        tlTied = []
         // The timeline rows for the store (open project only; a new project
         // gets its one timeline from main.qml's new-project path).
         timelinesPlan = (!isNewProject && timelineStore) ? tlBuildPlan(rescaleFor) : null
