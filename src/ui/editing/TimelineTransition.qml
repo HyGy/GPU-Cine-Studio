@@ -26,29 +26,21 @@ Item {
     // applying/removing a transition on the wrong clip).
     property string ownerClipId: model.clipId || ""  // Azonosítás transition mozgatáshoz
 
-    // Mirrors TimelineClip.qml's calculateVisualWidth()'s own cutOffset
-    // read (same !== undefined guard, same transDur/2.0 fallback for a
-    // synthetic/dev clip row with no transitionCutOffset role at all) -
-    // the REAL cut point between two already-trimmed clip rectangles is
-    // at (overlap start + cutOffset), not at the overlap's midpoint,
-    // whenever an imported Kdenlive mixcut was off-center. Found live:
-    // a transition with transDuration=0.5005, cutOffset=0 rendered this
-    // badge entirely inside the INCOMING clip's rectangle, because this
-    // binding used to assume cutOffset == transDuration/2.0 always.
+    // The cut (where the two clips' drawn rectangles meet) is not always the
+    // middle of the transition: without unused media behind the left clip the
+    // whole transition is before it, without any before the right one after it.
     property real transCutOffset: previewDuration > 0 ? previewCut
                                    : (model.transitionCutOffset !== undefined
                                       ? model.transitionCutOffset
                                       : transDuration / 2.0)
+    readonly property real overlapStartSeconds: model.startTime + model.durationSeconds - transDuration
     property real cutPointSeconds: model.startTime + model.durationSeconds
                                     - transDuration + transCutOffset
 
-    // X pozíció számítása az Overlap logikához - a sáv középpontja a
-    // valódi vágásponton ül (cutPointSeconds), nem az overlap elején;
-    // szimmetrikus esetben (cutOffset == transDuration/2) ez pontosan
-    // ugyanazt az x-et adja, mint a korábbi "overlap start" képlet.
+    // The bar covers exactly the time the transition runs.
     x: transitionActive
        ? (resizing ? previewLeftSec * timeline.pixelsPerSecond
-                   : (cutPointSeconds * timeline.pixelsPerSecond) - (transDuration * timeline.pixelsPerSecond / 2))
+                   : overlapStartSeconds * timeline.pixelsPerSecond)
        : ((model.startTime + model.durationSeconds) * timeline.pixelsPerSecond) - 12 // Gomb pozíciója (fél gomb szélesség)
 
     // See TimelineClip.qml's y binding for why trackGeometryRevision is
@@ -60,7 +52,7 @@ Item {
         x = Qt.binding(function() {
             return transitionActive
                 ? (resizing ? previewLeftSec * timeline.pixelsPerSecond
-                            : (cutPointSeconds * timeline.pixelsPerSecond) - (transDuration * timeline.pixelsPerSecond / 2))
+                            : overlapStartSeconds * timeline.pixelsPerSecond)
                 : ((model.startTime + model.durationSeconds) * timeline.pixelsPerSecond) - 12
         })
         // y was never restored here before either - same bug/fix as

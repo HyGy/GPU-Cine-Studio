@@ -258,6 +258,46 @@ def main():
     idle(api)
     check("bin row copied and pasted", len(rows(api)) == 6 and all(r[1] == "tl1" for r in rows(api)), {"rows": rows(api), "notice": notice(api)})
 
+    # --- a transition behind the whole timeline: no unused picture there, so it runs before the old
+    # join; the join moves to its middle, the bar is over exactly the time it runs
+    end = api.eval(f"{P}.contentEndSeconds")
+    api.exec(f"var o = {S}.nestedPlacement('tl1').clip; o.videoTrackId = 'V1'; o.audioTrackId = 'A1'; o.startTime = {end};"
+             f" o.sourceOffset = 3; o.durationSeconds = 4; {P}.placeBinClip(o); return true;")
+    idle(api)
+    pair = [c["clipId"] for c in sorted([c for c in api.eval(f"{P}.clipsArray()") if c["trackId"] == "V1"], key=lambda c: c["startTime"])[-2:]]
+
+    def look(ids):
+        """[start, duration, transition, cut offset] of the clips, [x, width] of the bar and of both drawn clips, in seconds"""
+        return api.eval(f"(function(){{var cs={P}.clipsArray(), pps={P}.pixelsPerSecond, i={P}.transitionItemsByOwner.get({J(ids[0])});"
+                        f" var r=[[i.x/pps, i.width/pps]]; {J(ids)}.forEach(function(id){{ var c=cs.filter(function(x){{return x.clipId===id}})[0],"
+                        f" t={P}.clipItemsById.get(id); r.push([t.x/pps, t.width/pps]);"
+                        " r.push([c.startTime, c.durationSeconds, c.transitionDuration, c.transitionCutOffset, c.sourceOffset]) }); return r})()")
+    base = state(api)
+    api.exec(f"{P}.applyTransitionById({J(pair[0])}); return true;")
+    idle(api)
+    bar, drawn_a, a, drawn_b, b = look(pair)
+    mid = bar[0] + bar[1] / 2
+    near = lambda x, y: abs(x - y) < 0.03  # noqa: E731
+    check("the transition runs over the end of the left clip, the whole length stays", near(a[2], 2) and near(a[0] + a[1], end) and near(b[0], end - 2)
+          and near(b[0] + b[1], end + 4), {"a": a, "b": b, "end": end})
+    check("bar over the transition, both clips meet in its middle", near(bar[0], end - 2) and near(bar[1], 2)
+          and near(drawn_a[0] + drawn_a[1], mid) and near(drawn_b[0], mid) and near(a[3], 1), {"bar": bar, "a": drawn_a, "b": drawn_b})
+    api.exec(f"{P}.setTransitionDurationById({J(pair[0])}, 1.0); return true;")
+    idle(api)
+    bar2, _, a2, _, _ = look(pair)
+    check("shorter: still centred there", near(bar2[0] + bar2[1] / 2, mid) and near(bar2[1], 1) and near(a2[3], 0.5), {"bar": bar2, "a": a2})
+    api.exec(f"{P}.removeTransitionById({J(pair[0])}); return true;")
+    idle(api)
+    _, _, a3, _, b3 = look(pair)
+    check("removed: the join stays there, no gap, the end does not move", near(a3[0] + a3[1], mid) and near(b3[0], mid) and near(b3[0] + b3[1], end + 4),
+          {"a": a3, "b": b3})
+    for _ in range(3):
+        call(api, "undo()")
+        idle(api)
+    check("undo: as before", state(api) == base, {})
+    call(api, "undo()")
+    idle(api)
+
     # --- double click opens it on the same frame
     seek(api, 3.0)
     first = [c for c in api.eval(f"{P}.clipsArray()") if c["clipId"] == vid][0]

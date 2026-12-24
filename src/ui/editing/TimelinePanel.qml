@@ -1148,6 +1148,17 @@ Rectangle {
     function chooseTransitionCut(d, pref, right, left) {
         return Math.max(Math.max(0, d - right), Math.min(left, pref))
     }
+    // Too little unused media on one side: the overlap lies off the cut. The cut
+    // then moves with it (whole frames), so the transition stays centred on it
+    // and the clip without unused media gets shorter; the overlap itself, and
+    // with it the picture, stays as chosen. Changes g, returns the cut offset.
+    function centreCut(g, cut, pref) {
+        var fps = projectFps(), move = Math.round((pref - cut) * fps) / fps
+        g.C += move
+        g.aDur0 += move
+        g.bSo0 += move
+        return cut + move
+    }
     function placeTransitionOverlap(rowA, rowB, g, d, cut) {
         clipsModel.setProperty(rowA, "durationSeconds", g.aDur0 + (d - cut))
         clipsModel.setProperty(rowB, "startTime", g.C - cut)
@@ -1229,7 +1240,7 @@ Rectangle {
         if (clipA.transitionOriginalBId === clipB.clipId && clipA.transitionDuration > 0) {
             d0 = clipA.transitionDuration
             var rc = clipA.transitionCutOffset
-            pref = (rc !== undefined && rc >= 0 && rc <= d0) ? rc : d0 / 2.0
+            pref = (rc !== undefined && rc > 1e-6 && rc < d0 - 1e-6) ? rc : d0 / 2.0
         }
 
         var g = transitionPairGeometry(clipA, clipB, C)
@@ -1253,7 +1264,10 @@ Rectangle {
             pref = pref * d / d0
             showTimelineNotice("Transition shortened to " + d.toFixed(2) + " s (not enough unused media at the cut).")
         }
-        var cut = chooseTransitionCut(d, pref, right, left)
+        var placed = chooseTransitionCut(d, pref, right, left)
+        var cut = centreCut(g, placed, pref)
+        if (gL) centreCut(gL, placed, pref)
+        C = g.C
 
         // 3. Overlap from handles - nothing moves.
         beginUndoableEdit()
@@ -1405,8 +1419,9 @@ Rectangle {
     }
 
     // Changes an existing transition from d to d'. The cut point stays
-    // where it is; the cut offset scales with the duration (clamped to
-    // the available handles), A's tail and B's head follow. Nothing else
+    // where it is while there is unused media on both sides, else it moves
+    // (centreCut()); the cut offset scales with the duration, A's tail and
+    // B's head follow. Nothing else
     // moves. Returns true when something changed. One undoable edit.
     function setTransitionDurationById(ownerClipId, newDuration) {
         var ctx = transitionContext(ownerClipId)
@@ -1418,14 +1433,18 @@ Rectangle {
         var aId = a.clipId
         var bId = clipsModel.get(ctx.rowB).clipId
         if (refuseLockedClip(aId) || refuseLockedClip(bId)) return false
-        var cut = chooseTransitionCut(nd, ctx.cut * nd / d, ctx.right, ctx.left)
+        var pref = ctx.cut * nd / d
+        var cut = centreCut(ctx.geo, chooseTransitionCut(nd, pref, ctx.right, ctx.left), pref)
 
         beginUndoableEdit()
         clipsModel.setProperty(ctx.rowA, "transitionDuration", nd)
         clipsModel.setProperty(ctx.rowA, "transitionCutOffset", cut)
+        clipsModel.setProperty(ctx.rowA, "transitionOriginalStartB", ctx.geo.C)
         placeTransitionOverlap(ctx.rowA, ctx.rowB, ctx.geo, nd, cut)
         if (ctx.rowAL >= 0) {
-            var cutL = chooseTransitionCut(nd, ctx.cutL * nd / ctx.durationL, ctx.right, ctx.left)
+            var prefL = ctx.cutL * nd / ctx.durationL
+            var cutL = centreCut(ctx.geoL, chooseTransitionCut(nd, prefL, ctx.right, ctx.left), prefL)
+            clipsModel.setProperty(ctx.rowAL, "transitionOriginalStartB", ctx.geoL.C)
             clipsModel.setProperty(ctx.rowAL, "transitionDuration", nd)
             clipsModel.setProperty(ctx.rowAL, "transitionCutOffset", cutL)
             placeTransitionOverlap(ctx.rowAL, ctx.rowBL, ctx.geoL, nd, cutL)

@@ -1299,12 +1299,9 @@ Item {
                         // transition-je, az overlay x-e és owner-listája.
                         if (groupClip.hasTransition) {
                             var td = groupClip.transitionDuration || timeline.defaultTransitionDuration
-                            var ownCutOffset = groupClip.transitionCutOffset !== undefined
-                                ? groupClip.transitionCutOffset : td / 2.0
-                            var cutPointSec = groupClip.startTime + groupClip.durationSeconds - td + ownCutOffset
                             clipItem.transitionGroupOverlayOwners.push(groupClipId)
                             clipItem.transitionGroupOverlayX[groupClipId] =
-                                (cutPointSec * timeline.pixelsPerSecond) - (td * timeline.pixelsPerSecond / 2)
+                                (groupClip.startTime + groupClip.durationSeconds - td) * timeline.pixelsPerSecond
                         }
                         break
                     }
