@@ -1,0 +1,44 @@
+{
+  "name": "delete_still",
+  "title": "Delete a still",
+  "description": "Deletes a still from the project's Gallery. NOT undoable; ask the user first unless you saved this still yourself. Clips that got its grade keep it.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "stillId": {
+        "type": "string",
+        "description": "Still id from list_stills, e.g. \"st1\"."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; the call fails with conflict when the timeline changed since."
+      }
+    },
+    "required": [
+      "stillId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

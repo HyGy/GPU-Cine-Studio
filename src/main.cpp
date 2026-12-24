@@ -20,6 +20,7 @@
 #include "core/TimelineEngine.h"
 #include "core/ClipThumbnailer.h"
 #include "core/ScopeEngine.h"
+#include "core/StillGallery.h"
 #include "core/ColourMatte.h"
 #include "core/ProjectBinModel.h"
 #include "core/BinSectionModel.h"
@@ -596,6 +597,12 @@ int main(int argc, char *argv[]) {
     // Colour tab scopes (src/core/ScopeEngine.h), image://scope/<kind>/<rev>.
     ScopeEngine scopeEngine;
     qmlRegisterSingletonInstance<ScopeEngine>("VideoEditor", 1, 0, "Scopes", &scopeEngine);
+    // Colour tab Gallery (src/core/StillGallery.h), image://still/<id>; the
+    // scopes measure the split picture while a still is compared.
+    StillGallery stillGallery;
+    qmlRegisterSingletonInstance<StillGallery>("VideoEditor", 1, 0, "Stills", &stillGallery);
+    QObject::connect(&stillGallery, &StillGallery::compareChanged, &scopeEngine,
+                     [&] { scopeEngine.setOverlay(stillGallery.overlay()); });
     // Colour tab qualifier picker + Highlight view (src/core/ColourMatte.h), image://matte/<rev>.
     ColourMatte colourMatte;
     qmlRegisterSingletonInstance<ColourMatte>("VideoEditor", 1, 0, "Matte", &colourMatte);
@@ -612,6 +619,7 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("clipthumb"), clipThumbs.createProvider());
+    engine.addImageProvider(QStringLiteral("still"), stillGallery.createProvider());
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
     engine.addImageProvider(QStringLiteral("matte"), colourMatte.createProvider());
     engine.addImageProvider(QStringLiteral("nodethumb"), NodeThumbs::createProvider());
@@ -679,6 +687,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (!engine.rootObjects().isEmpty())
+        toolRegistry.setGallery(&stillGallery);
         aiControl.attach(&engine, engine.rootObjects().first(), &toolRegistry, &editCommands);
 
     // Started only now, right before the event loop: the startup work

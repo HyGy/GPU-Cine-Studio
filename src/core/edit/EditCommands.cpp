@@ -558,6 +558,24 @@ QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &
     return res;
 }
 
+QJsonObject EditCommands::setClipsGrade(const QStringList &clipIds, const QJsonObject &grade,
+                                        const QString &label, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Snapshot before = snapshot();
+    for (const QString &id : clipIds) {
+        const QJsonObject clip = before.clip(id);
+        if (clip.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(id));
+        if (clip.value(QStringLiteral("clipKind")).toString().isEmpty() && !clip.value(QStringLiteral("hasVideo")).toBool())
+            return error(QStringLiteral("invalid_argument"), QStringLiteral("Clip %1 has no video; only video and title clips take a grade.").arg(id));
+    }
+    if (const QJsonObject l = lockedError(before, clipIds); !l.isEmpty()) return l;
+    const QJsonObject bad = checkEffectList(QJsonArray{grade});
+    if (!bad.isEmpty()) return bad;
+    return run("setClipsGrade", {QVariant(clipIds), grade.toVariantMap(), label}, ctx, before);
+}
+
 QJsonObject EditCommands::addEffect(const QStringList &clipIds, const QJsonObject &preset,
                                     const EditContext &ctx)
 {

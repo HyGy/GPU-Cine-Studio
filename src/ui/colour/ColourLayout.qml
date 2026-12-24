@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
+import "../editing"
 
 // The Colour tab (EditingWorkspace layoutMode "colour"). The regular
 // TimelinePanel is NOT shown here - it is parked in a hidden slot; the tab
@@ -31,6 +32,8 @@ Item {
     property alias miniTimeline: miniTimeline
     property alias gradeOps: ops
     property alias scopePanel: scopePanel
+    property alias galleryPanel: galleryPanel
+    property var timelineStore: null
 
     readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
     // a clip on a locked track can be looked at, not graded
@@ -191,6 +194,39 @@ Item {
         }
     }
 
+    // ---- Gallery: a still beside the current picture (src/core/StillGallery.h) ----
+    Binding { target: Stills; property: "engine"; value: root.timelineEngine }
+    property bool galleryOpen: String(Backend.getSetting("colour/galleryOpen", false)) === "true"
+    function toggleGallery() { galleryOpen = !galleryOpen; Backend.setSetting("colour/galleryOpen", galleryOpen) }
+    StillCompare {
+        id: stillCompare
+        objectName: "stillCompare"
+        parent: pictureClip
+        z: 5
+        active: root.active
+    }
+    Shortcut {
+        sequence: "Esc"
+        enabled: stillCompare.visible && !pickOverlay.visible && !pointOverlay.visible && galleryPanel.editingId === ""
+        onActivated: Stills.compareId = ""
+    }
+    // What belongs to a still taken now: the selected clip when the playhead is
+    // in it, else the one under the playhead.
+    function stillInfo() {
+        staticStore.flush()
+        var sec = timelineEngine ? timelineEngine.position / 1000 : 0
+        var t = clipId !== "" ? timelinePanel.clipTiming(clipId) : null
+        var id = t && sec >= t.startTime - 0.001 && sec < t.startTime + t.durationSeconds ? clipId : ""
+        if (id === "") {
+            var i = clipList.indexAt(sec)
+            id = i >= 0 ? clipList.model.get(i).clipId : ""
+        }
+        var row = id !== "" ? timelinePanel.findClipRowById(id) : -1
+        var it = timelineStore ? timelineStore.activeItem() : null
+        return { clipName: row >= 0 ? timelinePanel.clipsModel.get(row).itemName : "", timeline: it ? it.name : "",
+                 timecode: formatTimecode ? formatTimecode(sec * 1000) : "", grade: id !== "" ? timelinePanel.clipGrade(id) : null }
+    }
+
     // Black / white point picker (Lift / Gain header): one click on the picture, in the node's INPUT
     // picture like the qualifier picker; over every other overlay while it is on
     readonly property string pointTool: nodeInspector.pointTool
@@ -291,13 +327,38 @@ Item {
             SplitView.minimumHeight: 200
             SplitView.fillHeight: true      // the monitor row takes what the rows below leave
             orientation: Qt.Horizontal
-            onResizingChanged: if (!resizing) root.remember("nodeEditorWidth", nodeEditor.width)
+            onResizingChanged: if (!resizing) {
+                root.remember("nodeEditorWidth", nodeEditor.width)
+                if (root.galleryOpen) root.remember("galleryWidth", galleryPanel.width)
+            }
 
+            GalleryPanel {
+                id: galleryPanel
+                objectName: "galleryPanel"
+                visible: root.galleryOpen
+                SplitView.minimumWidth: 150
+                SplitView.maximumWidth: 420
+                SplitView.preferredWidth: root.saved("galleryWidth") || 170
+                timelinePanel: root.timelinePanel
+                gradeOps: ops
+                takeInfo: root.stillInfo
+            }
             Item {
-                id: monitorSlot
-                objectName: "colourMonitorSlot"
-                SplitView.minimumWidth: 400
+                SplitView.minimumWidth: 410
                 SplitView.fillWidth: true
+                CollapseBar {
+                    id: galleryBar
+                    objectName: "galleryBar"
+                    anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                    what: "Gallery"
+                    collapsed: !root.galleryOpen
+                    onToggled: root.toggleGallery()
+                }
+                Item {
+                    id: monitorSlot
+                    objectName: "colourMonitorSlot"
+                    anchors { left: galleryBar.right; right: parent.right; top: parent.top; bottom: parent.bottom }
+                }
             }
             NodeEditor {
                 id: nodeEditor

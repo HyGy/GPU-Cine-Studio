@@ -190,6 +190,9 @@ T("nested-rules", "timeline", "A timeline as a clip: saved, split, undone; not d
 T("linked-timelines", "timeline", "A timeline of another project as a clip",
   "linked, saved, the other project changed (load now / later / at the next opening), moved away and located, read-only, refusals",
   [app("test_app_linked.py")], modes=BOTH, needs=("numpy",))
+T("gallery", "colour", "Colour tab: Gallery",
+  "stills: take, compare split with the scopes, apply, rename, delete, save, save as; the five AI tools",
+  [app("test_app_gallery.py")], modes=BOTH, needs=("numpy",))
 T("timeline-monitor", "timeline", "A timeline in the clip monitors",
   "own and linked, Editing and Logging: picture, play, In/Out, Clip Information; Half inside a nested one; the switching mark",
   [app("test_app_timeline_monitor.py")], modes=BOTH, needs=("numpy",))

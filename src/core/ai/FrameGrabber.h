@@ -37,6 +37,11 @@ public:
         int quality = 85;
         bool restorePlayhead = true;
         double fps = 30;             // project frame rate
+        // The whole frame as read (GUI thread), before it is scaled.
+        std::function<void(const QImage &rgba, qint64 frame)> onImage;
+        // Makes the picture to encode from the whole frame (pool thread);
+        // maxDimension is then its own business.
+        std::function<QImage(const QImage &rgba)> compose;
     };
     // Result object: {ok:true, frames:[...], ..., _content:[image items]} or
     // {ok:false, error:{...}} (EditCommands convention).

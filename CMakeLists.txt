@@ -93,6 +93,7 @@ set(SOURCES
     src/core/ProxyAssets.cpp
     src/core/ClipThumbnailer.cpp
     src/core/ScopeEngine.cpp
+    src/core/StillGallery.cpp
     src/core/ColourMatte.cpp
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
@@ -164,6 +165,7 @@ set(HEADERS
     src/core/ProxyAssets.h
     src/core/ClipThumbnailer.h
     src/core/ScopeEngine.h
+    src/core/StillGallery.h
     src/core/ColourMatte.h
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
@@ -256,6 +258,7 @@ add_executable(${PROJECT_NAME}
 # CMAKE_BUILD_TYPE has no optimisation at all, which makes them 2.5x slower.
 if(NOT MSVC)
     set_source_files_properties(src/core/ScopeEngine.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/StillGallery.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
     set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")

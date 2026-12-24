@@ -1,0 +1,166 @@
+{
+  "name": "compare_still",
+  "title": "Compare a still with the preview",
+  "description": "For matching shots. Returns ONE image with the still on the LEFT and the preview (composited timeline, at a time or as shown now) on the RIGHT, and `levels`: still, current and difference (current minus still), in percent of full scale. Per channel (red, green, blue, luma) black = 1st percentile, mid = median, white = 99th percentile, mean; saturation = mean of max-min; warmth = mean red minus mean blue. The numbers only say something about colour matching when both pictures show similar things: give `region` / `stillRegion` (fractions of the picture) to measure the same kind of object in both, e.g. skin, road, sky, a white wall. How to match: first black (lift) and white (gain) of luma, then the differences between the channels, then mid (gamma) and saturation; change the clip with set_clip_grade (start from its present grade: get_clip), then call this again; a few rounds are usual. Judge by the image too, not only by the numbers. Changes nothing in the project; a time moves the playhead for a moment and puts it back.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "stillId": {
+        "type": "string",
+        "description": "Still id from list_stills, e.g. \"st1\"."
+      },
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Timeline time in seconds (snapped to the project frame grid)."
+      },
+      "time_tc": {
+        "type": "string",
+        "description": "Timeline time as timecode \"HH:MM:SS:FF\" at the PROJECT frame rate."
+      },
+      "time_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Timeline frame number at the project frame rate."
+      },
+      "region": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "description": "Part of the current picture to measure (0..1 from the top left). Default: all of it.",
+        "properties": {
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      },
+      "stillRegion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "description": "Part of the still to measure. Default: the same as region.",
+        "properties": {
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      },
+      "maxDimension": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 1920,
+        "default": 768,
+        "description": "Longest side of EACH of the two pictures in pixels (never upscaled)."
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "jpeg",
+          "png"
+        ],
+        "default": "jpeg"
+      }
+    },
+    "required": [
+      "stillId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "stillId": {
+        "type": "string"
+      },
+      "levels": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "{still, current, difference}, each {red, green, blue, luma: {black, mid, white, mean}, saturation, warmth}."
+      },
+      "time_s": {
+        "type": "number"
+      },
+      "time_tc": {
+        "type": "string"
+      },
+      "frame": {
+        "type": "integer"
+      },
+      "width": {
+        "type": "integer"
+      },
+      "height": {
+        "type": "integer"
+      },
+      "previewScale": {
+        "type": "integer"
+      },
+      "revision": {
+        "type": "integer"
+      },
+      "revisionChanged": {
+        "type": "boolean"
+      },
+      "playheadRestored": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -40,5 +40,10 @@
         <file>schemas/split_clips.json</file>
         <file>schemas/trim_to_playhead.json</file>
         <file>schemas/undo.json</file>
+        <file>schemas/apply_still.json</file>
+        <file>schemas/compare_still.json</file>
+        <file>schemas/delete_still.json</file>
+        <file>schemas/list_stills.json</file>
+        <file>schemas/save_still.json</file>
     </qresource>
 </RCC>

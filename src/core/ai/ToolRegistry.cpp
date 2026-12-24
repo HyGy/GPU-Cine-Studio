@@ -5,6 +5,8 @@
 #include "core/FrameRate.h"
 #include "core/ProjectSettings.h"
 #include "FrameGrabber.h"
+#include "core/ClipEffects.h"
+#include "core/StillGallery.h"
 
 #include <QDebug>
 #include <QElapsedTimer>
@@ -608,4 +610,199 @@ void ToolRegistry::registerEditTools()
         }
         m_grabber->grab(req, std::move(done));
     }, 30000);
+}
+
+// ---- the Gallery (Colour tab): stills to compare with and to take a grade from
+void ToolRegistry::setGallery(StillGallery *g)
+{
+    const bool first = !m_gallery;
+    m_gallery = g;
+    if (first && g) registerGalleryTools();
+}
+
+namespace {
+
+// What list_stills shows of one still.
+QJsonObject stillRow(const QVariant &v)
+{
+    QJsonObject o = QJsonObject::fromVariantMap(v.toMap());
+    o.remove(QStringLiteral("file"));
+    return o;
+}
+
+// The clip whose grade a still at `seconds` keeps: `wanted`, else the topmost
+// one of the visible video tracks. {} = none there.
+QJsonObject clipForStill(const QJsonObject &state, const QString &wanted, double seconds)
+{
+    const QJsonArray clips = state.value(QStringLiteral("clips")).toArray();
+    if (!wanted.isEmpty()) {
+        for (const QJsonValue &c : clips)
+            if (c.toObject().value(QStringLiteral("clipId")).toString() == wanted) return c.toObject();
+        return {};
+    }
+    for (const QJsonValue &tv : state.value(QStringLiteral("tracks")).toArray()) {
+        const QJsonObject t = tv.toObject();
+        if (t.value(QStringLiteral("type")).toString() != QLatin1String("video") || t.value(QStringLiteral("hidden")).toBool()
+            || t.value(QStringLiteral("disabled")).toBool()) continue;
+        QJsonObject hit;
+        for (const QJsonValue &cv : clips) {
+            const QJsonObject c = cv.toObject();
+            const double s = c.value(QStringLiteral("startTime")).toDouble();
+            // inside a transition the later clip is the one coming in: the last hit wins
+            if (c.value(QStringLiteral("trackId")) == t.value(QStringLiteral("trackId")) && seconds >= s - 1e-6
+                && seconds < s + c.value(QStringLiteral("durationSeconds")).toDouble() - 1e-6) {
+                if (hit.isEmpty() || s > hit.value(QStringLiteral("startTime")).toDouble()) hit = c;
+            }
+        }
+        if (!hit.isEmpty()) return hit;
+    }
+    return {};
+}
+
+QJsonObject regionArg(const QJsonObject &a, const char *key, QRectF *out)
+{
+    const QJsonValue v = a.value(QLatin1String(key));
+    *out = QRectF(0, 0, 1, 1);
+    if (!v.isObject()) return {};
+    const QJsonObject r = v.toObject();
+    const QRectF q(r.value(QStringLiteral("x")).toDouble(), r.value(QStringLiteral("y")).toDouble(),
+                   r.value(QStringLiteral("width")).toDouble(), r.value(QStringLiteral("height")).toDouble());
+    if (q.width() <= 0 || q.height() <= 0 || q.right() > 1.0001 || q.bottom() > 1.0001)
+        return invalid(QStringLiteral("%1 must lie inside the picture (fractions 0..1, width and height above 0).").arg(QLatin1String(key)));
+    *out = q;
+    return {};
+}
+
+} // namespace
+
+void ToolRegistry::registerGalleryTools()
+{
+#define S(x) QStringLiteral(x)
+    const auto unknown = [](const QString &id) {
+        return err(QStringLiteral("not_found"), QStringLiteral("No still %1 in the Gallery (see list_stills).").arg(id));
+    };
+    const auto noProject = [this]() -> QJsonObject {
+        if (!m_edit || !m_gallery) return err(S("no_project"), S("No project / timeline is open."));
+        const QString r = m_edit->busyReason();
+        if (r == QLatin1String("no_timeline") || r == QLatin1String("no_project"))
+            return err(S("no_project"), S("No project / timeline is open."));
+        return {};
+    };
+
+    registerTool(loadSpec(S("list_stills")), Mode::Read, [this, unknown, noProject](const QJsonObject &a, const CallContext &) {
+        if (const QJsonObject e = noProject(); !e.isEmpty()) return e;
+        const QString only = a.value(S("stillId")).toString();
+        QJsonArray rows;
+        for (const QVariant &v : m_gallery->stills()) {
+            QJsonObject o = stillRow(v);
+            const QString id = o.value(S("id")).toString();
+            if (!only.isEmpty() && id != only) continue;
+            if (!only.isEmpty()) o.insert(S("grade"), m_gallery->entry(id).value(S("grade")));
+            rows.append(o);
+        }
+        if (!only.isEmpty() && rows.isEmpty()) return unknown(only);
+        return QJsonObject{{S("ok"), true}, {S("stills"), rows}};
+    });
+
+    registerAsyncTool(loadSpec(S("save_still")), Mode::Exclusive, [this, noProject](const QJsonObject &a, const CallContext &, Done done) {
+        if (const QJsonObject e = noProject(); !e.isEmpty()) { done(e); return; }
+        const double fps = projectFps();
+        TimeArg t;
+        if (const QJsonObject e = resolveTime(a, S("time"), fps, &t); !e.isEmpty()) { done(e); return; }
+        const QString wanted = a.value(S("clipId")).toString();
+        const QJsonObject state = m_edit->timelineState();
+        if (!wanted.isEmpty() && clipForStill(state, wanted, 0).isEmpty()) {
+            done(err(S("not_found"), S("No clip %1").arg(wanted)));
+            return;
+        }
+        FrameGrabber::Request req;
+        req.fps = fps;
+        req.maxDimension = 64;                // the picture itself is not returned
+        if (t.given) req.frames.append(t.frame);
+        auto id = std::make_shared<QString>();
+        const QString name = a.value(S("name")).toString();
+        const QJsonObject listed = m_edit->listTimelines();
+        QString timeline;
+        for (const QJsonValue &v : listed.value(S("timelines")).toArray())
+            if (v.toObject().value(S("active")).toBool()) timeline = v.toObject().value(S("name")).toString();
+        req.onImage = [this, id, name, wanted, state, fps, timeline](const QImage &img, qint64 frame) {
+            if (!m_gallery) return;
+            const QJsonObject clip = clipForStill(state, wanted, TimeFmt::secondsOfFrame(frame, fps));
+            const QJsonArray fx = QJsonDocument::fromJson(clip.value(S("effects")).toString().toUtf8()).array();
+            *id = m_gallery->add(img, {{S("name"), name}, {S("clipName"), clip.value(S("itemName")).toString()},
+                                       {S("timeline"), timeline}, {S("timecode"), TimeFmt::timecodeOfFrame(frame, fps)},
+                                       {S("grade"), ClipEffects::gradeOf(fx).toVariantMap()}});
+        };
+        m_grabber->grab(req, [this, id, done](const QJsonObject &r) {
+            if (!r.value(S("ok")).toBool()) { done(r); return; }
+            if (id->isEmpty()) { done(err(S("engine_error"), S("The still could not be saved."))); return; }
+            QJsonObject row;
+            if (m_gallery)
+                for (const QVariant &v : m_gallery->stills())
+                    if (v.toMap().value(S("id")).toString() == *id) row = stillRow(v);
+            QJsonObject out{{S("ok"), true}, {S("still"), row}, {S("previewScale"), r.value(S("previewScale"))},
+                            {S("playheadRestored"), r.value(S("playheadRestored"))}};
+            done(out);
+        });
+    }, 30000);
+
+    registerAsyncTool(loadSpec(S("compare_still")), Mode::Exclusive, [this, unknown, noProject](const QJsonObject &a, const CallContext &, Done done) {
+        if (const QJsonObject e = noProject(); !e.isEmpty()) { done(e); return; }
+        const QString id = a.value(S("stillId")).toString();
+        if (m_gallery->entry(id).isEmpty()) { done(unknown(id)); return; }
+        const double fps = projectFps();
+        TimeArg t;
+        if (const QJsonObject e = resolveTime(a, S("time"), fps, &t); !e.isEmpty()) { done(e); return; }
+        QRectF stillRegion, region;
+        if (const QJsonObject e = regionArg(a, "region", &region); !e.isEmpty()) { done(e); return; }
+        if (const QJsonObject e = regionArg(a, "stillRegion", &stillRegion); !e.isEmpty()) { done(e); return; }
+        if (!a.contains(S("stillRegion"))) stillRegion = region;
+        const QImage still = m_gallery->image(id);
+        if (still.isNull()) { done(err(S("not_found"), S("The picture file of still %1 is missing.").arg(id))); return; }
+        FrameGrabber::Request req;
+        req.fps = fps;
+        if (t.given) req.frames.append(t.frame);
+        req.format = a.contains(S("format")) ? a.value(S("format")).toString() : S("jpeg");
+        req.quality = 90;
+        const int maxDim = a.contains(S("maxDimension")) ? a.value(S("maxDimension")).toInt() : 768;
+        auto numbers = std::make_shared<QJsonObject>();
+        // the encoder's result is handed over under its mutex, after this
+        req.compose = [still, maxDim, region, stillRegion, numbers](const QImage &img) {
+            const QJsonObject was = StillGallery::levels(still, stillRegion), now = StillGallery::levels(img, region);
+            *numbers = QJsonObject{{S("still"), was}, {S("current"), now}, {S("difference"), StillGallery::difference(was, now)}};
+            return StillGallery::sideBySide(still, img, maxDim);
+        };
+        m_grabber->grab(req, [numbers, id, done](const QJsonObject &r) {
+            if (!r.value(S("ok")).toBool()) { done(r); return; }
+            const QJsonObject f = r.value(S("frames")).toArray().at(0).toObject();
+            QJsonObject out{{S("ok"), true}, {S("stillId"), id}, {S("levels"), *numbers},
+                            {S("time_s"), f.value(S("time_s"))}, {S("time_tc"), f.value(S("time_tc"))}, {S("frame"), f.value(S("frame"))},
+                            {S("width"), f.value(S("width"))}, {S("height"), f.value(S("height"))},
+                            {S("previewScale"), r.value(S("previewScale"))}, {S("revision"), r.value(S("revision"))},
+                            {S("revisionChanged"), r.value(S("revisionChanged"))},
+                            {S("playheadRestored"), r.value(S("playheadRestored"))}, {S("_content"), r.value(S("_content"))}};
+            done(out);
+        });
+    }, 30000);
+
+    registerTool(loadSpec(S("apply_still")), Mode::Exclusive, [this, unknown, noProject](const QJsonObject &a, const CallContext &c) {
+        if (const QJsonObject e = noProject(); !e.isEmpty()) return e;
+        const QString id = a.value(S("stillId")).toString();
+        const QJsonObject still = m_gallery->entry(id);
+        if (still.isEmpty()) return unknown(id);
+        if (!still.value(S("grade")).isObject())
+            return err(S("invalid_argument"), S("Still %1 has no grade: its clip was not graded when it was taken.").arg(id));
+        const QString label = a.value(S("label")).toString();
+        return m_edit->setClipsGrade(strList(a.value(S("clipIds"))), still.value(S("grade")).toObject(),
+                                     label.isEmpty() ? S("Apply grade of still \"%1\"").arg(still.value(S("name")).toString()) : label,
+                                     editContext(c));
+    });
+
+    registerTool(loadSpec(S("delete_still")), Mode::Exclusive, [this, unknown, noProject](const QJsonObject &a, const CallContext &) {
+        if (const QJsonObject e = noProject(); !e.isEmpty()) return e;
+        const QString id = a.value(S("stillId")).toString();
+        if (!m_gallery->remove(id)) return unknown(id);
+        return QJsonObject{{S("ok"), true}, {S("id"), id}};
+    });
+#undef S
 }

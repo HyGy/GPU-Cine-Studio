@@ -1,0 +1,67 @@
+{
+  "name": "save_still",
+  "title": "Save a still into the Gallery",
+  "description": "Saves the picture the preview shows (the composited timeline, as in preview_frame) at one time, or now without a time, into the project's Gallery, together with the grade of one clip: clipId, else the topmost visible video clip at that time. Typical use: save the shot that looks right, then bring other shots towards it with compare_still and set_clip_grade. The picture is as sharp as the user's preview resolution (previewScale). Looking at a time moves the playhead for a moment and puts it back. The still belongs to the project and is kept when the project is saved; it is not an undo step (delete_still removes it).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Timeline time in seconds (snapped to the project frame grid)."
+      },
+      "time_tc": {
+        "type": "string",
+        "description": "Timeline time as timecode \"HH:MM:SS:FF\" at the PROJECT frame rate."
+      },
+      "time_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Timeline frame number at the project frame rate."
+      },
+      "clipId": {
+        "type": "string",
+        "description": "The clip whose grade is kept with the picture. Default: the topmost visible video clip at that time."
+      },
+      "name": {
+        "type": "string",
+        "description": "Name in the Gallery. Default: clip name and timecode."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; the call fails with conflict when the timeline changed since."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "still": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "The still: id, name, clipName, timeline, timecode (where it was taken), width, height, created, hasGrade, missing (its picture file is gone)."
+      },
+      "previewScale": {
+        "type": "integer"
+      },
+      "playheadRestored": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

@@ -634,10 +634,10 @@ void ScopeEngine::poll()
     const QSize vsz(m_viewW, m_viewH);
     const int vzoom = m_vectorZoom;
     const ParadeOpts popt = m_pOpt;
-    QThreadPool::globalInstance()->start([shared, frame, rb, self, gain, vsz, vzoom, popt]() {
+    QThreadPool::globalInstance()->start([shared, frame, rb, self, gain, vsz, vzoom, popt, overlay = m_overlay]() {
         QElapsedTimer ct;
         ct.start();
-        Result r = ScopeEngine::compute(frame, gain, vsz, vzoom, popt);
+        Result r = ScopeEngine::compute(overlay ? overlay(frame) : frame, gain, vsz, vzoom, popt);
         const double cms = ct.nsecsElapsed() / 1e6;
         {
             QMutexLocker l(&shared->mutex);

@@ -1035,6 +1035,7 @@ ApplicationWindow {
     function historiesSaved() {
         if (timelineStoreRef) timelineStoreRef.saveHistories("saved")
         Backend.cacheManager.clearHistoryFiles("autosave")
+        Stills.projectSaved()
     }
 
     function saveProject() {
@@ -1112,6 +1113,9 @@ ApplicationWindow {
                            + "will be regenerated on demand")
             }
         }
+
+        if (!Stills.copyTo(newDir))
+            console.warn("Save As: not every still of the Gallery could be copied")
 
         // --- 3. rebind the session identity. Only these three keys:
         // description/profile/tracks/thumbnails/decoder are NOT a storage
@@ -1234,6 +1238,10 @@ ApplicationWindow {
             }
         }
 
+        // the Colour workspace's stills (pictures in <project>/stills)
+        var gallery = Stills.toJson()
+        if (gallery.stills) projectData.gallery = gallery
+
         return JSON.stringify(projectData, null, 2)
     }
 
@@ -1334,6 +1342,7 @@ ApplicationWindow {
 
             if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                 editingWorkspaceLoader.item.timelineEngine.setProjectDir(loc)
+            Stills.open(loc)
 
             if (fn !== "" && loc !== "") {
                 var fullPath = loc + "/" + fn
@@ -1828,6 +1837,7 @@ ApplicationWindow {
         root.isProjectOpen = true
         if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
             editingWorkspaceLoader.item.timelineEngine.setProjectDir(newDir)
+        Stills.open(newDir)
 
         var fullPath = newDir + "/" + fn
         // isNewProject:true - a leftover cache_registry.json from a
@@ -1950,6 +1960,7 @@ ApplicationWindow {
                 var actualDir = filePath.substring(0, filePath.lastIndexOf("/"))
                 var resolvedProjectDir = actualDir || (settings.location || "")
                 Backend.setSetting("project/location", resolvedProjectDir)
+                Stills.open(resolvedProjectDir, projectData.gallery || {})
                 if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                     editingWorkspaceLoader.item.timelineEngine.setProjectDir(resolvedProjectDir)
 

@@ -342,14 +342,15 @@ bool FrameGrabber::grabNow(bool current)
         j.enc->results.append(FrameEncode::Result());
         ++j.enc->pending;
     }
+    if (j.req.onImage) j.req.onImage(img, s.frame);
     const int slot = j.shots.size() - 1;
     const quint64 id = j.id;
     QPointer<FrameGrabber> self(this);
     auto enc = j.enc;
     const int maxDim = j.req.maxDimension, q = j.req.quality;
     const QString fmt = j.req.format;
-    QThreadPool::globalInstance()->start([self, enc, slot, id, img, maxDim, q, fmt] {
-        FrameEncode::Result r = FrameEncode::encode(img, maxDim, fmt, q);
+    QThreadPool::globalInstance()->start([self, enc, slot, id, img, maxDim, q, fmt, compose = j.req.compose] {
+        FrameEncode::Result r = compose ? FrameEncode::encode(compose(img), 1 << 20, fmt, q) : FrameEncode::encode(img, maxDim, fmt, q);
         {
             QMutexLocker l(&enc->mutex);
             enc->results[slot] = std::move(r);

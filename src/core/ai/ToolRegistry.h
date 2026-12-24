@@ -15,6 +15,7 @@
 
 class QTimer;
 class FrameGrabber;
+class StillGallery;
 
 // Tool names + JSON arguments -> EditCommands / read handlers (MCP plan 2.6,
 // ToolRegistry v2). Used by the MCP sessions (AiControl), TestApiServer's
@@ -58,6 +59,7 @@ public:
     void registerReadTool(const QJsonObject &spec, ReadHandler handler);
 
     void setGate(Gate gate) { m_gate = std::move(gate); }
+    void setGallery(StillGallery *g);    // the *_still tools
 
     // Asynchronous call: `done` runs exactly once (possibly before this
     // returns), unless the call is cancelled while still queued - then it
@@ -101,11 +103,13 @@ private:
     };
     void addTool(const QString &name, Tool t);
     void registerEditTools();
+    void registerGalleryTools();
     void start(const Pending &p);
     void pump();
     QJsonObject validate(const Tool &t, const QJsonObject &args) const;
 
     QPointer<EditCommands> m_edit;
+    QPointer<StillGallery> m_gallery;
     QHash<QString, Tool> m_tools;
     QStringList m_order;
     Gate m_gate;

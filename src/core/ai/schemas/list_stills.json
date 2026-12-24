@@ -1,0 +1,41 @@
+{
+  "name": "list_stills",
+  "title": "List the Gallery's stills",
+  "description": "Lists the project's Gallery (Colour workspace): stills = saved pictures of the composited preview, each with the colour grade its clip had when it was taken. With stillId only that one, with its `grade` (the object set_clip_grade takes, null = the clip was not graded). Look at a still next to the current picture with compare_still, put its grade on clips with apply_still.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "stillId": {
+        "type": "string",
+        "description": "Only this still, with its grade."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "stills": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "The still: id, name, clipName, timeline, timecode (where it was taken), width, height, created, hasGrade, missing (its picture file is gone)."
+        }
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "name": "apply_still",
+  "title": "Apply a still's grade to clips",
+  "description": "Puts the colour grade kept with a still onto one or more video or title clips, REPLACING the grade they have; one undo step. All or nothing: a clip that does not exist, has no video or is on a locked track refuses the call. A still without a grade (hasGrade false) cannot be applied.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "stillId": {
+        "type": "string",
+        "description": "Still id from list_stills, e.g. \"st1\"."
+      },
+      "clipIds": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string"
+        },
+        "description": "Clip ids (list_clips)."
+      },
+      "label": {
+        "type": "string",
+        "description": "Undo label (default: names the still)."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional; the call fails with conflict when the timeline changed since."
+      }
+    },
+    "required": [
+      "stillId",
+      "clipIds"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer"
+      },
+      "undoLabel": {
+        "type": "string"
+      },
+      "created": {
+        "type": "object"
+      },
+      "removed": {
+        "type": "object"
+      },
+      "changed": {
+        "type": "object"
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

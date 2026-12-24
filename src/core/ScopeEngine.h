@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 #include <QSize>
@@ -97,6 +98,9 @@ public:
     // The picture may have changed without a new PTS (grade edit, effect
     // edit): read the next frame once it re-rendered.
     Q_INVOKABLE void touch();
+    // Changes the frame before it is measured (Gallery: a still over one part of
+    // it); runs on the pool thread, {} = off.
+    void setOverlay(std::function<QImage(const QImage &)> f) { m_overlay = std::move(f); touch(); }
     // Pixel size of the plot the scopes are drawn in (the images are rendered
     // at that resolution, capped at 1024x512 / 512x512).
     Q_INVOKABLE void setViewSize(int w, int h);
@@ -161,6 +165,7 @@ private:
     int m_srcW = 0;
     int m_gap = 0, m_panels = 3, m_traceW = 0;
     ParadeOpts m_pOpt;
+    std::function<QImage(const QImage &)> m_overlay;
     double m_readbackMs = 0, m_computeMs = 0, m_readbackSum = 0, m_computeSum = 0;
 };
 

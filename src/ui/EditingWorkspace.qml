@@ -896,6 +896,7 @@ Item {
         timelineEngine: timelineEngine
         formatTimecode: editingWorkspace.formatTimecode
         projectMonitor: projectMonitor
+        timelineStore: editingWorkspace.timelineStore
     }
     property alias colourLayout: colourLayout
 
