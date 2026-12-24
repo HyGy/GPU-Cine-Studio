@@ -266,15 +266,16 @@ def main():
           b1[0] <= 12 and b1[1] <= 12 and abs(b2[0] - b0[0]) <= 3 and abs(b2[1] - b0[1]) <= 3 and b0[0] > 200 and b0[1] > 150, [b0, b1, b2])
 
     # 5e. Clip Monitor shows the playback position / length of the loaded clip
-    cm = f"FA({ROOT},'clipMonitorTimecode',[])[0]"
+    bar = f"FA({ROOT},'clipMonitorSeekBar',[])[0]"       # (the Logging workspace has such a bar too)
+    cm = f"FA({bar},'clipMonitorTimecode',[])[0]"
     t0 = js(f"return {cm}.text")
-    js(f"var e={cm}; while(e && e.videoEngine===undefined) e=e.parent; e=e.videoEngine; e.loadVideo('file://{os.path.join(MEDIA, 'pic.mp4')}'); return ''")
-    ENG = f"var e={cm}; while(e && e.videoEngine===undefined) e=e.parent; e=e.videoEngine;"
+    js(f"var e={bar}.engine; e.loadVideo('file://{os.path.join(MEDIA, 'pic.mp4')}'); return ''")
+    ENG = f"var e={bar}.engine;"
     R.wait_until(lambda: float(js(f"{ENG} return e.duration")) > 0, 10, "clip monitor duration")
     js(f"{ENG} e.pause(); e.seek(2000); return ''")
     R.wait_until(lambda: "02" in js(f"return {cm}.text"), 10, "clip monitor at 2 s")
     t1 = js(f"return {cm}.text")
-    d1 = js(f"return FA({ROOT},'clipMonitorDuration',[])[0].text")
+    d1 = js(f"return FA({bar},'clipMonitorDuration',[])[0].text")
     check("Clip Monitor shows the position and length of the loaded clip",
           t0 != t1 and "02" in t1 and "04" in d1, [t0, t1, d1])
 

@@ -1152,7 +1152,7 @@ def check_app_menu(api, t):
     help_items = dict(r).get("&Help", [])
     check("File has no Settings/Quit any more, Help has no About but keeps GPU Information",
           "Settings..." not in file_items.replace("Project Settings...", "") and "Quit" not in file_items
-          and help_items == ["GPU Information"], {"file": file_items, "help": help_items})
+          and help_items == ["GPU Information", "Check for Updates..."], {"file": file_items, "help": help_items})
     api.exec("settingsWindow.close(); return true;"); settle()
     xd("key", "ctrl+comma"); settle(True)
     check("Ctrl+, opens Settings", api.eval("settingsWindow.visible") is True, {})
