@@ -197,6 +197,8 @@ TimelineQueries::Model TimelineQueries::model() const
         const QJsonObject l = m_edit->listTimelines();
         for (const QJsonValue &v : l.value(QStringLiteral("timelines")).toArray())
             m.timelineNames.insert(str(v.toObject(), "id"), str(v.toObject(), "name"));
+        for (const QJsonValue &v : l.value(QStringLiteral("linked")).toArray())       // of other projects
+            if (str(v.toObject(), "problem").isEmpty()) m.timelineNames.insert(str(v.toObject(), "id"), str(v.toObject(), "name"));
     }
 
     // Transitions live on their LEFT clip A (TimelinePanel.applyTransition):

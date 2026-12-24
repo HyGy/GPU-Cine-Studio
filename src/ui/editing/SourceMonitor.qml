@@ -20,7 +20,7 @@ Rectangle {
 
     // Leaving the workspace must not leave the clip playing (the Logging
     // workspace has its own, separate engine).
-    onVisibleChanged: if (!visible) { seekBar.reset(); clipVideoEngine.pause() }
+    onVisibleChanged: if (!visible) { seekBar.reset(); player.pause() }
 
     // Video engine for clip monitor
     VideoEngine {
@@ -41,7 +41,20 @@ Rectangle {
         }
     }
 
-    readonly property bool isStill: /\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(clipVideoEngine.currentFile)
+    // What is shown: a file, or a timeline (own or of another project).
+    readonly property string timelineId: timelineView.timelineId
+    readonly property var player: timelineId !== "" ? timelineView : clipVideoEngine
+    readonly property var store: timelinePanel && timelinePanel.workspace ? timelinePanel.workspace.timelineStore : null
+    function openTimeline(id, autoPlay, seconds) {
+        seekBar.reset()
+        clipVideoEngine.pause()
+        range = null
+        loadedItemId = "timeline:" + id
+        timelineView.open(id, autoPlay, seconds === undefined ? -1 : seconds)
+        if (timelineId === "") loadedItemId = ""
+    }
+
+    readonly property bool isStill: timelineId === "" && /\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(clipVideoEngine.currentFile)
 
     // ------------------------------------------------------------------
     // The loaded bin item, its In / Out and the way to the timeline
@@ -54,6 +67,7 @@ Rectangle {
     property int marksRev: 0
 
     function openPath(itemId, path, autoPlay) {
+        timelineView.close()
         clipVideoEngine.loadVideo(path, autoPlay)
         loadedItemId = itemId
     }
@@ -79,7 +93,14 @@ Rectangle {
     }
     // (also from the other end of the bar: play from the start of the part)
     function play() {
-        var ms = clipVideoEngine.position
+        var ms = player.position
+        if (timelineId !== "") {       // from the end: from the start again
+            if (player.duration > 0 && ms >= player.duration - 1.5 * seekBar.frameMs) {
+                seekBar.resume = true
+                seekBar.seekTo(0)
+            } else player.play()
+            return
+        }
         if (range && (ms < range.off * 1000 - 1 || ms >= (range.off + range.dur) * 1000 - 1.5 * seekBar.frameMs)) {
             seekBar.resume = true
             seekBar.seekTo(range.off * 1000)
@@ -87,10 +108,10 @@ Rectangle {
     }
     function goToStart() {
         if (range) seekBar.seekTo(range.off * 1000)
-        else clipVideoEngine.seek(0)
+        else player.seek(0)
     }
     function stop() {
-        if (!range) { clipVideoEngine.stop(); return }
+        if (!range) { player.stop(); return }
         seekBar.resume = false
         clipVideoEngine.pause()
         seekBar.seekTo(range.off * 1000)
@@ -120,6 +141,7 @@ Rectangle {
     Connections {
         target: clipVideoEngine
         function onCurrentFileChanged() {
+            timelineView.close()
             sourceMonitor.range = null
             sourceMonitor.loadedItemId = Backend.projectBinModel.itemIdForPath(clipVideoEngine.currentFile)
         }
@@ -133,9 +155,13 @@ Rectangle {
         var _ = marksRev
         return loadedItemId !== "" ? Backend.binMarks(loadedItemId) : [-1, -1]
     }
-    readonly property bool canMark: loadedItemId !== "" && range === null && !isStill && clipVideoEngine.currentFile !== ""
+    readonly property bool canMark: loadedItemId !== "" && range === null && !isStill && player.currentFile !== ""
     readonly property real sourceFps: {
         var _ = binRev
+        if (timelineId !== "") {
+            var own = store.rateOf(timelineId)
+            if (own > 0) return own
+        }
         var s = binValue(loadedItemId, ProjectBinModel.FrameRateRole)
         var v = parseFloat(s)
         if (!(v > 0)) {
@@ -156,14 +182,14 @@ Rectangle {
         return s > 0 ? s : 5
     }
     readonly property int sourceFrames: Math.max(1, Math.floor(
-        (clipVideoEngine.duration > 0 ? clipVideoEngine.duration / 1000 : wholeSeconds) * sourceFps + 0.5))
+        (player.duration > 0 ? player.duration / 1000 : wholeSeconds) * sourceFps + 0.5))
 
     // +1 ms: positions are whole milliseconds, cut down from the frame's time
     function frameAt(ms) {
         return Math.max(0, Math.min(sourceFrames - 1, Math.floor((ms + 1) * sourceFps / 1000)))
     }
     function positionFrame() {
-        return frameAt(clipVideoEngine.playing ? clipVideoEngine.currentPosition() : clipVideoEngine.position)
+        return frameAt(player.playing ? player.currentPosition() : player.position)
     }
     function setMarkIn(f) {
         if (!canMark) return
@@ -185,11 +211,19 @@ Rectangle {
         var to = o >= 0 ? (o + 1) / sourceFps : Math.max(wholeSeconds, from + 1 / sourceFps)
         return { offset: from, duration: to - from }
     }
-    readonly property bool canPlace: (loadedItemId !== "" || range !== null) && clipVideoEngine.currentFile !== ""
+    readonly property bool canPlace: (loadedItemId !== "" || range !== null) && player.currentFile !== ""
     function placeOptions() {
         var m = Backend.projectBinModel
         var idx = m.indexFromItemId(loadedItemId)
         var part = sourcePart()
+        if (timelineId !== "") {
+            var r = store.nestedPlacement(timelineId)
+            if (!r.ok) return { refusal: r.reason, itemName: store.nestedName(timelineId) }
+            // the whole of it: its exact length
+            var all = !canMark || (marks[0] < 0 && marks[1] < 0)
+            return Object.assign(r.clip, { ownStreams: true, sourceOffset: all ? 0 : part.offset,
+                                           durationSeconds: all ? r.clip.nestedLength : Math.min(part.duration, r.clip.nestedLength - part.offset) })
+        }
         if (range)      // the streams of that clip, not of the whole source
             return { sourceItemId: range.sourceItemId, itemName: range.name, itemPath: range.sourcePath,
                      sourceOffset: part.offset, durationSeconds: part.duration,
@@ -199,7 +233,10 @@ Rectangle {
                  sourceOffset: part.offset, durationSeconds: part.duration }
     }
     function insertAtPlayhead() {
-        if (canPlace && timelinePanel) timelinePanel.insertAtPlayhead(placeOptions())
+        if (!canPlace || !timelinePanel) return
+        var o = placeOptions()
+        if (o.refusal) timelinePanel.showTimelineNotice("Cannot place it: " + o.refusal)
+        else timelinePanel.insertAtPlayhead(o)
     }
 
     // ------------------------------------------------------------------
@@ -242,6 +279,8 @@ Rectangle {
         if (showingTimeline) return info.summary
         var id = Backend.selectedProjectBinItemId
         if (id === "") return ""
+        if (timelineOf(id) !== "") return timelineRows.map(function(r) { return ["Timeline:", "Resolution:", "Frame Rate:", "Duration:"].indexOf(r.l) >= 0 ? r.v : "" })
+                                                 .filter(function(v) { return v !== "" }).join(" \u00b7 ")
         var f = fileRow(clipVideoEngine.currentFile).v
         return [f, binValue(id, ProjectBinModel.ResolutionRole), binValue(id, ProjectBinModel.DurationRole)].join(" \u00b7 ")
     }
@@ -372,17 +411,33 @@ Rectangle {
         return { l: "File:", v: f.substring(i + 1), sub: i >= 0 ? f.substring(0, i) : "", elide: true }
     }
 
+    // A row of the Timelines tab: which timeline, else "".
+    function timelineOf(itemId) { return itemId && itemId.indexOf("timeline:") === 0 ? itemId.substring(9) : "" }
+    // Its rows. Not a binding: reading the open timeline writes to the store.
+    property var timelineRows: []
+    function readTimelineRows() {
+        var id = timelineOf(Backend.selectedProjectBinItemId)
+        if (id === "" || !store) { timelineRows = []; return }
+        store.captureActive()
+        timelineRows = store.infoRows(id, tcSec)
+    }
+    onBinRevChanged: Qt.callLater(readTimelineRows)
+    Connections {
+        target: Backend
+        function onSelectedProjectBinItemIdChanged() { sourceMonitor.readTimelineRows() }
+    }
+    Connections {
+        target: sourceMonitor.store
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { Qt.callLater(sourceMonitor.readTimelineRows) }
+    }
+
     // Bin mode: exactly the rows the panel always showed.
     function binRows(itemId) {
         var R = ProjectBinModel
         var ref = itemId ? Backend.projectBinModel.virtualClip(itemId) : ({})
         if (ref.clipId) return timelineClipRows(ref)
-        if (itemId && binValue(itemId, R.TypeRole) === "timeline")
-            return [
-                { l: "Timeline:", v: binValue(itemId, R.NameRole) },
-                { l: "Duration:", v: binValue(itemId, R.DurationRole) },
-                { l: "Clips:", v: "" + Backend.projectBinModel.data(Backend.projectBinModel.indexFromItemId(itemId), R.ClipRefRole).clipCount }
-            ]
+        if (timelineOf(itemId) !== "") return timelineRows
         return [
             fileRow(clipVideoEngine.currentFile),
             { l: "Duration:", v: binValue(itemId, R.DurationRole) },
@@ -532,9 +587,9 @@ Rectangle {
             if (txt.length > 60) txt = txt.substring(0, 57) + "..."
             sections.push({ title: "Title clip", rows: txt !== "" ? [{ l: "Text:", v: txt }] : [] })
         } else if (isNested) {
-            var tl = tp.workspace.timelineStore.nestedName(c.timelineRef)
-            sections.push({ title: "Timeline clip", rows: [
-                { l: "Timeline:", v: tl !== "" ? tl : c.itemName + " (deleted)" },
+            var tl = store.nestedName(c.timelineRef)
+            sections.push({ title: "Timeline clip", rows: tl !== "" || store.missingLinkOf(c.timelineRef) !== "" ? store.infoRows(c.timelineRef, tcSec) : [
+                { l: "Timeline:", v: c.itemName + " (deleted)" },
                 { l: "Duration:", v: tcSec(c.nestedLength || 0) }
             ] })
         } else {
@@ -627,7 +682,7 @@ Rectangle {
             GstGLQt6VideoItem {
                 id: clipGLVideoItem
                 anchors.fill: parent
-                visible: clipVideoEngine.glVideoSink
+                visible: clipVideoEngine.glVideoSink && sourceMonitor.timelineId === ""
                 // itemInitialized only goes true once this item has a live
                 // GL context (strictly later than Component.onCompleted) -
                 // qml6glsink's NULL->READY transition fails outright if
@@ -642,12 +697,20 @@ Rectangle {
 
             VideoUnavailableOverlay {
                 glItem: clipGLVideoItem
-                monitored: clipVideoEngine.glVideoSink
+                monitored: clipVideoEngine.glVideoSink && sourceMonitor.timelineId === ""
+            }
+
+            TimelinePreview {
+                id: timelineView
+                objectName: "clipMonitorTimeline"
+                anchors.fill: parent
+                store: sourceMonitor.store
+                otherEngine: sourceMonitor.timelineEngine
             }
 
             Text {
                 anchors.centerIn: parent
-                text: clipVideoEngine.currentFile ? "" : "No clip loaded"
+                text: sourceMonitor.player.currentFile ? "" : "No clip loaded"
                 color: "#888888"
                 z: 1
             }
@@ -676,7 +739,10 @@ Rectangle {
                     if (!pictureProxy.dragging && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) > 5) {
                         var o = sourceMonitor.placeOptions()
                         pictureProxy.label = o.itemName
-                        pictureProxy.payload = JSON.stringify({
+                        pictureProxy.payload = sourceMonitor.timelineId !== "" ? JSON.stringify({
+                            clipKind: "timeline", timelineRef: sourceMonitor.timelineId, fromMonitor: true,
+                            sourceOffset: o.sourceOffset, durationSeconds: o.durationSeconds
+                        }) : JSON.stringify({
                             itemId: o.sourceItemId, itemName: o.itemName, itemPath: o.itemPath,
                             clipKind: "", sourceOffset: o.sourceOffset, durationSeconds: o.durationSeconds,
                             ownStreams: o.ownStreams === true,
@@ -740,7 +806,7 @@ Rectangle {
             objectName: "clipMonitorSeekBar"
             Layout.fillWidth: true
             visible: !sourceMonitor.isStill
-            engine: clipVideoEngine
+            engine: sourceMonitor.player
             formatTime: function(ms) { return sourceMonitor.tc(ms / 1000.0) }
             snapFrames: true
             rangeStart: sourceMonitor.range ? sourceMonitor.range.off * 1000 : 0
@@ -789,27 +855,27 @@ Rectangle {
                     width: 35
                     height: 35
                     font.pixelSize: 14
-                    enabled: clipVideoEngine.currentFile
+                    enabled: sourceMonitor.player.currentFile
                     onClicked: sourceMonitor.goToStart()
                 }
 
                 Button {
-                    icon.source: clipVideoEngine.playing ? "qrc:/icons/media-pause.svg" : "qrc:/icons/media-play.svg"
+                    icon.source: sourceMonitor.player.playing ? "qrc:/icons/media-pause.svg" : "qrc:/icons/media-play.svg"
                     icon.color: enabled ? "#eff0f1" : "#6d6f73"
                     icon.width: 18
                     icon.height: 18
                     display: AbstractButton.IconOnly
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
-                    ToolTip.text: clipVideoEngine.playing ? "Pause" : "Play"
+                    ToolTip.text: sourceMonitor.player.playing ? "Pause" : "Play"
                     width: 35
                     height: 35
                     font.pixelSize: 14
-                    enabled: clipVideoEngine.currentFile || Backend.selectedProjectBinItemId !== ""
+                    enabled: sourceMonitor.player.currentFile || Backend.selectedProjectBinItemId !== ""
                     onClicked: {
-                        if (clipVideoEngine.playing) {
-                            clipVideoEngine.pause()
-                        } else if (clipVideoEngine.currentFile) {
+                        if (sourceMonitor.player.playing) {
+                            sourceMonitor.player.pause()
+                        } else if (sourceMonitor.player.currentFile) {
                             sourceMonitor.play()
                         } else if (Backend.selectedProjectBinItemId !== "") {
                             // Nothing loaded yet - a bin item is only
@@ -817,7 +883,9 @@ Rectangle {
                             // (that's double-click's job). Pressing
                             // Play should load AND start it in one step.
                             var idx = Backend.projectBinModel.indexFromItemId(Backend.selectedProjectBinItemId)
-                            if (idx.valid) {
+                            var tl = sourceMonitor.timelineOf(Backend.selectedProjectBinItemId)
+                            if (tl !== "") sourceMonitor.openTimeline(tl, true)
+                            else if (idx.valid) {
                                 var path = Backend.projectBinModel.data(idx, ProjectBinModel.PathRole)
                                 if (path) sourceMonitor.openPath(Backend.selectedProjectBinItemId, path, true)
                             }
@@ -837,7 +905,7 @@ Rectangle {
                     width: 35
                     height: 35
                     font.pixelSize: 14
-                    enabled: clipVideoEngine.currentFile
+                    enabled: sourceMonitor.player.currentFile
                     onClicked: sourceMonitor.stop()
                 }
             }

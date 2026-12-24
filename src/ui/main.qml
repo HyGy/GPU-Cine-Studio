@@ -2863,6 +2863,12 @@ ApplicationWindow {
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: root.openTimelineSettings()
             }
+            MenuItem {
+                text: "Link Timeline of Another Project..."
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: linkTimelineDialog.pick("")
+            }
         }
 
         Menu {

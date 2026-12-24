@@ -87,11 +87,11 @@ static bool readLevelArray(const GstStructure *s, const gchar *field, double &l,
 // The project canvas the video track's restriction caps are built from
 // (even-rounded size + frame-rate fraction). Shared by setClips()'s caps
 // code and its "did the canvas change?" check so the two can never differ.
-static CanvasSpec canvasFromSettings(bool *fpsFromSettings = nullptr)
+static CanvasSpec canvasOf(int width, int height, const QString &fpsStr, bool *fpsFromSettings)
 {
     CanvasSpec c;
-    c.width = ProjectSettings::value("project/width", 1920).toInt();
-    c.height = ProjectSettings::value("project/height", 1080).toInt();
+    c.width = width;
+    c.height = height;
     if (c.width <= 0) c.width = 1920;
     if (c.height <= 0) c.height = 1080;
     // 4:2:0 video needs even dimensions; nothing more. (Rounding up to a
@@ -101,11 +101,20 @@ static CanvasSpec canvasFromSettings(bool *fpsFromSettings = nullptr)
     // coming from an old/hand-edited project.
     c.width = (c.width + 1) & ~1;
     c.height = (c.height + 1) & ~1;
-    QString fpsStr = ProjectSettings::value("project/fps", "30").toString();
     const bool parsed = FrameRate::parse(fpsStr, c.fpsN, c.fpsD);
     if (!parsed) { c.fpsN = 30; c.fpsD = 1; } // "auto"/unparsable: see TimelineEngine::canvasFor()
     if (fpsFromSettings) *fpsFromSettings = parsed;
     return c;
+}
+static CanvasSpec canvasFromSettings(bool *fpsFromSettings = nullptr)
+{
+    return canvasOf(ProjectSettings::value("project/width", 1920).toInt(), ProjectSettings::value("project/height", 1080).toInt(),
+                    ProjectSettings::value("project/fps", "30").toString(), fpsFromSettings);
+}
+
+void TimelineEngine::setCanvas(int width, int height, const QString &fps)
+{
+    m_ownCanvas = canvasOf(width, height, fps, nullptr);
 }
 
 // The project canvas for this clip list: canvasFromSettings(), except that an
@@ -117,6 +126,7 @@ static CanvasSpec canvasFromSettings(bool *fpsFromSettings = nullptr)
 // cases where that could not happen (missing/odd metadata).
 CanvasSpec TimelineEngine::canvasFor(const QVariantList &clips) const
 {
+    if (m_ownCanvas.width > 0) return m_ownCanvas;
     bool fpsKnown = false;
     CanvasSpec c = canvasFromSettings(&fpsKnown);
     if (fpsKnown) return c;
@@ -564,9 +574,11 @@ TimelineEngine::TimelineEngine(QObject *parent)
         if (m_commitPending) quiesceToReady("forced replay after missing commit confirmation");
         m_commitPending = false;
         applyPendingClips();
+        endRebuildIfIdle();
     });
 
     m_scrub = std::make_unique<ScrubAudio>();
+    m_nestedPreview = NestedSource::newPreview();
     createPipeline();
 }
 
@@ -894,6 +906,7 @@ void TimelineEngine::addNestedClip(const TimelineClip &c, const QVariantMap &cli
     ctx.fpsDen = m_nestedCanvas.fpsD;
     ctx.gl = m_glMode;
     ctx.projectDir = m_projectDir;
+    ctx.preview = m_nestedPreview;
     ctx.asset = [this](const QString &path) { return m_assetCache.value(path, nullptr); };
     GESClip *added = NestedSource::addClip(layer, c, type, ctx);
     if (!added) {
@@ -1281,6 +1294,18 @@ void TimelineEngine::resumeAssetWait()
     m_assetWaitClips.clear();
     m_hasAssetWaitClips = false;
     setClips(stash);
+    endRebuildIfIdle();
+}
+
+// A list that waited (for media, for a busy pipeline) and turned out to be the
+// one already shown starts no commit, so nobody else would end the rebuild that
+// was reported before it.
+void TimelineEngine::endRebuildIfIdle()
+{
+    if (!m_reloadingAssets || m_commitPending || m_commitInFlight || m_hasPendingClips || m_hasAssetWaitClips) return;
+    m_reloadingAssets = false;
+    emit reloadingAssetsChanged();
+    emit previewReady();
 }
 
 static constexpr qint64 kMediaStallMs = 5000;
@@ -3616,6 +3641,7 @@ bool TimelineEngine::hasEarlyPreviewScale() const {
 bool TimelineEngine::applyEarlyPreviewScale() {
     if (!hasEarlyPreviewScale()) return false;
     const int divisor = m_previewScale;
+    NestedSource::setDivisor(m_nestedPreview, divisor);
     bool applied = false;
     GList *tracks = ges_timeline_get_tracks(m_timeline);
     for (GList *t = tracks; t; t = t->next) {
@@ -3672,8 +3698,8 @@ void TimelineEngine::setPreviewScale(int denominator) {
         return;
     }
 
-    int baseWidth = ProjectSettings::value("project/width", 1920).toInt();
-    int baseHeight = ProjectSettings::value("project/height", 1080).toInt();
+    int baseWidth = m_ownCanvas.width > 0 ? m_ownCanvas.width : ProjectSettings::value("project/width", 1920).toInt();
+    int baseHeight = m_ownCanvas.width > 0 ? m_ownCanvas.height : ProjectSettings::value("project/height", 1080).toInt();
     // "Automatic" profile projects store width/height as "auto" -
     // QVariant::toInt() on that is 0, so fall back to a sane default
     // rather than asking videoscale to target a 0x0 frame.
@@ -3996,8 +4022,10 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             qDebug() << "ASYNC_DONE: pipeline idle again - replaying deferred clip list";
             QMetaObject::invokeMethod(engine, [engine]() {
                 if (engine->m_hasPendingClips && !engine->m_commitPending && !engine->isBusyAsync()
-                    && !engine->m_commitInFlight)
+                    && !engine->m_commitInFlight) {
                     engine->applyPendingClips();
+                    engine->endRebuildIfIdle();
+                }
             }, Qt::QueuedConnection);
         }
         engine->maybeReleaseHeldFrame();
@@ -4215,7 +4243,9 @@ void TimelineEngine::onCommitCompleted(quint64 timelinePtr)
         if (m_pipeline) gst_element_get_state(GST_ELEMENT(m_pipeline), &cur, &pend, 0);
         if (cur < GST_STATE_PAUSED && pend == GST_STATE_VOID_PENDING) removeAsyncTimeout();
         applyPendingClips();
-        return;
+        // The held back list may need nothing of its own (the same one again):
+        // then this cycle is the one that ends the rebuild.
+        if (m_commitPending || m_commitInFlight || m_hasPendingClips || m_hasAssetWaitClips) return;
     }
 
     // Live edits made while this live commit was in flight: one follow-up
@@ -4652,7 +4682,9 @@ QVariantMap TimelineEngine::retainStats(bool details) const
 
 QVariantMap TimelineEngine::nestedStats() const
 {
-    return {{"alive", NestedSource::aliveCount()}};
+    QVariantList widths;
+    for (int w : NestedSource::outputWidths(m_nestedPreview)) widths << w;
+    return {{"alive", NestedSource::aliveCount()}, {"widths", widths}};
 }
 
 // TODO(remove-when-fixed-upstream): GES use-after-free workaround (verified on

@@ -107,6 +107,24 @@ function lengthOf(item) {
 function hasPicture(item) { return clipsOf(item).some(function(c) { return c.hasVideo === true }) }
 function hasSound(item) { return clipsOf(item).some(function(c) { return c.hasAudio === true }) }
 
+// What is in it, for Clip Information. Clips count as rows of the timeline.
+function counts(item) {
+    var n = { videoTracks: 0, audioTracks: 0, video: 0, audio: 0, titles: 0, timelines: 0, transitions: 0, effects: 0, grades: 0 }
+    ;((item && item.state && item.state.tracks) || []).forEach(function(t) { n[t.type === "video" ? "videoTracks" : "audioTracks"]++ })
+    clipsOf(item).forEach(function(c) {
+        var soundHalf = c.isLinked && c.hasAudio && !c.hasVideo
+        if (c.clipKind === "title") n.titles++
+        else if (isNested(c)) { if (!soundHalf) n.timelines++ }
+        else n[c.hasVideo ? "video" : "audio"]++
+        if (c.hasTransition && !soundHalf) n.transitions++
+        var fx = []
+        try { fx = typeof c.effects === "string" ? JSON.parse(c.effects || "[]") : c.effects || [] } catch (e) {}
+        if (fx.some(function(f) { return f.type === "grade" })) n.grades++
+        if (fx.some(function(f) { return f.type !== "grade" })) n.effects++
+    })
+    return n
+}
+
 // May timeline `innerId` be put into `outerId`?
 // -> {ok, reason, takeCanvas}: takeCanvas = the outer one is still Automatic and
 // has to take over the inner one's size and rate first.

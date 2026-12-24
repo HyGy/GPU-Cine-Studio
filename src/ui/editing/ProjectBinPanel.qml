@@ -575,30 +575,11 @@ Rectangle {
                         }
                     }
 
-                    Menu {
-                        id: linkRowMenu
-                        readonly property string linkId: treeDelegate.isLinkRow ? treeDelegate.clipRef.timelineId : ""
-                        MenuItem {
-                            text: "Load New Version"
-                            enabled: treeDelegate.isLinkRow && treeDelegate.clipRef.newer === true
-                            onTriggered: projectBinPanel.workspaceRoot.loadLink(linkRowMenu.linkId)
-                        }
-                        MenuItem {
-                            text: "Locate Project..."
-                            onTriggered: projectBinPanel.workspaceRoot.locateLink(linkRowMenu.linkId)
-                        }
-                        MenuItem {
-                            text: "Remove Link"
-                            onTriggered: projectBinPanel.workspaceRoot.removeLink(linkRowMenu.linkId)
-                        }
-                    }
-
-                    Menu {
+                    TimelineRowMenu {
                         id: timelineRowMenu
-                        MenuItem {
-                            text: "Open Timeline"
-                            onTriggered: projectBinPanel.openTimeline(treeDelegate.itemId)
-                        }
+                        clipRef: treeDelegate.isTimelineRow ? treeDelegate.clipRef : ({})
+                        workspace: projectBinPanel.workspaceRoot
+                        onPlayRequested: function(id) { workspace.playInClipMonitor(id, -1) }
                     }
 
                     Menu {
@@ -695,10 +676,6 @@ Rectangle {
                             if (mouse.button === Qt.RightButton) {
                                 if (treeDelegate.isClipRow) {
                                     clipRowMenu.popup()
-                                    return
-                                }
-                                if (treeDelegate.isLinkRow) {
-                                    linkRowMenu.popup()
                                     return
                                 }
                                 if (treeDelegate.isTimelineRow) {
@@ -953,32 +930,11 @@ Rectangle {
                                 elide: Text.ElideMiddle
                             }
 
-                            Text {
+                            BinRowInfo {
                                 visible: treeDelegate.duration !== "" && !treeDelegate.itemIsFolder
-                                width: treeDelegate.isLinkRow ? nameColumn.width : implicitWidth
-                                elide: Text.ElideRight
-                                leftPadding: treeDelegate.isLinkRow ? 14 : 0
-                                Button {        // an Image cannot be coloured
-                                    objectName: "linkMark"
-                                    visible: treeDelegate.isLinkRow
-                                    enabled: false
-                                    opacity: 1
-                                    padding: 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 11
-                                    height: 11
-                                    background: Item {}
-                                    display: AbstractButton.IconOnly
-                                    icon.source: "qrc:/icons/link.svg"
-                                    icon.color: "#4a9eff"
-                                    icon.width: 11
-                                    icon.height: 11
-                                }
-                                text: !treeDelegate.isLinkRow ? treeDelegate.duration
-                                      : treeDelegate.clipRef.linked + " \u00b7 "
-                                        + (treeDelegate.linkProblem !== "" ? "missing" : treeDelegate.clipRef.newer ? "new version not loaded" : treeDelegate.duration)
-                                color: treeDelegate.linkProblem !== "" || (treeDelegate.isLinkRow && treeDelegate.clipRef.newer) ? "#ffcc66" : "#aaaaaa"
-                                font.pixelSize: 10
+                                width: linkRow ? nameColumn.width : implicitWidth
+                                clipRef: treeDelegate.isTimelineRow ? treeDelegate.clipRef : null
+                                duration: treeDelegate.duration
                             }
                         }
 

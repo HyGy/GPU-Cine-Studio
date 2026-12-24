@@ -3,6 +3,7 @@
 
 #include "ClipBuilder.h"
 #include <functional>
+#include <memory>
 
 // A timeline as a clip of another timeline ("timeline" clips). The inner
 // timeline is a GESTimeline of its own per picture and per sound, built from
@@ -13,11 +14,20 @@
 // the nested clip.
 namespace NestedSource {
 
+// The inner timelines of one preview, which composite at the preview's reduced
+// size too (GESTrack:preview-divisor, GL mode). setDivisor(): main thread, while
+// nothing streams, as for the outer timeline.
+struct PreviewState;
+using Preview = std::shared_ptr<PreviewState>;
+Preview newPreview();
+void setDivisor(const Preview &preview, int divisor);
+
 // What the builder of the outer timeline knows and the inner one needs too.
 struct Context {
     int width = 0, height = 0, fpsNum = 0, fpsDen = 1;
     bool gl = false;
     QString projectDir;
+    Preview preview;        // null: a render, always full size
     // The asset for a file, or null when there is none (the clip is left out).
     // Borrowed; must not run the event loop (GES_GL_MODE is pinned meanwhile).
     std::function<GESAsset *(const QString &path)> asset;
@@ -34,6 +44,8 @@ QStringList mediaPaths(const QVariantList &clips);
 
 // Tests: inner timelines alive, those of previews and renders together.
 int aliveCount();
+// Tests: width in pixels at which each inner video track composites.
+QList<int> outputWidths(const Preview &preview);
 
 } // namespace NestedSource
 

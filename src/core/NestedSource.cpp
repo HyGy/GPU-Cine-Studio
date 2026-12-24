@@ -3,10 +3,90 @@
 #include "TimeConv.h"
 
 #include <QDebug>
+#include <QMutex>
 #include <QSharedPointer>
 #include <atomic>
 
 using ClipBuilder::Clip;
+
+namespace NestedSource {
+
+// Inner tracks are made on the main thread but may go away on any other one.
+struct PreviewState {
+    QMutex mutex;
+    int divisor = 1;
+    QList<GWeakRef *> tracks;
+
+    ~PreviewState()
+    {
+        for (GWeakRef *r : tracks) drop(r);
+    }
+    static void drop(GWeakRef *r)
+    {
+        g_weak_ref_clear(r);
+        delete r;
+    }
+    // The living ones, each with a reference for the caller.
+    QList<GESTrack *> take()
+    {
+        QMutexLocker lock(&mutex);
+        QList<GESTrack *> out;
+        for (int i = tracks.size() - 1; i >= 0; --i) {
+            if (gpointer t = g_weak_ref_get(tracks[i])) out << GES_TRACK(t);
+            else drop(tracks.takeAt(i));
+        }
+        return out;
+    }
+};
+
+Preview newPreview()
+{
+    return std::make_shared<PreviewState>();
+}
+
+static void applyDivisor(GESTrack *track, int divisor)
+{
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(track), "preview-divisor"))      // GES without the patch
+        g_object_set(track, "preview-divisor", divisor, nullptr);
+}
+
+void setDivisor(const Preview &preview, int divisor)
+{
+    preview->divisor = divisor;
+    for (GESTrack *t : preview->take()) {
+        applyDivisor(t, divisor);
+        gst_object_unref(t);
+    }
+}
+
+static void addTrack(const Preview &preview, GESTrack *track)
+{
+    if (!preview) return;
+    applyDivisor(track, preview->divisor);
+    for (GESTrack *t : preview->take()) gst_object_unref(t);      // forgets the dead ones
+    auto *r = new GWeakRef;
+    g_weak_ref_init(r, track);
+    QMutexLocker lock(&preview->mutex);
+    preview->tracks << r;
+}
+
+QList<int> outputWidths(const Preview &preview)
+{
+    QList<int> out;
+    for (GESTrack *t : preview->take()) {
+        GstCaps *caps = nullptr;
+        int w = 0, divisor = 1;
+        g_object_get(t, "restriction-caps", &caps, nullptr);
+        if (g_object_class_find_property(G_OBJECT_GET_CLASS(t), "preview-divisor")) g_object_get(t, "preview-divisor", &divisor, nullptr);
+        gst_structure_get_int(gst_caps_get_structure(caps, 0), "width", &w);
+        out << w / divisor;
+        gst_caps_unref(caps);
+        gst_object_unref(t);
+    }
+    return out;
+}
+
+} // namespace NestedSource
 
 namespace {
 
@@ -121,6 +201,7 @@ GESTimeline *buildTimeline(const Inner &in, GESTrackType type)
         GstCaps *caps = ClipBuilder::canvasCaps(ctx.width, ctx.height, ctx.fpsNum, ctx.fpsDen, ctx.gl);
         ges_track_set_restriction_caps(track, caps);
         gst_caps_unref(caps);
+        NestedSource::addTrack(ctx.preview, track);
         ges_track_set_create_element_for_gap_func(track, transparentGap);
         g_signal_connect(track, "deep-element-added", G_CALLBACK(onDeepElement), nullptr);
     }

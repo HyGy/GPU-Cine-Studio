@@ -29,6 +29,9 @@
         <file>ui/components/FitControls.qml</file>
         <file>ui/components/WheelStep.qml</file>
         <file>ui/components/MonitorSeekBar.qml</file>
+        <file>ui/components/TimelinePreview.qml</file>
+        <file>ui/components/BinRowInfo.qml</file>
+        <file>ui/components/TimelineRowMenu.qml</file>
         <file>ui/components/BinTabs.qml</file>
         <file>ui/components/VideoUnavailableOverlay.qml</file>
         <file>ui/components/CodecStatusList.qml</file>

@@ -1010,15 +1010,29 @@ Item {
     function openTimeline(timelineId) {
         if (timelineStore.activeId === timelineId) return true
         var foreign = timelineStore.notOwn(timelineId)
-        if (foreign) { timelinePanel.showTimelineNotice(foreign.message); return false }
+        if (foreign) {      // looked at, not edited
+            if (layoutMode === "editing" && timelineStore.items.has(timelineId)) playInClipMonitor(timelineId, -1)
+            else timelinePanel.showTimelineNotice(foreign.message)
+            return false
+        }
         var r = timelineStore.switchTo(timelineId, null)
         if (!r.ok) timelinePanel.showTimelineNotice("Cannot switch timeline: " + r.message)
         return r.ok
     }
     // ... with the playhead at `seconds` (< 0: where it was left there).
     function openTimelineAt(timelineId, seconds) {
-        if (!openTimeline(timelineId) || seconds < 0) return
+        if (!openTimeline(timelineId)) {
+            if (sourceMonitor.timelineId === timelineId && seconds >= 0) sourceMonitor.openTimeline(timelineId, false, seconds)
+            return
+        }
+        if (seconds < 0) return
         Qt.callLater(function() { timelineEngine.seek(Math.round(seconds * 1000)) })
+    }
+    function editTimeline(timelineId) { if (openTimeline(timelineId)) root.currentWorkspace = "Editing" }
+    function playInClipMonitor(timelineId, seconds) {
+        root.currentWorkspace = "Editing"
+        clipMonSlot.setCollapsed(false)
+        sourceMonitor.openTimeline(timelineId, seconds < 0, seconds)
     }
     // Timelines of other projects (TimelineStore.links)
     function linkTimeline() { root.linkDialog.pick("") }
@@ -1027,6 +1041,7 @@ Item {
     function removeLink(linkId) {
         var r = timelineStore.removeLink(linkId)
         if (!r.ok) timelinePanel.showTimelineNotice(r.message)
+        return r.ok ? "" : r.message
     }
     function showClipOnTimeline(timelineId, clipId) {
         if (!openTimeline(timelineId)) return

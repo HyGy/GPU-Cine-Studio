@@ -315,6 +315,8 @@ public:
     // Another project's timelines as its file has them (for a linked timeline); it is only read.
     // {ok, gone: no such file, error, path (the same for the same file), dir, name, timelines (JSON string)}
     Q_INVOKABLE QVariantMap readProjectTimelines(const QString &filePath) const;
+    // {exists, sizeText, modified} of a project file, for display.
+    Q_INVOKABLE QVariantMap projectFileInfo(const QString &path) const;
     Q_INVOKABLE QString canonicalPath(const QString &path) const;      // the path itself when there is no such file
     Q_INVOKABLE QString relativeTo(const QString &dir, const QString &path) const;
     // TimelineFile::plan() for the open project. {ok, error, timelines (JSON), nextId, bin (JSON), notes}

@@ -206,6 +206,62 @@ QtObject {
                                              + items.get(innerId).name + "\" with set_timeline_settings first." })
         return JSON.stringify({ ok: true, clip: r.clip })
     }
+    // For a clip monitor: the whole timeline as one clip, and its canvas (null: Automatic).
+    function previewClips(id) {
+        captureActive()
+        var it = items.get(id)
+        var inner = nestedClipsOf(id, "monitor"), len = it ? Nested.lengthOf(it) : 0, clips = []
+        ;[[Nested.hasPicture(it), "V1"], [Nested.hasSound(it), "A1"]].forEach(function(x) {
+            if (!x[0] || len <= 0) return
+            clips.push({ clipId: "monitor" + x[1], trackId: x[1], clipKind: "timeline", nestedClips: inner, itemPath: "", effects: "",
+                         startTime: 0, durationSeconds: len, sourceOffset: 0, hasVideo: x[1] === "V1", hasAudio: x[1] === "A1" })
+        })
+        var st = it ? normalizeSettings(it.settings) : null
+        return { clips: clips, canvas: st && Nested.canvasOf(st) ? { width: Number(st.width), height: Number(st.height), fps: String(st.fps) } : null }
+    }
+    // Frames per second of a timeline, 0 = not known yet.
+    function rateOf(id) {
+        var it = items.get(id)
+        return it ? Nested.rateOf(normalizeSettings(it.settings).fps) : 0
+    }
+    // Clip Information of a timeline: [{l, v, sub?, elide?, warn?}]. tc(seconds) -> text.
+    function infoRows(id, tc) {
+        revision
+        var it = items.get(id), l = links.get(id), rows = []
+        var file = l ? l.project : projectFile()
+        rows.push({ l: "Timeline:", v: it ? it.name : l ? l.name : "-" })
+        if (l || !String(id).includes(":")) {
+            var cut = file.lastIndexOf("/"), f = Backend.projectFileInfo(file)
+            rows.push({ l: "Project:", v: file.substring(cut + 1) + (l ? "" : " (this project)"), sub: file.substring(0, cut), elide: true })
+            if (f.exists) {
+                rows.push({ l: "Project file:", v: f.sizeText })
+                rows.push({ l: "Saved:", v: f.modified })
+            }
+        }
+        if (l && l.problem !== "") rows.push({ l: "Warning:", v: l.problem, warn: true })
+        else if (l) rows.push({ l: "Link:", v: l.newer ? "A new version was saved, not loaded" : "Up to date", warn: l.newer === true })
+        if (!it) return rows
+
+        var st = normalizeSettings(it.settings), c = Nested.canvasOf(st), clips = Nested.clipsOf(it), n = Nested.counts(it), len = Nested.lengthOf(it)
+        rows.push({ l: "Resolution:", v: c ? c.w + "x" + c.h : "Automatic" })
+        rows.push({ l: "Frame Rate:", v: c ? Math.round(c.rate * 1000) / 1000 + " fps" : "Automatic" })
+        if (c) rows.push({ l: "Aspect Ratio:", v: (c.w / c.h).toFixed(2) + ":1" })
+        rows.push({ l: "Duration:", v: tc(len) + (c ? " (" + Math.round(len * c.rate) + " frames)" : "") })
+        rows.push({ l: "Tracks:", v: n.videoTracks + " video, " + n.audioTracks + " audio" })
+        var kinds = [n.video + " video", n.audio + " audio"]
+        if (n.titles > 0) kinds.push(n.titles + (n.titles === 1 ? " title" : " titles"))
+        if (n.timelines > 0) kinds.push(n.timelines + (n.timelines === 1 ? " timeline" : " timelines"))
+        rows.push({ l: "Clips:", v: clips.length + ": " + kinds.join(", ") })
+        rows.push({ l: "Transitions:", v: String(n.transitions) })
+        var clipText = function(k) { return k + (k === 1 ? " clip" : " clips") }
+        rows.push({ l: "Effects:", v: "on " + clipText(n.effects) + ", colour grade on " + clipText(n.grades) })
+        rows.push({ l: "Source files:", v: String(Nested.mediaPaths(nestedClipsOf(id, "monitor"), 0, len + 1).length) })
+        var missing = nestedMissing(id, 0, len + 1).length
+        if (missing > 0) rows.push({ l: "Warning:", v: missing + (missing === 1 ? " source file" : " source files") + " missing", warn: true })
+        var users = Nested.usersOf(items, id).filter(function(u) { return order.indexOf(u.id) >= 0 })
+        rows.push({ l: "Used in:", v: users.length === 0 ? "-" : users.map(function(u) { return u.name + (u.count > 1 ? " (" + u.count + " times)" : "") }).join(", ") })
+        return rows
+    }
     // Before inner timelines are placed: "" or why not. An Automatic active
     // timeline takes over the size and rate of the first one, as it does from
     // the first video.

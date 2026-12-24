@@ -19,7 +19,36 @@ Item {
 
     // A hidden workspace must not keep its Clip Monitor audio running
     // (the Editing workspace has its own, separate engine).
-    onVisibleChanged: if (!visible) { videoEngine.pause(); seekBarRef.reset() }
+    onVisibleChanged: if (!visible) { player.pause(); seekBarRef.reset() }
+
+    // What the monitor shows: a file, or a timeline (own or of another project).
+    readonly property var store: root.timelineStoreRef
+    readonly property string timelineId: timelineView.timelineId
+    readonly property var player: timelineId !== "" ? timelineView : videoEngine
+    property var timelineRows: []           // its Clip Information
+    function readTimelineRows() {
+        if (timelineId === "" || !store) { timelineRows = []; return }
+        store.captureActive()
+        timelineRows = store.infoRows(timelineId, function(s) { return formatTime(s * 1000) })
+    }
+    onTimelineIdChanged: readTimelineRows()
+    Connections {
+        target: loggingWorkspace.store
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { if (loggingWorkspace.visible) Qt.callLater(loggingWorkspace.readTimelineRows) }
+    }
+    function playTimeline(id) {
+        seekBarRef.reset()
+        videoEngine.pause()
+        timelineView.open(id, true, -1)
+    }
+    function playPause() {
+        if (player.playing) player.pause()
+        else if (timelineId !== "" && player.duration > 0 && player.position >= player.duration - 60) {
+            seekBarRef.resume = true        // from the end: from the start again
+            seekBarRef.seekTo(0)
+        } else player.play()
+    }
 
     // Video player engine
     VideoEngine {
@@ -30,6 +59,7 @@ Item {
         Component.onCompleted: {
             setDecoderPreference(Backend.preferredDecoder)
         }
+        onCurrentFileChanged: timelineView.close()
     }
 
     // Connect decoder preference changes
@@ -1275,6 +1305,27 @@ Item {
                                     // preferences.)
                                 }
 
+                                Button {
+                                    id: linkTimelineButton
+                                    objectName: "loggingLinkTimelineButton"
+                                    visible: projectBinTabs.section === "timelines"
+                                    text: "Link Timeline..."
+                                    Layout.preferredHeight: 28
+                                    onClicked: root.linkDialog.pick("")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: "Use a timeline of another project as a clip here; it follows its project"
+                                }
+                                Text {
+                                    id: binNotice
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    color: "#ffcc66"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Timer { running: binNotice.text !== ""; interval: 6000; onTriggered: binNotice.text = "" }
+                                }
+
                                 // Project Bin tree view
                                 Rectangle {
                                     Layout.fillWidth: true
@@ -1471,6 +1522,9 @@ Item {
                                             required property var proxyResolutions
                                             required property bool itemIsPseudo
                                             required property bool itemMissing
+                                            // a timeline (Timelines tab): {timelineId, | linked, ...}
+                                            required property var clipRef
+                                            readonly property bool isTimelineRow: itemType === "timeline" && !!clipRef && clipRef.clipId === undefined
 
                                             property bool isEditing: editingItemId === treeDelegate.itemId
                                             property bool isSelected: Backend.loggingSelectedBinItemId === treeDelegate.itemId
@@ -1665,11 +1719,11 @@ Item {
                                                         elide: Text.ElideMiddle
                                                     }
 
-                                                    Text {
+                                                    BinRowInfo {
                                                         visible: treeDelegate.duration !== "" && !treeDelegate.itemIsFolder
-                                                        text: treeDelegate.duration
-                                                        color: "#aaaaaa"
-                                                        font.pixelSize: 10
+                                                        width: linkRow ? nameColumn.width : implicitWidth
+                                                        clipRef: treeDelegate.isTimelineRow ? treeDelegate.clipRef : null
+                                                        duration: treeDelegate.duration
                                                     }
                                                 }
 
@@ -1740,8 +1794,30 @@ Item {
                                                 } // rightGroup
                                             }
 
+                                            TimelineRowMenu {
+                                                id: timelineRowMenu
+                                                clipRef: treeDelegate.isTimelineRow ? treeDelegate.clipRef : ({})
+                                                workspace: loggingWorkspace.store ? loggingWorkspace.store.workspace : null
+                                                onPlayRequested: function(id) { loggingWorkspace.playTimeline(id) }
+                                                onNotice: function(text) { binNotice.text = text }
+                                            }
+                                            TapHandler {
+                                                acceptedButtons: Qt.RightButton
+                                                enabled: treeDelegate.isTimelineRow
+                                                onTapped: {
+                                                    Backend.loggingSelectedBinItemId = treeDelegate.itemId
+                                                    timelineRowMenu.popup()
+                                                }
+                                            }
+
                                             onClicked: {
                                                 Backend.loggingSelectedBinItemId = treeDelegate.itemId
+                                                if (treeDelegate.isTimelineRow) {
+                                                    if (treeDelegate.clipRef.linked === undefined || treeDelegate.clipRef.problem === "")
+                                                        loggingWorkspace.playTimeline(treeDelegate.clipRef.timelineId)
+                                                    else binNotice.text = treeDelegate.clipRef.problem
+                                                    return
+                                                }
                                                 // Logging workspace: a single click plays
                                                 // immediately (unlike the Editing
                                                 // workspace's Clip Monitor, which only
@@ -1824,7 +1900,7 @@ Item {
                         GstGLQt6VideoItem {
                             id: glVideoItem
                             anchors.fill: parent
-                            visible: videoEngine.glVideoSink
+                            visible: videoEngine.glVideoSink && loggingWorkspace.timelineId === ""
                             // itemInitialized only goes true once this item
                             // has a live GL context (strictly later than
                             // Component.onCompleted) - qml6glsink's
@@ -1843,7 +1919,15 @@ Item {
                         // this Qt platform): say so instead of a silent black panel.
                         VideoUnavailableOverlay {
                             glItem: glVideoItem
-                            monitored: videoEngine.glVideoSink
+                            monitored: videoEngine.glVideoSink && loggingWorkspace.timelineId === ""
+                        }
+                        TimelinePreview {
+                            id: timelineView
+                            objectName: "loggingMonitorTimeline"
+                            anchors.fill: parent
+                            z: 1
+                            store: loggingWorkspace.store
+                            otherEngine: root.timelineEngineRef
                         }
 
                         // Native-window path: only exists on Qt's xcb platform.
@@ -1910,7 +1994,7 @@ Item {
                         // Placeholder text when no video
                         Text {
                             anchors.centerIn: parent
-                            text: videoEngine.currentFile ?
+                            text: loggingWorkspace.player.currentFile ?
                                   "" :
                                   "No video loaded\nClick on a video file to play"
                             color: "#888888"
@@ -1931,7 +2015,8 @@ Item {
                             spacing: 5
 
                             Text {
-                                text: videoEngine.currentFile ? videoEngine.currentFile.split('/').pop() : ""
+                                text: loggingWorkspace.timelineId !== "" ? (loggingWorkspace.store ? loggingWorkspace.store.nestedName(loggingWorkspace.timelineId) : "")
+                                      : videoEngine.currentFile ? videoEngine.currentFile.split('/').pop() : ""
                                 color: "#cccccc"
                                 font.pixelSize: 12
                                 elide: Text.ElideMiddle
@@ -1942,9 +2027,9 @@ Item {
                                 id: seekBarRef
                                 objectName: "loggingSeekBar"
                                 width: parent.width
-                                engine: videoEngine
+                                engine: loggingWorkspace.player
                                 formatTime: loggingWorkspace.formatTime
-                                visible: !loggingWorkspace.isImageFile(videoEngine.currentFile)
+                                visible: loggingWorkspace.timelineId !== "" || !loggingWorkspace.isImageFile(videoEngine.currentFile)
                             }
                         }
                     }
@@ -1980,30 +2065,24 @@ Item {
                                 ToolTip.text: "Go to start"
                                 width: 35
                                 height: 30
-                                enabled: videoEngine.currentFile
-                                onClicked: videoEngine.seek(0)
+                                enabled: loggingWorkspace.player.currentFile
+                                onClicked: loggingWorkspace.player.seek(0)
                             }
 
                             Button {
                                 anchors.verticalCenter: parent.verticalCenter
-                                icon.source: videoEngine.playing ? "qrc:/icons/media-pause.svg" : "qrc:/icons/media-play.svg"
+                                icon.source: loggingWorkspace.player.playing ? "qrc:/icons/media-pause.svg" : "qrc:/icons/media-play.svg"
                                 icon.color: enabled ? "#eff0f1" : "#6d6f73"
                                 icon.width: 18
                                 icon.height: 18
                                 display: AbstractButton.IconOnly
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 500
-                                ToolTip.text: videoEngine.playing ? "Pause" : "Play"
+                                ToolTip.text: loggingWorkspace.player.playing ? "Pause" : "Play"
                                 width: 35
                                 height: 30
-                                enabled: videoEngine.currentFile
-                                onClicked: {
-                                    if (videoEngine.playing) {
-                                        videoEngine.pause()
-                                    } else {
-                                        videoEngine.play()
-                                    }
-                                }
+                                enabled: loggingWorkspace.player.currentFile
+                                onClicked: loggingWorkspace.playPause()
                             }
 
                             Button {
@@ -2018,8 +2097,8 @@ Item {
                                 ToolTip.text: "Stop"
                                 width: 35
                                 height: 30
-                                enabled: videoEngine.currentFile
-                                onClicked: videoEngine.stop()
+                                enabled: loggingWorkspace.player.currentFile
+                                onClicked: loggingWorkspace.player.stop()
                             }
 
                             // Separator
@@ -2132,9 +2211,29 @@ Item {
                             clip: true
                             contentWidth: availableWidth
 
+                            Column {
+                            width: infoScroll.availableWidth
+                            ColumnLayout {
+                                width: parent.width
+                                visible: loggingWorkspace.timelineId !== ""
+                                spacing: 8
+                                Repeater {
+                                    model: loggingWorkspace.timelineRows
+                                    delegate: Text {
+                                        required property var modelData
+                                        text: modelData.l + " " + modelData.v + (modelData.sub ? "\n" + modelData.sub : "")
+                                        color: modelData.warn ? "#ffcc66" : "#cccccc"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
                             ColumnLayout {
                                 id: infoColumn
-                                width: infoScroll.availableWidth
+                                visible: loggingWorkspace.timelineId === ""
+                                width: parent.width
                                 spacing: 8
 
                                 Text {
@@ -2238,6 +2337,7 @@ Item {
                                     color: "#cccccc"
                                     font.pixelSize: 11
                                 }
+                            }
                             }
                         }
                     }

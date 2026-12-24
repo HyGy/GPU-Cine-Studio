@@ -847,6 +847,14 @@ QVariantMap BackendManager::readProjectTimelines(const QString &filePath) const
             {"timelines", QString::fromUtf8(QJsonDocument(timelines).toJson(QJsonDocument::Compact))}};
 }
 
+QVariantMap BackendManager::projectFileInfo(const QString &path) const
+{
+    const QFileInfo f(path);
+    if (!f.isFile()) return {{"exists", false}};
+    return {{"exists", true}, {"sizeText", QLocale(QLocale::English).formattedDataSize(f.size())},
+            {"modified", f.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};
+}
+
 QString BackendManager::canonicalPath(const QString &path) const
 {
     const QString c = QFileInfo(path).canonicalFilePath();

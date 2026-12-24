@@ -165,5 +165,14 @@ var cases = {
         var c = media("1", "V1", 0, 2, { itemPath: "file:///m/a%20b.mov" })
         var r = linkedItems("lnk1", { project: "/p/x", timelineId: "a", paths: { "/m/a b.mov": "/new/a b.mov" } }, reader({ "/p/x": file("/p", [tl("a", [c])]) }), [])
         return same(r.items[0].state.clips[0].itemPath, "/new/a b.mov")
+    },
+    "what is in a timeline, for Clip Information": function() {
+        var t = { id: "a", settings: {}, state: { tracks: [{ type: "video" }, { type: "audio" }, { type: "audio" }], clips: [
+            { clipId: "1", hasVideo: true, isLinked: true, hasTransition: true, effects: '[{"type":"grade"},{"type":"fade"}]' },
+            { clipId: "2", hasAudio: true, isLinked: true, hasTransition: true, effects: "" },
+            { clipId: "3", clipKind: "title", hasVideo: true, effects: "broken" },
+            { clipId: "4", clipKind: "timeline", hasVideo: true, isLinked: true }, { clipId: "5", clipKind: "timeline", hasAudio: true, isLinked: true }] } }
+        return all([same(counts(t), { videoTracks: 1, audioTracks: 2, video: 1, audio: 1, titles: 1, timelines: 1, transitions: 1, effects: 1, grades: 1 }),
+                    same(counts(null).video, 0)])
     }
 }

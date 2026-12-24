@@ -44,6 +44,8 @@ struct CanvasSpec {
     }
 };
 
+namespace NestedSource { struct PreviewState; }
+
 class TimelineEngine : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool playing READ isPlaying NOTIFY playingChanged)
@@ -132,6 +134,9 @@ public:
     // so a waiting loading dialog closes. The in-flight load cannot be cancelled.
     Q_INVOKABLE void abortMediaLoad();
     bool mediaLoadStalled() const { return m_mediaLoadStalled; }
+    // A canvas of its own instead of the project's (the Clip Monitor shows a
+    // timeline that is not the open one). Before setClips().
+    Q_INVOKABLE void setCanvas(int width, int height, const QString &fps);
     int canvasWidth() const { return m_builtCanvas.width; }
     int canvasHeight() const { return m_builtCanvas.height; }
     QString stalledMediaPath() const { return m_stalledMediaPath; }
@@ -775,6 +780,7 @@ private:
     // The canvas of the list setClips() is working on (m_builtCanvas is set only
     // at its end): what a nested timeline is built with.
     CanvasSpec m_nestedCanvas{0, 0, 0, 0};
+    CanvasSpec m_ownCanvas{0, 0, 0, 0};     // setCanvas(); width 0 = the project's
 
     // URI -> GESAsset* cache, local to this engine. GES itself also caches
     // GESUriClipAsset by URI internally, but still pays a request/
@@ -808,6 +814,7 @@ private:
     QStringList unresolvedAssetPaths(const QVariantList &clips) const;
     void onAssetLoaded(const QString &path, int status, quintptr asset, const QString &error, bool abandoned);
     void resumeAssetWait();
+    void endRebuildIfIdle();
     void checkMediaStall();
     void setMediaStalled(bool stalled, const QString &path, bool blocked = false);
 
@@ -826,6 +833,7 @@ private:
     // Preview scale combo (1 = full). Read by the pipeline's
     // deep-element-added handler on streaming threads.
     std::atomic<int> m_previewScale{1};
+    std::shared_ptr<NestedSource::PreviewState> m_nestedPreview;   // the same for the timelines inside
     bool applyEarlyPreviewScale();
     bool hasEarlyPreviewScale() const;
     // setPreviewScale() stopped playback for the size change: go on once the
