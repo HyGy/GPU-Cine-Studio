@@ -165,7 +165,7 @@ def check_transition(api):
         run(api, "copy")
         r = content(api)["clips"][0]
         got[cid] = [r["hasTransition"], round(r["durationSeconds"], 3), round(r["sourceOffset"], 3)]
-    check("one clip of a transition: the range after removing it", got == {"a1": [False, 3.5, 0.0], "a2": [False, 2.5, 1.0]}, got)
+    check("one clip of a transition: whole, in and out points as they are", got == {"a1": [False, 4.0, 0.0], "a2": [False, 3.0, 0.5]}, got)
 
 
 def check_title_effect(api):

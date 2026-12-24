@@ -26,17 +26,13 @@ Item {
     // applying/removing a transition on the wrong clip).
     property string ownerClipId: model.clipId || ""  // Azonosítás transition mozgatáshoz
 
-    // The cut (where the two clips' drawn rectangles meet) is not always the
-    // middle of the transition: without unused media behind the left clip the
-    // whole transition is before it, without any before the right one after it.
+    // Where the two clips' drawn rectangles meet, from the transition's start:
+    // its middle, but for some Kdenlive imports.
     property real transCutOffset: previewDuration > 0 ? previewCut
                                    : (model.transitionCutOffset !== undefined
                                       ? model.transitionCutOffset
                                       : transDuration / 2.0)
     readonly property real overlapStartSeconds: model.startTime + model.durationSeconds - transDuration
-    property real cutPointSeconds: model.startTime + model.durationSeconds
-                                    - transDuration + transCutOffset
-
     // The bar covers exactly the time the transition runs.
     x: transitionActive
        ? (resizing ? previewLeftSec * timeline.pixelsPerSecond
@@ -321,10 +317,9 @@ Item {
             text: barLabel.text + " - " + transitionItem.formatDuration(transitionItem.transDuration)
         }
 
-        // Resize handles at both ends of the bar. The cut point stays put
-        // (TimelinePanel.setTransitionDurationById()): the bar grows or
-        // shrinks around it, the cut offset scaling with the duration
-        // (the final, handle-clamped geometry is applied on release).
+        // Resize handles at both ends of the bar. The left clip stays, the
+        // right one slides (TimelinePanel.setTransitionDurationById()): the
+        // bar always ends with the left clip.
         // Whole project frames, one undo step on release.
         Repeater {
             model: 2
@@ -338,9 +333,8 @@ Item {
                 x: isLeft ? 0 : parent.width - width
                 property real startGX: 0
                 property real startDur: 0
-                property real startLeftSec: 0
                 property real startCut: 0
-                property real startCutSec: 0
+                property real endSec: 0
                 property real endDur: -1
                 MouseArea {
                     anchors.fill: parent
@@ -350,9 +344,8 @@ Item {
                     onPressed: function(mouse) {
                         handle.startGX = mapToGlobal(mouse.x, 0).x
                         handle.startDur = transitionItem.transDuration
-                        handle.startLeftSec = transitionItem.x / timeline.pixelsPerSecond
                         handle.startCut = transitionItem.transCutOffset
-                        handle.startCutSec = transitionItem.cutPointSeconds
+                        handle.endSec = model.startTime + model.durationSeconds
                         handle.endDur = -1
                     }
                     onPositionChanged: function(mouse) {
@@ -363,7 +356,7 @@ Item {
                         handle.endDur = d
                         var cut = handle.startDur > 0 ? handle.startCut * d / handle.startDur : d / 2.0
                         transitionItem.previewCut = cut
-                        transitionItem.previewLeftSec = handle.startCutSec - cut
+                        transitionItem.previewLeftSec = handle.endSec - d
                         transitionItem.previewDuration = d
                     }
                     onReleased: {

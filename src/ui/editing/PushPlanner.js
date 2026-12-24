@@ -330,14 +330,68 @@ function followOne(now, group, locked, mode, tol, frame) {
 }
 
 // Do clips on a track overlap more than before, or change places?
-function clash(before, after) {
+// `skip` (optional): pairs that may, "id|id" both ways.
+function clash(before, after, skip) {
     for (var a = 0; a < before.length; a++)
         for (var b = a + 1; b < before.length; b++) {
             var x = before[a], y = before[b], mx = after[a], my = after[b]
-            if (x.trackId !== y.trackId) continue
+            if (x.trackId !== y.trackId || (skip && (skip.has(x.clipId + "|" + y.clipId) || skip.has(y.clipId + "|" + x.clipId)))) continue
             var was = Math.max(0, overlapLength(x.startTime, endOf(x), y.startTime, endOf(y)))
             var is = overlapLength(mx.startTime, endOf(mx), my.startTime, endOf(my))
             if (is > was + EPS || (x.startTime - y.startTime) * (mx.startTime - my.startTime) < 0) return true
         }
     return false
+}
+
+// ---- the right clip of a transition slides over the left one --------------------
+
+// The clip `pairs[0].b` moves by `delta` seconds (negative: onto the left one, to
+// the left), with everything tied to it by links and transitions. In and out
+// points never change. pairs: [{a, b}] = the transition(s) this is about (picture
+// and sound). ripple: "off" = what is behind stays; "track" = what is behind on
+// the same track(s) comes along, with its links; "all" = on every track.
+// Clips on locked tracks, and what is behind them on their track, stay.
+// -> {ok, reason, shifts: Map clipId -> seconds}
+function slide(clips, pairs, delta, ripple, lockedTracks) {
+    var no = function(why) { return { ok: false, reason: why, shifts: new Map() } }
+    var left = new Set(), skip = new Set(), byId = new Map()
+    clips.forEach(function(c) { byId.set(c.clipId, c) })
+    pairs.forEach(function(p) { left.add(p.a); skip.add(p.a + "|" + p.b) })
+    var units = buildUnits(clips.filter(function(c) { return !left.has(c.clipId) }), new Set(lockedTracks || []))
+    var moving = new Set(), tracks = new Set()
+    for (var i = 0; i < pairs.length; i++) {
+        var own = units.get(pairs[i].b)
+        if (own.locked) return no("the right clip is tied to a locked track")
+        moving.add(own)
+        tracks.add(byId.get(pairs[i].b).trackId)
+    }
+    var must = new Set(moving), T = byId.get(pairs[0].b).startTime, eps = 1e-4
+    must.forEach(function(u) { u.clips.forEach(function(c) { tracks.add(c.trackId) }) })
+    if (ripple === "track" || ripple === "all") {
+        units.forEach(function(u) {
+            if (u.locked || !u.clips.every(function(c) { return c.startTime >= T - eps })) return
+            if (ripple === "all" || u.clips.some(function(c) { return tracks.has(c.trackId) })) moving.add(u)
+        })
+        // behind a clip that has to stay everything stays
+        for (var again = true; again;) {
+            again = false
+            clips.forEach(function(c) {
+                var u = units.get(c.clipId)
+                if (!u || !moving.has(u) || must.has(u)) return
+                var held = clips.some(function(x) {
+                    return x.trackId === c.trackId && !left.has(x.clipId) && !moving.has(units.get(x.clipId))
+                           && x.startTime >= T - eps && x.startTime < c.startTime
+                })
+                if (held) { moving.delete(u); again = true }
+            })
+        }
+    }
+    var shifts = new Map()
+    moving.forEach(function(u) { u.clips.forEach(function(c) { shifts.set(c.clipId, delta) }) })
+    var after = clips.map(function(c) {
+        return { trackId: c.trackId, startTime: c.startTime + (shifts.get(c.clipId) || 0), durationSeconds: c.durationSeconds }
+    })
+    if (after.some(function(c) { return c.startTime < -EPS })) return no("there is no room before the right clip")
+    if (clash(clips, after, skip)) return no(delta < 0 ? "a clip on another track is in the way" : "there is no room behind the right clip")
+    return { ok: true, reason: "", shifts: shifts }
 }

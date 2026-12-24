@@ -332,40 +332,16 @@ QtObject {
         for (i = 0; i < ids.length; i++)
             recs.set(ids[i], timeline.clipRecord(model.get(timeline.findClipRowById(ids[i]))))
 
-        // A transition with only one of its clips copied: that clip gets the
-        // range removeTransition() would give it (both trimmed to the cut).
-        var tails = []   // [record of A, cut point], applied after the heads
-        for (i = 0; i < model.count; i++) {
-            var a = model.get(i)
-            if (!a.hasTransition) continue
-            var hasA = set.has(a.clipId), hasB = set.has(a.transitionOriginalBId)
-            if (hasA === hasB) continue
-            var bRow = timeline.findClipRowById(a.transitionOriginalBId)
-            if (bRow < 0) continue
-            var b = model.get(bRow)
-            var d = a.transitionDuration || 0
-            var cut = a.transitionCutOffset !== undefined ? a.transitionCutOffset : d / 2.0
-            var C = b.startTime + cut
-            if (hasA) {
-                tails.push([recs.get(a.clipId), C])
-            } else {
-                var rb = recs.get(b.clipId)
-                var bEnd = rb.startTime + rb.durationSeconds
-                if ((b.clipKind || "") !== "title" && timeline.sourceLengthOf(b) !== Infinity)
-                    rb.sourceOffset = Math.max(0, rb.sourceOffset + (C - rb.startTime))
-                rb.startTime = C
-                rb.durationSeconds = bEnd - C
-            }
-        }
-        for (i = 0; i < tails.length; i++) {
-            var ra = tails[i][0]
-            ra.durationSeconds = tails[i][1] - ra.startTime
+        // A transition with only its left clip copied: the clip comes whole,
+        // without the transition (in and out points never change).
+        recs.forEach(function(ra) {
+            if (!ra.hasTransition || set.has(ra.transitionOriginalBId)) return
             ra.hasTransition = false
             ra.transitionType = ""
             ra.transitionAudioTrimA = 0
             delete ra.transitionBorder
             delete ra.transitionInvert
-        }
+        })
 
         var list = []
         var base = Infinity

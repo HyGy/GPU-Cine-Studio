@@ -39,7 +39,45 @@ function follow(clips, len, locked, mode) {
 }
 function same(got, want) { return got === want ? "" : "got '" + got + "', expected '" + want + "'" }
 
+function slid(clips, pairs, delta, ripple, locked) {
+    var r = slide(clips, pairs, delta, ripple, locked || []), out = []
+    if (!r.ok) return "!" + r.reason
+    r.shifts.forEach(function(v, k) { out.push(k + (v > 0 ? "+" : "") + v) })
+    return out.sort().join(" ")
+}
+
 var cases = {
+    "slide: ripple decides about what is behind": function() {
+        var c = [clip("a", "V1", 0, 5), clip("b", "V1", 5, 5), clip("c", "V1", 10, 5)]
+                .concat(linked(clip("d", "V1", 16, 5), clip("e", "A1", 16, 5))).concat([clip("f", "V2", 7, 1)])
+        var p = [{ a: "a", b: "b" }]
+        return all([same(slid(c, p, -2, "off"), "b-2"), same(slid(c, p, -2, "track"), "b-2 c-2 d-2 e-2"),
+                    same(slid(c, p, -2, "all"), "b-2 c-2 d-2 e-2 f-2")])
+    },
+    "slide: back again": function() {
+        var c = [clip("a", "V1", 0, 5), clip("b", "V1", 3, 5), clip("c", "V1", 8, 5)]
+        trans(c[0], c[1])
+        var p = [{ a: "a", b: "b" }]
+        return all([same(slid(c, p, 2, "track"), "b+2 c+2"), same(slid(c, p, 2, "off"), "!there is no room behind the right clip"),
+                    same(slid([c[0], c[1]], p, 2, "off"), "b+2")])
+    },
+    "slide: picture and sound, a chain behind": function() {
+        var av = linked(clip("a", "V1", 0, 5), clip("a2", "A1", 0, 5)), bv = linked(clip("b", "V1", 5, 5), clip("b2", "A1", 5, 5))
+        var c = clip("c", "V1", 9, 5)
+        trans(bv[0], c)
+        return same(slid(av.concat(bv, [c]), [{ a: "a", b: "b" }, { a: "a2", b: "b2" }], -2, "off"), "b-2 b2-2 c-2")
+    },
+    "slide: its sound would run into another clip": function() {
+        var bv = linked(clip("b", "V1", 5, 5), clip("b2", "A1", 5, 5))
+        return same(slid([clip("a", "V1", 0, 5), clip("m", "A1", 0, 5)].concat(bv), [{ a: "a", b: "b" }], -2, "track"),
+                    "!a clip on another track is in the way")
+    },
+    "slide: locked tracks stay": function() {
+        var bv = linked(clip("b", "V1", 5, 5), clip("b2", "A1", 5, 5))
+        var c = [clip("a", "V1", 0, 5), clip("x", "V1", 5, 5)].concat(linked(clip("l", "V1", 12, 2), clip("l2", "A1", 12, 2)), [clip("z", "V1", 15, 2)])
+        return all([same(slid([c[0]].concat(bv), [{ a: "a", b: "b" }], -2, "off", ["A1"]), "!the right clip is tied to a locked track"),
+                    same(slid(c, [{ a: "a", b: "x" }], -2, "track", ["A1"]), "x-2")])
+    },
     "inner longer: everything behind moves": function() {
         var c = linked(tl("n", "V1", 2, 10, 10), tl("m", "A1", 2, 10, 10))
                 .concat([clip("a", "V1", 0, 2), clip("b", "V1", 12, 3), clip("c", "V2", 20, 3), clip("over", "V2", 5, 9)])

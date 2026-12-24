@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import QtQml.Models
 import VideoEditor 1.0
+import "PushPlanner.js" as Planner
 
 Rectangle {
     id: timelineContainer
@@ -1093,22 +1094,15 @@ Rectangle {
         return clipsModel.get(r).hasAudio === true ? r : -1
     }
 
-    // === TRANSITIONS (Kdenlive-style: nothing on the timeline moves) ===
-    // A transition is an overlap of A (left) and B (right) around a CUT
-    // POINT C. Applying it extends A's tail to the right and B's head to
-    // the left into unused source material ("handles"); removing it trims
-    // both back to C; a duration change keeps C. transitionCutOffset is
-    // the cut's offset from the overlap start (Kdenlive's mixcut, see
-    // KdenliveImporter.cpp), so overlap = [C - cut, C - cut + d]. Clips
-    // never move, so no ripple is involved. Projects made with the older
-    // "B moves left by d" model hold exactly the same geometry (an
-    // overlap + cut), so they load, play and edit the same way.
-    //
-    // Geometry of an A/B pair "as if cut at C" (the transition-free state):
-    // A ends at C, B starts at C with sourceOffset bSo0. lim.right/left:
-    // how far A may extend right / B may extend left - limited by media
-    // handles and by the transitions on A's other side / B's other side
-    // (GES does not allow three clips to overlap).
+    // === TRANSITIONS (the right clip slides over the left one) ===
+    // A transition is an overlap of A (left) and B (right): A's last d and B's
+    // first d seconds. Adding one moves B to the left by d, removing it moves B
+    // back, a new duration by the difference. The in and out points of the
+    // clips never change (user decision 2026-12-24). What is behind B follows
+    // by the Ripple setting (off: it stays, one track, or all tracks), see
+    // PushPlanner.slide(). transitionCutOffset: where the two clips are drawn to
+    // meet, from the overlap's start - the middle; only a Kdenlive import may
+    // have another one (KdenliveImporter.cpp).
     function sourceLengthOf(c) {
         if ((c.clipKind || "") === "title") return Infinity
         if (c.clipKind === "timeline") return c.nestedLength > 0 ? c.nestedLength : -1
@@ -1121,49 +1115,63 @@ Rectangle {
         }
         return -1
     }
-    function transitionPairGeometry(a, b, C) {
-        var frame = 1.0 / projectFps()
-        var g = { C: C, aDur0: C - a.startTime,
-                  bSo0: (b.sourceOffset || 0) + (C - b.startTime),
-                  bEnd: b.startTime + b.durationSeconds,
-                  bStill: (b.clipKind || "") === "title" || sourceLengthOf(b) === Infinity }
-        var La = sourceLengthOf(a)
-        var hA = La === Infinity ? Infinity
-               : (La > 0 ? Math.max(0, La - frame - ((a.sourceOffset || 0) + g.aDur0)) : 0)
-        var hB = g.bStill ? Infinity : Math.max(0, g.bSo0)
-        var inA = 0     // overlap of the transition INTO A (other side)
+    // The sound (or picture) that goes with B: {rowA, rowB} of its own join on
+    // its track - for an existing transition the one that is there, for a new one
+    // the clip that ends where B's partner starts. null = none.
+    function partnerPair(b, existing) {
+        if (!b.isLinked || !b.linkedClipId) return null
+        var rowB = findClipRowById(b.linkedClipId)
+        if (rowB < 0) return null
+        var bl = clipsModel.get(rowB)
+        for (var i = 0; i < clipsModel.count; i++) {
+            var c = clipsModel.get(i)
+            if (c.trackId !== bl.trackId || c.clipId === bl.clipId) continue
+            if (existing ? (c.hasTransition && c.transitionOriginalBId === bl.clipId)
+                         : (!c.hasTransition && Math.abs(c.startTime + c.durationSeconds - bl.startTime) < 0.5 / projectFps()))
+                return { rowA: i, rowB: rowB }
+        }
+        return null
+    }
+    // How long a transition between the two can be: each keeps a frame of its
+    // own beside its other transition (GES cannot overlap three clips).
+    function longestTransition(a, b) {
+        var inA = 0
         for (var i = 0; i < clipsModel.count; i++) {
             var o = clipsModel.get(i)
-            if (o.hasTransition && o.transitionOriginalBId === a.clipId && o.clipId !== a.clipId)
-                inA = o.transitionDuration || 0
+            if (o.hasTransition && o.transitionOriginalBId === a.clipId) inA = o.transitionDuration || 0
         }
-        var outB = (b.hasTransition && b.transitionOriginalBId) ? (b.transitionDuration || 0) : 0
-        var rA = C - (a.startTime + inA)
-        var rB = (g.bEnd - outB) - C
-        g.right = Math.max(0, Math.min(hA, rB))
-        g.left = Math.max(0, Math.min(hB, rA))
-        return g
+        var outB = b.hasTransition ? (b.transitionDuration || 0) : 0
+        return Math.min(a.durationSeconds - inA, b.durationSeconds - outB) - 1.0 / projectFps()
     }
-    // Cut offset for duration d within the limits, as close to pref as possible.
-    function chooseTransitionCut(d, pref, right, left) {
-        return Math.max(Math.max(0, d - right), Math.min(left, pref))
+    // B (with the partner's B) moves by delta; false (and a notice) = not possible.
+    function slideRightClip(pairs, delta, what) {
+        var locked = tracksArray().filter(function(t) { return t.locked }).map(function(t) { return t.trackId })
+        var ids = pairs.map(function(p) { return { a: clipsModel.get(p.rowA).clipId, b: clipsModel.get(p.rowB).clipId } })
+        var plan = Planner.slide(clipsArray(), ids, delta, !rippleEditEnabled ? "off" : rippleAllTracks ? "all" : "track", locked)
+        if (!plan.ok) {
+            showTimelineNotice("Cannot " + what + ": " + plan.reason + "."
+                               + (delta > 0 && !rippleEditEnabled ? " Turn on Ripple to move what is behind." : ""))
+            return false
+        }
+        clipClipboard.applyShifts(plan)
+        return true
     }
-    // Too little unused media on one side: the overlap lies off the cut. The cut
-    // then moves with it (whole frames), so the transition stays centred on it
-    // and the clip without unused media gets shorter; the overlap itself, and
-    // with it the picture, stays as chosen. Changes g, returns the cut offset.
-    function centreCut(g, cut, pref) {
-        var fps = projectFps(), move = Math.round((pref - cut) * fps) / fps
-        g.C += move
-        g.aDur0 += move
-        g.bSo0 += move
-        return cut + move
+    // Written on the left clip.
+    function writeTransition(pair, d, cut) {
+        var a = clipsModel.get(pair.rowA)
+        clipsModel.setProperty(pair.rowA, "transitionOriginalBId", clipsModel.get(pair.rowB).clipId)
+        clipsModel.setProperty(pair.rowA, "transitionOriginalStartB", a.startTime + a.durationSeconds - d + cut)
+        clipsModel.setProperty(pair.rowA, "transitionDuration", d)
+        clipsModel.setProperty(pair.rowA, "transitionCutOffset", cut)
+        clipsModel.setProperty(pair.rowA, "transitionAudioTrimA", 0)
+        clipsModel.setProperty(pair.rowA, "hasTransition", true)
     }
-    function placeTransitionOverlap(rowA, rowB, g, d, cut) {
-        clipsModel.setProperty(rowA, "durationSeconds", g.aDur0 + (d - cut))
-        clipsModel.setProperty(rowB, "startTime", g.C - cut)
-        clipsModel.setProperty(rowB, "durationSeconds", g.bEnd - (g.C - cut))
-        if (!g.bStill) clipsModel.setProperty(rowB, "sourceOffset", Math.max(0, g.bSo0 - cut))
+    // Only the mark goes, nothing moves. The duration stays on the row: adding
+    // the transition again gives it back.
+    function clearTransitionMark(row) {
+        clipsModel.setProperty(row, "transitionAudioTrimA", 0)
+        clipsModel.setProperty(row, "hasTransition", false)
+        clipsModel.setProperty(row, "transitionType", "")
     }
     function snapDownToFrame(t) {
         var fps = projectFps()
@@ -1180,24 +1188,6 @@ Rectangle {
         timelineNotice.text = msg
         timelineNotice.opacity = 1
         timelineNoticeTimer.restart()
-    }
-
-    // Resolves the linked A/B pair that should crossfade together with
-    // the video pair: both linked, partners found, and (for a NEW
-    // transition) the partner cut lines up with the main cut.
-    function alignedLinkedPair(a, b, C) {
-        if (!(a.isLinked && a.linkedClipId && b.isLinked && b.linkedClipId)) return null
-        var rAL = findClipRowById(a.linkedClipId)
-        var rBL = findClipRowById(b.linkedClipId)
-        if (rAL < 0 || rBL < 0) return null
-        var al = clipsModel.get(rAL), bl = clipsModel.get(rBL)
-        if (al.trackId !== bl.trackId || al.hasTransition) return null
-        var eps = 1e-4
-        if (Math.abs(al.startTime - a.startTime) > eps || Math.abs(al.startTime + al.durationSeconds - C) > eps
-                || Math.abs(bl.startTime - b.startTime) > eps
-                || Math.abs(bl.startTime + bl.durationSeconds - (b.startTime + b.durationSeconds)) > eps)
-            return null
-        return { rowAL: rAL, rowBL: rBL }
     }
 
     // Ellenőrzi és alkalmazza az átmenetet
@@ -1230,76 +1220,44 @@ Rectangle {
         }
         if (refuseLockedClip(clipB.clipId)) return
 
-        // 2. Duration and cut. Re-adding a transition that was removed
-        // between this SAME A/B pair restores its duration and cut point
-        // (removeTransition() leaves both on A). Otherwise: the Settings
-        // default, centered on the cut.
-        var C = endTimeA
+        // 2. Duration: the default, or what this pair had before it was removed.
         var d0 = defaultTransitionDurationNow()
-        var pref = d0 / 2.0
-        if (clipA.transitionOriginalBId === clipB.clipId && clipA.transitionDuration > 0) {
-            d0 = clipA.transitionDuration
-            var rc = clipA.transitionCutOffset
-            pref = (rc !== undefined && rc > 1e-6 && rc < d0 - 1e-6) ? rc : d0 / 2.0
+        if (clipA.transitionOriginalBId === clipB.clipId && clipA.transitionDuration > 0) d0 = clipA.transitionDuration
+        var pairs = [{ rowA: clipIndex, rowB: clipBIndex }]
+        var maxD = longestTransition(clipA, clipB)
+        var partner = partnerPair(clipB, false)
+        if (partner) {
+            pairs.push(partner)
+            maxD = Math.min(maxD, longestTransition(clipsModel.get(partner.rowA), clipsModel.get(partner.rowB)))
         }
-
-        var g = transitionPairGeometry(clipA, clipB, C)
-        var right = g.right, left = g.left
-        var linked = alignedLinkedPair(clipA, clipB, C)
-        var gL = null
-        if (linked) {
-            gL = transitionPairGeometry(clipsModel.get(linked.rowAL), clipsModel.get(linked.rowBL), C)
-            right = Math.min(right, gL.right)
-            left = Math.min(left, gL.left)
-        }
-        var maxD = right + left
         var frame = 1.0 / projectFps()
         if (maxD < frame - 1e-9) {
-            showTimelineNotice("Cannot add transition: not enough unused media at the cut (handles).")
+            showTimelineNotice("Cannot add transition: the clips are too short for it.")
             return
         }
-        var d = d0
-        if (d0 > maxD + 1e-9) {
-            d = Math.max(frame, snapDownToFrame(maxD))
-            pref = pref * d / d0
-            showTimelineNotice("Transition shortened to " + d.toFixed(2) + " s (not enough unused media at the cut).")
-        }
-        var placed = chooseTransitionCut(d, pref, right, left)
-        var cut = centreCut(g, placed, pref)
-        if (gL) centreCut(gL, placed, pref)
-        C = g.C
+        var d = d0 > maxD + 1e-9 ? Math.max(frame, snapDownToFrame(maxD)) : d0
 
-        // 3. Overlap from handles - nothing moves.
+        // 3. B slides over A's end, by the ripple setting what is behind it too.
         beginUndoableEdit()
-        clipsModel.setProperty(clipIndex, "transitionOriginalBId", clipB.clipId)
-        clipsModel.setProperty(clipIndex, "transitionOriginalStartB", C)
-        clipsModel.setProperty(clipIndex, "hasTransition", true)
-        clipsModel.setProperty(clipIndex, "transitionDuration", d)
-        clipsModel.setProperty(clipIndex, "transitionType", currentTransitionType)
-        clipsModel.setProperty(clipIndex, "transitionCutOffset", cut)
-        // A one-sided audio (A has audio, B none / partners not aligned)
-        // simply stays cut at C: only the video extends.
-        clipsModel.setProperty(clipIndex, "transitionAudioTrimA", 0)
-        placeTransitionOverlap(clipIndex, clipBIndex, g, d, cut)
-
-        if (linked) {
-            var blId = clipsModel.get(linked.rowBL).clipId
-            clipsModel.setProperty(linked.rowAL, "transitionOriginalBId", blId)
-            clipsModel.setProperty(linked.rowAL, "transitionOriginalStartB", C)
-            clipsModel.setProperty(linked.rowAL, "hasTransition", true)
-            clipsModel.setProperty(linked.rowAL, "transitionDuration", d)
-            clipsModel.setProperty(linked.rowAL, "transitionType", linkedTransitionType)
-            clipsModel.setProperty(linked.rowAL, "transitionCutOffset", cut)
-            clipsModel.setProperty(linked.rowAL, "transitionAudioTrimA", 0)
-            placeTransitionOverlap(linked.rowAL, linked.rowBL, gL, d, cut)
+        if (!slideRightClip(pairs, endTimeA - d - clipB.startTime, "add transition")) {
+            abortUndoableEdit()
+            return
         }
+        for (var p = 0; p < pairs.length; p++) {
+            clipsModel.setProperty(pairs[p].rowA, "transitionType", p === 0 ? currentTransitionType : linkedTransitionType)
+            // (the partner's join may have been off by a part of a frame)
+            var al = clipsModel.get(pairs[p].rowA)
+            var own = p === 0 ? d : al.startTime + al.durationSeconds - clipsModel.get(pairs[p].rowB).startTime
+            writeTransition(pairs[p], own, own / 2.0)
+        }
+        if (d < d0 - 1e-9) showTimelineNotice("Transition shortened to " + d.toFixed(2) + " s (the clips are too short for more).")
 
         if (updateTimelineEngine) updateTimelineEngine()
         checkAllClipNeighbors()
         Backend.logOperation("transition_apply", {
             clipA: clipA.clipId, trackA: clipA.trackId,
             clipB: clipB.clipId, trackB: clipB.trackId,
-            duration: d, cutOffset: cut, cutPoint: C, linked: linked !== null
+            duration: d, cutOffset: d / 2.0, cutPoint: endTimeA - d / 2.0, linked: partner !== null
         })
         commitUndoableEdit("Apply transition")
     }
@@ -1312,47 +1270,24 @@ Rectangle {
         var originalBId = clipA.transitionOriginalBId
         var d = clipA.transitionDuration || 0
         var clipBIndex = findClipRowById(originalBId)
-
         if (clipBIndex !== -1 && d > 0) {
-            var clipB = clipsModel.get(clipBIndex)
-            // Linked pair carrying the same transition (resolved BEFORE
-            // anything is trimmed).
-            var rowAL = -1, rowBL = -1
-            if (clipA.isLinked && clipA.linkedClipId && clipB.isLinked && clipB.linkedClipId) {
-                var rAL = findClipRowById(clipA.linkedClipId)
-                var rBL = findClipRowById(clipB.linkedClipId)
-                if (rAL >= 0 && rBL >= 0 && clipsModel.get(rAL).hasTransition
-                        && clipsModel.get(rAL).transitionOriginalBId === clipB.linkedClipId) {
-                    rowAL = rAL; rowBL = rBL
-                }
+            var pairs = [{ rowA: clipIndex, rowB: clipBIndex }]
+            var partner = partnerPair(clipsModel.get(clipBIndex), true)
+            if (partner) pairs.push(partner)
+            // B goes back behind A's end
+            if (!slideRightClip(pairs, clipA.startTime + clipA.durationSeconds - clipsModel.get(clipBIndex).startTime, "remove transition")) {
+                abortUndoableEdit()
+                return
             }
-            // Trim both back to the cut point - nothing moves.
-            var cut = clipA.transitionCutOffset !== undefined ? clipA.transitionCutOffset : d / 2.0
-            placeTransitionOverlap(clipIndex, clipBIndex,
-                                   transitionPairGeometry(clipA, clipB, clipB.startTime + cut), 0, 0)
-            if (rowAL >= 0) {
-                var al = clipsModel.get(rowAL), bl = clipsModel.get(rowBL)
-                var dl = al.transitionDuration || d
-                var cutL = al.transitionCutOffset !== undefined ? al.transitionCutOffset : dl / 2.0
-                placeTransitionOverlap(rowAL, rowBL, transitionPairGeometry(al, bl, bl.startTime + cutL), 0, 0)
-                // Duration/cut stay on the row (re-add memory).
-                clipsModel.setProperty(rowAL, "hasTransition", false)
-                clipsModel.setProperty(rowAL, "transitionType", "")
-                clipsModel.setProperty(rowAL, "transitionAudioTrimA", 0)
+            if (partner) {
+                // a longer one on the other track keeps what is left of it
+                var al = clipsModel.get(partner.rowA)
+                var rest = al.startTime + al.durationSeconds - clipsModel.get(partner.rowB).startTime
+                if (rest > 0.5 / projectFps()) writeTransition(partner, rest, rest / 2.0)
+                else clearTransitionMark(partner.rowA)
             }
         }
-
-        // An old-model one-sided audio trim (A's audio was shortened by
-        // d/2, i.e. it already ends at the cut) needs no restore any more:
-        // A's video is trimmed back to that same cut.
-        clipsModel.setProperty(clipIndex, "transitionAudioTrimA", 0)
-
-        // Flag törlése. transitionDuration/transitionCutOffset/
-        // transitionOriginalBId deliberately stay: every reader gates on
-        // hasTransition, and applyTransition() uses them to restore the
-        // same transition on a re-add.
-        clipsModel.setProperty(clipIndex, "hasTransition", false)
-        clipsModel.setProperty(clipIndex, "transitionType", "")
+        clearTransitionMark(clipIndex)
 
         if (updateTimelineEngine) updateTimelineEngine()
         checkAllClipNeighbors()
@@ -1363,11 +1298,8 @@ Rectangle {
     }
 
     // --- Transition duration change -----------------------------------
-    // Resolves everything setTransitionDurationById() / the drag UI need
-    // for the transition owned by A (ownerClipId): rows of A and B, the
-    // linked pair (only when the transition exists on both linked tracks,
-    // exactly like applyTransition()), the cut-point geometry and the
-    // allowed duration range (media handles + neighboring transitions).
+    // What setTransitionDurationById() and the drag UI need for the transition
+    // owned by A: rows of A and B, the partner's transition, the longest duration.
     function transitionContext(ownerClipId) {
         var rowA = findClipRowById(ownerClipId)
         if (rowA < 0) return null
@@ -1377,29 +1309,12 @@ Rectangle {
         if (rowB < 0) return null
         var b = clipsModel.get(rowB)
         var d = a.transitionDuration
-        var cut = a.transitionCutOffset !== undefined ? a.transitionCutOffset : d / 2.0
-        var ctx = { rowA: rowA, rowB: rowB, rowAL: -1, rowBL: -1, duration: d, cut: cut }
-        ctx.geo = transitionPairGeometry(a, b, b.startTime + cut)
-        var right = ctx.geo.right, left = ctx.geo.left
-        if (a.isLinked && a.linkedClipId && b.isLinked && b.linkedClipId) {
-            var rAL = findClipRowById(a.linkedClipId)
-            var rBL = findClipRowById(b.linkedClipId)
-            if (rAL >= 0 && rBL >= 0 && clipsModel.get(rAL).hasTransition
-                    && clipsModel.get(rAL).transitionOriginalBId === b.linkedClipId) {
-                ctx.rowAL = rAL
-                ctx.rowBL = rBL
-                var al = clipsModel.get(rAL), bl = clipsModel.get(rBL)
-                var dl = al.transitionDuration || d
-                ctx.cutL = al.transitionCutOffset !== undefined ? al.transitionCutOffset : dl / 2.0
-                ctx.durationL = dl
-                ctx.geoL = transitionPairGeometry(al, bl, bl.startTime + ctx.cutL)
-                right = Math.min(right, ctx.geoL.right)
-                left = Math.min(left, ctx.geoL.left)
-            }
-        }
-        ctx.right = right
-        ctx.left = left
-        ctx.maxDuration = Math.max(0, right + left)
+        var ctx = { rowA: rowA, rowB: rowB, duration: d, partner: partnerPair(b, true),
+                    cut: a.transitionCutOffset !== undefined ? a.transitionCutOffset : d / 2.0 }
+        ctx.maxDuration = longestTransition(a, b)
+        if (ctx.partner)
+            ctx.maxDuration = Math.min(ctx.maxDuration, longestTransition(clipsModel.get(ctx.partner.rowA), clipsModel.get(ctx.partner.rowB)))
+        ctx.maxDuration = Math.max(0, ctx.maxDuration)
         return ctx
     }
     // Allowed [min, max] in seconds (min = one project frame, max rounded
@@ -1418,11 +1333,9 @@ Rectangle {
         return Math.max(r.min, Math.min(r.max, snapped))
     }
 
-    // Changes an existing transition from d to d'. The cut point stays
-    // where it is while there is unused media on both sides, else it moves
-    // (centreCut()); the cut offset scales with the duration, A's tail and
-    // B's head follow. Nothing else
-    // moves. Returns true when something changed. One undoable edit.
+    // Changes an existing transition from d to d'. A stays, B slides by the
+    // difference (what is behind it by the ripple setting). Returns true when
+    // something changed. One undoable edit.
     function setTransitionDurationById(ownerClipId, newDuration) {
         var ctx = transitionContext(ownerClipId)
         if (!ctx) return false
@@ -1433,22 +1346,16 @@ Rectangle {
         var aId = a.clipId
         var bId = clipsModel.get(ctx.rowB).clipId
         if (refuseLockedClip(aId) || refuseLockedClip(bId)) return false
-        var pref = ctx.cut * nd / d
-        var cut = centreCut(ctx.geo, chooseTransitionCut(nd, pref, ctx.right, ctx.left), pref)
+        var cut = ctx.cut * nd / d
+        var pairs = [{ rowA: ctx.rowA, rowB: ctx.rowB }]
+        if (ctx.partner) pairs.push(ctx.partner)
 
         beginUndoableEdit()
-        clipsModel.setProperty(ctx.rowA, "transitionDuration", nd)
-        clipsModel.setProperty(ctx.rowA, "transitionCutOffset", cut)
-        clipsModel.setProperty(ctx.rowA, "transitionOriginalStartB", ctx.geo.C)
-        placeTransitionOverlap(ctx.rowA, ctx.rowB, ctx.geo, nd, cut)
-        if (ctx.rowAL >= 0) {
-            var prefL = ctx.cutL * nd / ctx.durationL
-            var cutL = centreCut(ctx.geoL, chooseTransitionCut(nd, prefL, ctx.right, ctx.left), prefL)
-            clipsModel.setProperty(ctx.rowAL, "transitionOriginalStartB", ctx.geoL.C)
-            clipsModel.setProperty(ctx.rowAL, "transitionDuration", nd)
-            clipsModel.setProperty(ctx.rowAL, "transitionCutOffset", cutL)
-            placeTransitionOverlap(ctx.rowAL, ctx.rowBL, ctx.geoL, nd, cutL)
+        if (!slideRightClip(pairs, d - nd, "change the transition")) {
+            abortUndoableEdit()
+            return false
         }
+        for (var p = 0; p < pairs.length; p++) writeTransition(pairs[p], nd, cut)
 
         if (updateTimelineEngine) updateTimelineEngine()
         checkAllClipNeighbors()
@@ -3361,7 +3268,7 @@ Rectangle {
     // linked partner, closes the gap when ripple is on, clears the
     // selection. Returns false (nothing changed, no undo scope opened)
     // if the clip does not exist. pushToEngine === false skips the final
-    // engine rebuild (caller does it; removeTransition() still pushes).
+    // engine rebuild (caller does it).
     function deleteClipById(clipId, pushToEngine) {
         return deleteClipsById([clipId], pushToEngine)
     }
@@ -3387,13 +3294,9 @@ Rectangle {
         beginUndoableEdit()
 
         // If a clip being deleted (or its linked partner) is on either
-        // side of a transition, remove the transition FIRST - which trims
-        // both clips back to the cut point (nothing moves) - instead of
-        // deleting it in place. Without this, the surviving neighbor would
-        // keep its handle-extended overlap reaching into the gap, and the
-        // gap-closing ripple below would re-create an unintended overlap
-        // (GES auto-transition = phantom crossfade) with whatever comes
-        // after.
+        // side of a transition, the transition's mark goes first. Nothing
+        // moves for that: the surviving neighbour keeps its place and its in
+        // and out points, only the overlap ends with the clip.
         for (var q2 = 0; q2 < clipIds.length; q2++) {
             var startIndex = findClipRowById(clipIds[q2])
             if (startIndex < 0) continue
@@ -3407,7 +3310,7 @@ Rectangle {
                 for (var a = 0; a < clipsModel.count; a++) {
                     var ac = clipsModel.get(a)
                     if (ac.clipId === detachId && ac.hasTransition) {
-                        removeTransition(a)
+                        clearTransitionMark(a)
                         break
                     }
                 }
@@ -3415,25 +3318,31 @@ Rectangle {
                 for (var b = 0; b < clipsModel.count; b++) {
                     var bc = clipsModel.get(b)
                     if (bc.hasTransition && bc.transitionOriginalBId === detachId) {
-                        removeTransition(b)
+                        clearTransitionMark(b)
                         break
                     }
                 }
             }
         }
 
-        // Re-resolve everything by id - removeTransition() above re-trimmed
-        // clips (start/duration of the B side changed). Capture
-        // each removed clip's (now transition-free, natural) track/position
-        // before removing it - needed below to close the gap it leaves.
+        // Each removed clip's track and place, before removing it - needed
+        // below to close the gap it leaves.
         var rippleTargets = []
+        // (where the clip before it ends, when a transition overlapped them)
+        function gapOf(c) {
+            var from = c.startTime, end = c.startTime + c.durationSeconds
+            for (var i = 0; i < clipsModel.count; i++) {
+                var o = clipsModel.get(i), oEnd = o.startTime + o.durationSeconds
+                if (o.trackId === c.trackId && o.clipId !== c.clipId && o.startTime < c.startTime && oEnd > from) from = Math.min(oEnd, end)
+            }
+            return { trackId: c.trackId, startTime: from, duration: end - from }
+        }
         for (var q3 = 0; q3 < clipIds.length; q3++) {
             var clipIndex = findClipRowById(clipIds[q3])
             if (clipIndex < 0) continue   // already removed as a partner
             var clipToDelete = clipsModel.get(clipIndex)
             var linkedClipId = clipToDelete.isLinked ? clipToDelete.linkedClipId : null
-            rippleTargets.push({ trackId: clipToDelete.trackId, startTime: clipToDelete.startTime,
-                                 duration: clipToDelete.durationSeconds })
+            rippleTargets.push(gapOf(clipToDelete))
             Backend.logOperation("clip_delete_commit", {
                 clipId: clipToDelete.clipId, trackId: clipToDelete.trackId,
                 startTime: clipToDelete.startTime, linkedClipId: linkedClipId || ""
@@ -3442,8 +3351,7 @@ Rectangle {
                 var j = findClipRowById(linkedClipId)
                 if (j >= 0) {
                     var linkedClip = clipsModel.get(j)
-                    rippleTargets.push({ trackId: linkedClip.trackId, startTime: linkedClip.startTime,
-                                         duration: linkedClip.durationSeconds })
+                    rippleTargets.push(gapOf(linkedClip))
                     clipsModel.remove(j)
                 }
             }
