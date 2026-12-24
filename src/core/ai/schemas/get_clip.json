@@ -42,9 +42,14 @@
             "type": "string",
             "enum": [
               "media",
-              "title"
+              "title",
+              "timeline"
             ],
-            "description": "media = file-backed clip, title = generated text clip."
+            "description": "media = file-backed clip, title = generated text clip, timeline = another timeline of the project as a clip (timelineId)."
+          },
+          "timelineId": {
+            "type": "string",
+            "description": "kind timeline only: the timeline shown by the clip."
           },
           "name": {
             "type": "string",

@@ -4609,7 +4609,8 @@ QVariantMap TimelineEngine::commitStats() const
     m.insert("fullRebuilds", (qulonglong)m_fullRebuilds);
     m.insert("fastPathUpdates", (qulonglong)m_fastPathUpdates);
     m.insert("liveEffectUpdates", (qulonglong)m_liveEffectUpdates);
-    m.insert("inFlight", m_commitInFlight);
+    // a clip list held back until the pipeline is ready is not done either
+    m.insert("inFlight", m_commitInFlight || m_hasPendingClips);
     m.insert("wanted", m_commitWanted);
     return m;
 }

@@ -171,6 +171,20 @@ QtObject {
                    hasVideo: Nested.hasPicture(it), hasAudio: Nested.hasSound(it) }
         return r
     }
+    // The same for add_clip {timelineId}: the clip values, or an error.
+    function nestedPlacementJson(innerId) {
+        if (!items.has(innerId))
+            return JSON.stringify({ ok: false, code: "not_found", message: "unknown timelineId " + innerId + " (known: " + order.join(", ") + ")" })
+        followNested(innerId)
+        var r = nestedPlacement(innerId)
+        if (!r.ok) return JSON.stringify({ ok: false, code: "invalid_argument", message: r.reason })
+        // it would change the frame rate the given times are counted in
+        if (r.takeCanvas)
+            return JSON.stringify({ ok: false, code: "invalid_argument",
+                                    message: "The active timeline has no size and frame rate yet (Automatic). Give it those of \""
+                                             + items.get(innerId).name + "\" with set_timeline_settings first." })
+        return JSON.stringify({ ok: true, clip: r.clip })
+    }
     // Before inner timelines are placed: "" or why not. An Automatic active
     // timeline takes over the size and rate of the first one, as it does from
     // the first video.

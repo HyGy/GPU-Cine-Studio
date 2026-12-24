@@ -217,7 +217,7 @@ struct ItemPlan {
 // frames. `chainEnd` (add_clips only) maps a track id to the end frame of the
 // previous item of the batch on it (after_previous); null for add_clip.
 // Overlaps / tracks / locks are EditCommands' part.
-QJsonObject planItem(ProjectBinModel *b, const QJsonObject &a, double fps, const QString &defaultTrack,
+QJsonObject planItem(const EditCommands *edit, ProjectBinModel *b, const QJsonObject &a, double fps, const QString &defaultTrack,
                      const QHash<QString, qint64> *chainEnd, ItemPlan *out)
 {
     TimeArg gap;
@@ -258,15 +258,28 @@ QJsonObject planItem(ProjectBinModel *b, const QJsonObject &a, double fps, const
                                        : S("The start time is required: exactly one of start_s, start_tc or start_frame."));
     }
 
-    const QString itemId = a.value(S("binItemId")).toString();
+    const QString timelineId = a.value(S("timelineId")).toString();
+    if (a.contains(S("timelineId")) == a.contains(S("binItemId")))
+        return invalidArg(S("Give exactly one of binItemId and timelineId."));
+    const QString itemId = timelineId.isEmpty() ? a.value(S("binItemId")).toString() : timelineId;
     BinInfo item;
-    if (!binInfo(b, itemId, &item) || item.pseudo)
+    if (!timelineId.isEmpty()) {
+        const QJsonObject r = edit->nestedPlacement(timelineId);
+        if (!r.value(S("ok")).toBool()) return r;
+        const QJsonObject c = r.value(S("clip")).toObject();
+        item.name = c.value(S("itemName")).toString();
+        item.type = S("timeline");
+        item.hasVideo = c.value(S("hasVideo")).toBool();
+        item.hasAudio = c.value(S("hasAudio")).toBool();
+        item.durationS = c.value(S("durationSeconds")).toDouble();
+    } else if (!binInfo(b, itemId, &item) || item.pseudo)
         return err(S("not_found"), S("No bin item %1 (list_bin_items shows the ids).").arg(itemId));
     if (item.folder)
         return invalidArg(S("Bin item %1 is a folder; give a file or title item.").arg(itemId));
     const bool isTitle = item.type == QLatin1String("title");
     const bool isStill = item.type == QLatin1String("image");
-    const bool isMedia = item.type == QLatin1String("video") || item.type == QLatin1String("audio");
+    const bool isMedia = item.type == QLatin1String("video") || item.type == QLatin1String("audio")
+                         || !timelineId.isEmpty();
     if (!isTitle && !isStill && !isMedia)
         return invalidArg(S("Bin item %1 is not video, audio, image or a title (type %2).").arg(itemId, item.type));
     if (item.missing)
@@ -291,7 +304,8 @@ QJsonObject planItem(ProjectBinModel *b, const QJsonObject &a, double fps, const
             out->warnings.append(S("The media length is not known yet; the duration was not checked against it."));
         } else {
             const double avail = item.durationS - in.seconds;
-            const qint64 maxFrames = std::max<qint64>(0, qint64(std::floor(avail * fps + 1e-6)));
+            // (a timeline's length is whole frames, kept as a rounded number)
+            const qint64 maxFrames = std::max<qint64>(0, qint64(std::floor(avail * fps + (timelineId.isEmpty() ? 1e-6 : 1e-2))));
             if (!du.given) {
                 durFrames = maxFrames;
                 if (durFrames < 1)
@@ -316,7 +330,9 @@ QJsonObject planItem(ProjectBinModel *b, const QJsonObject &a, double fps, const
     out->durFrames = durFrames;
 
     EditCommands::AddClipSpec &spec = out->spec;
-    spec.binItemId = itemId;
+    if (timelineId.isEmpty()) spec.binItemId = itemId;
+    spec.timelineRef = timelineId;
+    if (!timelineId.isEmpty()) spec.nestedLength = item.durationS;
     spec.itemName = item.name;
     spec.itemPath = item.path;
     spec.isTitle = isTitle;
@@ -327,13 +343,13 @@ QJsonObject planItem(ProjectBinModel *b, const QJsonObject &a, double fps, const
     // a stream it does not have is an error; both off places nothing.
     const bool mediaV = isTitle ? true : item.hasVideo, mediaA = isTitle ? false : item.hasAudio;
     if (a.contains(S("video")) && a.value(S("video")).toBool() && !mediaV)
-        return invalidArg(S("video:true, but bin item %1 has no video.").arg(itemId));
+        return invalidArg(S("video:true, but %1 has no video.").arg(itemId));
     if (a.contains(S("audio")) && a.value(S("audio")).toBool() && !mediaA)
-        return invalidArg(S("audio:true, but bin item %1 has no audio.").arg(itemId));
+        return invalidArg(S("audio:true, but %1 has no audio.").arg(itemId));
     spec.placeVideo = a.contains(S("video")) ? a.value(S("video")).toBool() : mediaV;
     spec.placeAudio = a.contains(S("audio")) ? a.value(S("audio")).toBool() : mediaA;
     if (!spec.placeVideo && !spec.placeAudio)
-        return invalidArg(S("Nothing to place for bin item %1: video and audio are both off (or the media has neither).")
+        return invalidArg(S("Nothing to place for %1: video and audio are both off (or the media has neither).")
                               .arg(itemId));
     spec.trackId = trackId;
     spec.audioTrackId = a.value(S("audioTrackId")).toString();
@@ -390,7 +406,7 @@ QJsonObject MediaTools::addClip(const QJsonObject &a, const CallContext &c)
 
     const double fps = ToolRegistry::projectFps();
     ItemPlan plan;
-    QJsonObject e = planItem(b, a, fps, QString(), nullptr, &plan);
+    QJsonObject e = planItem(m_edit, b, a, fps, QString(), nullptr, &plan);
     if (!e.isEmpty()) return e;
 
     QJsonObject r = m_edit->addClip(plan.spec, editContext(c));
@@ -420,7 +436,7 @@ QJsonObject MediaTools::addClips(const QJsonObject &a, const CallContext &c)
     QHash<QString, qint64> chainEnd;
     for (int i = 0; i < clips.size(); ++i) {
         ItemPlan p;
-        const QJsonObject e = planItem(b, clips.at(i).toObject(), fps, defaultTrack, &chainEnd, &p);
+        const QJsonObject e = planItem(m_edit, b, clips.at(i).toObject(), fps, defaultTrack, &chainEnd, &p);
         if (!e.isEmpty()) return itemError(e, i);
         chainEnd.insert(p.spec.trackId, p.st.frame + p.durFrames);
         specs.append(p.spec);

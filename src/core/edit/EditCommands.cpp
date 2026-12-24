@@ -265,6 +265,11 @@ QJsonObject EditCommands::deleteTimeline(const QString &timelineId)
     return storeResult(store, "deleteTimelineJson", {timelineId});
 }
 
+QJsonObject EditCommands::nestedPlacement(const QString &timelineId) const
+{
+    return storeResult(timelineStore(), "nestedPlacementJson", {timelineId});
+}
+
 EditCommands::Snapshot EditCommands::snapshot() const
 {
     Snapshot s;
@@ -1404,7 +1409,12 @@ QJsonObject EditCommands::planAddClip(const AddClipSpec &spec, const Snapshot &b
     o.insert(QStringLiteral("sourceItemId"), spec.binItemId);
     o.insert(QStringLiteral("itemName"), spec.itemName);
     o.insert(QStringLiteral("itemPath"), spec.itemPath);
-    o.insert(QStringLiteral("clipKind"), spec.isTitle ? QStringLiteral("title") : QString());
+    o.insert(QStringLiteral("clipKind"), spec.isTitle ? QStringLiteral("title")
+                                         : spec.timelineRef.isEmpty() ? QString() : QStringLiteral("timeline"));
+    if (!spec.timelineRef.isEmpty()) {
+        o.insert(QStringLiteral("timelineRef"), spec.timelineRef);
+        o.insert(QStringLiteral("nestedLength"), spec.nestedLength);
+    }
     o.insert(QStringLiteral("titleParams"), spec.titleParams);
     o.insert(QStringLiteral("videoTrackId"), videoTrack);
     o.insert(QStringLiteral("audioTrackId"), audioTrack);

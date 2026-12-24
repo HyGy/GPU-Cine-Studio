@@ -1,7 +1,7 @@
 {
   "name": "delete_timeline",
   "title": "Delete timeline",
-  "description": "Deletes a timeline. The last remaining timeline cannot be deleted. Deleting the active timeline first switches to a neighbouring timeline.",
+  "description": "Deletes a timeline. The last remaining timeline cannot be deleted. Deleting the active timeline first switches to a neighbouring timeline. A timeline used as a clip in another one is not deleted: the error names where it is used.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

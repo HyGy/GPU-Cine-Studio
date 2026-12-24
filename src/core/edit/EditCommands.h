@@ -101,6 +101,8 @@ public:
         QString itemName;
         QString itemPath;           // as stored in the bin (file:// URL)
         bool isTitle = false;
+        QString timelineRef;        // another timeline as a clip: its id (binItemId is empty then)
+        double nestedLength = 0;    // its length, seconds
         QString titleParams;        // titles: the bin item's params JSON
         bool hasVideo = true;
         bool hasAudio = false;
@@ -246,6 +248,8 @@ public:
     QJsonObject setTimelineSettings(const QString &timelineId, const QJsonObject &args, const EditContext &ctx);
     QJsonObject renameTimeline(const QString &timelineId, const QString &name);
     QJsonObject deleteTimeline(const QString &timelineId);
+    // {ok, clip: {itemName, durationSeconds, hasVideo, hasAudio, ...}}: this timeline as a clip of the active one.
+    QJsonObject nestedPlacement(const QString &timelineId) const;
 
 signals:
     void attachedChanged();

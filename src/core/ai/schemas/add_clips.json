@@ -14,7 +14,11 @@
           "properties": {
             "binItemId": {
               "type": "string",
-              "description": "Project bin item to place: a video, audio or image file, or a title item (list_bin_items gives the ids; import_media adds files)."
+              "description": "Project bin item to place: a video, audio or image file, or a title item (list_bin_items gives the ids; import_media adds files). Exactly one of binItemId and timelineId."
+            },
+            "timelineId": {
+              "type": "string",
+              "description": "Instead of binItemId: another timeline of this project to place as ONE clip (list_timelines gives the ids). It must have the same size and frame rate and must not contain the active timeline; later edits inside it show up in the clip."
             },
             "trackId": {
               "type": "string",
@@ -136,9 +140,6 @@
               "description": "Place the audio part (default true when the media has audio). false = the video clip only: no linked audio clip (audioTrackId is then ignored with a warning). true for media without audio, or both video and audio false -> invalid_argument. A linked video + audio pair exists only when both parts are placed."
             }
           },
-          "required": [
-            "binItemId"
-          ],
           "description": "One clip: the same fields as add_clip (trackId may come from the top level), plus after_previous / gap_*. video / audio choose which part of the media is placed."
         },
         "minItems": 1,

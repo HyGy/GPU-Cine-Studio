@@ -20,6 +20,7 @@ JSON arguments:
      on a timeline with clips; the Render tab follows the active profile
  10  create_timeline duplicate with another canvas size (rescale)
  11  get_undo_history / undo / redo follow the active timeline
+ 12  a timeline as a clip: add_clip(s) timelineId, reads, refusals, connected settings
 """
 import json
 import os
@@ -263,6 +264,64 @@ def check_undo_tools(c, E):
     engine_idle(E)
 
 
+def check_nested_tools(c, E):
+    """A timeline as a clip: add_clip / add_clips {timelineId}, the reads, the refusals, connected settings + undo."""
+    engine_idle(E)
+    first = next(t for t in tl(c)[0]["timelines"] if t["active"])
+    inner = first["id"]
+    st = first["settings"]
+    check(str(st["width"]).isdigit(), f"nested: the inner timeline has a fixed size ({st})")
+    data, _ = call(c, "create_timeline", {"name": "Outer"})
+    outer = data["id"]
+    data, is_err = call(c, "add_clip", {"timelineId": inner, "trackId": "V1", "start_s": 1})
+    if is_err and "Automatic" in err_msg(data):
+        check(True, "nested: an Automatic timeline is refused with what to do")
+        data, is_err = call(c, "set_timeline_settings", {"timelineId": outer, "width": int(st["width"]), "height": int(st["height"]), "fps": str(st["fps"])})
+        check(not is_err, f"nested: size set ({data})")
+        data, is_err = call(c, "add_clip", {"timelineId": inner, "trackId": "V1", "start_s": 1})
+    engine_idle(E)
+    vid, aud = (data or {}).get("videoClipId"), (data or {}).get("audioClipId")
+    check(not is_err and vid and aud and data["start_s"] == 1, f"nested: add_clip timelineId places picture and sound ({data})")
+    length = data.get("duration_s", 0)
+    inner_len = E.eval(f"(function(){{var s=root.timelineStoreRef.items.get({json.dumps(inner)}).state.clips, e=0;"
+                       " s.forEach(function(c){e=Math.max(e,c.startTime+c.durationSeconds)}); return e})()")
+    check(abs(length - inner_len) < 0.05, f"nested: the whole length ({length}, {inner_len})")
+    data, is_err = call(c, "get_clip", {"clipId": vid})
+    clip = data.get("clip", {})
+    check(not is_err and clip.get("kind") == "timeline" and clip.get("timelineId") == inner and clip.get("name") == first["name"]
+          and clip["status"]["mediaMissing"] is False, f"nested: get_clip ({clip.get('kind')}, {clip.get('timelineId')}, {clip.get('name')})")
+    data, is_err = call(c, "list_clips", {"fields": ["kind", "timelineId"]})
+    check(not is_err and [x.get("timelineId") for x in data["clips"]] == [inner, inner], f"nested: list_clips ({data.get('clips')})")
+    data, is_err = call(c, "get_timeline", {})
+    media = json.dumps(data.get("media"))
+    check(not is_err and media.count('"timeline:' + inner + '"') == 1, f"nested: get_timeline media table ({media})")
+
+    data, is_err = call(c, "add_clips", {"trackId": "V1", "clips": [
+        {"timelineId": inner, "start_s": 1 + length, "inPoint_s": 1, "duration_s": 1}, {"timelineId": inner, "after_previous": True, "duration_s": 2, "audio": False}]})
+    engine_idle(E)
+    check(not is_err and len(data["items"]) == 2 and data["items"][0]["audioClipId"] and data["items"][1]["audioClipId"] is None,
+          f"nested: add_clips, a part and picture only ({data})")
+    for args, code, text in (({"timelineId": outer}, "invalid_argument", "into itself"), ({"timelineId": "nope"}, "not_found", "nope"),
+                             ({}, "invalid_argument", "exactly one"), ({"timelineId": inner, "duration_s": length + 5}, "invalid_argument", "out_of_range")):
+        data, is_err = call(c, "add_clip", dict({"trackId": "V1", "start_s": 60}, **args))
+        check(is_err and err_code(data) == code and text in err_msg(data), f"nested: refused {args} ({err_code(data)}: {err_msg(data)})")
+    data, is_err = call(c, "delete_timeline", {"timelineId": inner})
+    check(is_err and "Outer" in err_msg(data), f"nested: a used timeline is not deleted ({err_msg(data)})")
+
+    # connected settings: one undo takes both back
+    def sizes():
+        return {t["id"]: t["settings"]["width"] for t in tl(c)[0]["timelines"] if t["id"] in (inner, outer)}
+    was = sizes()
+    data, is_err = call(c, "set_timeline_settings", {"timelineId": outer, "width": 320, "height": 180, "rescale": False})
+    check(is_err and err_code(data) == "connected_timelines" and sizes() == was, f"nested: connected timelines need a yes ({err_code(data)})")
+    data, is_err = call(c, "set_timeline_settings", {"timelineId": outer, "width": 320, "height": 180, "rescale": False, "connected": True})
+    engine_idle(E)
+    check(not is_err and {str(v) for v in sizes().values()} == {"320"}, f"nested: both changed ({sizes()})")
+    data, is_err = call(c, "undo", {})
+    engine_idle(E)
+    check(not is_err and data["applied"] and sizes() == was, f"nested: one undo, both back ({sizes()}, was {was})")
+
+
 def main():
     fx_dir = tempfile.mkdtemp(prefix="tl.", dir=RUN_DIR)
     p24, _ = edits_fixture.make(fx_dir)
@@ -345,6 +404,7 @@ def main():
 
         check_settings_tools(c, E)
         check_undo_tools(c, E)
+        check_nested_tools(c, E)
 
     finally:
         c.close()

@@ -224,10 +224,10 @@ def section_schemas(tools):
     check(not probs, f"add_clip / add_clips / import_media / remove_bin_items strict, typed, described ({probs[:4]})")
     ac = next(t for t in tools if t["name"] == "add_clip")
     ap = ac["inputSchema"]["properties"]
-    check(ap["mode"]["enum"] == ["insert_empty"] and ap["binItemId"]["type"] == "string"
+    check(ap["mode"]["enum"] == ["insert_empty"] and ap["binItemId"]["type"] == ap["timelineId"]["type"] == "string"
           and {"start_s", "start_tc", "start_frame", "inPoint_s", "duration_s", "audioTrackId"} <= set(ap)
-          and ac["inputSchema"]["required"] == ["binItemId", "trackId"],
-          "add_clip: mode enum insert_empty, time forms, audioTrackId, required binItemId + trackId")
+          and ac["inputSchema"]["required"] == ["trackId"],
+          "add_clip: mode enum insert_empty, time forms, audioTrackId, binItemId or timelineId, required trackId")
     check("overlap" in ac["description"] and "EMPTY" in ac["description"], "add_clip description states empty-space-only / overlap")
     check({"effects", "copyEffectsFromClipId"} <= set(ap) and ap["effects"]["type"] == "array"
           and ap["copyEffectsFromClipId"]["type"] == "string", "add_clip: effects + copyEffectsFromClipId")

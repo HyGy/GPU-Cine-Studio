@@ -96,6 +96,7 @@ QJsonValue nextOffset(int offset, int returned, int total)
 // ---------------------------------------------------------------- model
 
 struct TimelineQueries::Model {
+    QHash<QString, QString> timelineNames;   // id -> name of every timeline; empty when no clip is one
     QJsonArray tracks;
     QJsonArray clips;
     qint64 revision = 0;
@@ -186,7 +187,17 @@ TimelineQueries::Model TimelineQueries::model() const
     m.revision = m_edit->revision();
     m.fps = projectFps();
     for (int i = 0; i < m.tracks.size(); ++i) m.trackIndex.insert(str(m.tracks[i].toObject(), "trackId"), i);
-    for (int i = 0; i < m.clips.size(); ++i) m.clipRow.insert(str(m.clips[i].toObject(), "clipId"), i);
+    bool nested = false;
+    for (int i = 0; i < m.clips.size(); ++i) {
+        const QJsonObject c = m.clips[i].toObject();
+        m.clipRow.insert(str(c, "clipId"), i);
+        nested = nested || c.contains(QStringLiteral("timelineRef"));
+    }
+    if (nested) {       // (the list walks every timeline: only when it is needed)
+        const QJsonObject l = m_edit->listTimelines();
+        for (const QJsonValue &v : l.value(QStringLiteral("timelines")).toArray())
+            m.timelineNames.insert(str(v.toObject(), "id"), str(v.toObject(), "name"));
+    }
 
     // Transitions live on their LEFT clip A (TimelinePanel.applyTransition):
     // overlap [end(A) - d, end(A)], cut at overlap start + transitionCutOffset.
@@ -317,14 +328,17 @@ static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &
     auto want = [&](const char *k) { return full || fields.isEmpty() || fields.contains(QLatin1String(k)); };
     const QString id = str(c, "clipId");
     const bool title = str(c, "clipKind") == QLatin1String("title");
+    const QString inner = str(c, "timelineRef");      // another timeline as a clip
     const double s = m.start(c), d = num(c, "durationSeconds"), e = s + d;
     const double in = num(c, "sourceOffset");
     const qint64 sf = TimeFmt::frameOf(s, m.fps), ef = TimeFmt::frameOf(e, m.fps);
 
     QJsonObject o{{QStringLiteral("clipId"), id}};
     if (want("trackId")) o.insert(QStringLiteral("trackId"), str(c, "trackId"));
-    if (want("kind")) o.insert(QStringLiteral("kind"), title ? QStringLiteral("title") : QStringLiteral("media"));
-    if (want("name")) o.insert(QStringLiteral("name"), str(c, "itemName"));
+    if (want("kind")) o.insert(QStringLiteral("kind"), title ? QStringLiteral("title")
+                                                             : inner.isEmpty() ? QStringLiteral("media") : QStringLiteral("timeline"));
+    if (want("name")) o.insert(QStringLiteral("name"), m.timelineNames.value(inner, str(c, "itemName")));
+    if (!inner.isEmpty() && want("timelineId")) o.insert(QStringLiteral("timelineId"), inner);
     if (want("sourceItemId")) o.insert(QStringLiteral("sourceItemId"), strOrNull(str(c, "sourceItemId")));
     if (want("sourcePath")) o.insert(QStringLiteral("sourcePath"), title ? QJsonValue(QJsonValue::Null)
                                                                           : strOrNull(localPath(str(c, "itemPath"))));
@@ -383,7 +397,7 @@ static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &
     else if (want("grade") && !gradeJson(c).isNull()) o.insert(QStringLiteral("graded"), true);
     if (full) o.insert(QStringLiteral("title"), title ? parseObjectOrNull(str(c, "titleParams")) : QJsonValue(QJsonValue::Null));
     if (want("status")) {
-        const bool missing = !title && (m.missingClips.contains(id)
+        const bool missing = !title && ((!inner.isEmpty() && !m.timelineNames.contains(inner)) || m.missingClips.contains(id)
                                         || (!str(c, "sourceItemId").isEmpty() && m.missingItems.contains(str(c, "sourceItemId"))));
         o.insert(QStringLiteral("status"), QJsonObject{{QStringLiteral("mediaMissing"), missing}});
     }
@@ -1122,8 +1136,17 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
         bool synthetic = false;     // no bin item: "p<n>" per distinct path
         QJsonArray newMedia;
         const QString path = title ? QString() : localPath(str(c, "itemPath"));
+        const QString inner = str(c, "timelineRef");      // another timeline as a clip
         bool missing = false;
-        if (!title) {
+        if (!inner.isEmpty()) {
+            missing = !m.timelineNames.contains(inner);
+            src = QStringLiteral("timeline:") + inner;
+            if (wantMedia && !mediaSeen.contains(src))
+                newMedia = QJsonArray{src, QJsonValue(QJsonValue::Null), QStringLiteral("timeline"),
+                                      timeValue(num(c, "nestedLength"), fps, unit), fps, QJsonValue(QJsonValue::Null),
+                                      QJsonValue(QJsonValue::Null), missing, c.value(QStringLiteral("hasVideo")).toBool(),
+                                      c.value(QStringLiteral("hasAudio")).toBool() || c.value(QStringLiteral("isLinked")).toBool()};
+        } else if (!title) {
             const QString itemId = str(c, "sourceItemId");
             missing = m.missingClips.contains(id) || (!itemId.isEmpty() && m.missingItems.contains(itemId));
             src = itemId;
@@ -1149,7 +1172,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
                     it.isEmpty() ? c.value(QStringLiteral("hasAudio")).toBool() : it.value(QStringLiteral("hasAudio")).toBool()};
             }
         }
-        QString name = str(c, "itemName");
+        QString name = m.timelineNames.value(inner, str(c, "itemName"));
         QString titleText;
         QJsonObject titleOut;
         if (title) {
