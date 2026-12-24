@@ -432,7 +432,8 @@ def section_revision(c, A):
     b, _ = call(c, "get_timeline")
     a.pop("instance", None)
     b.pop("instance", None)
-    check(a == b, "two reads of an unchanged timeline are identical")
+    differ = {k: [a.get(k), b.get(k)] for k in set(a) | set(b) if a.get(k) != b.get(k)}
+    check(not differ, f"two reads of an unchanged timeline are identical ({str(differ)[:400]})")
     check(A.eval(f"{P}.serializeTimelineState()") != "" and st0 is not None, "state readable")
 
 
