@@ -1,0 +1,66 @@
+GstFramePositioner set the caps of its capsfilter while it held its own object
+lock. The notify that follows takes the lock of every parent bin; a state change
+holds a bin's lock and takes the ones of its children. Playback started on a
+clip with a keyframed size could stop for good (both threads waiting). Not
+fixed upstream (main, December 2026). Applies on top of ges-gl-mode.patch.
+
+--- a/subprojects/gst-editing-services/ges/gstframepositioner.c
++++ b/subprojects/gst-editing-services/ges/gstframepositioner.c
+@@ -846,6 +846,7 @@
+ {
+   GstFramePositioner *framepositioner = GST_FRAME_POSITIONNER (object);
+   gboolean track_mixing = TRUE;
++  gboolean update = FALSE;
+ 
+   if (framepositioner->current_track)
+     track_mixing = ges_track_get_mixing (framepositioner->current_track);
+@@ -878,37 +879,39 @@
+     case PROP_WIDTH:
+       framepositioner->user_positioned = TRUE;
+       framepositioner->width = g_value_get_int (value);
+-      gst_frame_positioner_update_properties (framepositioner, track_mixing,
+-          0, 0);
++      update = TRUE;
+       break;
+     case PROP_FWIDTH:
+       framepositioner->user_positioned = TRUE;
+       framepositioner->width = g_value_get_float (value);
+-      gst_frame_positioner_update_properties (framepositioner, track_mixing,
+-          0, 0);
++      update = TRUE;
+       break;
+     case PROP_HEIGHT:
+       framepositioner->user_positioned = TRUE;
+       framepositioner->height = g_value_get_int (value);
+-      gst_frame_positioner_update_properties (framepositioner, track_mixing,
+-          0, 0);
++      update = TRUE;
+       break;
+     case PROP_FHEIGHT:
+       framepositioner->user_positioned = TRUE;
+       framepositioner->height = g_value_get_float (value);
+-      gst_frame_positioner_update_properties (framepositioner, track_mixing,
+-          0, 0);
++      update = TRUE;
+       break;
+     case PROP_OPERATOR:
+       framepositioner->operator = g_value_get_enum (value);
+-      gst_frame_positioner_update_properties (framepositioner, track_mixing,
+-          0, 0);
++      update = TRUE;
+       break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+       break;
+   }
+   GST_OBJECT_UNLOCK (framepositioner);
++
++  /* Not under the object lock: this sets the caps of the capsfilter, and the
++   * notify that follows takes the lock of every parent bin. A state change
++   * holds the lock of the bin while it takes the one of this element. */
++  if (update)
++    gst_frame_positioner_update_properties (framepositioner, track_mixing,
++        0, 0);
+ }
+ 
+ void

@@ -258,6 +258,9 @@ T("render-gl-backends", "render-export", "GL rendering on every graphics backend
   "GStreamer Editing Services renders on NVIDIA, Mesa and software GL (no app)",
   [sh("tests/render_equiv/run_ges.sh", env={"GCS_RENDER_EQUIV_OUT": "{work}/ges"})], timeout=1800,
   needs=("numpy",), build=("ges",), parts={b: [b] for b in ("gpu-nvidia", "gpu-mesa", "llvmpipe")})
+T("ges-positioner-deadlock", "render-export", "Play on pictures with a keyframed size",
+  "seek, play and pause over and over with GStreamer Editing Services (no app); a hang prints all stacks",
+  [sh("tests/ges_deadlock/run.sh", "300")], modes=BOTH, timeout=180, build=())
 
 # -- GPU against CPU ---------------------------------------------------------
 T("grade-match", "gpu-cpu-match", "Grade corrector: GPU result equals CPU result",

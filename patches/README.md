@@ -224,3 +224,17 @@ all three.
 Rebuild and install only this plugin (atomically, see above):
 
     ninja -C build subprojects/gst-editing-services/plugins/nle/libgstnle.so
+
+## ges-positioner-deadlock.patch  (gst-editing-services, ges/gstframepositioner.c)
+
+Pressing Play on a clip with a keyframed size (Position / Zoom) could freeze the
+app: the frame positioner set its capsfilter's caps under its own object lock,
+and the notify that follows takes the lock of the parent bins, while the state
+change held the bin's lock and waited for the positioner's. The patch does it
+after the lock is released. Not fixed upstream (main, December 2026). Applied
+after ges-gl-mode.patch (the names sort that way).
+
+Rebuild and install libges as described for va-enc-colorimetry.patch.
+
+Test: `tests/run_tests.sh ges-positioner-deadlock` (hangs within a few rounds
+without the patch).
