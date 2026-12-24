@@ -74,6 +74,7 @@ private slots:
         QCOMPARE(tr[3].toObject()["enabled"].toBool(), false);
         const QJsonArray k = tr[0].toObject()["children"].toArray();        // gap, A, wipe, B, C
         QCOMPARE(k.size(), 5);
+        QCOMPARE(k[1].toObject()["media_references"].toObject()["DEFAULT_MEDIA"].toObject()["target_url"].toString(), QString("/m/a b#1.mov"));
         QCOMPARE(k[1].toObject()["source_range"].toObject()["duration"].toObject()["value"].toDouble(), 88.0);
         QCOMPARE(k[2].toObject()["in_offset"].toObject()["value"].toDouble(), 8.0);
         QCOMPARE(k[2].toObject()["out_offset"].toObject()["value"].toDouble(), 12.0);
@@ -101,6 +102,19 @@ private slots:
         QCOMPARE(na["transitionOriginalBId"], byName(st, "B")["clipId"]);
         QCOMPARE(byName(st, "V")["linkedClipId"], byName(st, "S")["clipId"]);
         QVERIFY(byName(st, "S")["isLinked"].toBool());
+    }
+    void mediaUrls()
+    {
+        for (const char *url : {"file:///m/a%20%C3%A9.mov", "file://localhost/m/a%20%C3%A9.mov", "/m/a \xc3\xa9.mov"}) {
+            const QJsonObject w = OtioFormat::write({timeline("25", {clip("A", "V1", 0, 1, 0)})}, {}, "p", 25);
+            const QString text = w["json"].toString().replace("/m/a b#1.mov", QString::fromUtf8(url));
+            QCOMPARE(OtioFormat::read(text.toUtf8(), "/x")["media"].toArray(), QJsonArray{QString::fromUtf8("/m/a \xc3\xa9.mov")});
+        }
+        QJsonObject s = clip("x.mov (Audio)", "A1", 0, 1, 0);
+        const QJsonObject w = OtioFormat::write({timeline("25", {s})}, {}, "p", 25);
+        QVERIFY(w["json"].toString().contains("\"name\": \"x.mov\""));
+        QCOMPARE(byName(OtioFormat::read(w["json"].toString().toUtf8(), "/x")["timelines"].toArray()[0].toObject()["state"].toObject(),
+                        "x.mov (Audio)")["trackId"].toString(), QString("A1"));
     }
     void severalTimelines()
     {

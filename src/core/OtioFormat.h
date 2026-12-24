@@ -14,6 +14,10 @@
 // exact wipe type, volume ...) travels in metadata["gpu-cine-studio"]: only
 // this program reads it back, `notes` says what others will not show.
 //
+// Media: written as plain absolute paths. The specification says URL, but DaVinci
+// Resolve 21 on Linux finds none of the files behind file:// URLs and all of
+// them behind plain paths (tried 2026-12-24). Both are read.
+//
 // Transitions: ours overlap (B starts before A ends, the cut lies
 // transitionCutOffset into the overlap); in OTIO the clips meet at the cut and
 // in_offset / out_offset say how far the blend reaches before / after it, into

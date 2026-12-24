@@ -89,6 +89,7 @@ struct Reader {
         } else {
             p = url;
             // a relative URL may be percent-encoded, a plain path is not
+            if (QDir::isAbsolutePath(p)) return QDir::cleanPath(p);
             if (!QFileInfo::exists(QDir(baseDir).absoluteFilePath(p)))
                 p = QUrl::fromPercentEncoding(url.toUtf8());
         }
@@ -436,7 +437,9 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
 
                 const QJsonObject &c = p.clip;
                 const QString path = localPath(c.value("itemPath").toString());
-                QJsonObject clip = item("Clip.2", c.value("itemName").toString());
+                QString shown = c.value("itemName").toString();
+                if (audio && shown.endsWith(QLatin1String(" (Audio)"))) shown.chop(8);      // our own mark
+                QJsonObject clip = item("Clip.2", shown);
                 QJsonObject ref;
                 double origin = 0.0;
                 if (path.isEmpty()) {
@@ -450,7 +453,7 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                         origin = std::fabs(it->rate - fps) < 0.001 ? double(it->frames) : std::round(it->frames / it->rate * fps);
                     const double len = media.value(c.value("itemPath").toString()).toObject().value("duration").toDouble();
                     ref = {{kSchema, "ExternalReference.1"}, {"name", QFileInfo(path).fileName()}, {"metadata", QJsonObject()},
-                           {"target_url", QString::fromLatin1(QUrl::fromLocalFile(path).toEncoded())},
+                           {"target_url", path},      // DaVinci Resolve does not find file:// URLs
                            {"available_range", QJsonValue::Null}};
                     // the real length may be a fraction shorter than the clip's own rounding
                     if (len > 0.0) ref["available_range"] = range(origin, std::max(fr(len), p.src + p.e - p.s), fps);
