@@ -22,7 +22,7 @@ namespace OtioFormat {
 
 // `timelines`: [{name, comment, settings: {width, height, fps, fit}, state}] as TimelineStore keeps them; an
 //   fps that is not a number falls back to `defaultFps`.
-// `media`: file path -> {"duration": seconds, 0 = unknown}.
+// `media`: a clip's itemPath -> {"duration": seconds, 0 = unknown}.
 // One timeline becomes a Timeline, more a SerializableCollection of them.
 // Returns {ok, error, json (string), notes: [string]}.
 QJsonObject write(const QJsonArray &timelines, const QJsonObject &media, const QString &projectName, double defaultFps);

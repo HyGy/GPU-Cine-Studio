@@ -1365,6 +1365,18 @@ ApplicationWindow {
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
     UpdateDialog { id: updateDialog; transientParent: root }
+    OtioExportDialog { id: otioExportDialog; transientParent: root; store: root.timelineStoreRef }
+    OtioImportDialog {
+        id: otioImportDialog
+        transientParent: root
+        onAccepted: function(list, fileName) {
+            var r = root.timelineStoreRef.importTimelines(list, fileName, loadingDialog)
+            if (!r.ok) { showError(r.message); return }
+            root.currentWorkspace = "Editing"
+            root.startMediaCheck(root.liveTimelineClips())
+            close()
+        }
+    }
     HistoryWindow {
         id: historyWindow
         transientParent: root
@@ -2565,6 +2577,22 @@ ApplicationWindow {
                     onObjectAdded: function(index, object) { recentFileMenu.insertItem(index, object) }
                     onObjectRemoved: function(index, object) { recentFileMenu.removeItem(object) }
                 }
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                text: "Import Timeline (OTIO)..."
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: otioImportDialog.pick()
+            }
+
+            MenuItem {
+                text: "Export Timeline (OTIO)..."
+                enabled: isProjectOpen
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: otioExportDialog.present()
             }
 
             MenuSeparator {}

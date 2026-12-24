@@ -293,6 +293,13 @@ public:
     Q_INVOKABLE QVariantMap convertKdenliveProject(const QString &filePath, const QVariantMap &options) const;
     Q_INVOKABLE bool writeKdenliveImportReport(const QString &projectDir, const QVariantMap &report) const;
 
+    // --- OpenTimelineIO (src/core/OtioFormat.h has the shapes). filePath "" = only
+    // the notes, nothing is written. {ok, error, notes}
+    Q_INVOKABLE QVariantMap exportOtio(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
+                                       const QString &projectName) const;
+    // {ok, error, timelines (JSON string), names, clipCounts, media, missing, notes}
+    Q_INVOKABLE QVariantMap readOtio(const QString &filePath) const;
+
     // --- Dedicated project folder (New Project) ---
     // A project's cache lives in <projectDir>/.cache (see
     // CacheManager::initialize()), so two unrelated .gpucs files saved

@@ -44,6 +44,8 @@ codecs where available.
 - Proxy generation and proxy/original switching
 - Hardware-accelerated render (NVENC, VA-API) with software fallback (x264,
   VP9, ...) to MP4/MOV/MKV/WebM
+- Timeline export and import as OpenTimelineIO (`.otio`): the cut and dissolves
+  for other editors; read back here with effects, grades and wipes
 - Kdenlive project import (a subset: clips, tracks, common transitions and
   effects; unsupported items are listed in the import dialog)
 - Undo/redo, autosave with crash recovery

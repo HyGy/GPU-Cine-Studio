@@ -119,6 +119,8 @@ T("unlink-transition-drag", "edit", "Dragging an unlinked transition clip does n
 # -- timeline ------------------------------------------------------------------
 T("timelines", "timeline", "Several timelines in one project",
   "switch, duplicate, rename, delete, save and load", [app("test_app_timelines.py")], modes=BOTH)
+T("otio", "timeline", "OpenTimelineIO export and import",
+  "there and back the same, several timelines, missing media, other programs", [app("test_app_otio.py")], modes=BOTH)
 T("timeline-pan", "timeline", "Grab and drag scrolling of the timeline",
   "real mouse drags, throw scroll, clip drag, playback", [app("test_app_timeline_pan.py")], alone=True)
 T("filmstrip", "timeline", "Thumbnails on timeline clips",

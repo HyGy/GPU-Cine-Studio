@@ -38,6 +38,14 @@ QJsonObject item(const char *schema, const QString &name)
 }
 QJsonObject ours(const QJsonObject &o) { return {{kMeta, o}}; }
 
+// A clip's itemPath is a plain path or a file:// URL.
+QString localPath(const QString &p)
+{
+    if (!p.startsWith(QLatin1String("file://"))) return p;
+    const QString decoded = QUrl(p).toLocalFile(), raw = p.mid(7);
+    return decoded.isEmpty() || (!QFileInfo::exists(decoded) && QFileInfo::exists(raw)) ? raw : decoded;
+}
+
 struct Placed { QJsonObject clip; qint64 s = 0, e = 0, src = 0; };
 
 // ---- reading -------------------------------------------------------------
@@ -208,7 +216,7 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
             k.o["itemName"] = name;
         }
         k.o["hasVideo"] = !audio;
-        k.o["hasAudio"] = audio;
+        k.o["hasAudio"] = audio || mine.value("hasAudio").toBool();     // a picture clip may say its file has sound
         k.o["sourceItemId"] = "";
         for (const auto &key : {"transitionType", "transitionOriginalBId", "linkedClipId"}) k.o[QLatin1String(key)] = "";
         for (const auto &key : {"transitionDuration", "transitionCutOffset", "transitionOriginalStartB", "transitionAudioTrimA"})
@@ -234,7 +242,9 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
                 const QJsonObject tm = pending.value("metadata").toObject().value(kMeta).toObject();
                 a.o["hasTransition"] = true;
                 a.o["transitionDuration"] = i + o;
-                a.o["transitionCutOffset"] = i;
+                // our cut may lie between two frames, OTIO's cannot
+                const double exact = tm.value("cutOffset").toDouble(i);
+                a.o["transitionCutOffset"] = std::fabs(exact - i) < 0.51 / fps ? exact : i;
                 a.o["transitionType"] = audio ? QStringLiteral("crossfade") : tm.value("type").toString("crossfade");
                 a.o["transitionOriginalBId"] = k.o["clipId"];
                 a.o["transitionOriginalStartB"] = cut;
@@ -407,13 +417,14 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                     b.s = cut;
                     if (p.clip.value("hasTransition").toBool()) {
                         const QString type = p.clip.value("transitionType").toString();
-                        QJsonObject m{{"type", type}};
+                        QJsonObject m{{"type", type}, {"cutOffset", cutOffset}};
                         if (p.clip.contains("transitionBorder")) m["border"] = p.clip.value("transitionBorder");
                         if (p.clip.contains("transitionInvert")) m["invert"] = p.clip.value("transitionInvert");
                         trans = {{kSchema, "Transition.1"}, {"name", type}, {"metadata", ours(m)}, {"enabled", true},
                                  {"transition_type", "SMPTE_Dissolve"}, {"in_offset", rt(cut - start, fps)},
                                  {"out_offset", rt(end - cut, fps)}};
-                        if (!audio && !type.isEmpty() && type != QLatin1String("crossfade"))
+                        if (!audio && !type.isEmpty() && type != QLatin1String("crossfade")
+                            && type != QLatin1String("dissolve"))
                             note(QStringLiteral("Wipes: other programs show a dissolve."));
                     }
                 }
@@ -424,7 +435,7 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                 }
 
                 const QJsonObject &c = p.clip;
-                const QString path = c.value("itemPath").toString();
+                const QString path = localPath(c.value("itemPath").toString());
                 QJsonObject clip = item("Clip.2", c.value("itemName").toString());
                 QJsonObject ref;
                 double origin = 0.0;
@@ -437,7 +448,7 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                     if (it == tc.constEnd()) it = tc.insert(path, MediaTimecode::read(path));
                     if (it->valid)
                         origin = std::fabs(it->rate - fps) < 0.001 ? double(it->frames) : std::round(it->frames / it->rate * fps);
-                    const double len = media.value(path).toObject().value("duration").toDouble();
+                    const double len = media.value(c.value("itemPath").toString()).toObject().value("duration").toDouble();
                     ref = {{kSchema, "ExternalReference.1"}, {"name", QFileInfo(path).fileName()}, {"metadata", QJsonObject()},
                            {"target_url", QString::fromLatin1(QUrl::fromLocalFile(path).toEncoded())},
                            {"available_range", QJsonValue::Null}};

@@ -126,6 +126,7 @@ def test_plain_windows():
     esc_closes("About", "aboutWindow")
     esc_closes("GPU info", "gpuInfoDialog")
     esc_closes("Updates", "updateDialog")
+    esc_closes("Timeline import", "otioImportDialog", "otioImportDialog.load('/nonexistent.otio')")
     esc_closes("History", "historyWindow")
 
     before = project_identity()
