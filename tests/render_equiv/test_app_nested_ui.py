@@ -82,6 +82,49 @@ def ok_and_ask(api, pick=1):
     return api.eval(f"{D}.connectedForTests()")
 
 
+def check_order(api):
+    """Rows of Project Settings > Timelines dragged and moved: every list follows."""
+    def lists():
+        return {"combo": api.eval(f"{S}.comboModel().map(function(r) {{ return r.label }})"),
+                "store": api.eval(f"{S}.order.map(function(i) {{ return {S}.items.get(i).name }})"),
+                "saved": api.eval(f"{S}.getTimelinesJSONObject().items.map(function(t) {{ return t.name }})"),
+                "bin": sorted(old, key=lambda n: bin_point(api, n)[1])}
+
+    def grip(row):
+        return api.eval("(function(){function F(o){if(!o)return null; if(o.objectName==='tlGrip_" + str(row) + "')return o;"
+                        " var c=o.children||[]; for(var i=0;i<c.length;i++){var r=F(c[i]);if(r)return r} return null}"
+                        f" var g=F({D}.contentItem), p=g.mapToGlobal(g.width/2, g.height/2); return [Math.round(p.x), Math.round(p.y)]}})()")
+    rows_now = lambda: api.eval(f"(function(){{var m={D}.tlModel, a=[]; for (var i=0;i<m.count;i++) a.push(m.get(i).name); return a}})()")  # noqa: E731
+    third = api.eval(f"{S}.create('Third').id")
+    settle()
+    old = api.eval(f"{S}.order.map(function(i) {{ return {S}.items.get(i).name }})")
+    active_id = api.eval(f"{S}.activeId")
+    T.open_dialog(api)
+    api.exec(f"{D}.tlSelect(0); return true;")      # (scrolls the list there)
+    settle()
+    a, b = grip(0), grip(len(old) - 1)
+    drag(a, [b[0], b[1] + 6])
+    settle()
+    dragged = rows_now()
+    if os.environ.get("RE_SCREENSHOT"):
+        snap("timeline_order.png")
+    want = old[1:] + old[:1]
+    check("the first row dragged below the last one", dragged == want and api.eval(f"{D}.tlSelected") == len(old) - 1, {"was": old, "rows": dragged, "from": a, "to": b})
+    T.press_ok(api)
+    idle(api)
+    got = lists()
+    check("OK: the selector, the Timelines tab and the saved project follow", all(v == want for v in got.values())
+          and api.eval(f"{S}.activeId") == active_id, {"got": got, "want": want})
+    T.open_dialog(api)
+    api.exec(f"{D}.tlSelect({len(old) - 1}); " + f"{D}.tlMove({D}.tlSelected, {D}.tlSelected - 1); " * (len(old) - 1) + "return true;")
+    T.press_ok(api)
+    idle(api)
+    got = lists()
+    check("moved up again: the old order everywhere", all(v == old for v in got.values()), {"got": got})
+    api.exec(f"{S}.remove({J(third)}); return true;")
+    settle()
+
+
 def check_connected(api):
     """tl1 (Intro) is inside tl2; 'Alone' is not connected."""
     api.exec(f"Backend.profileStore.addCustom({{name: {J(T.TINY)}, w: 320, h: 180, fps: '25', description: ''}});"
@@ -344,6 +387,7 @@ def main():
     check("a circle is refused, with the reason", state(api) == base and "already contains" in notice(api), {"notice": notice(api)})
 
     check_length(api)
+    check_order(api)
     check_connected(api)
 
     # --- Automatic takes the size over

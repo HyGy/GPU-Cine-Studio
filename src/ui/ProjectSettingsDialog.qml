@@ -425,6 +425,12 @@ Window {
     }
     property var tlTied: []         // keys changed together in this OK press: one Rescale answer for all
 
+    // The rows' order is the timelines' order everywhere (the store takes it over on OK).
+    function tlMove(from, to) {
+        if (from === to || from < 0 || to < 0 || from >= tlModel.count || to >= tlModel.count) return
+        tlModel.move(from, to, 1)
+        tlSelect(to)
+    }
     function tlDelete(i) {
         if (tlModel.count <= 1 || i < 0 || i >= tlModel.count) return
         var used = Nested.deleteProblem(tlNestedItems(), tlModel.get(i).id)
@@ -1384,7 +1390,7 @@ Window {
                         id: tlTop
                         objectName: "tlTop"
                         SplitView.preferredHeight: 270
-                        SplitView.minimumHeight: 262    // list (>=110) + notes (>=60) + labels: never overlapped
+                        SplitView.minimumHeight: 270    // list and its buttons + notes (>=60) + labels: never overlapped
                         clip: true
                         spacing: 6
 
@@ -1419,6 +1425,36 @@ Window {
                                             anchors.leftMargin: 6
                                             anchors.rightMargin: 4
                                             spacing: 6
+                                            // grip: drag the row to another place
+                                            Text {
+                                                text: "\u2261"
+                                                color: "#aeb4bd"
+                                                font.pixelSize: 18
+                                                visible: tlModel.count > 1
+                                                Layout.preferredWidth: 14
+                                                Layout.alignment: Qt.AlignVCenter
+                                                MouseArea {
+                                                    objectName: "tlGrip_" + index
+                                                    anchors.fill: parent
+                                                    anchors.margins: -5
+                                                    hoverEnabled: true
+                                                    preventStealing: true
+                                                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                                    ToolTip.visible: containsMouse && !pressed
+                                                    ToolTip.delay: 600
+                                                    ToolTip.text: "Drag to change the order"
+                                                    onPressed: projectSettingsWindow.tlSelect(index)
+                                                    onPositionChanged: function(mouse) {
+                                                        if (!pressed) return
+                                                        var y = mapToItem(tlList.contentItem, mouse.x, mouse.y).y
+                                                        var to = tlList.indexAt(10, y), row = to >= 0 ? tlList.itemAtIndex(to) : null
+                                                        if (!row || to === index) return
+                                                        // past its middle (rows differ in height: else they would swap back)
+                                                        var mid = row.y + row.height / 2
+                                                        if (to > index ? y > mid : y < mid) projectSettingsWindow.tlMove(index, to)
+                                                    }
+                                                }
+                                            }
                                             Text {
                                                 text: model.active ? "\u25CF" : ""
                                                 color: colorHighlight
@@ -1498,6 +1534,26 @@ Window {
                                     objectName: "tlDeleteBtn"; text: "Delete"; Layout.fillWidth: true
                                     enabled: tlModel.count > 1
                                     onClicked: projectSettingsWindow.tlDelete(projectSettingsWindow.tlSelected)
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Repeater {
+                                        model: [{ name: "tlUpBtn", sign: "\u25B2", step: -1, tip: "Move up in the order" },
+                                                { name: "tlDownBtn", sign: "\u25BC", step: 1, tip: "Move down in the order" }]
+                                        Button {
+                                            required property var modelData
+                                            readonly property int to: projectSettingsWindow.tlSelected + modelData.step
+                                            objectName: modelData.name
+                                            text: modelData.sign
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            enabled: to >= 0 && to < tlModel.count
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: modelData.tip
+                                            onClicked: projectSettingsWindow.tlMove(projectSettingsWindow.tlSelected, to)
+                                        }
+                                    }
                                 }
                             }
                         }

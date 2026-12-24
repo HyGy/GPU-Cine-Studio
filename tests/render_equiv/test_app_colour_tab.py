@@ -2812,6 +2812,12 @@ def part_leave(api, t, path):
     badges = t.js(f"var o=FA({P},'fxBadge',[]); return o.filter(function(b){{return b.visible}}).length")
     check("fx badge: only the clip with a list effect lights up (grade-only c2 and c1 do not)", badges == 1,
           {"visible badges": badges})
+    graded = t.js(f"var o=FA({P},'gradeBadge',[]); return o.filter(function(b){{return b.visible}}).length")
+    with_grade = api.eval(f"{P}.clipsArray().filter(function(c) {{ return {P}.hasActiveGrade(c.effects) }}).length")
+    check("G badge on the graded clips of the timeline", graded == with_grade and graded >= 1, {"badges": graded, "graded": with_grade})
+    if os.environ.get("RE_SCREENSHOT"):
+        time.sleep(0.5)      # drawn
+        subprocess.run(["import", "-window", "root", os.path.join(os.environ.get("GCS_TEST_RESULT_DIR", WORK), "g_badge.png")], check=False)
     api.exec(f"{P}.undo(); return true;"); t.idle()
 
 

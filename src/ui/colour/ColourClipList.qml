@@ -21,16 +21,6 @@ Item {
 
     ListModel { id: listModel }
 
-    function gradeEnabled(effectsText) {
-        if (!effectsText || effectsText.indexOf("\"grade\"") < 0) return false
-        try {
-            var arr = JSON.parse(effectsText)
-            for (var i = 0; i < arr.length; i++)
-                if (arr[i] && arr[i].type === "grade") return arr[i].enabled !== false && arr[i].nodes && arr[i].nodes.length > 0
-        } catch (e) {}
-        return false
-    }
-
     function rebuild() {
         if (!timelinePanel) return
         var tm = timelinePanel.tracksModel, cm = timelinePanel.clipsModel
@@ -51,7 +41,7 @@ Item {
                 clipId: c.clipId, trackId: c.trackId, trackRow: rows[c.trackId],
                 start: c.startTime, dur: c.durationSeconds, offset: c.sourceOffset || 0,
                 path: c.itemPath || "", name: c.itemName || "", kind: kind,
-                graded: gradeEnabled(c.effects || ""), fx: timelinePanel.hasListEffects(c.effects || ""), missing: !!c.mediaMissing
+                graded: timelinePanel.hasActiveGrade(c.effects || ""), fx: timelinePanel.hasListEffects(c.effects || ""), missing: !!c.mediaMissing
             })
         }
         items.sort(function(a, b) { return a.start !== b.start ? a.start - b.start : a.trackRow - b.trackRow })

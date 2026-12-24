@@ -470,6 +470,16 @@ Rectangle {
         } catch (err) { return true }
     }
 
+    // ... and a colour grade that is on? For the G mark at both places.
+    function hasActiveGrade(e) {
+        if (!e || e.indexOf("\"grade\"") < 0) return false
+        try {
+            return JSON.parse(e).some(function(x) {
+                return x && x.type === "grade" && x.enabled !== false && x.nodes && x.nodes.length > 0
+            })
+        } catch (err) { return false }
+    }
+
     // Selected transition (owner clip id = the outgoing clip A that owns it),
     // "" = none. Edited in EditingWorkspace's Transition tab. Either clips or a
     // transition are selected, never both.

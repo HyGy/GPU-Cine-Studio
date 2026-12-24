@@ -547,8 +547,9 @@ Item {
         }
 
         // Effects badge - top-left (link icon above already owns top-right).
-        // A clip with only a colour grade (Colour tab) has none.
+        // A clip with only a colour grade (Colour tab) has the G instead.
         Rectangle {
+            id: fxBadge
             objectName: "fxBadge"
             anchors.top: parent.top
             anchors.left: parent.left
@@ -568,6 +569,26 @@ Item {
                 text: "fx"
                 color: "#7ad1ff"
                 font.pixelSize: 9
+                font.bold: true
+            }
+        }
+        // Colour grade (Colour workspace), its mark there; beside the fx
+        Rectangle {
+            objectName: "gradeBadge"
+            anchors.top: parent.top
+            anchors.left: fxBadge.visible ? fxBadge.right : fxBadge.left
+            anchors.topMargin: 3
+            anchors.leftMargin: fxBadge.visible ? 3 : 0
+            width: 14
+            height: 14
+            radius: 3
+            color: "#ffb347"
+            visible: timeline.hasActiveGrade(model.effects || "")
+            Text {
+                anchors.centerIn: parent
+                text: "G"
+                color: "#202326"
+                font.pixelSize: 10
                 font.bold: true
             }
         }
