@@ -181,26 +181,57 @@ Item {
         return d.toFixed(2) + " s (" + Math.round(d * fps) + " f)"
     }
 
-    // --- TRANSITION SÁV (Aktív állapot) ---
-    Rectangle {
+    // --- The transition (Resolve's look): a white frame over the pictures, the
+    // upper left half of it light, the clips' name rows stay free. Selected: red,
+    // as a selected clip.
+    Item {
+        id: box
+        objectName: "transitionBox"
         visible: parent.transitionActive
+        anchors.fill: parent
+        anchors.topMargin: 1
+        anchors.bottomMargin: timeline.clipBarH + 1
+        readonly property color tone: transitionItem.selected ? "#e64b3d" : "#ffffff"
+        // on a very short one the frame leaves some of the picture free
+        readonly property real frame: Math.max(1, Math.min(3, width / 5))
 
-        // Szélességben kitölti az átfedést (parent width)
-        anchors.left: parent.left
-        anchors.right: parent.right
-
-        // Fixed height (the old 1/3 of the former 50 px clip), sitting on the
-        // bottom edge of the pictures, above the clip's name row - the taller
-        // tracks did not make it any bigger.
-        height: 17
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: timeline.clipBarH
-
-        color: "#b055ff"
-        opacity: 0.9 // Kicsit erősebb opacity, mivel kisebb a felület
-        border.color: transitionItem.selected ? "#ffe066" : "white"
-        border.width: transitionItem.selected ? 2 : 1
-        radius: 4
+        Loader {
+            anchors.fill: parent
+            anchors.margins: 1
+            active: transitionItem.transitionActive
+            sourceComponent: Item {
+                // the upper left half: a rectangle whose lower edge is the diagonal
+                Item {
+                    id: half
+                    anchors.fill: parent
+                    clip: true
+                    Rectangle {
+                        width: Math.hypot(half.width, half.height)
+                        height: width
+                        y: half.height - height
+                        transformOrigin: Item.BottomLeft
+                        rotation: -Math.atan2(half.height, half.width) * 180 / Math.PI
+                        antialiasing: true
+                        color: Qt.rgba(1, 1, 1, 0.45)
+                    }
+                }
+                Rectangle {        // black edge outside and inside the frame
+                    anchors.fill: parent
+                    anchors.margins: -1
+                    color: "transparent"
+                    radius: 5
+                    border.color: "#000000"
+                    border.width: box.frame + 2
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    radius: 4
+                    border.color: box.tone
+                    border.width: box.frame
+                }
+            }
+        }
 
         // Transition szöveg - használjuk a model.transitionType-ot. A
         // mező most egy GES transition-type NICK-et hordozhat (pl.
@@ -209,12 +240,11 @@ Item {
         // "dissolve"/"crossfade"-et - egy sima charAt(0).toUpperCase()
         // "Clock-cw12"-t adna, ezért a gyakori nickekhez emberi címke,
         // a többihez kötőjel-mentes title-case a fallback.
-        // Shown only when it fits (3 px padding each side), centred in
-        // the whole bar. The hover X button simply overlays it.
+        // Shown only when it fits in the frame.
         Text {
             id: barLabel
             anchors.centerIn: parent
-            visible: implicitWidth + 6 <= parent.width
+            visible: implicitWidth + 12 <= parent.width && implicitHeight + 10 <= parent.height
             text: {
                 if (!model.transitionType) return "Transition"
                 var type = model.transitionType
@@ -266,7 +296,8 @@ Item {
             width: 14
             height: 14
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 6
             anchors.rightMargin: 8
             color: "#cc0000"
             radius: 7
@@ -312,7 +343,7 @@ Item {
 
         // Resize handles at both ends of the bar. The left clip stays, the
         // right one slides (TimelinePanel.setTransitionDurationById()): the
-        // bar always ends with the left clip.
+        // box always ends with the left clip.
         // Whole project frames, one undo step on release.
         Repeater {
             model: 2
@@ -321,7 +352,7 @@ Item {
                 readonly property bool isLeft: index === 0
                 visible: !transitionItem.editLocked
                 z: 3
-                width: 7
+                width: Math.min(7, parent.width / 3)
                 height: parent.height
                 x: isLeft ? 0 : parent.width - width
                 property real startGX: 0

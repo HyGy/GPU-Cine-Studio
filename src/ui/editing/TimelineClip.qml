@@ -557,6 +557,8 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 3
+            // beside the frame of a transition coming in
+            anchors.leftMargin: 3 + (clipItem.overlapAmount > 0 ? clipItem.incomingCutOffset * timeline.pixelsPerSecond : 0)
             width: fxLabel.implicitWidth + 6
             height: 14
             radius: 3
