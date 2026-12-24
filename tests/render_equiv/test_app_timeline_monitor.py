@@ -17,6 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_app_linked as L  # noqa: E402
 from test_app_linked import F, R, T, GcsApi, find_js, settle, snap  # noqa: E402
 
+from clip_common import xdo  # noqa: E402
+from test_app_push import bin_point  # noqa: E402
+
 check, wait_until, P, E, S, J = R.check, R.wait_until, R.P, R.E, L.S, json.dumps
 WS = "editingWorkspaceLoader.item"
 SM = WS + ".sourceMonitor"
@@ -171,6 +174,21 @@ def main():
     check("a file after it", api.eval(f"{SM}.timelineId") == "" and api.eval(f"{V}.engine === null") is True, {})
     wait_until(lambda: api.eval(f"{E}.nestedStats().alive") <= 2, 10, "inner timelines freed")
     check("no player is left behind", api.eval(f"{E}.nestedStats().alive") <= 2, api.eval(f"{E}.nestedStats()"))
+
+    # --- with the mouse in the bin: a click shows it, a double click opens it
+    def click(name, n):
+        x, y = bin_point(api, name)
+        xdo("mousemove", "--sync", x, y)
+        xdo("click", "--repeat", n, "--delay", 60, 1)
+    api.exec(f"{find_js('o.objectName===' + J('binTabs'))}.currentIndex = 2; return true;"); settle()
+    was = api.eval(f"{S}.activeId")
+    click("Short", 1)
+    wait_until(lambda: api.eval(f"{V}.timelineId === 'tl2' && {V}.ready") is True, 20, "a click shows the timeline")
+    check("a click shows the timeline paused, the open one stays", api.eval(f"{V}.playing") is False and api.eval(f"{S}.activeId") == was, {"active": was})
+    click("Timeline 1", 2)
+    wait_until(lambda: api.eval(f"{S}.activeId") == "tl1", 20, "a double click opens it")
+    time.sleep(1)       # longer than a double click
+    check("a double click opens it and leaves the monitor alone", api.eval(f"{V}.timelineId") == "tl2", {"monitor": api.eval(f"{V}.timelineId")})
 
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1

@@ -38,6 +38,16 @@ Rectangle {
         binRevealTimer.restart()
     }
 
+    // A click on a timeline shows it, paused, in the Clip Monitor; not when it
+    // is the first half of a double click, which opens it.
+    Timer {
+        id: timelineClick
+        property string timelineId: ""
+        interval: Qt.styleHints.mouseDoubleClickInterval
+        function show(id) { timelineId = id; restart() }
+        onTriggered: if (projectBinPanel.clipMonitor) projectBinPanel.clipMonitor.openTimeline(timelineId, false)
+    }
+
     // Double-click / Enter on a media item: load it into the Clip Monitor.
     function loadIntoClipMonitor(itemType, itemPath) {
         // a "Timeline clips" row: its part of the source only
@@ -701,6 +711,11 @@ Rectangle {
                                 if (projectBinPanel.clipMonitor) projectBinPanel.clipMonitor.openClip(treeDelegate.itemId)
                                 return
                             }
+                            if (treeDelegate.isTimelineRow) {
+                                if (treeDelegate.clipRef.linked === undefined || treeDelegate.clipRef.problem === "")
+                                    timelineClick.show(treeDelegate.clipRef.timelineId)
+                                return
+                            }
                             // Preview the first frame (paused) on a single
                             // click - double-click (below) is what actually
                             // starts playback. Folders/titles/pseudo-groups
@@ -722,6 +737,7 @@ Rectangle {
                                 projectBinTree.toggleExpanded(treeDelegate.row)
                                 return
                             }
+                            timelineClick.stop()
                             if (treeDelegate.isClipRow) {
                                 projectBinPanel.loadIntoClipMonitor(treeDelegate.itemType, treeDelegate.itemPath)
                             } else if (treeDelegate.isTimelineRow) {

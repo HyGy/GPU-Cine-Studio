@@ -2667,13 +2667,6 @@ ApplicationWindow {
             }
 
             MenuItem {
-                text: "Link Timeline of Another Project..."
-                enabled: isProjectOpen
-                opacity: enabled ? 1.0 : 0.5
-                onTriggered: linkTimelineDialog.pick("")
-            }
-
-            MenuItem {
                 text: "Export Timeline..."
                 enabled: isProjectOpen
                 opacity: enabled ? 1.0 : 0.5
