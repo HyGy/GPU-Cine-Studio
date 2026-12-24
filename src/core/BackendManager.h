@@ -297,11 +297,14 @@ public:
     // the notes, nothing is written. {ok, error, notes}
     Q_INVOKABLE QVariantMap exportOtio(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
                                        const QString &projectName) const;
+    // FcpxmlFormat.h, the same way.
+    Q_INVOKABLE QVariantMap exportFcpxml(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
+                                         const QString &projectName) const;
     // Our own file (TimelineFile.h): the timelines `ids` of `timelinesJson` (all of the project's) with the
     // sources they use. filePath "" as above. {ok, error, notes}
     Q_INVOKABLE QVariantMap exportTimelineFile(const QString &filePath, const QString &timelinesJson, const QStringList &ids,
                                                bool embed) const;
-    // Any timeline file this program reads (.gpucst, .gpucs, .otio); it is only read.
+    // Any timeline file this program reads (.gpucst, .gpucs, .otio, .fcpxml); it is only read.
     // {ok, error, timelines (JSON string), rows: [{key, name, clips, inner}], media, missing, notes,
     //  file (JSON string, our own files only: for planTimelineImport())}
     Q_INVOKABLE QVariantMap readTimelines(const QString &filePath) const;

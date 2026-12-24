@@ -92,6 +92,7 @@ for _id, _prog, _title, _desc in (
         ("unit-push-planner", "tst_pushplanner", "Push planner", "PushPlanner.js: table and random timelines"),
         ("unit-nested-timelines", "tst_nestedtimelines", "Timelines inside timelines: rules", "NestedTimelines.js: circles, size and rate, where used, clips for the engine"),
         ("unit-otio", "tst_otio", "OpenTimelineIO export and import", "our timelines there and back, other programs' files, broken files"),
+        ("unit-fcpxml", "tst_fcpxml", "Final Cut Pro XML export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-timeline-file", "tst_timelinefile", "Own timeline file and import from projects", "there and back, new ids, bin folders, moved files, damaged and newer files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
@@ -126,6 +127,8 @@ T("otio", "timeline", "OpenTimelineIO export and import",
 T("timeline-file", "timeline", "Own timeline file and import from another project",
   "a whole project into a second one: the same timelines, bin folders, embedded and missing files, damaged files",
   [app("test_app_timeline_file.py")], modes=BOTH)
+T("fcpxml", "timeline", "Final Cut Pro XML export and import",
+  "the cut there and back, sound, timelines inside timelines, broken files", [app("test_app_fcpxml.py")], modes=BOTH)
 T("timeline-pan", "timeline", "Grab and drag scrolling of the timeline",
   "real mouse drags, throw scroll, clip drag, playback", [app("test_app_timeline_pan.py")], alone=True)
 T("filmstrip", "timeline", "Thumbnails on timeline clips",

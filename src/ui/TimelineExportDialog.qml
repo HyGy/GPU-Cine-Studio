@@ -84,7 +84,9 @@ Window {
         { ext: "gpucst", name: "GPU Cine Studio timelines (*.gpucst)", filter: "GPU Cine Studio timelines (*.gpucst)",
           info: "For another project of this program: everything on the timelines, the timelines inside them and where their media are. The video files are not in it." },
         { ext: "otio", name: "OpenTimelineIO (*.otio)", filter: "OpenTimelineIO (*.otio)",
-          info: "The cut, not the video files. DaVinci Resolve, Kdenlive and others can open it." }
+          info: "The cut, not the video files. DaVinci Resolve, Kdenlive and others can open it." },
+        { ext: "fcpxml", name: "Final Cut Pro XML (*.fcpxml)", filter: "Final Cut Pro XML (*.fcpxml)",
+          info: "The cut with its dissolves and volumes, not the video files. For Final Cut Pro and DaVinci Resolve." }
     ]
     property int formatIndex: 0
     readonly property var format: formats[formatIndex]
@@ -113,7 +115,7 @@ Window {
         if (!store || !ids.length) return { ok: false, error: "No timeline is chosen.", notes: [] }
         if (own) return Backend.exportTimelineFile(path, store.timelineFileData(), ids, embed)
         var d = store.otioData(ids)
-        return Backend.exportOtio(path, d.timelines, d.media, String(Backend.getSetting("project/name", "")))
+        return Backend[format.ext === "fcpxml" ? "exportFcpxml" : "exportOtio"](path, d.timelines, d.media, String(Backend.getSetting("project/name", "")))
     }
     function fileNameOf(name) { return Backend.sanitizeFolderName(name) || "Timeline" }
 
@@ -201,7 +203,8 @@ Window {
         Info {
             objectName: "exportNotes"
             visible: dlg.notes.length > 0
-            text: (dlg.own ? "" : "This program reads everything back. In other programs:\n") + "\u2022 " + dlg.notes.join("\n\u2022 ")
+            text: (dlg.own ? "" : dlg.format.ext === "fcpxml" ? "Not in the file (use our own format to keep everything):\n"
+                   : "This program reads everything back. In other programs:\n") + "\u2022 " + dlg.notes.join("\n\u2022 ")
         }
         Info { visible: dlg.error !== ""; color: "#ff7b72"; text: dlg.error }
         RowLayout {

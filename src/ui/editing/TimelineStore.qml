@@ -919,7 +919,7 @@ QtObject {
 
     // --- timeline files: ours (TimelineFile.h) and OpenTimelineIO ---------------
 
-    // The chosen timelines as OtioFormat::write() takes them: {timelines, media} (JSON strings).
+    // The chosen timelines as OtioFormat::write() and FcpxmlFormat::write() take them: {timelines, media} (JSON strings).
     function otioData(ids) {
         flushPending()
         captureActive()
@@ -938,7 +938,16 @@ QtObject {
                 if (c.hasVideo && c.sourceItemId && (!first || c.startTime < first.startTime)) first = c
                 if (media[c.itemPath] !== undefined) return
                 var len = p ? p.sourceLengthOf(c) : -1
-                media[c.itemPath] = { duration: isFinite(len) && len > 0 ? len : 0 }
+                var m = { duration: isFinite(len) && len > 0 ? len : 0 }, bin = Backend.projectBinModel
+                var info = c.sourceItemId ? bin.getItemMetadata(c.sourceItemId) : ({})
+                if (info.path) {
+                    var size = /^(\d+)\s*x\s*(\d+)/.exec(info.resolution || "")
+                    if (size) { m.width = Number(size[1]); m.height = Number(size[2]) }
+                    if (parseFloat(info.frameRate) > 0) m.fps = String(info.frameRate)
+                    m.hasVideo = bin.itemHasVideo(c.sourceItemId)
+                    m.hasAudio = bin.itemHasAudio(c.sourceItemId)
+                }
+                media[c.itemPath] = m
             })
             // an "auto" rate that was never resolved: the first video's own
             if (!(parseFloat(st.fps) > 0) && first) {

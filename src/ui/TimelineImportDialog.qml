@@ -122,8 +122,8 @@ Window {
         id: fileDialog
         title: "Import Timeline"
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Timelines and projects (*.gpucst *.gpucs *.otio)", "GPU Cine Studio timelines (*.gpucst)",
-                      "GPU Cine Studio projects (*.gpucs)", "OpenTimelineIO (*.otio)"]
+        nameFilters: ["Timelines and projects (*.gpucst *.gpucs *.otio *.fcpxml)", "GPU Cine Studio timelines (*.gpucst)",
+                      "GPU Cine Studio projects (*.gpucs)", "OpenTimelineIO (*.otio)", "Final Cut Pro XML (*.fcpxml)"]
         onAccepted: dlg.load(decodeURIComponent(selectedFile.toString().replace("file://", "")))
     }
 

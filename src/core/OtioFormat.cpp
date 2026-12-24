@@ -3,7 +3,6 @@
 #include "LocalPath.h"
 #include "MediaTimecode.h"
 
-#include <QDir>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonDocument>
@@ -75,26 +74,6 @@ struct Reader {
         auto it = tc.constFind(path);
         if (it == tc.constEnd()) it = tc.insert(path, MediaTimecode::read(path));
         return *it;
-    }
-
-    QString pathOf(const QString &url) const
-    {
-        if (url.isEmpty()) return {};
-        QString p;
-        if (url.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
-            const QUrl u(url);
-            p = u.toLocalFile();
-            if (p.isEmpty()) p = QUrl::fromPercentEncoding(url.mid(5).toUtf8());
-            else if (p.startsWith(QLatin1String("//localhost/"))) p = p.mid(11);
-        } else {
-            p = url;
-            // a relative URL may be percent-encoded, a plain path is not
-            if (QDir::isAbsolutePath(p)) return QDir::cleanPath(p);
-            if (!QFileInfo::exists(QDir(baseDir).absoluteFilePath(p)))
-                p = QUrl::fromPercentEncoding(url.toUtf8());
-        }
-        const bool windows = p.size() > 2 && p[1] == QLatin1Char(':');
-        return QDir::cleanPath(QDir::isAbsolutePath(p) || windows ? p : QDir(baseDir).absoluteFilePath(p));
     }
 
     static QString newId(const char *prefix)
@@ -187,7 +166,7 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
         InClip k;
         const QJsonObject mine = c.value("metadata").toObject().value(kMeta).toObject().value("clip").toObject();
         k.o = mine.isEmpty() ? blankClip() : mine;
-        const QString path = isKind(ref, "ExternalReference") ? r.pathOf(ref.value("target_url").toString()) : QString();
+        const QString path = isKind(ref, "ExternalReference") ? mediaPathOf(ref.value("target_url").toString(), r.baseDir) : QString();
         const QString kind = k.o.value("clipKind").toString();
         if (innerKey.isEmpty() && (kind == QLatin1String("timeline") || (path.isEmpty() && kind.isEmpty()))) {
             r.note(QStringLiteral("\"%1\" has no media file: an empty place.").arg(c.value("name").toString()));

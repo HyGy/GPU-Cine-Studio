@@ -46,6 +46,13 @@ target_link_libraries(tst_otio PRIVATE Qt6::Test Qt6::Core)
 set_target_properties(tst_otio PROPERTIES AUTOMOC ON)
 add_test(NAME tst_otio COMMAND tst_otio)
 
+# FcpxmlFormat: Final Cut Pro XML export / import (Qt Core only).
+add_executable(tst_fcpxml tst_fcpxml.cpp ${CMAKE_SOURCE_DIR}/src/core/FcpxmlFormat.cpp)
+target_include_directories(tst_fcpxml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_fcpxml PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_fcpxml PROPERTIES AUTOMOC ON)
+add_test(NAME tst_fcpxml COMMAND tst_fcpxml)
+
 # TimelineFile: our own timeline file and import from projects (Qt Core only).
 add_executable(tst_timelinefile tst_timelinefile.cpp ${CMAKE_SOURCE_DIR}/src/core/TimelineFile.cpp)
 target_include_directories(tst_timelinefile PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -2,6 +2,7 @@
 #include "AppPaths.h"
 #include "TitleClips.h"
 #include "KdenliveImporter.h"
+#include "FcpxmlFormat.h"
 #include "OtioFormat.h"
 #include "TimelineFile.h"
 #include "GstElementDiscovery.h"
@@ -787,6 +788,13 @@ QVariantMap BackendManager::exportOtio(const QString &filePath, const QString &t
                                           QJsonDocument::fromJson(mediaJson.toUtf8()).object(), projectName, 30.0), "json", filePath);
 }
 
+QVariantMap BackendManager::exportFcpxml(const QString &filePath, const QString &timelinesJson, const QString &mediaJson,
+                                         const QString &projectName) const
+{
+    return finishExport(FcpxmlFormat::write(QJsonDocument::fromJson(timelinesJson.toUtf8()).array(),
+                                            QJsonDocument::fromJson(mediaJson.toUtf8()).object(), projectName, 30.0), "xml", filePath);
+}
+
 QVariantMap BackendManager::exportTimelineFile(const QString &filePath, const QString &timelinesJson, const QStringList &ids, bool embed) const
 {
     const QJsonObject project{{"name", getSetting("project/name", "").toString()}, {"dir", getSetting("project/location", "").toString()},
@@ -803,7 +811,7 @@ QVariantMap BackendManager::readTimelines(const QString &filePath) const
     const QString dir = QFileInfo(filePath).absolutePath(), kind = QFileInfo(filePath).suffix().toLower();
     const bool own = kind == QLatin1String("gpucst") || kind == QLatin1String("gpucs");
     const QJsonObject r = own ? TimelineFile::read(f.readAll(), dir, getSetting("project/location", "").toString())
-                              : OtioFormat::read(f.readAll(), dir);
+        : kind == QLatin1String("fcpxml") ? FcpxmlFormat::read(f.readAll(), dir) : OtioFormat::read(f.readAll(), dir);
     if (!r.value("ok").toBool()) return {{"ok", false}, {"error", r.value("error").toString()}};
     QVariantList rows;
     for (const QJsonValue &v : r.value("timelines").toArray()) {
