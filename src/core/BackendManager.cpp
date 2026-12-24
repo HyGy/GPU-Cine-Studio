@@ -784,8 +784,9 @@ QVariantMap BackendManager::readOtio(const QString &filePath) const
         return {{"ok", false}, {"error", QStringLiteral("Could not open %1: %2").arg(filePath, f.errorString())}};
     const QJsonObject r = OtioFormat::read(f.readAll(), QFileInfo(filePath).absolutePath());
     if (!r.value("ok").toBool()) return {{"ok", false}, {"error", r.value("error").toString()}};
-    QVariantList names, counts;
+    QVariantList names, counts;      // of those to choose from; the ones inside them come after them
     for (const QJsonValue &t : r.value("timelines").toArray()) {
+        if (t.toObject().value("inner").toBool()) continue;
         names << t.toObject().value("name").toString();
         counts << t.toObject().value("state").toObject().value("clips").toArray().size();
     }

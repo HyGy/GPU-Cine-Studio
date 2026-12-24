@@ -911,8 +911,10 @@ QtObject {
         captureActive()
         var p = timelinePanel()
         var list = [], media = ({})
+        var need = new Set(ids)          // and those inside them
+        need.forEach(function(id) { Nested.innerIds(items.get(id)).forEach(function(x) { need.add(x) }) })
         for (var i = 0; i < order.length; i++) {
-            if (ids.indexOf(order[i]) < 0) continue
+            if (!need.has(order[i])) continue
             var it = items.get(order[i])
             var st = normalizeSettings(it.settings)
             var clips = (it.state && it.state.clips) || []
@@ -929,7 +931,7 @@ QtObject {
                 var md = Backend.projectBinModel.getItemMetadata(first.sourceItemId)
                 if (md && parseFloat(md.frameRate) > 0) st.fps = String(md.frameRate)
             }
-            list.push({ name: it.name, comment: it.comment || "", settings: st, state: it.state })
+            list.push({ id: order[i], inner: ids.indexOf(order[i]) < 0, name: it.name, comment: it.comment || "", settings: st, state: it.state })
         }
         return { timelines: JSON.stringify(list), media: JSON.stringify(media) }
     }
@@ -942,8 +944,11 @@ QtObject {
         flushPending()
         captureActive()
         var bin = Backend.projectBinModel, folder = "", known = new Map(), added = []
+        var ids = new Map()              // the file's key -> the new timeline's id
+        list.forEach(function(t) { t.alloc = allocTimeline(); ids.set(t.key, t.alloc.id) })
         list.forEach(function(t) {
             (t.state.clips || []).forEach(function(c) {
+                if (c.timelineRef) c.timelineRef = ids.get(c.timelineRef)
                 if (!c.itemPath) return
                 if (!known.has(c.itemPath)) {
                     var id = bin.itemIdForPath(c.itemPath)
@@ -956,7 +961,7 @@ QtObject {
                 }
                 c.sourceItemId = known.get(c.itemPath)
             })
-            var alloc = allocTimeline()
+            var alloc = t.alloc
             items.set(alloc.id, { id: alloc.id, name: uniqueName(String(t.name || "").trim() || ("Timeline " + alloc.n)),
                                   comment: t.comment || "", settings: normalizeSettings(t.settings),
                                   view: defaultView(), state: t.state })

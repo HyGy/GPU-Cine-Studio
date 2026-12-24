@@ -76,6 +76,19 @@ Window {
     property var rows: []
     signal accepted(var list, string fileName)
 
+    // The chosen ones and every timeline inside them.
+    function withInner(all, ids) {
+        var need = new Set(ids.map(function(i) { return all[i].key }))
+        for (var grew = true; grew;) {
+            grew = false
+            all.forEach(function(t) {
+                if (need.has(t.key)) (t.state.clips || []).forEach(function(c) {
+                    if (c.timelineRef && !need.has(c.timelineRef)) { need.add(c.timelineRef); grew = true }
+                })
+            })
+        }
+        return all.filter(function(t) { return need.has(t.key) })
+    }
     function pick() { fileDialog.open() }
     function load(path) {
         error = ""
@@ -125,7 +138,7 @@ Window {
                 enabled: dlg.chosen.length > 0
                 onClicked: {
                     var all = JSON.parse(dlg.found.timelines)
-                    dlg.accepted(all.filter(function(t, i) { return dlg.chosen.indexOf(i) >= 0 }), dlg.fileName)
+                    dlg.accepted(dlg.withInner(all, dlg.chosen), dlg.fileName)
                 }
             }
         }

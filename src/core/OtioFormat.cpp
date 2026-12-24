@@ -13,6 +13,7 @@
 #include <QVector>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 namespace {
@@ -67,6 +68,12 @@ struct Reader {
     QStringList notes;
     QStringList media;
     QHash<QString, MediaTimecode::Start> tc;
+    // Timelines inside timelines. `known`: a timeline's id in the file (ours) or
+    // its content (others') -> its key in the result. `inner`: read so far.
+    QHash<QString, QString> known;
+    QHash<QString, double> lengths;       // key -> seconds, of the inner ones read
+    QJsonArray inner;
+    int depth = 0;
 
     void note(const QString &s) { if (!notes.contains(s)) notes << s; }
 
@@ -147,7 +154,10 @@ QJsonObject blankClip()
             {"sourceItemId", ""}, {"waveformPath", ""}, {"effects", ""}, {"clipKind", ""}, {"titleParams", ""}};
 }
 
-QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &trackId, bool audio, double fps)
+QString readInner(Reader &r, const QJsonObject &nested, double fps, const QJsonObject &outerSettings, double &length);
+
+QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &trackId, bool audio, double fps,
+                          const QJsonObject &settings)
 {
     QVector<InClip> out;
     double cursor = 0.0;
@@ -165,12 +175,15 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
         const QJsonObject avail = ref.value("available_range").toObject();
         if (sr.isEmpty()) sr = avail;
         double dur = seconds(sr.value("duration"));
-        if (sr.isEmpty() && (isKind(c, "Stack") || isKind(c, "Track")))
-            r.note(QStringLiteral("A nested sequence without a length was left out; what follows it may be too early."));
+        // a timeline inside this one: its key, "" = none (or too deep)
+        const bool nested = isKind(c, "Stack") || isKind(c, "Track");
+        double innerLength = 0.0;
+        const QString innerKey = nested ? readInner(r, c, fps, settings, innerLength) : QString();
+        if (nested && sr.isEmpty()) dur = innerLength;
         if (dur <= 0.0) { pending = {}; continue; }
-        if (!isKind(c, "Clip")) {
+        if (!isKind(c, "Clip") && innerKey.isEmpty()) {
             if (!isKind(c, "Gap"))
-                r.note(QStringLiteral("Nested sequences are not supported yet: \"%1\" is an empty place.").arg(c.value("name").toString()));
+                r.note(QStringLiteral("\"%1\" could not be read: an empty place.").arg(c.value("name").toString()));
             if (!pending.isEmpty()) r.note(QStringLiteral("A fade to an empty place was left out."));
             pending = {};
             prev = -1;
@@ -182,7 +195,8 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
         const QJsonObject mine = c.value("metadata").toObject().value(kMeta).toObject().value("clip").toObject();
         k.o = mine.isEmpty() ? blankClip() : mine;
         const QString path = isKind(ref, "ExternalReference") ? r.pathOf(ref.value("target_url").toString()) : QString();
-        if (path.isEmpty() && k.o.value("clipKind").toString().isEmpty()) {
+        const QString kind = k.o.value("clipKind").toString();
+        if (innerKey.isEmpty() && (kind == QLatin1String("timeline") || (path.isEmpty() && kind.isEmpty()))) {
             r.note(QStringLiteral("\"%1\" has no media file: an empty place.").arg(c.value("name").toString()));
             pending = {};
             prev = -1;
@@ -197,9 +211,9 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
         }
         k.src = std::max(0.0, s - origin);
         k.head = k.src;
-        const double media = seconds(avail.value("duration"));
+        const double media = nested ? innerLength : seconds(avail.value("duration"));
         k.tail = media > 0.0 ? std::max(0.0, media - k.src - dur) : std::numeric_limits<double>::infinity();
-        if (path.isEmpty()) { k.head = std::numeric_limits<double>::infinity(); k.tail = k.head; }
+        if (path.isEmpty() && !nested) { k.head = std::numeric_limits<double>::infinity(); k.tail = k.head; }
         k.start = cursor;
         k.dur = dur;
         if (mine.isEmpty())
@@ -215,6 +229,11 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
             QString name = c.value("name").toString();
             if (name.isEmpty()) name = QFileInfo(path).fileName();
             k.o["itemName"] = name;
+        }
+        if (nested) {
+            k.o["clipKind"] = "timeline";
+            k.o["timelineRef"] = innerKey;
+            k.o["nestedLength"] = innerLength;
         }
         k.o["hasVideo"] = !audio;
         k.o["hasAudio"] = audio || mine.value("hasAudio").toBool();     // a picture clip may say its file has sound
@@ -265,13 +284,25 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
     return out;
 }
 
-QJsonObject readTimeline(Reader &r, const QJsonObject &tl)
+double lengthOf(const QJsonObject &state)
+{
+    double end = 0.0;
+    for (const QJsonValue &v : state.value("clips").toArray())
+        end = std::max(end, v.toObject().value("startTime").toDouble() + v.toObject().value("durationSeconds").toDouble());
+    return end;
+}
+
+// `outerSettings` / `outerFps`: for a timeline inside another one, which has the size and rate of the outer one.
+QJsonObject readTimeline(Reader &r, const QJsonObject &tl, const QJsonObject &outerSettings = {}, double outerFps = 0.0)
 {
     const QJsonObject mine = tl.value("metadata").toObject().value(kMeta).toObject();
     const QJsonObject stack = tl.value("tracks").toObject();
     double fps = findRate(stack);
     if (fps <= 0.0) fps = tl.value("global_start_time").toObject().value("rate").toDouble();
+    if (outerFps > 0.0) fps = outerFps;
     if (fps <= 0.0) fps = 25.0;
+    QJsonObject settings = outerSettings.isEmpty() ? mine.value("settings").toObject() : outerSettings;
+    if (settings.isEmpty()) settings["fps"] = fpsText(fps);
 
     QVector<QJsonObject> video, audio;
     for (const QJsonValue &v : stack.value("children").toArray()) {
@@ -295,7 +326,7 @@ QJsonObject readTimeline(Reader &r, const QJsonObject &tl)
         o["trackId"] = id;
         o["type"] = isAudio ? "audio" : "video";
         tracks << o;
-        clips += readTrack(r, t, id, isAudio, fps);
+        clips += readTrack(r, t, id, isAudio, fps, settings);
     };
     // OTIO: bottom video track first; ours: top first (V2, V1, A1, A2)
     for (int i = video.size() - 1; i >= 0; --i) addTrack(video[i], QStringLiteral("V%1").arg(i + 1), false);
@@ -323,7 +354,7 @@ QJsonObject readTimeline(Reader &r, const QJsonObject &tl)
     if (mine.isEmpty()) {
         QHash<QString, QVector<int>> sounds;
         const auto key = [&](const InClip &c) {
-            return c.o.value("itemPath").toString() + QLatin1Char('|') + QString::number(std::llround(c.start * fps))
+            return c.o.value("itemPath").toString() + c.o.value("timelineRef").toString() + QLatin1Char('|') + QString::number(std::llround(c.start * fps))
                    + QLatin1Char('|') + QString::number(std::llround((c.start + c.dur) * fps))
                    + QLatin1Char('|') + QString::number(std::llround(c.src * fps));
         };
@@ -346,12 +377,84 @@ QJsonObject readTimeline(Reader &r, const QJsonObject &tl)
         total = std::max(total, c.start + c.dur);
         arr << c.o;
     }
-    QJsonObject settings = mine.value("settings").toObject();
-    if (settings.isEmpty()) settings["fps"] = fpsText(fps);
     const QJsonObject state{{"tracks", tracks}, {"clips", arr}, {"pixelsPerSecond", 50}, {"totalSeconds", std::max(120.0, total)},
                             {"masterVolume", mine.value("masterVolume").toDouble(1.0)}, {"rippleAllTracks", false}};
     return {{"name", tl.value("name").toString()}, {"comment", mine.value("comment").toString()},
             {"settings", settings}, {"state", state}};
+}
+
+// The timeline inside a track (a Stack; a Track is one of a single track) ->
+// its key, read once however often it is used: ours are told apart by their
+// id, other programs' by their content (the picture and the sound of one place
+// are written as two equal stacks). A timeline that is also in the file by
+// itself is that one.
+QString readInner(Reader &r, const QJsonObject &nested, double fps, const QJsonObject &outerSettings, double &length)
+{
+    const QJsonObject mine = nested.value("metadata").toObject().value(kMeta).toObject().value("timeline").toObject();
+    const bool single = isKind(nested, "Track");
+    const QString id = mine.value("id").toString();
+    const QString what = !id.isEmpty() ? QLatin1String("id:") + id
+        : QLatin1String("content:") + nested.value("name").toString() + QLatin1Char('\n')
+          + QString::fromUtf8(QJsonDocument(nested.value("children").toArray()).toJson(QJsonDocument::Compact));
+    QString key = r.known.value(what);
+    if (r.lengths.contains(key)) { length = r.lengths.value(key); return key; }
+    if (r.depth >= kMaxDepth) return {};
+    ++r.depth;
+    const QJsonObject tl{{"name", nested.value("name")}, {"metadata", ours(mine)},
+                         {"tracks", single ? QJsonObject{{"children", QJsonArray{nested}}} : nested}};
+    QJsonObject t = readTimeline(r, tl, outerSettings, fps);
+    --r.depth;
+    length = lengthOf(t.value("state").toObject());
+    if (length <= 0.0) return {};
+    if (key.isEmpty()) {
+        key = QStringLiteral("inner%1").arg(r.inner.size());
+        r.known.insert(what, key);
+        t["key"] = key;
+        t["inner"] = true;
+        r.inner << t;
+    }
+    r.lengths.insert(key, length);
+    return key;
+}
+
+// Clips that would put a timeline into itself (a broken file) go.
+void dropCircles(Reader &r, QJsonArray &timelines)
+{
+    QHash<QString, QStringList> uses;
+    for (const QJsonValue &t : timelines)
+        for (const QJsonValue &c : t.toObject().value("state").toObject().value("clips").toArray())
+            if (const QString ref = c.toObject().value("timelineRef").toString(); !ref.isEmpty())
+                uses[t.toObject().value("key").toString()] << ref;
+    const auto reaches = [&uses](const QString &from, const QString &to) {
+        QStringList todo{from};
+        QSet<QString> seen;
+        while (!todo.isEmpty()) {
+            const QString k = todo.takeLast();
+            if (k == to) return true;
+            if (seen.contains(k)) continue;
+            seen.insert(k);
+            todo += uses.value(k);
+        }
+        return false;
+    };
+    for (int i = 0; i < timelines.size(); ++i) {
+        QJsonObject t = timelines[i].toObject(), state = t.value("state").toObject();
+        const QString key = t.value("key").toString();
+        QJsonArray keep;
+        const QJsonArray clips = state.value("clips").toArray();
+        for (const QJsonValue &c : clips) {
+            const QString ref = c.toObject().value("timelineRef").toString();
+            if (ref.isEmpty() || !reaches(ref, key)) keep << c;
+        }
+        if (keep.size() == clips.size()) continue;
+        r.note(QStringLiteral("\"%1\" contained itself: that place is empty.").arg(t.value("name").toString()));
+        uses[key].clear();
+        for (const QJsonValue &c : keep)
+            if (const QString ref = c.toObject().value("timelineRef").toString(); !ref.isEmpty()) uses[key] << ref;
+        state["clips"] = keep;
+        t["state"] = state;
+        timelines[i] = t;
+    }
 }
 
 void collect(const QJsonObject &o, QVector<QJsonObject> &out, int depth = 0)
@@ -374,13 +477,17 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
     const auto note = [&notes](const QString &s) { if (!notes.contains(s)) notes << s; };
     QHash<QString, MediaTimecode::Start> tc;
 
-    QJsonArray out;
-    for (const QJsonValue &tv : timelines) {
-        const QJsonObject t = tv.toObject(), settings = t.value("settings").toObject(), state = t.value("state").toObject();
-        int num = 0, den = 1;
-        if (!FrameRate::parse(settings.value("fps").toVariant().toString(), num, den)
-            && !FrameRate::parse(QString::number(defaultFps, 'f', 3), num, den)) { num = 25; den = 1; }
-        const double fps = double(num) / den;
+    QHash<QString, QJsonObject> byId;
+    for (const QJsonValue &tv : timelines) byId.insert(tv.toObject().value("id").toString(), tv.toObject());
+    const auto timelineMeta = [](const QJsonObject &t) {
+        return QJsonObject{{"id", t.value("id").toString()}, {"settings", t.value("settings")}, {"comment", t.value("comment").toString()},
+                           {"masterVolume", t.value("state").toObject().value("masterVolume").toDouble(1.0)}};
+    };
+    QString error;
+    // The tracks of a timeline. within: the timelines this one is inside of, itself included.
+    std::function<QJsonObject(const QJsonObject &, double, const QStringList &)> stackOf;
+    stackOf = [&](const QJsonObject &t, double fps, const QStringList &within) -> QJsonObject {
+        const QJsonObject state = t.value("state").toObject();
         const auto fr = [fps](double s) { return qint64(std::llround(s * fps)); };
 
         QHash<QString, QVector<Placed>> byTrack;
@@ -411,7 +518,10 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                     const double cutOffset = p.clip.contains("transitionCutOffset") ? p.clip.value("transitionCutOffset").toDouble()
                                                                                    : double(end - start) / fps / 2.0;
                     const qint64 lo = std::max(p.s + 1, start), hi = std::min(end, b.e - 1);
-                    if (lo > hi) return {{"ok", false}, {"error", QStringLiteral("Two clips on track %1 cover each other.").arg(id)}};
+                    if (lo > hi) {
+                        error = QStringLiteral("Two clips on track %1 cover each other.").arg(id);
+                        return {};
+                    }
                     const qint64 cut = std::clamp(start + fr(cutOffset), lo, hi);
                     p.e = cut;
                     b.src += cut - start;
@@ -439,10 +549,22 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                 const QString path = localPath(c.value("itemPath").toString());
                 QString shown = c.value("itemName").toString();
                 if (audio && shown.endsWith(QLatin1String(" (Audio)"))) shown.chop(8);      // our own mark
+                const QString inner = c.value("clipKind").toString() == QLatin1String("timeline") ? c.value("timelineRef").toString() : QString();
                 QJsonObject clip = item("Clip.2", shown);
-                QJsonObject ref;
+                QJsonObject ref, innerMeta;
                 double origin = 0.0;
-                if (path.isEmpty()) {
+                if (!inner.isEmpty()) {
+                    // the whole inner timeline, as every program that knows nested sequences expects it
+                    if (!byId.contains(inner) || within.contains(inner)) {
+                        error = QStringLiteral("The timeline inside \"%1\" is missing.").arg(t.value("name").toString());
+                        return {};
+                    }
+                    const QJsonObject it = byId.value(inner);
+                    clip = stackOf(it, fps, within + QStringList{inner});
+                    if (!error.isEmpty()) return {};
+                    clip["name"] = it.value("name");
+                    innerMeta = timelineMeta(it);
+                } else if (path.isEmpty()) {
                     ref = {{kSchema, "MissingReference.1"}, {"name", c.value("itemName")}, {"metadata", QJsonObject()},
                            {"available_range", QJsonValue::Null}};
                     note(QStringLiteral("Titles: other programs show an empty clip."));
@@ -459,15 +581,20 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                     if (len > 0.0) ref["available_range"] = range(origin, std::max(fr(len), p.src + p.e - p.s), fps);
                 }
                 clip["source_range"] = range(origin + p.src, p.e - p.s, fps);
-                clip["media_references"] = QJsonObject{{"DEFAULT_MEDIA", ref}};
-                clip["active_media_reference_key"] = "DEFAULT_MEDIA";
+                if (inner.isEmpty()) {
+                    clip["media_references"] = QJsonObject{{"DEFAULT_MEDIA", ref}};
+                    clip["active_media_reference_key"] = "DEFAULT_MEDIA";
+                }
                 QJsonObject keep = c;
                 for (const auto &k : {"clipId", "trackId", "startTime", "durationSeconds", "sourceOffset", "xPos", "itemPath",
                                       "sourceItemId", "waveformPath", "linkedClipId", "isLinked", "hasTransition",
                                       "transitionDuration", "transitionType", "transitionCutOffset", "transitionOriginalBId",
-                                      "transitionOriginalStartB", "transitionAudioTrimA", "transitionBorder", "transitionInvert"})
+                                      "transitionOriginalStartB", "transitionAudioTrimA", "transitionBorder", "transitionInvert",
+                                      "timelineRef", "nestedLength"})
                     keep.remove(QLatin1String(k));
-                clip["metadata"] = ours({{"clip", keep}});
+                QJsonObject meta{{"clip", keep}};
+                if (!inner.isEmpty()) meta["timeline"] = innerMeta;
+                clip["metadata"] = ours(meta);
                 const QString fx = c.value("effects").toString();
                 if (!fx.isEmpty() && fx != QLatin1String("[]"))
                     note(QStringLiteral("Effects, position / zoom and colour grades: other programs show the clip without them."));
@@ -495,11 +622,23 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
         QJsonArray children = videoTracks;
         for (const QJsonValue &a : audioTracks) children << a;
         stack["children"] = children;
+        return stack;
+    };
+
+    QJsonArray out;
+    for (const QJsonValue &tv : timelines) {
+        const QJsonObject t = tv.toObject();
+        if (t.value("inner").toBool()) continue;          // only there for the timelines that use it
+        int num = 0, den = 1;
+        if (!FrameRate::parse(t.value("settings").toObject().value("fps").toVariant().toString(), num, den)
+            && !FrameRate::parse(QString::number(defaultFps, 'f', 3), num, den)) { num = 25; den = 1; }
+        const double fps = double(num) / den;
+        const QJsonObject stack = stackOf(t, fps, {t.value("id").toString()});
+        if (!error.isEmpty()) return {{"ok", false}, {"error", error}};
         out << QJsonObject{{kSchema, "Timeline.1"}, {"name", t.value("name")}, {"global_start_time", rt(0, fps)},
-                           {"tracks", stack},
-                           {"metadata", ours({{"settings", settings}, {"comment", t.value("comment").toString()},
-                                              {"masterVolume", state.value("masterVolume").toDouble(1.0)}})}};
+                           {"tracks", stack}, {"metadata", ours(timelineMeta(t))}};
     }
+    if (out.isEmpty()) return {{"ok", false}, {"error", "No timeline to export."}};
     const QJsonObject root = out.size() == 1 ? out[0].toObject()
         : QJsonObject{{kSchema, "SerializableCollection.1"}, {"name", projectName}, {"metadata", QJsonObject()}, {"children", out}};
     return {{"ok", true}, {"json", QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented))},
@@ -518,7 +657,17 @@ QJsonObject OtioFormat::read(const QByteArray &json, const QString &baseDir)
     Reader r;
     r.baseDir = baseDir;
     QJsonArray timelines;
-    for (const QJsonObject &t : found) timelines << readTimeline(r, t);
+    const auto idOf = [](const QJsonObject &t) { return t.value("metadata").toObject().value(kMeta).toObject().value("id").toString(); };
+    for (int i = 0; i < found.size(); ++i)
+        if (const QString id = idOf(found[i]); !id.isEmpty()) r.known.insert(QLatin1String("id:") + id, QStringLiteral("t%1").arg(i));
+    for (int i = 0; i < found.size(); ++i) {
+        QJsonObject t = readTimeline(r, found[i]);
+        t["key"] = QStringLiteral("t%1").arg(i);
+        t["inner"] = false;
+        timelines << t;
+    }
+    for (const QJsonValue &t : r.inner) timelines << t;
+    dropCircles(r, timelines);
     return {{"ok", true}, {"timelines", timelines}, {"media", QJsonArray::fromStringList(r.media)},
             {"notes", QJsonArray::fromStringList(r.notes)}};
 }

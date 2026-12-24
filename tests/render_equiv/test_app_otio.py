@@ -131,6 +131,35 @@ def main():
     wait_until(lambda: api.eval("Backend.mediaAvailability.missingCount") == 1, 20, "missing media noticed")
     check("the missing file is in Missing Media", True, {})
 
+    # --- a timeline inside a timeline: written with the one that uses it, one timeline again after the import
+    S = "root.timelineStoreRef"
+    api.exec(f"{S}.switchTo('tl2', null); return true;")
+    wait_until(lambda: api.eval(f"{S}.activeId === 'tl2' && !loadingDialog.visible") is True, 60, "tl2 open")
+    settle()
+    api.exec(f"var o = {S}.nestedPlacement('tl1').clip; o.videoTrackId = 'V1'; o.audioTrackId = 'A1';"
+             f" o.startTime = {P}.clipsArray().reduce(function(m, c) {{ return Math.max(m, c.startTime + c.durationSeconds) }}, 0);"
+             f" {P}.placeBinClip(o); return true;")
+    settle()
+    at = next(c for c in api.eval(f"{P}.clipsArray()") if c["clipKind"] == "timeline")["startTime"]
+    outer, n = rec(api), len(api.eval(f"{P}.clipsArray()"))
+    pics = {s: shot(api, at + s, f"n{i}") for i, s in enumerate((1.0, 3.5))}
+    count = len(api.eval(f"{S}.order"))
+    nested = os.path.join(OUT, "nested.otio")
+    api.exec("otioExportDialog.present(); return true;"); settle()
+    check("a timeline with another one in it is written", api.eval(f"otioExportDialog.exportTo({J(nested)})") is True, {})
+    api.exec(f"otioImportDialog.load({J(nested)}); return true;"); settle()
+    check("import window: only the timeline itself is to choose", api.eval("otioImportDialog.rows.length") == 1, {})
+    api.exec("otioImportDialog.accepted(otioImportDialog.withInner(JSON.parse(otioImportDialog.found.timelines), otioImportDialog.chosen),"
+             " otioImportDialog.fileName); return true;")
+    wait_until(lambda: api.eval(f"{S}.order.length === {count + 2} && {S}.activeId === {S}.order[{count}] && !loadingDialog.visible"
+                                f" && {P}.clipsModel.count === {n}") is True, 60, "nested import")
+    settle()
+    refs = api.eval(f"{P}.clipsArray().filter(function(c) {{ return c.clipKind === 'timeline' }}).map(function(c) {{ return c.timelineRef }})")
+    check("it came back with the inner one as a new timeline of its own", rec(api) == outer and set(refs) == {api.eval(f"{S}.order[{count + 1}]")},
+          {"refs": refs, "got": rec(api), "was": outer})
+    worst = max(int(abs(shot(api, at + s, f"m{i}") - pics[s]).max()) for i, s in enumerate(pics))
+    check("the same pictures inside it", worst <= 1, {"max": worst})
+
     bad = os.path.join(OUT, "bad.otio")
     open(bad, "w").write("{ no")
     api.exec(f"otioImportDialog.load({J(bad)}); return true;"); settle()
