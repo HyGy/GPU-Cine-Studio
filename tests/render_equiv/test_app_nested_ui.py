@@ -40,12 +40,21 @@ def drag_timeline(api, name, seconds, track="V1"):
     x, y, pps = api.eval(f"(function(){{var a={AREA}; var p=a.mapToGlobal(a.headerWidth, {P}.getTrackYPosition({J(track)}) + 20);"
                          f" return [p.x, p.y, {P}.pixelsPerSecond]}})()")
     goal = [int(x + seconds * pps), int(y)]
+    api.exec(f"{AREA}.lastDragX = -9999; return true;")      # (else the place of the drag before could be read)
     xdo("mousemove", "--sync", start[0], start[1])
     xdo("mousedown", 1)
     for i in range(1, 9):
         xdo("mousemove", "--sync", int(start[0] + (goal[0] - start[0]) * i / 8), int(start[1] + (goal[1] - start[1]) * i / 8))
     xdo("mousemove", "--sync", goal[0] + 4, goal[1])     # (the first move over the tracks only enters them)
     xdo("mousemove", "--sync", goal[0], goal[1])
+
+    def arrived():      # quick moves may come as one event, and the first only enters: one more until it is seen
+        if api.eval(f"{AREA}.lastDragX") != -9999:
+            return True
+        xdo("mousemove", "--sync", goal[0] + 1, goal[1])
+        xdo("mousemove", "--sync", goal[0], goal[1])
+        return False
+    wait_until(arrived, 15, "the drag of %s reaches the tracks" % name)
     settle()
     seen = api.eval(f"(function(){{var a={AREA}; return [a.lastDragX - a.headerWidth, a.previewIsValid, a.refusal]}})()")
     xdo("mousemove", "--sync", int(goal[0] + seconds * pps - seen[0]) + 1, goal[1])     # the hot spot is not the pointer
