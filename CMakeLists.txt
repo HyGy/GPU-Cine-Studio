@@ -125,6 +125,14 @@ set(SOURCES
     src/core/ai/TimelineQueries.cpp
     src/core/ai/MediaTools.cpp
     src/core/ai/MediaColour.cpp
+    src/core/ml/AiArchive.cpp
+    src/core/ml/AiCatalogue.cpp
+    src/core/ml/AiDownload.cpp
+    src/core/ml/AiMessage.cpp
+    src/core/ml/AiModels.cpp
+    src/core/ml/AiStore.cpp
+    src/core/ml/AiWorker.cpp
+    src/core/ml/AiWorkerHost.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -202,6 +210,14 @@ set(HEADERS
     src/core/ai/TimelineQueries.h
     src/core/ai/MediaTools.h
     src/core/ai/MediaColour.h
+    src/core/ml/AiArchive.h
+    src/core/ml/AiCatalogue.h
+    src/core/ml/AiDownload.h
+    src/core/ml/AiMessage.h
+    src/core/ml/AiModels.h
+    src/core/ml/AiStore.h
+    src/core/ml/AiWorker.h
+    src/core/ml/AiWorkerHost.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
@@ -250,6 +266,7 @@ target_link_libraries(gcs_mcp_common PUBLIC Qt6::Core Qt6::Network)
 set(RESOURCES
     src/resources.qrc
     src/core/ai/schemas.qrc
+    src/core/ml/ml.qrc
 )
 
 # Executable
@@ -279,6 +296,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${GST_INCLUDE_DIRS}
     ${GDKPIXBUF_INCLUDE_DIRS}
+    ${GIO_INCLUDE_DIRS}
 )
 
 # Link libraries
@@ -294,6 +312,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     ${CMAKE_DL_LIBS}
     ${GST_LIBRARIES}
     ${GDKPIXBUF_LIBRARIES}
+    ${GIO_LIBRARIES}
 )
 
 # Add GStreamer library directories

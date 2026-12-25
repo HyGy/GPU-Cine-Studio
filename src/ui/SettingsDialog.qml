@@ -71,6 +71,13 @@ Window {
         raise()
     }
 
+    // Opens the dialog on the AI Models page (sidebar index 9).
+    function showAiModelsPage() {
+        sidebar.currentIndex = 9
+        show()
+        raise()
+    }
+
     // Test/automation helper: the item with this objectName anywhere below
     // the AI page (walks children and Flickable content items).
     function findAiItem(name, node) {
@@ -220,6 +227,7 @@ Window {
                 SidebarButton { objectName: "settingsCodecsTab"; width: 140; text: "Codecs"; current: sidebar.currentIndex === 6; onClicked: sidebar.currentIndex = 6 }
                 SidebarButton { objectName: "settingsAiTab"; width: 140; text: "AI"; current: sidebar.currentIndex === 7; onClicked: sidebar.currentIndex = 7 }
                 SidebarButton { objectName: "settingsUpdatesTab"; width: 140; text: "Updates"; current: sidebar.currentIndex === 8; onClicked: sidebar.currentIndex = 8 }
+                SidebarButton { objectName: "settingsAiModelsTab"; width: 140; text: "AI Models"; current: sidebar.currentIndex === 9; onClicked: sidebar.currentIndex = 9 }
             }
 
             Rectangle {
@@ -1297,6 +1305,16 @@ Window {
                             text: "Only the public list of releases on GitHub is read. Nothing about you or your projects is sent, and nothing is downloaded or installed by itself. Help > Check for Updates asks at any time."
                         }
                     }
+                }
+
+                // --- AI Models ---
+                AiModelsPage {
+                    objectName: "aiModelsPage"
+                    colorPanel: settingsWindow.colorPanel
+                    colorText: settingsWindow.colorText
+                    colorSubText: settingsWindow.colorSubText
+                    colorHighlight: settingsWindow.colorHighlight
+                    colorBorder: settingsWindow.colorBorder
                 }
             }
         }

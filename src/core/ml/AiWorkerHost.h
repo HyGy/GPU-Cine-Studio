@@ -1,0 +1,123 @@
+#pragma once
+#include "AiMessage.h"
+
+#include <QJSValue>
+#include <QObject>
+#include <QPointer>
+#include <QProcess>
+#include <QTimer>
+#include <QVariantMap>
+#include <functional>
+
+class AiModels;
+
+struct AiResult {
+    bool ok = false;
+    QString error;              // plain English, when !ok
+    QList<AiTensor> outputs;
+    double ms = 0;              // the run alone, without loading
+    bool gpu = false;
+    QString device;             // the GPU that ran it (as its driver says), or "CPU"
+    // Not empty when a GPU was chosen but the CPU had to do it: show this.
+    QString note;               // "ran on the CPU: <reason>"
+};
+
+// Runs downloaded AI models (AiModels) in a process of its own
+// (`gpu-cine-studio --ai-worker`, AiWorker.h). QML singleton "AiWorker".
+//
+// Always asynchronous, one request at a time, the others wait. The process is
+// started by the first request and ends after a minute without one. It runs on
+// the GPU chosen in the top bar; in CPU mode nothing of the GPU is loaded. When
+// the GPU fails the same request runs on the CPU and the result says so.
+class AiWorkerHost : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)     // where models will run
+    Q_PROPERTY(bool usesGpu READ usesGpu NOTIFY deviceChanged)
+    Q_PROPERTY(int pid READ pid NOTIFY pidChanged)                          // 0 = not running
+    Q_PROPERTY(int waiting READ waiting NOTIFY waitingChanged)              // requests, the running one too
+public:
+    using Callback = std::function<void(const AiResult &)>;
+    static constexpr int kTimeoutMs = 60000;
+
+    explicit AiWorkerHost(AiModels *models, QObject *parent = nullptr);
+    ~AiWorkerHost() override;
+
+    // C++: `inputs` must have the names, types and shapes the model reports.
+    // `done` is called once, later, on the UI thread; never when `context` is
+    // gone by then. timeoutMs: for loading and running together.
+    void submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
+                int timeoutMs = kTimeoutMs, const QStringList &outputs = {});
+
+    // QML: inputs = [{name, shape: [..], data: ArrayBuffer, type: "f32"}],
+    // done(result): {ok, error, ms, gpu, device, note,
+    //                outputs: [{name, type, shape, data: ArrayBuffer}]}
+    Q_INVOKABLE void run(const QString &modelId, const QJSValue &inputs, const QJSValue &done, int timeoutMs = kTimeoutMs);
+
+    // Settings > AI Models, "Test": runs it twice on made-up input; the answer
+    // is shown by AiModels (testState, testText).
+    Q_INVOKABLE void test(const QString &modelId);
+
+    // {vendors, deviceId, name} (BackendManager::aiDevice), empty = CPU only.
+    // Another device ends the process after the running request.
+    void setDevice(const QVariantMap &device);
+    QString deviceName() const { return m_device.isEmpty() ? QStringLiteral("CPU") : m_device.value(QStringLiteral("name")).toString(); }
+    bool usesGpu() const { return !m_device.isEmpty(); }
+    int pid() const { return m_proc ? int(m_proc->processId()) : 0; }
+    int waiting() const { return int(m_queue.size()) + (m_active ? 1 : 0); }
+
+    // The program ends: the process goes at once, no callback follows.
+    Q_INVOKABLE void shutdown();
+    // Only with GCS_TEST_API: time without work until the process ends,
+    // variables for its environment, and the adapter number to try first.
+    // The next request starts a new process.
+    Q_INVOKABLE void setForTests(int idleMs, const QVariantMap &environment, int adapterIndex = -1);
+
+signals:
+    void deviceChanged();
+    void pidChanged();
+    void waitingChanged();
+
+private:
+    struct Request {
+        QString model;
+        QList<AiTensor> inputs;
+        QStringList outputs;
+        QPointer<QObject> context;
+        Callback done;
+        int timeoutMs = kTimeoutMs;
+        bool test = false;
+        // for the test
+        double firstMs = 0;
+        int runs = 0;
+    };
+    void enqueue(std::unique_ptr<Request> r);
+    void pump();
+    void startWorker();
+    void endWorker(bool kill);
+    void sendLoad();
+    void sendRun();
+    void send(AiMessage m);
+    void read();
+    void answer(const AiMessage &m);
+    void workerGone(const QString &how);
+    void gpuFailed(const QString &why);
+    void finish(AiResult r);
+    void fail(const QString &why);
+    void makeTestInputs(const QJsonArray &inputs);
+    bool useGpu() const;
+
+    AiModels *m_models;
+    QVariantMap m_device;
+    QProcess *m_proc = nullptr;
+    AiMessageReader m_reader;
+    QHash<QString, QString> m_loaded;       // model -> the device it runs on
+    std::unique_ptr<Request> m_active;
+    std::vector<std::unique_ptr<Request>> m_queue;
+    QTimer m_timeout, m_idle;
+    qint64 m_nextId = 1, m_waitFor = 0;
+    bool m_loading = false, m_retire = false, m_down = false, m_onGpu = false;
+    QString m_gpuBad;                       // why this process runs on the CPU though a GPU is chosen
+    QList<int> m_tried;                     // adapter numbers that were another GPU
+    int m_adapterIndex = -1;                // the right one, once known
+    QVariantMap m_testEnv;
+};

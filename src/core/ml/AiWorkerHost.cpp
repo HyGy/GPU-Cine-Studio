@@ -1,0 +1,376 @@
+#include "AiWorkerHost.h"
+#include "AiModels.h"
+
+#include <QCoreApplication>
+#include <QDebug>
+#include <QFileInfo>
+#include <QJSEngine>
+#include <QJsonArray>
+#include <QProcessEnvironment>
+#include <QtEndian>
+#include <QtQml>
+
+AiWorkerHost::AiWorkerHost(AiModels *models, QObject *parent) : QObject(parent), m_models(models)
+{
+    m_timeout.setSingleShot(true);
+    m_idle.setSingleShot(true);
+    m_idle.setInterval(60000);
+    connect(&m_timeout, &QTimer::timeout, this, [this]() {
+        const int s = m_active ? m_active->timeoutMs / 1000 : 0;
+        endWorker(true);
+        fail(QStringLiteral("The model did not answer within %1 s and was stopped.").arg(s));
+    });
+    connect(&m_idle, &QTimer::timeout, this, [this]() { endWorker(false); });
+    // Deleted or downloaded again: the process may still have the old file.
+    connect(m_models, &AiModels::filesChanged, this, [this](const QString &id) {
+        if (!m_loaded.contains(id)) return;
+        m_retire = true;
+        if (!m_active) endWorker(false);
+    });
+}
+
+AiWorkerHost::~AiWorkerHost() { shutdown(); }
+
+void AiWorkerHost::shutdown()
+{
+    m_down = true;
+    m_queue.clear();
+    m_active.reset();
+    m_timeout.stop();
+    endWorker(true);
+}
+
+void AiWorkerHost::setForTests(int idleMs, const QVariantMap &environment, int adapterIndex)
+{
+    if (qEnvironmentVariableIsEmpty("GCS_TEST_API")) return;
+    m_idle.setInterval(idleMs);
+    m_testEnv = environment;
+    m_adapterIndex = adapterIndex;
+    m_retire = true;
+    if (!m_active) endWorker(false);
+}
+
+void AiWorkerHost::setDevice(const QVariantMap &device)
+{
+    if (device == m_device) return;
+    m_device = device;
+    m_adapterIndex = -1;
+    m_retire = true;
+    if (!m_active) endWorker(false);
+    emit deviceChanged();
+}
+
+// ---- requests --------------------------------------------------------------
+
+void AiWorkerHost::submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
+                          int timeoutMs, const QStringList &outputs)
+{
+    auto r = std::make_unique<Request>();
+    r->model = modelId;
+    r->inputs = inputs;
+    r->outputs = outputs;
+    r->context = context ? context : this;
+    r->done = std::move(done);
+    r->timeoutMs = timeoutMs;
+    enqueue(std::move(r));
+}
+
+void AiWorkerHost::run(const QString &modelId, const QJSValue &inputs, const QJSValue &done, int timeoutMs)
+{
+    QList<AiTensor> list;
+    const int n = inputs.property(QStringLiteral("length")).toInt();
+    for (int i = 0; i < n; ++i) {
+        const QJSValue o = inputs.property(quint32(i));
+        AiTensor t;
+        t.name = o.property(QStringLiteral("name")).toString();
+        t.type = o.hasProperty(QStringLiteral("type")) ? o.property(QStringLiteral("type")).toString() : QStringLiteral("f32");
+        const QJSValue shape = o.property(QStringLiteral("shape"));
+        for (int k = 0; k < shape.property(QStringLiteral("length")).toInt(); ++k) t.shape << qint64(shape.property(quint32(k)).toNumber());
+        t.data = o.property(QStringLiteral("data")).toVariant().toByteArray();
+        list << t;
+    }
+    submit(modelId, list, this, [this, done](const AiResult &r) {
+        QJSEngine *js = qjsEngine(this);
+        if (!js || !done.isCallable()) return;
+        QJSValue o = js->newObject();
+        o.setProperty(QStringLiteral("ok"), r.ok);
+        o.setProperty(QStringLiteral("error"), r.error);
+        o.setProperty(QStringLiteral("ms"), r.ms);
+        o.setProperty(QStringLiteral("gpu"), r.gpu);
+        o.setProperty(QStringLiteral("device"), r.device);
+        o.setProperty(QStringLiteral("note"), r.note);
+        QJSValue outs = js->newArray(uint(r.outputs.size()));
+        for (int i = 0; i < r.outputs.size(); ++i) {
+            const AiTensor &t = r.outputs[i];
+            QJSValue one = js->newObject();
+            one.setProperty(QStringLiteral("name"), t.name);
+            one.setProperty(QStringLiteral("type"), t.type);
+            QJSValue shape = js->newArray(uint(t.shape.size()));
+            for (int k = 0; k < t.shape.size(); ++k) shape.setProperty(quint32(k), double(t.shape[k]));
+            one.setProperty(QStringLiteral("shape"), shape);
+            one.setProperty(QStringLiteral("data"), js->toScriptValue(t.data));
+            outs.setProperty(quint32(i), one);
+        }
+        o.setProperty(QStringLiteral("outputs"), outs);
+        const QJSValue err = QJSValue(done).call({o});
+        if (err.isError()) qWarning().noquote() << "AiWorker.run callback:" << err.toString();
+    }, timeoutMs);
+}
+
+void AiWorkerHost::test(const QString &modelId)
+{
+    auto r = std::make_unique<Request>();
+    r->model = modelId;
+    r->context = this;
+    r->test = true;
+    m_models->setTest(modelId, QStringLiteral("running"), QStringLiteral("Testing..."));
+    enqueue(std::move(r));
+}
+
+void AiWorkerHost::enqueue(std::unique_ptr<Request> r)
+{
+    if (m_down) return;
+    m_queue.push_back(std::move(r));
+    emit waitingChanged();
+    // Later, so that `done` never runs inside submit().
+    QMetaObject::invokeMethod(this, [this]() { pump(); }, Qt::QueuedConnection);
+}
+
+void AiWorkerHost::pump()
+{
+    if (m_active || m_queue.empty() || m_down) return;
+    m_active = std::move(m_queue.front());
+    m_queue.erase(m_queue.begin());
+    if (!m_active->context) { m_active.reset(); emit waitingChanged(); pump(); return; }
+    m_idle.stop();
+    m_tried.clear();
+    // (a test shows the first run too, and tries the GPU again when it had failed)
+    if (m_retire || m_active->test) endWorker(false);
+    if (m_models->filePath(m_active->model).isEmpty()) {
+        fail(QStringLiteral("The model is not downloaded (Settings > AI Models)."));
+        return;
+    }
+    m_timeout.start(m_active->timeoutMs);
+    if (m_loaded.contains(m_active->model)) sendRun();
+    else sendLoad();
+}
+
+void AiWorkerHost::finish(AiResult r)
+{
+    m_timeout.stop();
+    m_waitFor = 0;
+    const std::unique_ptr<Request> rq = std::move(m_active);
+    if (!rq) return;
+    if (r.ok) {
+        r.gpu = m_onGpu;
+        r.device = m_onGpu ? m_loaded.value(rq->model) : QStringLiteral("CPU");
+        if (!m_onGpu && !m_gpuBad.isEmpty()) r.note = QStringLiteral("ran on the CPU: ") + m_gpuBad;
+    }
+    if (m_retire) endWorker(false);
+    if (m_queue.empty() && m_proc) m_idle.start();
+    if (rq->test) {
+        const auto s = [](double ms) { return QString::number(ms / 1000, 'f', ms < 100 ? 3 : 2) + QStringLiteral(" s"); };
+        m_models->setTest(rq->model, r.ok ? QStringLiteral("ok") : QStringLiteral("failed"),
+            !r.ok ? r.error
+            : QStringLiteral("Works on %1, %2; first run %3%4")
+              .arg(r.gpu ? r.device : QStringLiteral("the CPU"), s(r.ms), s(rq->firstMs),
+                   r.note.isEmpty() ? QString() : QStringLiteral(". It ") + r.note));
+    } else if (rq->context && rq->done) {
+        rq->done(r);
+    }
+    emit waitingChanged();
+    QMetaObject::invokeMethod(this, [this]() { pump(); }, Qt::QueuedConnection);
+}
+
+void AiWorkerHost::fail(const QString &why)
+{
+    AiResult r;
+    r.error = why;
+    finish(r);
+}
+
+// ---- the process -----------------------------------------------------------
+
+bool AiWorkerHost::useGpu() const
+{
+    return !m_device.isEmpty() && m_gpuBad.isEmpty()
+           && !m_models->libraryPath(m_active->model, QStringLiteral("gpu")).isEmpty();
+}
+
+void AiWorkerHost::startWorker()
+{
+    m_reader = AiMessageReader();
+    m_loaded.clear();
+    m_retire = false;
+    m_proc = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("ORT_DISABLE_TELEMETRY"), QStringLiteral("1"));
+    for (auto it = m_testEnv.cbegin(); it != m_testEnv.cend(); ++it) env.insert(it.key(), it.value().toString());
+    m_proc->setProcessEnvironment(env);
+    m_proc->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    connect(m_proc, &QProcess::readyReadStandardOutput, this, &AiWorkerHost::read);
+    connect(m_proc, &QProcess::started, this, &AiWorkerHost::pidChanged);
+    connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) workerGone(QStringLiteral("cannot be started: ") + m_proc->errorString());
+    });
+    connect(m_proc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        read();         // an answer may have come just before
+        if (m_proc) workerGone(status == QProcess::CrashExit ? QStringLiteral("stopped unexpectedly (signal %1)").arg(code)
+                                                             : QStringLiteral("ended unexpectedly (code %1)").arg(code));
+    });
+    m_proc->start(QCoreApplication::applicationFilePath(), {QStringLiteral("--ai-worker")});
+}
+
+// kill = false: it ends by itself as soon as it sees that its input is closed.
+void AiWorkerHost::endWorker(bool kill)
+{
+    m_idle.stop();
+    m_loaded.clear();
+    m_retire = false;
+    m_gpuBad.clear();
+    m_onGpu = false;
+    if (!m_proc) return;
+    QProcess *p = m_proc;
+    m_proc = nullptr;
+    p->disconnect(this);
+    if (p->state() == QProcess::NotRunning) {
+        p->deleteLater();
+    } else {
+        // (deleting a running QProcess would wait for it)
+        connect(p, &QProcess::finished, p, &QObject::deleteLater);
+        connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) p->deleteLater(); });
+        if (kill) p->kill();
+        else p->closeWriteChannel();
+    }
+    emit pidChanged();
+}
+
+void AiWorkerHost::workerGone(const QString &how)
+{
+    const bool gpu = m_onGpu;
+    qWarning().noquote() << "AiWorker: the process" << how;
+    endWorker(true);
+    if (!m_active) return;
+    if (gpu) gpuFailed(QStringLiteral("the AI process ") + how);
+    else fail(QStringLiteral("The AI process %1. The next try starts a new one.").arg(how));
+}
+
+// The same request again, on the CPU, in a new process.
+void AiWorkerHost::gpuFailed(const QString &why)
+{
+    qWarning().noquote() << "AiWorker: the GPU cannot be used:" << why;
+    endWorker(true);
+    m_gpuBad = why;
+    sendLoad();
+}
+
+// ---- messages --------------------------------------------------------------
+
+void AiWorkerHost::send(AiMessage m)
+{
+    if (!m_proc) startWorker();
+    m_waitFor = m_nextId++;
+    m.header[QStringLiteral("id")] = m_waitFor;
+    QString why;
+    const QByteArray bytes = m.encode(&why);
+    if (bytes.isEmpty()) fail(QStringLiteral("Wrong input: ") + why);
+    else m_proc->write(bytes);
+}
+
+void AiWorkerHost::sendLoad()
+{
+    AiMessage m;
+    m_loading = true;
+    m_onGpu = useGpu();
+    m.header = {{QStringLiteral("cmd"), QStringLiteral("load")}, {QStringLiteral("model"), m_active->model},
+                {QStringLiteral("path"), m_models->filePath(m_active->model)},
+                {QStringLiteral("library"), m_models->libraryPath(m_active->model, QStringLiteral("cpu"))}};
+    if (m_onGpu) {
+        m.header[QStringLiteral("plugin")] = m_models->libraryPath(m_active->model, QStringLiteral("gpu"));
+        m.header[QStringLiteral("vendors")] = QJsonArray::fromVariantList(m_device.value(QStringLiteral("vendors")).toList());
+        m.header[QStringLiteral("deviceId")] = m_device.value(QStringLiteral("deviceId")).toInt();
+        m.header[QStringLiteral("gpuName")] = deviceName();
+        m.header[QStringLiteral("adapterIndex")] = m_adapterIndex;
+    }
+    send(m);
+}
+
+void AiWorkerHost::sendRun()
+{
+    AiMessage m;
+    m_loading = false;
+    m.header = {{QStringLiteral("cmd"), QStringLiteral("run")}, {QStringLiteral("model"), m_active->model},
+                {QStringLiteral("outputs"), QJsonArray::fromStringList(m_active->outputs)}};
+    m.tensors = m_active->inputs;
+    send(m);
+}
+
+void AiWorkerHost::read()
+{
+    if (!m_proc) return;
+    m_reader.feed(m_proc->readAllStandardOutput());
+    AiMessage m;
+    while (m_proc && m_reader.next(&m)) answer(m);
+    if (m_proc && !m_reader.error().isEmpty()) workerGone(QStringLiteral("sent a broken answer (%1)").arg(m_reader.error()));
+}
+
+void AiWorkerHost::answer(const AiMessage &m)
+{
+    if (!m_active || m.header.value(QLatin1String("id")).toInteger() != m_waitFor) return;
+    const QString error = m.header.value(QLatin1String("error")).toString();
+    const double ms = m.header.value(QLatin1String("ms")).toDouble();
+    if (!error.isEmpty()) {
+        if (!m.header.value(QLatin1String("gpu")).toBool()) { fail(QStringLiteral("The model failed: ") + error); return; }
+        // Another GPU came up: a process can use only one, so a new one tries the next number.
+        const int count = m.header.value(QLatin1String("adapters")).toInt();
+        if (count > 0) {
+            m_tried << m.header.value(QLatin1String("adapterIndex")).toInt();
+            for (int i = 0; i < count; ++i) {
+                if (m_tried.contains(i)) continue;
+                endWorker(true);
+                m_adapterIndex = i;
+                sendLoad();
+                return;
+            }
+        }
+        m_adapterIndex = -1;
+        gpuFailed(error);
+        return;
+    }
+    if (m_loading) {
+        m_loaded.insert(m_active->model, m.header.value(QLatin1String("adapter")).toString());
+        m_active->firstMs += ms;
+        if (m_active->test) makeTestInputs(m.header.value(QLatin1String("inputs")).toArray());
+        sendRun();
+        return;
+    }
+    if (m_active->test && ++m_active->runs == 1) {      // the first run prepares a lot, the second counts
+        m_active->firstMs += ms;
+        sendRun();
+        return;
+    }
+    AiResult r;
+    r.ok = true;
+    r.ms = ms;
+    r.outputs = m.tensors;
+    finish(r);
+}
+
+// Mid grey for a picture ([1, channels, height, width]), zeros for the rest;
+// a free dimension is 1.
+void AiWorkerHost::makeTestInputs(const QJsonArray &inputs)
+{
+    m_active->inputs.clear();
+    m_active->runs = 0;
+    for (const QJsonValue &v : inputs) {
+        AiTensor t;
+        t.name = v[QLatin1String("name")].toString();
+        t.type = v[QLatin1String("type")].toString();
+        for (const QJsonValue &d : v[QLatin1String("shape")].toArray()) t.shape << qMax<qint64>(d.toInteger(1), d.toInteger(1) < 0 ? 1 : 0);
+        const qint64 bytes = AiMessage::bytesOf(t.type, t.shape);
+        t.data = QByteArray(qMax<qint64>(bytes, 0), '\0');
+        if (t.shape.size() == 4 && t.type == QLatin1String("f32"))
+            for (qint64 i = 0; i + 4 <= t.data.size(); i += 4) qToLittleEndian<float>(0.5f, t.data.data() + i);
+        m_active->inputs << t;
+    }
+}

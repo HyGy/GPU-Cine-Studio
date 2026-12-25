@@ -1159,6 +1159,24 @@ QString BackendManager::thumbnailDecodeEffective() const
     return QStringLiteral("cpu");                    // chosen device is gone
 }
 
+QVariantMap BackendManager::aiDevice() const
+{
+    if (cpuMode()) return {};
+    for (const GPUDevice &d : m_gpuDevices) {
+        if (!d.id.startsWith(m_preferredDecoder + QLatin1Char('-'))) continue;
+        int deviceId = 0;
+        QFile f(QStringLiteral("/sys/class/drm/%1/device/device").arg(QFileInfo(d.devicePath).fileName()));
+        if (d.devicePath.startsWith(QLatin1String("/dev/")) && f.open(QIODevice::ReadOnly))
+            deviceId = f.readAll().trimmed().toInt(nullptr, 0);
+        QVariantList vendors;
+        if (d.vendor.contains(QLatin1String("NVIDIA"))) vendors << 0x10de;
+        if (d.vendor.contains(QLatin1String("Intel"))) vendors << 0x8086;
+        if (d.vendor.contains(QLatin1String("AMD"))) vendors << 0x1002;
+        return {{QStringLiteral("vendors"), vendors}, {QStringLiteral("deviceId"), deviceId}, {QStringLiteral("name"), d.name}};
+    }
+    return {};
+}
+
 QStringList BackendManager::thumbnailDecodeElements() const
 {
     const QString id = thumbnailDecodeEffective();

@@ -39,6 +39,9 @@
 #include "core/ai/ToolRegistry.h"
 #include "core/ai/AiControl.h"
 #include "core/ai/McpRelay.h"
+#include "core/ml/AiModels.h"
+#include "core/ml/AiWorker.h"
+#include "core/ml/AiWorkerHost.h"
 #include "core/HangWatchdog.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
@@ -232,6 +235,9 @@ int main(int argc, char *argv[]) {
     // program that never touches settings, X11, GL, GStreamer or the GPU
     // (src/core/ai/McpRelay.h).
     if (argc > 1 && strcmp(argv[1], "--mcp") == 0) return McpRelay::run(argc, argv, APP_VERSION);
+    // `--ai-worker`: the process that runs AI models, started by the editor
+    // (src/core/ml/AiWorker.h). No settings, X11 or GStreamer here either.
+    if (argc > 1 && strcmp(argv[1], "--ai-worker") == 0) return AiWorker::run(argc, argv);
 
     // Must run before any QSettings is constructed anywhere.
     setupSettingsIdentityAndMigrate();
@@ -586,6 +592,13 @@ int main(int argc, char *argv[]) {
     UpdateChecker updateChecker;
     qmlRegisterSingletonInstance<UpdateChecker>("VideoEditor", 1, 0, "Updates", &updateChecker);
 
+    // Settings > AI Models (src/core/ml/): the downloaded models, and the
+    // process that runs them.
+    AiModels aiModels;
+    qmlRegisterSingletonInstance<AiModels>("VideoEditor", 1, 0, "AiModels", &aiModels);
+    AiWorkerHost aiWorker(&aiModels);
+    qmlRegisterSingletonInstance<AiWorkerHost>("VideoEditor", 1, 0, "AiWorker", &aiWorker);
+
     // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
     // history per TimelinePanel, edits as QML singleton "Edit".
     qmlRegisterType<UndoStack>("VideoEditor", 1, 0, "UndoHistory");
@@ -683,6 +696,11 @@ int main(int argc, char *argv[]) {
             };
             QObject::connect(cm, &CacheManager::cacheDirChanged, &clipThumbs, applyDir);
             applyDir();
+            // AI models run on the GPU chosen in the top bar (CPU mode: none).
+            // The signal also comes with every change of the decoder / CPU mode.
+            auto applyAi = [backend, &aiWorker]() { aiWorker.setDevice(backend->aiDevice()); };
+            QObject::connect(backend, &BackendManager::thumbnailDecodeChanged, &aiWorker, applyAi);
+            applyAi();
         }
     }
 
@@ -703,6 +721,7 @@ int main(int argc, char *argv[]) {
     // Closes the AI clients' sessions and removes <pid>.sock / <pid>.json
     // while the QML engine (tools, window) still exists.
     aiControl.shutdown();
+    aiWorker.shutdown();
     testApi.reset();
 
     // Cleanup GStreamer

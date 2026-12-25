@@ -408,6 +408,7 @@ ApplicationWindow {
         // torn down, and the shutdown ends in a raw _exit (forceQuit) that
         // would leave this window's MCP socket + discovery file behind.
         AiControl.shutdown()
+        AiWorker.shutdown()
 
         // Before tearing anything else down - see checkCleanupAndQuit()'s
         // generatingProxyCount wait, and this function's own comment on

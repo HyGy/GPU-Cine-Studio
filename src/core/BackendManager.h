@@ -265,6 +265,9 @@ public:
     // CPU mode: the CPU backend is selected in the top bar, or the CPU
     // timeline path is forced (GCS_GL_TIMELINE=0 / unpatched GES).
     bool cpuMode() const;
+    // The GPU chosen in the top bar, for the AI models: {vendors: [PCI vendor
+    // ids], deviceId (0 = not known), name}; empty in CPU mode.
+    QVariantMap aiDevice() const;
     bool timelineThumbnails() const;
     void setTimelineThumbnails(bool on);
     // Entries of the thumbnail device combo: {id, name} - "auto", "cpu", then

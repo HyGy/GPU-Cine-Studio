@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Settings > AI Models: download, cancel, resume, errors, check, delete. All
+files come from a server of the test's own on this machine.
+
+Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
+"""
+import io
+import json
+import os
+import sys
+import tarfile
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ai_fixture as F  # noqa: E402
+import test_app_render as R  # noqa: E402
+import test_app_clip_monitor as C  # noqa: E402
+from gcs_api import GcsApi, settle  # noqa: E402
+
+check, item, wait_state, click, text = R.check, F.item, F.wait_state, F.click, F.text
+
+
+def tgz(*extra):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as t:
+        for name, data in (("rt-1.0/lib/librt.so.1.0", b"\x7fELF" + b"r" * 5000), ("rt-1.0/README.md", b"no"), ("rt-1.0/LICENSE", b"free"), *extra):
+            i = tarfile.TarInfo(name)
+            i.size = len(data)
+            t.addfile(i, io.BytesIO(data))
+        i = tarfile.TarInfo("rt-1.0/lib/librt.so")
+        i.type, i.linkname = tarfile.SYMTYPE, "librt.so.1.0"
+        t.addfile(i)
+    return out.getvalue()
+
+
+def whl():
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("gpu/libgpu.so", b"g" * 7000)
+        z.writestr("gpu/__init__.py", b"no")
+    return out.getvalue()
+
+
+def listing(folder):
+    return sorted(os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs)
+
+
+def main():
+    api = GcsApi(timeout=60)
+    api.wait_for("!!editingWorkspaceLoader.item", 60)
+    srv = F.Files()
+    models, runtimes = os.path.join(F.DATA, "models"), os.path.join(F.DATA, "runtimes")
+
+    # -- the built-in list ----------------------------------------------------
+    api.exec("settingsWindow.showAiModelsPage(); return true;")
+    api.wait_for("settingsWindow.visible", 10)
+    settle()
+    check("built-in list: two models, not downloaded", api.eval("AiModels.models.map(function(m){return m.modelId + ' ' + m.state})")
+          == ["autolut-v4-small absent", "autolut-v4-base absent"], {})
+    check("says that no tool uses them", "No tool uses these models yet" in text(api, "aiModelsUse"), {})
+    C.snap("ai_models_builtin.png")
+    api.exec("AiModels.download('autolut-v4-small'); return true;")
+    check("a test run downloads nothing from the internet", item(api, "autolut-v4-small", "state") == "failed"
+          and "test run" in item(api, "autolut-v4-small", "error"), {"error": item(api, "autolut-v4-small", "error")})
+    check("nothing was written", listing(models) == [], {"files": listing(models)})
+
+    # -- a list of our own ----------------------------------------------------
+    one, two = os.urandom(3_000_000), os.urandom(400_000)
+    rt = F.entry(srv, "rt", take=["*/lib/librt.so*", "*/LICENSE"], library="librt.so.1.0", unpackedSize=6000, files=[srv.file("rt.tgz", tgz())], devices=["cpu"])
+    gpu = F.entry(srv, "gpu", take=["gpu/libgpu.so"], library="libgpu.so", unpackedSize=7000, files=[srv.file("gpu.whl", whl())], devices=["gpu"])
+    a, b = (F.model(srv, n, d, ["rt", "gpu"]) for n, d in (("one", one), ("two", two)))
+    F.set_list(api, [rt, gpu], [a, b])
+    settle()
+
+    # download with the real buttons, held in the middle
+    half = 1_500_000
+    srv.how["one.onnx"] = {"hold": half}
+    click(api, "aiDownload_one")
+    api.wait_for("settingsWindow.visible", 5)
+    settle()
+    parts = item(api, "one", "toDownload")
+    check("the question names every part, its size, host and licence", [p["name"] for p in parts] == ["One model 1.0", "Rt model 1.0", "Gpu model 1.0"]
+          and all(p["host"] == "127.0.0.1" and p["size"] and p["licence"] == "Free" for p in parts), {"parts": parts})
+    C.snap("ai_models_question.png")
+    check("nothing is asked before the answer", srv.asked == [], {"asked": srv.asked})
+    click(api, "aiDownloadAcceptCancel")
+    check("Cancel: nothing happens", srv.asked == [] and item(api, "one", "state") == "absent", {})
+    click(api, "aiDownload_one")
+    C.xd("key", "Escape")
+    settle()
+    check("Esc closes the question, not the window", api.eval("settingsWindow.visible")
+          and C.rect(api, "settingsWindow.contentItem", "aiDownloadAccept")[4] is False, {})
+    click(api, "aiDownload_one")
+    click(api, "aiDownloadAccept")
+    api.wait_for("AiModels.item('one').progress > 0.3", 30)
+    settle(timeout=0.5)
+    C.snap("ai_models_downloading.png")
+    check("progress and state", item(api, "one", "state") == "downloading" and 0.3 < item(api, "one", "progress") < 0.6,
+          {"progress": item(api, "one", "progress"), "text": item(api, "one", "progressText")})
+    sent = srv.asked[0][1]
+    check("nothing personal is sent", sent.get("user-agent") == "gpu-cine-studio" and sent.get("accept-language") == "en"
+          and set(sent) <= {"host", "user-agent", "accept-encoding", "accept-language", "connection"}, {"headers": sent})
+    api.exec("AiModels.download('two'); return true;")
+    check("a second download waits", item(api, "two", "waiting") is True and len(srv.asked) == 1, {})
+    api.exec("AiModels.cancel('two'); return true;")
+    check("... and can be cancelled", item(api, "two", "state") == "absent", {})
+
+    # a second window of the program
+    other = F.Window("second")
+    F.set_list(other.api, [rt, gpu], [a, b])
+    other.api.exec("AiModels.download('one'); return true;")
+    check("the other window says that it is being downloaded", "another window" in item(other.api, "one", "error"),
+          {"error": item(other.api, "one", "error")})
+    other.api.exec("AiModels.remove('one'); return true;")
+    check("... and cannot delete it", "another window" in item(other.api, "one", "error"), {})
+
+    part = os.path.join(models, "one/1.0/one.onnx.part")
+    click(api, "aiCancel_one")
+    check("Cancel keeps what is there", item(api, "one", "state") == "absent" and item(api, "one", "partial") is True
+          and os.path.getsize(part) == half, {"size": os.path.getsize(part)})
+    srv.release.set()
+    srv.how.clear()
+    srv.asked.clear()
+    other.api.exec("AiModels.refresh(); AiModels.download('one'); return true;")
+    done = wait_state(other.api, "one", "ready", "failed")
+    check("the other window goes on from there", done == "ready" and srv.asked[0][1].get("range") == f"bytes={half}-",
+          {"error": item(other.api, "one", "error"), "asked": [(p, h.get("range")) for p, h in srv.asked]})
+    api.exec("AiModels.refresh(); return true;")
+    check("the first window sees it", item(api, "one", "state") == "ready", {"state": item(api, "one", "state")})
+    with open(os.path.join(models, "one/1.0/one.onnx"), "rb") as f:
+        check("the file is right", f.read() == one, {})
+    check("only what is needed was unpacked", listing(runtimes) == ["gpu/1.0/installed.json", "gpu/1.0/libgpu.so",
+          "rt/1.0/LICENSE", "rt/1.0/installed.json", "rt/1.0/librt.so", "rt/1.0/librt.so.1.0"], {"files": listing(runtimes)})
+    check("path for the program", api.eval("AiModels.filePath('one')") == os.path.join(models, "one/1.0/one.onnx")
+          and api.eval("AiModels.filePath('two')") == "", {})
+    settle()
+    C.snap("ai_models_ready.png")
+
+    # -- the second model: the runtimes are there, errors on the way ----------
+    def download(id, *states):
+        srv.asked.clear()
+        api.exec(f"AiModels.download({json.dumps(id)}); return true;")
+        return wait_state(api, id, *(states or ("ready", "failed")))
+
+    srv.how["two.onnx"] = {"status": 500}
+    check("server error", download("two") == "failed" and "error 500" in item(api, "two", "error"), {"error": item(api, "two", "error")})
+    srv.how["two.onnx"] = {"cut": 100_000}
+    check("connection lost: what came is kept", download("two") == "failed" and "lost" in item(api, "two", "error")
+          and os.path.getsize(os.path.join(models, "two/1.0/two.onnx.part")) == 100_000, {"error": item(api, "two", "error")})
+    srv.how["two.onnx"] = {"ranges": False}
+    check("a server without ranges: from the start", download("two") == "ready" and [p for p, _ in srv.asked] == ["two.onnx"],
+          {"asked": srv.asked, "error": item(api, "two", "error")})
+    srv.how.clear()
+
+    # -- check and repair -----------------------------------------------------
+    def check_files(id):
+        api.exec(f"AiModels.check({json.dumps(id)}); return true;")
+        return wait_state(api, id, "ready", "damaged")
+    check("check: all fine", check_files("two") == "ready" and "as they should be" in item(api, "two", "note"), {})
+    with open(os.path.join(models, "two/1.0/two.onnx"), "r+b") as f:
+        f.seek(1000)
+        f.write(b"changed")
+    api.exec("AiModels.refresh(); return true;")
+    check("a changed file is found by the check", item(api, "two", "state") == "ready" and check_files("two") == "damaged"
+          and "two.onnx" in item(api, "two", "error"), {"error": item(api, "two", "error")})
+    other.api.exec("AiModels.refresh(); return true;")
+    check("... also known in the other window", item(other.api, "two", "state") == "damaged", {})
+    settle()
+    C.snap("ai_models_damaged.png")
+    check("download again repairs it", download("two") == "ready" and check_files("two") == "ready", {})
+
+    # -- state after a restart ------------------------------------------------
+    other.close()
+    other = F.Window("third")
+    F.set_list(other.api, [rt, gpu], [a, b])
+    check("after a restart: still there", [item(other.api, i, "state") for i in ("one", "two")] == ["ready", "ready"], {})
+    other.close()
+
+    # -- delete ---------------------------------------------------------------
+    click(api, "aiDelete_one")
+    C.snap("ai_models_delete.png")
+    click(api, "aiDeleteAcceptCancel")
+    check("Delete asks first", item(api, "one", "state") == "ready", {})
+    click(api, "aiDelete_one")
+    click(api, "aiDeleteAccept")
+    check("deleted, the runtimes stay for the other model", item(api, "one", "state") == "absent" and not os.path.exists(os.path.join(models, "one"))
+          and os.path.exists(os.path.join(runtimes, "rt/1.0/librt.so.1.0")) and "Kept" in item(api, "one", "note"), {"note": item(api, "one", "note")})
+    used = api.eval("AiModels.usedBytes")
+    check("used space", used == sum(os.path.getsize(os.path.join(F.DATA, d, f)) for d in ("models", "runtimes")
+          for f in listing(os.path.join(F.DATA, d)) if not os.path.islink(os.path.join(F.DATA, d, f))), {"used": used})
+    api.exec("AiModels.remove('two'); return true;")
+    check("the last model takes the runtimes with it", listing(runtimes) == [] and listing(models) == []
+          and "Also deleted" in item(api, "two", "note") and api.eval("AiModels.usedBytes") == 0, {"note": item(api, "two", "note")})
+
+    # -- wrong files ----------------------------------------------------------
+    srv.files["two.onnx"] = bytes(len(two))
+    check("wrong SHA-256: reported and deleted", download("two") == "failed" and "SHA-256" in item(api, "two", "error")
+          and listing(models) == [], {"error": item(api, "two", "error"), "files": listing(models)})
+    srv.files["two.onnx"] = two + b"more"
+    check("bigger than it should be: deleted", download("two") == "failed" and "bigger" in item(api, "two", "error")
+          and listing(models) == [], {"error": item(api, "two", "error")})
+    srv.files["two.onnx"] = two
+    bad = dict(rt, files=[srv.file("bad.tgz", tgz(("../../evil", b"x")))])
+    F.set_list(api, [bad, gpu], [b])
+    check("an archive with an unsafe entry is refused", download("two") == "failed" and "unsafe" in item(api, "two", "error")
+          and api.eval("AiModels.filePath('two')") == "" and not any("evil" in f for f in listing(F.DATA)), {"error": item(api, "two", "error")})
+    api.exec("AiModels.remove('two'); return true;")
+    huge = dict(b, files=[dict(b["files"][0], size=10**15)])
+    F.set_list(api, [rt, gpu], [huge])
+    check("no room on the disk", download("two") == "failed" and "disk space" in item(api, "two", "error") and srv.asked == [],
+          {"error": item(api, "two", "error")})
+    srv.server.shutdown()
+    srv.server.server_close()
+    F.set_list(api, [rt, gpu], [a])
+    check("no network", download("one") == "failed" and "internet connection" in item(api, "one", "error"), {"error": item(api, "one", "error")})
+    api.exec("settingsWindow.close(); return true;")
+    print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
+    return 0 if not R.fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
