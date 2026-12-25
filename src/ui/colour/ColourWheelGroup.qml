@@ -4,7 +4,7 @@ import "../components"
 import QtQuick.Layouts
 import "ColourMath.js" as CM
 
-// Lift / Gamma / Gain / Offset, on the Log page Shadow / Midtone / Highlights / Offset: title + reset icon, wheel, Y/R/G/B numbers, jog strip (master).
+// Lift / Gamma / Gain / Offset, on the Log page Shadow / Midtone / Highlights / Offset: title + reset icon, wheel (or bars), Y/R/G/B numbers, jog strip (master).
 // Reads values through ctl.val(), writes through ctl (NodeInspector).
 ColumnLayout {
     id: root
@@ -15,8 +15,9 @@ ColumnLayout {
     property real masterFrom: -0.5
     property real masterTo: 0.5
     property alias wheel: wheel
+    property bool bars: false
 
-    spacing: 3
+    spacing: 5
 
     readonly property real neutral: CM.neutral(kind)
     readonly property var chanNames: ["r", "g", "b"]
@@ -48,20 +49,20 @@ ColumnLayout {
         Layout.fillWidth: true
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 16
+            Layout.preferredHeight: 20
             Rectangle {
                 objectName: root.kind + "PointPicker"
                 visible: root.pointKind !== ""
                 readonly property bool on: !!root.ctl && root.pointKind !== "" && root.ctl.pointTool === root.pointKind
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                width: 20; height: 18; radius: 3
+                width: 22; height: 20; radius: 3
                 color: on ? "#3a6ea5" : (pointMouse.containsMouse ? "#2d3035" : "transparent")
                 ToolGlyph {
                     anchors.centerIn: parent
-                    width: 14; height: 14
+                    width: 16; height: 16
                     kind: root.pointKind === "black" ? "pointBlack" : "pointWhite"
-                    tint: parent.on || pointMouse.containsMouse ? "#ffffff" : "#aeb3b9"
+                    tint: parent.on || pointMouse.containsMouse ? "#ffffff" : "#d8dade"
                 }
                 MouseArea {
                     id: pointMouse
@@ -74,10 +75,10 @@ ColumnLayout {
                                                          : "Pick white point: click what should be white in the picture (Esc: cancel)"
             }
         }
-        Text { text: root.title; color: "#dddddd"; font.pixelSize: 12; font.bold: true }
+        Text { text: root.title; color: "#e8eaed"; font.pixelSize: 12 }
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 16
+            Layout.preferredHeight: 20
             Text {
                 objectName: root.kind + "Reset"
                 anchors.right: parent.right
@@ -104,10 +105,12 @@ ColumnLayout {
     ColourWheel {
         id: wheel
         objectName: root.kind + "Wheel"
+        visible: !root.bars
         Layout.alignment: Qt.AlignHCenter
         u: root.uv.u
         v: root.uv.v
-        masterNorm: root.ctl ? (root.ctl.rev, (root.ctl.val(root.kind + "-master", root.neutral) - root.masterFrom) / (root.masterTo - root.masterFrom)) : 0.5
+        // Resolve: 0 ends at the bottom, Gain's 1.00 half a turn further, at the top
+        masterTurn: !root.ctl ? 0 : (root.ctl.rev, root.ctl.val(root.kind + "-master", root.neutral)) / (root.kind === "gain" ? 1 : 2 * root.masterTo)
         onGestureStarted: root.ctl.gestureBegin()
         onMoved: function(u, v) { root.setRgb(u, v) }
         onGestureFinished: root.ctl.gestureEnd("Adjust " + root.title)
@@ -116,6 +119,16 @@ ColumnLayout {
             for (var i = 0; i < 3; i++) p[root.kind + "-" + root.chanNames[i]] = root.neutral
             root.ctl.commitParams(p, "Reset " + root.title)
         }
+    }
+
+    ColourBars {
+        objectName: root.kind + "Bars"
+        visible: root.bars
+        Layout.fillWidth: true
+        Layout.preferredHeight: wheel.implicitHeight
+        ctl: root.ctl; kind: root.kind; title: root.title
+        fields: root.fields; neutral: root.neutral
+        half: (root.masterTo - root.masterFrom) / 2
     }
 
     RowLayout {
@@ -128,7 +141,7 @@ ColumnLayout {
                 required property var modelData
                 objectName: root.kind + "_" + modelData.key
                 readonly property string pname: root.kind + "-" + modelData.key
-                boxWidth: 44
+                boxWidth: root.rgbOnly ? 46 : 36
                 from: pname.indexOf("master") > 0 ? root.masterFrom : root.neutral - 1
                 to: pname.indexOf("master") > 0 ? root.masterTo : root.neutral + 1
                 defaultValue: root.neutral
@@ -149,16 +162,20 @@ ColumnLayout {
     Rectangle {
         id: jog
         objectName: root.kind + "Jog"
-        Layout.fillWidth: true
-        Layout.preferredHeight: 16
-        radius: 8
-        color: "#17191c"
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: 150
+        Layout.preferredHeight: 14
+        radius: 7
+        color: "#0f1012"
         border.color: "#2e3136"
         property real startVal: 0
-        Row {
+        Row {                                  // bright in the middle, dark at the ends
             anchors.centerIn: parent
-            spacing: 3
-            Repeater { model: 28; delegate: Rectangle { width: 2; height: 6; color: "#585d64" } }
+            spacing: 2
+            Repeater {
+                model: 31
+                delegate: Rectangle { required property int index; width: 2; height: 6; color: "#b9bdc3"; opacity: 0.12 + 0.75 * Math.pow(1 - Math.abs(index - 15) / 16, 1.4) }
+            }
         }
         MouseArea {
             anchors.fill: parent

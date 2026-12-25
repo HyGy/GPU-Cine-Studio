@@ -32,7 +32,7 @@ Rectangle {
         PaletteTabs {
             anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
             dots: root.dots
-            model: root.entries([["primaries", "Primaries"]].concat(root.merged ? root.middleKinds : []), root.leftKind)
+            model: root.entries([["primaries", "Color Wheels"]].concat(root.merged ? root.middleKinds : []), root.leftKind)
             onActivated: function(kind) { root.leftPicked(kind) }
         }
     }

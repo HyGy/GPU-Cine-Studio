@@ -166,19 +166,26 @@ Rectangle {
         ;(softClipGang ? ["r", "g", "b"] : [softClipChannel]).forEach(function(c) { p[name + "-" + c] = v })
         return p
     }
-    // Black / white point picker of the Lift / Gain header: "" | "black" | "white" (ColourLayout picks)
+    // The pickers on the monitor (ColourLayout picks): "" | "black" (at Lift) | "white" (at Gain) |
+    // "balance" (white balance eyedropper); "auto" = the A button waits for the node's input picture
     property string pointTool: ""
     // A picked input colour becomes black (Lift) / white (Gain): one undo step
     function applyPoint(tool, rgb) {
+        if (tool === "balance") { commitParams(CM.pickWhite(rgb), "Pick white balance"); return }
         var p = CM.pickPoint(tool, rgb, function(name, def) { return root.val(name, def) })
         commitParams(p, tool === "black" ? "Pick black point" : "Pick white point")
     }
+    // The A button: levels = {black: [r, g, b], white: [r, g, b]} of the node's input
+    function applyAuto(levels) { commitParams(CM.autoBalance(levels, function(name, def) { return root.val(name, def) }), "Auto balance") }
+    // what the palette needs without scrolling (the bottom row starts with it)
+    readonly property real naturalHeight: 10 + 26 + 4 + topStrip.implicitHeight + wheelRow.implicitHeight + 16 + bottomStrip.implicitHeight
     // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
     // or "curves" (the corrector's curve editor): the Colour tab shows one of
     // each side by side, like Resolve's palettes.
     // The middle panel switches between "curves", "qualifier" and "window" (the icons of the PaletteBar).
     property string paletteKind: "primaries"
-    // page of the primaries palette: "wheels" (Lift / Gamma / Gain) or "log" (Shadow / Midtone / Highlights)
+    // page of the primaries palette: "wheels" (Lift / Gamma / Gain), "bars" (the same as sliders) or
+    // "log" (Shadow / Midtone / Highlights)
     property string primariesMode: "wheels"
     readonly property bool logMode: primariesMode === "log"
     readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : 0
@@ -195,12 +202,31 @@ Rectangle {
     }
 
     readonly property var midDetailField: ({ p: "mid-detail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6" })
+    component IconTool : Rectangle {
+        id: it
+        property string kind: ""
+        property string tip: ""
+        property bool on: false
+        signal clicked()
+        implicitWidth: 26; implicitHeight: 24; radius: 3
+        opacity: enabled ? 1 : 0.4
+        color: on ? "#3a6ea5" : itMa.containsMouse ? "#4a4d52" : "transparent"
+        ToolGlyph { anchors.centerIn: parent; width: 18; height: 18; kind: it.kind; tint: it.on || itMa.containsMouse ? "#ffffff" : "#c4c8ce" }
+        MouseArea {
+            id: itMa
+            anchors.fill: parent
+            hoverEnabled: true
+            Accessible.role: Accessible.Button
+            Accessible.name: it.tip
+            Accessible.onPressAction: it.clicked()
+            onClicked: it.clicked()
+        }
+        ToolTip.visible: itMa.containsMouse; ToolTip.delay: 500; ToolTip.text: it.tip
+    }
     // one numeric field of the primaries palette (model entry: p, label, from, to, def, dec, ul, scale?, shift?, off?)
     component PField : ValueField {
         required property var modelData
         objectName: "slider_" + modelData.p
-        Layout.fillWidth: true
-        Layout.preferredWidth: implicitWidth      // longer labels get more room
         label: modelData.label
         from: modelData.from
         to: modelData.to
@@ -212,7 +238,7 @@ Rectangle {
         shift: modelData.shift !== undefined ? modelData.shift : 0
         underline: modelData.ul
         underlineStops: modelData.grad !== undefined ? modelData.grad : []
-        boxWidth: 62
+        boxWidth: 46
         enabled: !modelData.off
         tip: modelData.off ? modelData.label + ": coming" : modelData.tip !== undefined ? modelData.tip : ""
         value: (root.rev, root.val(modelData.p, modelData.def))
@@ -221,6 +247,35 @@ Rectangle {
         onGestureFinished: root.gestureEnd("Adjust " + modelData.label)
         onTyped: function(v) { var p = {}; p[modelData.p] = v; root.commitParams(p, "Set " + modelData.label) }
         onResetRequested: { var p = {}; p[modelData.p] = modelData.def; root.commitParams(p, "Reset " + modelData.label) }
+    }
+
+    // a strip of numbers over / under the wheels, the fields spread evenly
+    component Strip : Rectangle {
+        default property alias items: stripRow.data
+        Layout.fillWidth: true
+        implicitHeight: 36
+        color: "#2c2f33"
+        border.color: "#1b1c1f"
+        RowLayout { id: stripRow; anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8; spacing: 4 }
+    }
+    component SpacedField : Item {
+        required property var modelData
+        Layout.fillWidth: true
+        Layout.preferredWidth: spaced.implicitWidth
+        Layout.fillHeight: true
+        PField { id: spaced; modelData: parent.modelData; width: implicitWidth; anchors.right: parent.right; y: 6 }
+    }
+    // a quarter of the width each, whatever is in it
+    component WheelCell : Item {
+        property alias kind: group.kind
+        property alias title: group.title
+        property alias masterFrom: group.masterFrom
+        property alias masterTo: group.masterTo
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: group.implicitHeight
+        Layout.fillHeight: true
+        ColourWheelGroup { id: group; ctl: root; bars: root.primariesMode === "bars"; width: Math.min(parent.width - 8, 170); anchors.centerIn: parent }
     }
 
     ColumnLayout {
@@ -237,8 +292,6 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 4
-                ToolGlyph { kind: root.middle ? root.paletteKind : root.logMode ? "logWheels" : "wheels"; width: 16; height: 16
-                            visible: !root.nodeData || root.nodeType === "corrector" }
                 Text {
                     Layout.fillWidth: true
                     objectName: "paletteTitle"
@@ -246,24 +299,25 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "key" ? "Key"
-                          : (!root.nodeData || root.nodeType === "corrector") ? (root.logMode ? "Primaries - Log Wheels" : "Primaries - Color Wheels")
+                          : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - " + (root.logMode ? "Log Wheels" : root.primariesMode === "bars" ? "Color Bars" : "Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
                 }
-                // mode icons of this panel (Resolve: Color Wheels, Log Wheels, later Bars / RGB Mixer)
+                // mode icons of this panel (Resolve: Color Wheels, Color Bars, Log Wheels)
                 PaletteTabs {
                     objectName: "primariesModes"
                     visible: root.paletteKind === "primaries" && (!root.nodeData || root.nodeType === "corrector")
                     iconSize: 14
-                    model: [ { kind: "wheels", tip: "Primaries - Color Wheels", current: !root.logMode },
+                    model: [ { kind: "wheels", tip: "Primaries - Color Wheels", current: root.primariesMode === "wheels" },
+                             { kind: "bars", tip: "Primaries - Color Bars", current: root.primariesMode === "bars" },
                              { kind: "logWheels", tip: "Primaries - Log Wheels", current: root.logMode } ]
                     onActivated: function(kind) {
                         if (root.gesturing) return
                         root.pointTool = ""
-                        root.primariesMode = kind === "logWheels" ? "log" : "wheels"
+                        root.primariesMode = kind === "logWheels" ? "log" : kind
                         Backend.setSetting("colour/primariesMode", root.primariesMode)
                     }
                 }
@@ -287,15 +341,19 @@ Rectangle {
                     font.pixelSize: 11
                     onClicked: root.store.resetQualifier(root.clipId, root.nodeId)
                 }
-                Button {
+                Rectangle { visible: root.paletteKind === "primaries"; width: 1; Layout.fillHeight: true; color: "#26282c" }
+                IconTool {
                     objectName: "resetNodeButton"
-                    visible: !!root.nodeData && root.paletteKind === "primaries"
-                    text: "Reset node"
-                    implicitHeight: 22
-                    font.pixelSize: 11
+                    visible: root.paletteKind === "primaries"
+                    enabled: !!root.nodeData
+                    kind: "resetAll"
+                    tip: root.nodeType === "corrector" ? "Reset all Primaries controls of the node" : "Reset node"
                     onClicked: {
-                        root.ops.resetNode(root.nodeId)
+                        root.pointTool = ""
+                        if (root.nodeType === "corrector") root.ops.resetPrimaries(root.nodeId)
+                        else root.ops.resetNode(root.nodeId)
                         root.rev++
+                        liveRefresh.flush()
                     }
                 }
             }
@@ -327,52 +385,70 @@ Rectangle {
             Layout.fillHeight: true
             visible: root.nodeType === "corrector" && root.page === 0
             clip: true
-            contentWidth: Math.max(width, primCol.implicitWidth)
-            contentHeight: primCol.implicitHeight
+            contentWidth: primCol.width
+            contentHeight: primCol.height
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             ScrollBar.horizontal: ScrollBar {}
 
             ColumnLayout {
                 id: primCol
-                width: Math.max(primaries.width, 700)
-                spacing: 4
+                // never from the fields' own widths: the three pages keep the wheels in the same places
+                width: Math.max(primaries.width, 680)
+                height: Math.max(primaries.height, implicitHeight)
+                spacing: 0
 
                 // Resolve's primaries layout: Temp / Tint / Contrast / Pivot / Mid-Detail, the four
                 // wheels, Color Boost / Shadows / Highlights / Saturation / Hue / Lum Mix. Display scales
                 // follow Resolve (Saturation 1.0 = 50.00); stored values are the engine's.
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+                Strip {
+                    id: topStrip
+                    IconTool {
+                        objectName: "autoBalanceButton"
+                        kind: "autoBalance"
+                        on: root.pointTool === "auto"
+                        tip: "Auto balance: Lift and Gain from the darkest and the brightest part of this frame"
+                        onClicked: root.pointTool = root.pointTool === "auto" ? "" : "auto"
+                    }
+                    IconTool {
+                        objectName: "whiteBalancePicker"
+                        kind: "wbPicker"
+                        on: root.pointTool === "balance"
+                        tip: "White balance: click something in the picture that should be white or grey (Esc: cancel)"
+                        onClicked: root.pointTool = on ? "" : "balance"
+                    }
                     Repeater {
                         model: [
                             { p: "temperature", label: "Temp", grad: ["#2f6fd6", "#e0a030"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#e08a2e" },
                             { p: "tint", label: "Tint", grad: ["#3fbf5a", "#d03fc0"], from: -1, to: 1, min: -5, max: 5, def: 0, dec: 2, ul: "#c24fb0" },
-                            { p: "contrast", label: "Contrast", grad: ["#000000", "#ffffff"], from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
+                            { p: "contrast", label: root.logMode ? "Cont" : "Contrast", grad: ["#000000", "#ffffff"], from: 0, to: 2, min: 0, max: 8, def: 1, dec: 3, ul: "#e4e6e8" },
                             { p: "pivot", label: "Pivot", grad: ["#26282b", "#5a5e63", "#26282b"], from: 0, to: 1, def: 0.435, dec: 3, ul: "#9aa0a6" }
                         ].concat(root.logMode ? [
                             { p: "log-low-range", label: "\u2193 Rng", tip: "Low Range: where the shadows end and the midtones begin", grad: ["#000000", "#55595e"], from: 0, to: 1, def: 0.333, dec: 3, ul: "#4a4f56" },
                             { p: "log-high-range", label: "\u2191 Rng", tip: "High Range: where the midtones end and the highlights begin", grad: ["#8a8e93", "#ffffff"], from: 0, to: 1, def: 0.55, dec: 3, ul: "#cfd3d8" }
                         ] : [root.midDetailField])
-                        delegate: PField {}
+                        delegate: SpacedField {}
                     }
                 }
                 RowLayout {
+                    id: wheelRow
                     Layout.fillWidth: true
-                    spacing: 8
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: root.logMode ? "log-shadow" : "lift"; title: root.logMode ? "Shadow" : "Lift"
+                    Layout.fillHeight: true
+                    Layout.topMargin: 8
+                    Layout.bottomMargin: 8
+                    spacing: 0
+                    WheelCell {  kind: root.logMode ? "log-shadow" : "lift"; title: root.logMode ? "Shadow" : "Lift"
                                        masterFrom: -0.5; masterTo: 0.5 }
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: root.logMode ? "log-midtone" : "gamma"; title: root.logMode ? "Midtone" : "Gamma"
+                    WheelCell {  kind: root.logMode ? "log-midtone" : "gamma"; title: root.logMode ? "Midtone" : "Gamma"
                                        masterFrom: root.logMode ? -0.5 : -1; masterTo: root.logMode ? 0.5 : 1 }
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: root.logMode ? "log-highlight" : "gain"; title: root.logMode ? "Highlights" : "Gain"
+                    WheelCell {  kind: root.logMode ? "log-highlight" : "gain"; title: root.logMode ? "Highlights" : "Gain"
                                        masterFrom: root.logMode ? -0.5 : 0; masterTo: root.logMode ? 0.5 : 2 }
-                    ColourWheelGroup { Layout.fillWidth: true; ctl: root; kind: "offset"; title: "Offset"; masterFrom: -0.5; masterTo: 0.5 }
+                    WheelCell {  kind: "offset"; title: "Offset"; masterFrom: -0.5; masterTo: 0.5 }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+                Strip {
+                    id: bottomStrip
                     Repeater {
-                        model: (root.logMode ? [root.midDetailField] : []).concat([
+                        model: (root.logMode ? [Object.assign({}, root.midDetailField, { label: "Mid Details" })] : []).concat([
                             { p: "color-boost", label: "Color Boost", grad: ["#e04040", "#e0d040", "#40c060", "#40b0e0", "#6050e0", "#d040c0"], from: -100, to: 100, def: 0, dec: 2, ul: "#d46a4a" },
                             { p: "shadows", label: "Shadows", grad: ["#000000", "#55595e"], from: -100, to: 100, def: 0, dec: 2, ul: "#4a4f56" },
                             { p: "highlights", label: "Highlights", grad: ["#8a8e93", "#ffffff"], from: -100, to: 100, def: 0, dec: 2, ul: "#cfd3d8" },
@@ -381,7 +457,7 @@ Rectangle {
                         ], root.logMode ? [] : [
                             { p: "lum-mix", label: "Lum Mix", grad: ["#e04040", "#40c060", "#4060e0", "#ffffff"], from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6" }
                         ])
-                        delegate: PField {}
+                        delegate: SpacedField {}
                     }
                 }
                 // the node's LUT (right-click > LUT): runs after the corrections above

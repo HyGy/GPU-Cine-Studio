@@ -259,12 +259,49 @@ Item {
         z: 10
         readonly property rect pic: root.placedRect
         x: pic.x - root.monitorPic.x; y: pic.y - root.monitorPic.y; width: pic.width; height: pic.height
-        visible: root.active && root.matteNode !== "" && root.pointTool !== ""
+        visible: root.active && root.matteNode !== "" && root.pointTool !== "" && root.pointTool !== "auto"
         enabled: visible
         cursorShape: Qt.CrossCursor
+        hoverEnabled: true
         property var at: null
         property int tries: 0
-        onVisibleChanged: { at = null; waitProbe.stop() }
+        onVisibleChanged: { at = null; readout = null; waitProbe.stop() }
+        // the colour under the pointer, 0..255 (Resolve shows it beside the tool)
+        property var readout: null
+        function read() {
+            var s = containsMouse ? Matte.sample(mouseX / width, mouseY / height, 2) : null
+            readout = s && s.ok && Matte.usingProbe() ? [s.r, s.g, s.b].map(function(v) { return Math.round(v * 255) }) : null
+        }
+        onPositionChanged: read()
+        onExited: readout = null
+        Timer { interval: 150; repeat: true; running: pointOverlay.containsMouse && pointOverlay.readout === null; onTriggered: pointOverlay.read() }
+        Rectangle {                          // the tool's mark at the cross
+            visible: pointOverlay.containsMouse
+            x: pointOverlay.mouseX + 6; y: pointOverlay.mouseY + 6; width: 7; height: 7; radius: 3.5
+            color: root.pointTool === "black" ? "#000000" : "#ffffff"; border.color: "#808080"
+        }
+        Rectangle {
+            objectName: "pointReadout"
+            visible: pointOverlay.readout !== null
+            readonly property string text: pointOverlay.readout ? pointOverlay.readout.join(" ") : ""
+            width: rgbRow.width + 14; height: 22; radius: 3
+            x: pointOverlay.mouseX + 18 + width > pointOverlay.width ? pointOverlay.mouseX - width - 12 : pointOverlay.mouseX + 18
+            y: pointOverlay.mouseY + 18 + height > pointOverlay.height ? pointOverlay.mouseY - height - 8 : pointOverlay.mouseY + 18
+            color: "#e0202226"; border.color: "#5a5e64"
+            Row {
+                id: rgbRow
+                anchors.centerIn: parent
+                spacing: 8
+                Repeater {
+                    model: [["R", "#ff6b63"], ["G", "#5fd36f"], ["B", "#7f94ff"]]
+                    delegate: Text {
+                        required property var modelData
+                        required property int index
+                        text: modelData[0] + " " + (pointOverlay.readout ? pointOverlay.readout[index] : ""); color: modelData[1]; font.pixelSize: 12
+                    }
+                }
+            }
+        }
         onClicked: function(m) { at = [m.x / width, m.y / height]; tries = 0; pick() }
         // the node's input picture may still be on its way right after the tool was chosen
         function pick() {
@@ -281,6 +318,20 @@ Item {
             sequence: "Esc"
             enabled: pointOverlay.visible
             onActivated: nodeInspector.pointTool = ""
+        }
+    }
+
+    // The A button of the Primaries: as soon as the node's input picture is here
+    Timer {
+        interval: 50; repeat: true
+        running: root.pointTool === "auto"
+        property int tries: 0
+        onRunningChanged: tries = 0
+        onTriggered: {
+            var l = root.matteNode !== "" ? Matte.levels() : { ok: false }
+            if (l.ok && Matte.usingProbe()) nodeInspector.applyAuto(l)
+            else if (root.matteNode !== "" && ++tries < 40) return
+            nodeInspector.pointTool = ""
         }
     }
 
@@ -355,7 +406,7 @@ Item {
         id: vsplit
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
         orientation: Qt.Vertical
-        onResizingChanged: if (!resizing) root.remember("bottomHeight", bottomRow.height)
+        onResizingChanged: if (!resizing) root.remember("paletteHeight", bottomRow.height)
 
         // monitor | node editor
         SplitView {
@@ -466,8 +517,9 @@ Item {
 
         // the palette bar over Primaries | Curves ... | Keyframes / Scopes
         Item {
-          SplitView.minimumHeight: 280 + paletteBar.height
-          SplitView.preferredHeight: (root.saved("bottomHeight") || 310) + paletteBar.height
+          // starts as high as its content needs; a height the user drags is remembered
+          SplitView.minimumHeight: Math.min(280, nodeInspector.naturalHeight) + paletteBar.height
+          SplitView.preferredHeight: (root.saved("paletteHeight") || Math.ceil(nodeInspector.naturalHeight)) + paletteBar.height
           PaletteBar {
             id: paletteBar
             objectName: "paletteBar"
@@ -503,9 +555,9 @@ Item {
                 visible: !(root.wideRight && root.wideShowsMiddle)
                 keys: gradeKeyframes
                 enabled: root.lockedTrack === ""
-                primariesMode: String(Backend.getSetting("colour/primariesMode", "wheels")) === "log" ? "log" : "wheels"
+                primariesMode: ["bars", "log"].indexOf(String(Backend.getSetting("colour/primariesMode", "wheels"))) >= 0 ? String(Backend.getSetting("colour/primariesMode", "wheels")) : "wheels"
                 SplitView.minimumWidth: 420
-                SplitView.preferredWidth: root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)
+                SplitView.preferredWidth: root.saved("primariesWidth") || Math.max(692, Math.round(bottomRow.width * 0.375))
                 timelinePanel: root.timelinePanel
                 timelineEngine: root.timelineEngine
                 ops: ops

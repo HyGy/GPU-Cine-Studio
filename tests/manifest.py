@@ -147,6 +147,7 @@ COLOUR_PARTS = (
     ("colour-node-graph", "graph", "Colour tab: node graph layouts", "serial and parallel graphs, mixer"),
     ("colour-resolve-layout", "resolve", "Colour tab: panel layout like Resolve", "palette and header layout"),
     ("colour-controls", "controls", "Colour tab: wheels, sliders, curves, LUT", "the colour controls"),
+    ("colour-primaries", "primaries", "Colour tab: Primaries", "wheels, bars, log wheels, pickers, auto balance, reset all"),
     ("colour-qualifier", "qualifier", "Colour tab: qualifier", "pickers and key output"),
     ("colour-leave", "leave", "Colour tab: leaving and coming back", "state after switching workspace"))
 for _id, _part, _title, _desc in COLOUR_PARTS:

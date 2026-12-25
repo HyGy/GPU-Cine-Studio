@@ -90,11 +90,35 @@ Canvas {
             c.beginPath(); c.moveTo(6, 1); c.lineTo(11, 3.5); c.lineTo(11, 8.5); c.lineTo(6, 11); c.lineTo(1, 8.5); c.lineTo(1, 3.5); c.closePath()
             c.moveTo(1, 3.5); c.lineTo(6, 6); c.lineTo(11, 3.5); c.moveTo(6, 6); c.lineTo(6, 11)
             c.moveTo(3.5, 2.2); c.lineTo(8.5, 4.7); c.moveTo(8.5, 2.2); c.lineTo(3.5, 4.7); c.stroke()
-        } else if (kind === "pointBlack" || kind === "pointWhite") {   // a cross with a black / white dot
+        } else if (kind === "pointBlack" || kind === "pointWhite") {   // a cross, a black / white dot at its lower right
             c.lineWidth = 1.1
-            c.beginPath(); c.moveTo(6, 0.5); c.lineTo(6, 11.5); c.moveTo(0.5, 6); c.lineTo(11.5, 6); c.stroke()
-            c.beginPath(); c.arc(6, 6, 2.6, 0, Math.PI * 2)
-            c.fillStyle = kind === "pointBlack" ? "#000000" : "#ffffff"; c.fill(); c.stroke()
+            c.beginPath(); c.moveTo(5, 0.5); c.lineTo(5, 3.8); c.moveTo(5, 6.2); c.lineTo(5, 9.5)
+            c.moveTo(0.5, 5); c.lineTo(3.8, 5); c.moveTo(6.2, 5); c.lineTo(9.5, 5); c.stroke()
+            c.beginPath(); c.arc(9.2, 9.2, 2.1, 0, Math.PI * 2)
+            c.fillStyle = kind === "pointBlack" ? "#000000" : "#ffffff"; c.fill()
+            if (kind === "pointBlack") { c.lineWidth = 0.4; c.strokeStyle = "#6a6e74"; c.stroke() }
+        } else if (kind === "bars") {                          // four sliders
+            var bh = [[1.6, 6.5], [4.5, 4.5], [7.4, 7.5], [10.3, 5.5]]
+            c.lineWidth = 1
+            for (var bi = 0; bi < 4; bi++) {
+                c.globalAlpha = 0.5; c.beginPath(); c.moveTo(bh[bi][0], 1); c.lineTo(bh[bi][0], 11); c.stroke()
+                c.globalAlpha = 1; c.fillRect(bh[bi][0] - 0.9, bh[bi][1], 1.8, 11 - bh[bi][1])
+            }
+        } else if (kind === "resetAll") {                      // an arrow turning back, a plus in it
+            c.lineWidth = 1.1
+            c.beginPath(); c.arc(6.3, 6, 4.6, -Math.PI * 0.8, Math.PI * 0.8); c.stroke()
+            c.beginPath(); c.moveTo(1.2, 0.9); c.lineTo(2.2, 4); c.lineTo(5.2, 3.2); c.stroke()
+            c.beginPath(); c.moveTo(6.3, 4); c.lineTo(6.3, 8); c.moveTo(4.3, 6); c.lineTo(8.3, 6); c.stroke()
+        } else if (kind === "autoBalance") {                   // an A in a circle
+            c.lineWidth = 1.1
+            c.beginPath(); c.arc(6, 6, 5.2, 0, Math.PI * 2); c.stroke()
+            c.beginPath(); c.moveTo(3.9, 8.6); c.lineTo(6, 3.2); c.lineTo(8.1, 8.6); c.moveTo(4.7, 6.9); c.lineTo(7.3, 6.9); c.stroke()
+        } else if (kind === "wbPicker") {                      // an eyedropper with a drop
+            c.lineWidth = 1.3
+            c.beginPath(); c.moveTo(3.2, 11); c.lineTo(8, 5.8); c.stroke()
+            c.beginPath(); c.moveTo(6.6, 4.4); c.lineTo(9.4, 7.2); c.stroke()
+            c.beginPath(); c.arc(9.8, 3.6, 1.7, 0, Math.PI * 2); c.fill()
+            c.beginPath(); c.moveTo(2.6, 1); c.quadraticCurveTo(4.6, 3.6, 2.6, 5); c.quadraticCurveTo(0.6, 3.6, 2.6, 1); c.fill()
         } else if (kind === "key") {                           // a matte: half checker square + a dot
             c.lineWidth = 1.1
             c.strokeRect(1.5, 1.5, 9, 9)

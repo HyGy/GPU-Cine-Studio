@@ -58,6 +58,9 @@ public:
     // (nx, ny in 0..1 of the picture): {ok, r, g, b (0..1), hue (bar 0..100),
     // sat, lum (0..100)}.
     Q_INVOKABLE QVariantMap sample(double nx, double ny, int r = 2);
+    // The ends of the picture for the auto balance: {ok, black, white} = the mean
+    // colour [r, g, b] (0..1) of its darkest and of its brightest half per cent.
+    Q_INVOKABLE QVariantMap levels();
     // The picker tools: q is the node's qualifier map, points [[nx, ny], ...]
     // the stroke on the picture, tool picker | pickerPlus | pickerMinus |
     // featherPlus | featherMinus. Returns the new qualifier map (ranges of the

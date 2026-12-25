@@ -395,6 +395,32 @@ QVariantMap ColourMatte::sample(double nx, double ny, int r)
     return {{"ok", true}, {"r", R}, {"g", G}, {"b", B}, {"hue", h}, {"sat", s}, {"lum", l}};
 }
 
+QVariantMap ColourMatte::levels()
+{
+    if (!grab()) return {{"ok", false}};
+    struct Bin { double n = 0, r = 0, g = 0, b = 0; };
+    std::vector<Bin> bins(256);
+    double count = 0;
+    for (int y = 0; y < m_frame.height(); ++y) {
+        const uchar *s = m_frame.constScanLine(y);
+        for (int x = 0; x < m_frame.width(); ++x, s += 4) {
+            Bin &b = bins[std::clamp(int(0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2] + 0.5), 0, 255)];
+            b.n += 1; b.r += s[0]; b.g += s[1]; b.b += s[2];
+            count += 1;
+        }
+    }
+    const double want = std::max(1.0, count * 0.005);
+    const auto mean = [&](bool bright) {
+        Bin a;
+        for (int i = 0; i < 256 && a.n < want; ++i) {
+            const Bin &b = bins[bright ? 255 - i : i];
+            a.n += b.n; a.r += b.r; a.g += b.g; a.b += b.b;
+        }
+        return QVariantList{a.r / a.n / 255, a.g / a.n / 255, a.b / a.n / 255};
+    };
+    return {{"ok", count > 0}, {"black", mean(false)}, {"white", mean(true)}};
+}
+
 namespace {
 QVariantMap row(double a, double b, double c, double d)
 {

@@ -41,12 +41,13 @@ function rgbToWheel(kind, r, g, b) {
 }
 
 // Colour of the wheel ring at angle a (radians, 0 = right = +Cb): the
-// Cb/Cr direction at luma 0.5, as "rgb(r,g,b)".
+// Cb/Cr direction, stretched to a full, vivid colour, as "rgb(r,g,b)".
 function ringColor(a, amp) {
     var cb = Math.cos(a) * 0.5 * amp, cr = Math.sin(a) * 0.5 * amp
     var y = 0.55
     var r = y + KR * cr, g = y + KG_U * cb + KG_V * cr, b = y + KB * cb
-    var c = function(x) { return Math.round(255 * Math.max(0, Math.min(1, x))) }
+    var lo = Math.min(r, g, b), hi = Math.max(r, g, b)
+    var c = function(x) { return Math.round(255 * (0.08 + 0.92 * (x - lo) / Math.max(1e-6, hi - lo))) }
     return "rgb(" + c(r) + "," + c(g) + "," + c(b) + ")"
 }
 
@@ -75,5 +76,31 @@ function pickPoint(tool, rgb, val) {
         p["gain-master"] = lim(gm, 0, 16)
         for (var j = 0; j < 3; j++) p["gain-" + ch[j]] = lim(gain(rgb[j] * wb[j], m + val("lift-" + ch[j], 0)) / gm, 0, 16)
     }
+    return p
+}
+
+// White balance eyedropper: Temp and Tint that make the picked INPUT colour
+// neutral in step 1 of gstgradecommon.h (r (1 + 0.2 t) = g (1 - 0.2 tint) = b (1 - 0.2 t)).
+function pickWhite(rgb) {
+    var r = Math.max(rgb[0], 1 / 255), g = Math.max(rgb[1], 1 / 255), b = Math.max(rgb[2], 1 / 255)
+    var lim = function(v) { return Math.round(Math.max(-5, Math.min(5, v)) * 1e4) / 1e4 }
+    var t = (b - r) / (0.2 * (b + r))
+    return { temperature: lim(t), tint: lim((1 - r * (1 + 0.2 * t) / g) / 0.2) }
+}
+
+// Auto balance (the A button): the mean colour of the darkest and of the brightest
+// part of the input picture becomes black and white, through Lift and Gain. A cast
+// is taken out as far as it is one: a strongly coloured end of the picture (a
+// yellow wall) is an object, only its brightness counts.
+function autoBalance(levels, val) {
+    function calm(c) {
+        var l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        var chroma = Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])
+        var w = Math.max(0, Math.min(1, (0.4 - chroma) / 0.25))
+        return c.map(function(x) { return l + (x - l) * w })
+    }
+    var p = pickPoint("black", calm(levels.black), val)
+    var q = pickPoint("white", calm(levels.white), function(n, d) { return p[n] !== undefined ? p[n] : val(n, d) })
+    for (var k in q) p[k] = q[k]
     return p
 }

@@ -225,6 +225,19 @@ QtObject {
         return edit("Reset node", function(g) { return GG.resetNode(g, nodeId) })
     }
 
+    // The Primaries palette of a node back to neutral (its three pages share the
+    // params): curves, qualifier, windows, key and LUT stay. One undo step.
+    readonly property var primaries: /^((lift|gamma|gain|offset|log-shadow|log-midtone|log-highlight)-(master|r|g|b)|temperature|tint|contrast|pivot|mid-detail|log-(low|high)-range|color-boost|shadows|highlights|saturation|hue|lum-mix)$/
+    function resetPrimaries(nodeId) {
+        return edit("Reset Primaries", function(g) {
+            var n = GG.nodeById(g, nodeId), p = {}, any = false
+            if (!n || n.locked) return false
+            for (var k in (n.params || {})) if (primaries.test(k)) any = true; else p[k] = n.params[k]
+            n.params = p
+            return any
+        })
+    }
+
     function toggleNode(nodeId) {
         var g = grade()
         var i = nodeIndex(g, nodeId)

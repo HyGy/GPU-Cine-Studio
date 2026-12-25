@@ -21,6 +21,7 @@ sys.path.append(os.path.join(HERE, "..", "ui"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
 from gcs_api import GcsApi  # noqa: E402
+import numpy as np  # noqa: E402
 import test_app_render as R  # noqa: E402
 import common_project  # noqa: E402
 import test_app_grade as G  # noqa: E402
@@ -2221,6 +2222,100 @@ def check_point_pickers(api, t, NE):
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
+def check_primaries_pages(api, t, NE):
+    """Color Wheels / Color Bars / Log Wheels: the wheels keep their places, the bars, white balance, auto balance,
+    the colour under the pointer, reset all, and the height the bottom row starts with."""
+    ni, po = f"{CL}.nodeInspector", f"{CL}.pointOverlay"
+    par = lambda i=0: t.grade("c1")["nodes"][i].get("params", {})  # noqa: E731
+
+    def press(name, root=ni):
+        r = t.rect(name, root)
+        t.click(r[0] + r[2] / 2, r[1] + r[3] / 2); t.idle()
+
+    G.set_grade(api, "c1", serial1({"curve-points": "m:0,0;0.5,0.6;1,1"}), "pages"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    h = api.eval(f"[{ni}.height, {ni}.naturalHeight]")
+    check("the bottom row starts as high as its content needs", abs(h[0] - h[1]) <= 2, {"h": h})
+    places, titles = {}, {}
+    for page, first in (("wheels", ("lift", "gamma", "gain", "offset")), ("bars", ("lift", "gamma", "gain", "offset")),
+                        ("logWheels", ("log-shadow", "log-midtone", "log-highlight", "offset"))):
+        press("paletteTab_" + page)
+        titles[page] = t.js(f"return F({ni},'paletteTitle').text")
+        kind = "Bars" if page == "bars" else "Wheel"
+        places[page] = [t.js(f"var i=F({ni},'{k}{kind}'); var p=i.mapToGlobal(i.width/2,i.height/2); return i.visible ? [Math.round(p.x),Math.round(p.y)] : null") for k in first]
+        if page == "wheels":
+            size = t.js(f"return F({ni},'liftWheel').height")
+    check("three pages, the wheels / bars stay in their places", titles == {"wheels": "Primaries - Color Wheels", "bars": "Primaries - Color Bars",
+          "logWheels": "Primaries - Log Wheels"} and places["wheels"] == places["bars"] == places["logWheels"] and None not in places["wheels"] and size <= 100,
+          {"places": places, "size": size})
+
+    # --- bars
+    press("paletteTab_bars")
+    u0 = t.undo_count()
+    b = t.rect("gainBar_r", ni)
+    x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
+    t.drag(x, y, x, y - 20, steps=5); t.idle()
+    v = par().get("gain-r", 0)
+    b = t.rect("offsetBar_g", ni)
+    t.click(b[0] + b[2] / 2, b[1] + 7); t.idle()
+    check("Color Bars: a bar up raises its number, the arrow of Offset is one point, one undo step each",
+          v > 1.2 and "gain-g" not in par() and abs(par().get("offset-g", 0) - 0.02) < 1e-6 and t.undo_count() == u0 + 2, {"params": par()})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_bars.png"))
+    press("resetNodeButton")
+    check("reset all: the Primaries are neutral, the curve stays", par() == {"curve-points": "m:0,0;0.5,0.6;1,1"}, {"params": par()})
+    press("paletteTab_wheels")
+
+    # --- a wheel drag is relative to the dot (Shift: jumps)
+    w = t.js(f"var w=F({ni},'gammaWheel'); var p=w.mapToGlobal(w.width/2,w.height/2); return [p.x,p.y,w.radius]")
+    t.drag(w[0] + w[2] * 0.5, w[1] + w[2] * 0.5, w[0] + w[2] * 0.5 + 8, w[1] + w[2] * 0.5, steps=4); t.idle()
+    uv = t.js(f"var w=F({ni},'gammaWheel'); return [w.u*w.radius, w.v*w.radius]")
+    check("a wheel drag moves the dot by as much as the pointer", abs(uv[0] - 8) < 1.5 and abs(uv[1]) < 1.5, {"uv": uv})
+
+    # --- pickers on n2, whose input is a flat, tinted picture
+    g = {"id": "grade", "type": "grade", "enabled": True,
+         "nodes": [cnode("n1", {"contrast": 0.4, "pivot": 0.45, "saturation": 0.1, "offset-r": 0.05, "offset-b": -0.03, "lum-mix": 0}, 0, 0),
+                   cnode("n2", {}, 200, 0)],
+         "links": [{"from": "src", "to": "n1", "port": 0}, {"from": "n1", "to": "n2", "port": 0}, {"from": "n2", "to": "out", "port": 0}]}
+    G.set_grade(api, "c1", g, "balance"); t.idle()
+    fit_view(api, t, NE)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n2')")); t.idle()
+
+    def at(img, fx, fy):
+        ih, iw = img.shape[:2]
+        px, py = int(fx * iw), int(fy * ih)
+        return [float(c) for c in img[py - 1:py + 2, px - 1:px + 2, :3].reshape(-1, 3).mean(0)]
+    before = canvas_frame(api, "bal_0.rgba")
+    press("whiteBalancePicker")
+    q = t.js(f"var o={po}; var p=o.mapToGlobal(o.width*0.42,o.height*0.8); return [p.x,p.y]")
+    xd("mousemove", int(q[0]) - 3, int(q[1])); xd("mousemove", int(q[0]), int(q[1])); settle()
+    R.wait_until(lambda: api.eval(f"{po}.readout !== null") is True, 10, "colour under the pointer")
+    seen, real = api.eval(f"{po}.readout"), at(before, 0.42, 0.8)
+    check("the tool shows the colour under it (R G B)", all(abs(a - c) <= 3 for a, c in zip(seen, real)), {"shown": seen, "picture": real})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_balance.png"))
+    u0 = t.undo_count()
+    t.click(q[0], q[1]); t.idle(True)
+    px = at(canvas_frame(api, "bal_1.rgba"), 0.42, 0.8)
+    check("white balance: the clicked colour is neutral, through Temp and Tint, one undo step",
+          max(real) - min(real) > 8 and max(px) - min(px) <= 2.5 and set(par(1)) == {"temperature", "tint"} and t.undo_count() == u0 + 1
+          and t.js(f"return {ni}.pointTool") == "", {"was": real, "is": px, "params": par(1)})
+    press("resetNodeButton")
+    u0 = t.undo_count()
+    press("autoBalanceButton")
+    R.wait_until(lambda: api.eval(f"{ni}.pointTool") == "", 10, "auto balance")
+    t.idle(True)
+    a = canvas_frame(api, "bal_2.rgba")[..., :3].astype(float)
+    lum = a @ [0.2126, 0.7152, 0.0722]
+    lum0 = before[..., :3].astype(float) @ [0.2126, 0.7152, 0.0722]
+    ends = lambda z: (lambda o, n: [float(o[:n].mean()), float(o[-n:].mean())])(np.sort(z.ravel()), max(1, z.size // 200))  # noqa: E731
+    span = [ends(lum0), ends(lum)]                 # the mean of the darkest and of the brightest half per cent
+    check("auto balance: the darkest is black, the brightest white, one undo step",
+          span[1][0] < 8 and span[1][1] > 247 and span[0][1] - span[0][0] < 140 and t.undo_count() == u0 + 1, {"was": span[0], "is": span[1], "params": par(1)})
+    G.set_grade(api, "c1", serial1(), "restore"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+
+
 def check_live_monitor(api, t, NE):
     """Tasks A/B: while a colour control is dragged on a PAUSED monitor, the monitor frame follows the drag
     (before release), the node thumbnails stay fixed until release, and the end value is on the monitor."""
@@ -2797,6 +2892,11 @@ def part_controls(api, t, path):
     check_live_monitor(api, t, NE)
     check_live_curve(api, t, NE)
     check_curve_panel(api, t, NE)
+
+
+def part_primaries(api, t, path):
+    NE = begin_nodes(api, t)
+    check_primaries_pages(api, t, NE)
     check_point_pickers(api, t, NE)
     check_new_primaries(api, t, NE)
     check_log_wheels(api, t, NE)
@@ -2882,7 +2982,7 @@ def part_leave(api, t, path):
     api.exec(f"{P}.undo(); return true;"); t.idle()
 
 
-PARTS = {"scopes": part_scopes, "strip": part_strip, "nodes": part_nodes, "graph": part_graph,
+PARTS = {"primaries": part_primaries, "scopes": part_scopes, "strip": part_strip, "nodes": part_nodes, "graph": part_graph,
          "resolve": part_resolve, "controls": part_controls, "qualifier": part_qualifier, "leave": part_leave}
 
 

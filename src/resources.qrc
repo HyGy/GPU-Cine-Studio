@@ -82,6 +82,7 @@
         <file>ui/colour/NodeEditor.qml</file>
         <file>ui/colour/NodeInspector.qml</file>
         <file>ui/colour/ColourWheel.qml</file>
+        <file>ui/colour/ColourBars.qml</file>
         <file>ui/colour/ColourWheelGroup.qml</file>
         <file>ui/colour/ColourSlider.qml</file>
         <file>ui/colour/LiveRefresh.qml</file>
