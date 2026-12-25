@@ -5,6 +5,7 @@
 #include "UndoStack.h"
 #include "EffectParamInfo.h"
 #include "core/ai/TimeFmt.h"
+#include "core/ai/ToolRegistry.h"
 #include "core/ClipEffects.h"
 #include "core/GradeKeys.h"
 
@@ -693,6 +694,171 @@ QJsonObject EditCommands::deleteClips(const QStringList &clipIds, std::optional<
     if (res.value(QStringLiteral("ok")).toBool())
         res.insert(QStringLiteral("deleted"), plain(ret).toBool());
     return res;
+}
+
+// ---------------------------------------------------------------- transitions
+
+namespace {
+bool isDissolve(const QString &type)
+{
+    return type.isEmpty() || type == QLatin1String("dissolve") || type == QLatin1String("crossfade");
+}
+// border and invert belong to wipes, wipes to video.
+QJsonObject checkTransitionOptions(const QJsonObject &o, const QString &trackId, const QString &typeNow)
+{
+    const QString type = o.value(QStringLiteral("type")).toString(typeNow);
+    if (!trackId.startsWith(QLatin1Char('V')) && !isDissolve(type))
+        return EditCommands::error(QStringLiteral("invalid_argument"),
+                                   QStringLiteral("%1 is an audio track: its transitions are always a crossfade.").arg(trackId));
+    if (isDissolve(type) && (o.contains(QStringLiteral("border")) || o.contains(QStringLiteral("invert"))))
+        return EditCommands::error(QStringLiteral("invalid_argument"),
+                                   QStringLiteral("border and invert are for wipes; this is a dissolve. Give a wipe as type."));
+    return {};
+}
+// "dissolve" and "crossfade" are the same picture; an audio track says crossfade.
+QJsonObject cleanOptions(QJsonObject o, const QString &trackId, const QString &typeNow)
+{
+    const QString key = QStringLiteral("type");
+    if (o.contains(key) && isDissolve(o.value(key).toString())) {
+        if (!typeNow.isEmpty() && isDissolve(typeNow)) o.remove(key);
+        else o.insert(key, trackId.startsWith(QLatin1Char('V')) ? QStringLiteral("dissolve") : QStringLiteral("crossfade"));
+    }
+    return o;
+}
+} // namespace
+
+// The refusal of the timeline as an error; else + the transition and what moved.
+QJsonObject EditCommands::transitionResult(QJsonObject res, const Snapshot &before, const QString &clipId)
+{
+    if (!res.value(QStringLiteral("ok")).toBool()) return res;
+    const QString notice = res.value(QStringLiteral("warnings")).toArray().at(0).toString();
+    if (!res.value(QStringLiteral("applied")).toBool() && notice.startsWith(QLatin1String("Cannot")))
+        return error(QStringLiteral("invalid_argument"), notice, QJsonObject{{QStringLiteral("reason"), QStringLiteral("refused")}});
+
+    const double fps = ToolRegistry::projectFps();
+    const auto time = [fps](QJsonObject *o, const QString &name, double t) {
+        o->insert(name + QStringLiteral("_s"), TimeFmt::round6(t));
+        o->insert(name + QStringLiteral("_tc"), TimeFmt::timecode(t, fps));
+        o->insert(name + QStringLiteral("_frame"), double(TimeFmt::frameOf(t, fps)));
+    };
+    const Snapshot after = snapshot();
+    const auto one = [&](const QJsonObject &a) {
+        QJsonObject t{{QStringLiteral("transitionId"), a.value(QStringLiteral("clipId"))}, {QStringLiteral("trackId"), a.value(QStringLiteral("trackId"))},
+                      {QStringLiteral("fromClipId"), a.value(QStringLiteral("clipId"))}, {QStringLiteral("toClipId"), a.value(QStringLiteral("transitionOriginalBId"))},
+                      {QStringLiteral("type"), a.value(QStringLiteral("transitionType"))}};
+        if (!isDissolve(a.value(QStringLiteral("transitionType")).toString())) {
+            t.insert(QStringLiteral("border"), a.value(QStringLiteral("transitionBorder")).toInt());
+            t.insert(QStringLiteral("invert"), a.value(QStringLiteral("transitionInvert")).toBool());
+        }
+        const double end = a.value(QStringLiteral("startTime")).toDouble() + a.value(QStringLiteral("durationSeconds")).toDouble();
+        const double d = a.value(QStringLiteral("transitionDuration")).toDouble();
+        time(&t, QStringLiteral("start"), end - d);
+        time(&t, QStringLiteral("end"), end);
+        t.insert(QStringLiteral("duration_s"), TimeFmt::round6(d));
+        t.insert(QStringLiteral("duration_frames"), double(TimeFmt::frameOf(d, fps)));
+        return t;
+    };
+    const QJsonObject a = after.clip(clipId);
+    if (a.value(QStringLiteral("hasTransition")).toBool()) {
+        res.insert(QStringLiteral("transition"), one(a));
+        // the one of the linked sound / picture
+        const QString b = after.clip(a.value(QStringLiteral("transitionOriginalBId")).toString()).value(QStringLiteral("linkedClipId")).toString();
+        for (const QJsonValue &v : after.clips)
+            if (!b.isEmpty() && v.toObject().value(QStringLiteral("hasTransition")).toBool()
+                && v.toObject().value(QStringLiteral("transitionOriginalBId")).toString() == b)
+                res.insert(QStringLiteral("linkedTransition"), one(v.toObject()));
+    }
+    QJsonArray moved;
+    for (const QJsonValue &v : after.clips) {
+        const QJsonObject c = v.toObject();
+        const double was = before.clip(c.value(QStringLiteral("clipId")).toString()).value(QStringLiteral("startTime")).toDouble();
+        const double is = c.value(QStringLiteral("startTime")).toDouble();
+        if (std::fabs(is - was) < 1e-6) continue;
+        QJsonObject m{{QStringLiteral("clipId"), c.value(QStringLiteral("clipId"))}, {QStringLiteral("trackId"), c.value(QStringLiteral("trackId"))}};
+        time(&m, QStringLiteral("oldStart"), was);
+        time(&m, QStringLiteral("start"), is);
+        moved.append(m);
+    }
+    res.insert(QStringLiteral("moved"), moved);
+    res.insert(QStringLiteral("ripple"), !m_panel->property("rippleEditEnabled").toBool() ? QStringLiteral("off")
+                                         : m_panel->property("rippleAllTracks").toBool()  ? QStringLiteral("all")
+                                                                                          : QStringLiteral("track"));
+    res.insert(QStringLiteral("fps"), fps);
+    return res;
+}
+
+QJsonObject EditCommands::addTransition(const QString &clipId, const QString &toClipId, const QJsonObject &o, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Snapshot before = snapshot();
+    const QJsonObject a = before.clip(clipId);
+    if (a.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (!toClipId.isEmpty() && before.clip(toClipId).isEmpty())
+        return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(toClipId));
+    if (a.value(QStringLiteral("hasTransition")).toBool())
+        return error(QStringLiteral("invalid_argument"),
+                     QStringLiteral("Clip %1 already has a transition at its end (set_transition changes it).").arg(clipId));
+    const QString track = a.value(QStringLiteral("trackId")).toString();
+    const double end = a.value(QStringLiteral("startTime")).toDouble() + a.value(QStringLiteral("durationSeconds")).toDouble();
+    QString next, later;       // the neighbour (as applyTransition() finds it) / the next clip after a gap
+    double gap = 1e300;
+    for (const QJsonValue &v : before.clips) {
+        const QJsonObject c = v.toObject();
+        const QString id = c.value(QStringLiteral("clipId")).toString();
+        if (c.value(QStringLiteral("trackId")).toString() != track || id == clipId) continue;
+        const double off = c.value(QStringLiteral("startTime")).toDouble() - end;
+        if (std::fabs(off) < 0.1) { if (next.isEmpty()) next = id; }
+        else if (off > 0 && off < gap) { gap = off; later = id; }
+    }
+    if (next.isEmpty())
+        return error(QStringLiteral("invalid_argument"),
+                     later.isEmpty() ? QStringLiteral("No clip follows %1 on %2: a transition needs two clips that touch.").arg(clipId, track)
+                                     : QStringLiteral("%1 does not touch the next clip %2 on %3: there is a gap of %4 s. A transition needs two clips that touch.")
+                                           .arg(clipId, later, track).arg(TimeFmt::round6(gap)),
+                     QJsonObject{{QStringLiteral("reason"), QStringLiteral("no_neighbour")}});
+    if (!toClipId.isEmpty() && toClipId != next)
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("The clip after %1 is %2, not %3.").arg(clipId, next, toClipId),
+                     QJsonObject{{QStringLiteral("reason"), QStringLiteral("not_neighbours")}, {QStringLiteral("nextClipId"), next}});
+    if (const QJsonObject l = lockedError(before, {clipId, next}); !l.isEmpty()) return l;
+    if (const QJsonObject e = checkTransitionOptions(o, track, QString()); !e.isEmpty()) return e;
+    m_panel->setProperty("lastNotice", QString());     // the same refusal twice is two refusals
+    return transitionResult(run("applyTransitionById", {clipId, cleanOptions(o, track, QString()).toVariantMap()}, ctx, before), before, clipId);
+}
+
+QJsonObject EditCommands::setTransition(const QString &clipId, const QJsonObject &o, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Snapshot before = snapshot();
+    const QJsonObject a = before.clip(clipId);
+    if (a.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (!a.value(QStringLiteral("hasTransition")).toBool())
+        return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no transition at its end (list_transitions shows them).").arg(clipId));
+    if (o.isEmpty())
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("Nothing to change: give a duration, type, border or invert."));
+    QStringList ids{clipId};
+    if (o.contains(QStringLiteral("duration"))) ids << a.value(QStringLiteral("transitionOriginalBId")).toString();
+    if (const QJsonObject l = lockedError(before, ids); !l.isEmpty()) return l;
+    const QString track = a.value(QStringLiteral("trackId")).toString(), type = a.value(QStringLiteral("transitionType")).toString();
+    if (const QJsonObject e = checkTransitionOptions(o, track, type); !e.isEmpty()) return e;
+    m_panel->setProperty("lastNotice", QString());     // the same refusal twice is two refusals
+    return transitionResult(run("changeTransition", {clipId, cleanOptions(o, track, type.isEmpty() ? QStringLiteral("dissolve") : type).toVariantMap()},
+                                ctx, before), before, clipId);
+}
+
+QJsonObject EditCommands::removeTransition(const QString &clipId, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Snapshot before = snapshot();
+    const QJsonObject a = before.clip(clipId);
+    if (a.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (!a.value(QStringLiteral("hasTransition")).toBool())
+        return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no transition at its end (list_transitions shows them).").arg(clipId));
+    if (const QJsonObject l = lockedError(before, {clipId, a.value(QStringLiteral("transitionOriginalBId")).toString()}); !l.isEmpty()) return l;
+    m_panel->setProperty("lastNotice", QString());     // the same refusal twice is two refusals
+    return transitionResult(run("removeTransitionById", {clipId}, ctx, before), before, clipId);
 }
 
 QJsonObject EditCommands::splitClips(double atSeconds, const QStringList &clipIds, const QString &trackId,

@@ -89,6 +89,12 @@ public:
     // atSeconds is inside it too, as S does).
     QJsonObject splitClips(double atSeconds, const QStringList &clipIds, const QString &trackId,
                            bool allTracks, const EditContext &ctx = {});
+    // Transitions, through the panel's own functions (the right clip slides, the
+    // in and out points stay). toClipId: "" or the clip that has to be the right
+    // one. o: duration (seconds) / type / border / invert, only what is given.
+    QJsonObject addTransition(const QString &clipId, const QString &toClipId, const QJsonObject &o, const EditContext &ctx);
+    QJsonObject setTransition(const QString &clipId, const QJsonObject &o, const EditContext &ctx);
+    QJsonObject removeTransition(const QString &clipId, const EditContext &ctx);
     // Q ("start") / W ("end") exactly as the keys: at the playhead, on the
     // active track or all tracks (Split All mode), current ripple mode.
     QJsonObject trimToPlayhead(const QString &side, const EditContext &ctx = {});
@@ -275,6 +281,7 @@ private:
     bool invoke(const char *fn, QVariant *ret, const QVariantList &args) const;
     Snapshot snapshot() const;
     // no_project / busy error, or an empty object when edits are allowed.
+    QJsonObject transitionResult(QJsonObject res, const Snapshot &before, const QString &clipId);
     static QJsonObject lockedError(const Snapshot &s, const QStringList &clipIds);
     QJsonObject guard() const;
     // Runs fn(args) with ctx's attribution and builds the result from the

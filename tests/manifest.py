@@ -334,6 +334,7 @@ for _id, _script, _title, _desc, _kw in (
         ("mcp-preview", "preview", "AI preview frames", "preview_frame pixels, timing, playhead restore",
          {"modes": BOTH}),
         ("mcp-audio", "audio", "AI measures sound", "loudness, clipping, silences and beats of files, clips and the mix; against ffmpeg and the export", {}),
+        ("mcp-transitions", "transitions", "AI adds, changes and removes transitions", "the UI's rules: slide, ripple, linked sound, locks, refusals; one undo step", {}),
         ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",
          {"modes": BOTH})):
     T(_id, "ai-mcp", _title, _desc, [mcp("test_mcp_%s.py" % _script)], **_kw)

@@ -104,7 +104,7 @@ it (the selection also follows the playhead).
 
 The grade is stored with the clip's effects in the `.gpucs` file.
 
-## AI control: hearing, cutting to music
+## AI control: hearing, transitions
 
 An AI assistant connected over MCP can measure sound with `analyze_audio`:
 loudness (EBU R128: integrated LUFS, range, true peak, a curve), clipping,
@@ -112,7 +112,9 @@ silences, and tempo with beat times. It measures a file of the bin, a clip's
 part of its file, or the mix of the timeline as the export makes it. Nothing
 is played, the preview is not touched; results are kept in the project's
 `.cache/audio-analysis`. Beats are only reported when the rhythm is steady;
-bar starts are not measured.
+bar starts are not measured. `add_transition`, `set_transition` and
+`remove_transition` do what the timeline's own buttons do, with the same rules
+(Ripple, linked sound, locked tracks).
 
 ## AI models
 

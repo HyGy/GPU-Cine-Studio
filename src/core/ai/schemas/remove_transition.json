@@ -1,0 +1,248 @@
+{
+  "name": "remove_transition",
+  "title": "Remove transition",
+  "description": "Removes the transition at the end of a clip: the right clip goes back behind the left one, so it needs room there (or Ripple). In and out points never change; clips behind the right one move only as far as the user's Ripple setting says (`ripple` in the result, `moved` lists every clip that moved). The transition of the linked sound / picture goes along. Locked tracks refuse, nothing is ever overwritten. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "clipId"
+    ],
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "The LEFT (outgoing) clip, as transitionId in list_transitions."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "transition": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "transitionId": {
+            "type": "string"
+          },
+          "trackId": {
+            "type": "string"
+          },
+          "fromClipId": {
+            "type": "string"
+          },
+          "toClipId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "start_tc": {
+            "type": "string"
+          },
+          "end_tc": {
+            "type": "string"
+          },
+          "border": {
+            "type": "integer"
+          },
+          "invert": {
+            "type": "boolean"
+          },
+          "start_s": {
+            "type": "number"
+          },
+          "end_s": {
+            "type": "number"
+          },
+          "duration_s": {
+            "type": "number"
+          },
+          "duration_frames": {
+            "type": "integer"
+          }
+        },
+        "description": "The transition as it is now; start = start of the right clip, end = end of the left clip."
+      },
+      "linkedTransition": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "transitionId": {
+            "type": "string"
+          },
+          "trackId": {
+            "type": "string"
+          },
+          "fromClipId": {
+            "type": "string"
+          },
+          "toClipId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "start_tc": {
+            "type": "string"
+          },
+          "end_tc": {
+            "type": "string"
+          },
+          "border": {
+            "type": "integer"
+          },
+          "invert": {
+            "type": "boolean"
+          },
+          "start_s": {
+            "type": "number"
+          },
+          "end_s": {
+            "type": "number"
+          },
+          "duration_s": {
+            "type": "number"
+          },
+          "duration_frames": {
+            "type": "integer"
+          }
+        },
+        "description": "The one of the linked sound (or picture)."
+      },
+      "moved": {
+        "type": "array",
+        "description": "Clips that start at another time now.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "clipId": {
+              "type": "string"
+            },
+            "trackId": {
+              "type": "string"
+            },
+            "oldStart_s": {
+              "type": "number"
+            },
+            "start_s": {
+              "type": "number"
+            },
+            "oldStart_frame": {
+              "type": "integer"
+            },
+            "start_frame": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "ripple": {
+        "type": "string",
+        "enum": [
+          "off",
+          "track",
+          "all"
+        ],
+        "description": "The user's Ripple setting that decided what happened to the clips behind."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

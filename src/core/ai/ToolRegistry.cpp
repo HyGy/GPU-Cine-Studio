@@ -384,6 +384,32 @@ void ToolRegistry::registerEditTools()
         return m_edit->deleteClips(strList(a.value(S("clipIds"))), optBool(a, "ripple"), optBool(a, "rippleAllTracks"),
                                    editContext(c));
     });
+    const auto transitionArgs = [](const QJsonObject &a, QJsonObject *o) -> QJsonObject {
+        for (const char *k : {"type", "border", "invert"})
+            if (a.contains(S(k))) o->insert(S(k), a.value(S(k)));
+        const bool s = a.contains(S("duration_s")), f = a.contains(S("duration_frames"));
+        if (s && f) return invalidArg(S("Give only one of duration_s and duration_frames."));
+        const double fps = projectFps();
+        if (s) o->insert(S("duration"), std::max(1.0, std::round(a.value(S("duration_s")).toDouble() * fps)) / fps);
+        if (f) o->insert(S("duration"), a.value(S("duration_frames")).toDouble() / fps);
+        return {};
+    };
+    reg("add_transition", [this, noEdit, transitionArgs](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        QJsonObject o;
+        const QJsonObject e = transitionArgs(a, &o);
+        return !e.isEmpty() ? e : m_edit->addTransition(a.value(S("clipId")).toString(), a.value(S("toClipId")).toString(), o, editContext(c));
+    });
+    reg("set_transition", [this, noEdit, transitionArgs](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        QJsonObject o;
+        const QJsonObject e = transitionArgs(a, &o);
+        return !e.isEmpty() ? e : m_edit->setTransition(a.value(S("clipId")).toString(), o, editContext(c));
+    });
+    reg("remove_transition", [this, noEdit](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        return m_edit->removeTransition(a.value(S("clipId")).toString(), editContext(c));
+    });
     reg("split_clips", [this, noEdit](const QJsonObject &a, const CallContext &c) {
         if (!m_edit) return noEdit();
         const double fps = projectFps();

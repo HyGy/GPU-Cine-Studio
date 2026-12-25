@@ -1032,9 +1032,10 @@ Rectangle {
     // `index` a SZŰRT csoporton belüli pozíció lenne, nem a forrás-sor -
     // ez a "+"/"×" gombot egy TETSZŐLEGES ROSSZ klipre alkalmazná/törölné.
     // Id-vel azonosítva ez a hiba strukturálisan kizárt.
-    function applyTransitionById(clipId) {
+    // o (optional, the AI tools): what is not the default - duration, type, border, invert.
+    function applyTransitionById(clipId, o) {
         var row = findClipRowById(clipId)
-        if (row >= 0) applyTransition(row)
+        if (row >= 0) applyTransition(row, o)
     }
     function removeTransitionById(clipId) {
         var row = findClipRowById(clipId)
@@ -1223,7 +1224,8 @@ Rectangle {
     }
 
     // Ellenőrzi és alkalmazza az átmenetet
-    function applyTransition(clipIndex) {
+    function applyTransition(clipIndex, o) {
+        o = o || {}
         var clipA = clipsModel.get(clipIndex)
         if (clipA.hasTransition) return
         if (refuseLockedClip(clipA.clipId)) return
@@ -1233,6 +1235,7 @@ Rectangle {
         var isVideoTrack = clipA.trackId.startsWith("V")
         var currentTransitionType = isVideoTrack ? defaultVideoTransition : defaultAudioTransition
         var linkedTransitionType = isVideoTrack ? defaultAudioTransition : defaultVideoTransition
+        if (o.type) currentTransitionType = o.type
 
         // 1. Szomszéd keresése (Clip B)
         var clipBIndex = -1
@@ -1255,6 +1258,7 @@ Rectangle {
         // 2. Duration: the default, or what this pair had before it was removed.
         var d0 = defaultTransitionDurationNow()
         if (clipA.transitionOriginalBId === clipB.clipId && clipA.transitionDuration > 0) d0 = clipA.transitionDuration
+        if (o.duration > 0) d0 = o.duration
         var pairs = [{ rowA: clipIndex, rowB: clipBIndex }]
         var maxD = longestTransition(clipA, clipB)
         var partner = partnerPair(clipB, false)
@@ -1282,6 +1286,8 @@ Rectangle {
             var own = p === 0 ? d : al.startTime + al.durationSeconds - clipsModel.get(pairs[p].rowB).startTime
             writeTransition(pairs[p], own, own / 2.0)
         }
+        if (o.border !== undefined) clipsModel.setProperty(clipIndex, "transitionBorder", o.border)
+        if (o.invert !== undefined) clipsModel.setProperty(clipIndex, "transitionInvert", o.invert)
         if (d < d0 - 1e-9) showTimelineNotice("Transition shortened to " + d.toFixed(2) + " s (the clips are too short for more).")
 
         if (updateTimelineEngine) updateTimelineEngine()
@@ -1395,6 +1401,39 @@ Rectangle {
         })
         commitUndoableEdit("Change transition duration")
         return true
+    }
+
+    // Several of { duration, type, border, invert } of an existing transition as
+    // ONE undo step (the AI tools; the UI changes one at a time).
+    function changeTransition(ownerClipId, o) {
+        var row = findClipRowById(ownerClipId)
+        if (row < 0 || !clipsModel.get(row).hasTransition || refuseLockedClip(ownerClipId)) return
+        var c = clipsModel.get(row)
+        var old = { type: c.transitionType || "", border: c.transitionBorder || 0, invert: c.transitionInvert || false }
+        var now = { type: o.type !== undefined ? o.type : old.type, border: o.border !== undefined ? o.border : old.border,
+                    invert: o.invert !== undefined ? o.invert : old.invert }
+        function write(v) {
+            clipsModel.setProperty(row, "transitionType", v.type)
+            clipsModel.setProperty(row, "transitionBorder", v.border)
+            clipsModel.setProperty(row, "transitionInvert", v.invert)
+        }
+        var looks = now.type !== old.type || now.border !== old.border || now.invert !== old.invert
+        var d = o.duration > 0 ? snapTransitionDuration(ownerClipId, o.duration) : c.transitionDuration
+        var slides = Math.abs(d - c.transitionDuration) > 1e-6
+        if (looks || slides) {
+            beginUndoableEdit()
+            if (looks) write(now)
+            if (slides && !setTransitionDurationById(ownerClipId, d)) {      // refused, with a notice
+                if (looks) write(old)
+                abortUndoableEdit()
+                return
+            }
+            if (!slides && updateTimelineEngine) updateTimelineEngine()
+            Backend.logOperation("transition_change", { clipId: ownerClipId, type: now.type, border: now.border, invert: now.invert, duration: d })
+            commitUndoableEdit("Change transition")
+        }
+        if (o.duration > d + 0.5 / projectFps())
+            showTimelineNotice("Transition shortened to " + d.toFixed(2) + " s (the clips are too short for more).")
     }
 
     // ... (Maradék kód változatlan: Utility functions, Clip functions, Zoom functions, Models, UI Layout) ...

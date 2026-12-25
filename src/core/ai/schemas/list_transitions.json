@@ -1,7 +1,7 @@
 {
   "name": "list_transitions",
   "title": "List transitions",
-  "description": "Transitions (clip overlaps with a dissolve/crossfade/wipe) sorted by time. A transition belongs to its left clip: transitionId == fromClipId.",
+  "description": "Transitions (clip overlaps with a dissolve/crossfade/wipe) sorted by time. A transition belongs to its left clip: transitionId == fromClipId. add_transition, set_transition and remove_transition change them (their `type` lists every wipe).",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

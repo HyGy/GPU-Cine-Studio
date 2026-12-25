@@ -606,7 +606,7 @@ QString AiControl::instructions() const
         "transitions and keyframes included; the playhead is put back). For a full overview or review of the "
         "timeline call get_timeline ONCE (compact array rows, one time unit - frames at the project fps by default - "
         "all tracks, clips, transitions, effects, media); use list_clips / get_clip / list_keyframes / list_transitions "
-        "(paged) for details. Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
+        "(paged) for details. add_transition / set_transition / remove_transition edit the overlap of two touching clips. Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
         "expectedRevision to make an edit fail with `conflict` when the timeline changed since you "
         "read it. AI edits appear in the user's undo history as \"AI: <label>\" and can be undone "
         "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "
