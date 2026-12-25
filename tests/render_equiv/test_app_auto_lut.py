@@ -166,10 +166,10 @@ def main():
     # --- a locked track, another clip selected meanwhile
     n = len(luts(api))
     api.exec(f"{NE}.select('n1'); return true;"); ready(api)
+    # the moment the model starts, the other clip is selected
+    api.exec(f"function f() {{ if (AutoColour.busy) {{ AutoColour.busyChanged.disconnect(f); {P}.selectOnly({J(other)}) }} }} AutoColour.busyChanged.connect(f); return true;")
     click(api, named("autoBalanceButton"))
-    wait_until(lambda: api.eval("AutoColour.busy") is True, 20, "running")
-    api.exec(f"{P}.selectOnly({J(other)}); return true;")
-    wait_until(lambda: api.eval("AutoColour.busy") is False, 60, "answer"); ready(api)
+    wait_until(lambda: len(luts(api)) == n + 1, 60, "answer"); ready(api)
     check("another clip was selected: it is left alone, the LUT is kept", grade(api, other) is None or "lut" not in json.dumps(grade(api, other)), {"g": grade(api, other)})
     check("and the user is told", len(luts(api)) == n + 1 and "Gallery" in api.eval(f"{NI}.autoNotice"), {"notice": api.eval(f"{NI}.autoNotice")})
 

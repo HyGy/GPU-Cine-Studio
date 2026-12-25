@@ -1,5 +1,7 @@
 #include "AutoColour.h"
 
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QJSEngine>
 #include <QThreadPool>
@@ -31,6 +33,8 @@ struct AutoColour::Job {
     QList<AiTensor> inputs;
     Lut3 lut;
     QJSValue done;
+    QElapsedTimer clock;
+    QString times;
 };
 
 AutoColour::AutoColour(AiModels *models, AiWorkerHost *worker, ColourMatte *matte, LutLibrary *luts, QObject *parent)
@@ -81,6 +85,7 @@ void AutoColour::run(const QString &method, const QString &clipName, const QJSVa
     if (job->models.isEmpty()) { finish(job, {{QStringLiteral("message"), QStringLiteral("The AI model is not downloaded.")}}); return; }
     if (job->picture.isNull()) { finish(job, {{QStringLiteral("message"), QStringLiteral("There is no picture of this node yet.")}}); return; }
     m_busy = true;
+    job->clock.start();
     emit busyChanged();
 
     auto *w = new QFutureWatcher<void>(this);
@@ -99,10 +104,13 @@ void AutoColour::next(const std::shared_ptr<Job> &job)
     if (job->models.isEmpty()) {
         QVariantMap r = m_luts->add(job->lut, job->clipName, job->name, job->credit, job->picture);
         r.insert(QStringLiteral("note"), job->note);
+        qInfo().noquote() << "AutoColour:" << job->name + QLatin1Char(':') + job->times << "LUT" << job->clock.elapsed() << "ms";
         finish(job, r);
         return;
     }
-    m_worker->submit(job->models.takeFirst(), job->inputs, this, [this, job](const AiResult &r) {
+    const QString model = job->models.takeFirst();
+    m_worker->submit(model, job->inputs, this, [this, job, model](const AiResult &r) {
+        job->times += QStringLiteral(" %1 %2 ms (the run %3 ms on %4),").arg(model).arg(job->clock.elapsed()).arg(r.ms, 0, 'f', 0).arg(r.device);
         if (!r.ok) { finish(job, {{QStringLiteral("message"), r.error}}); return; }
         if (!r.note.isEmpty()) job->note = r.note;
         auto *w = new QFutureWatcher<Lut3>(this);

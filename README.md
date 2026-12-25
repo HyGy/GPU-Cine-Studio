@@ -120,7 +120,13 @@ in the bin, as one contact sheet or separately, without using a monitor.
 ## AI models
 
 Settings > AI Models lists models that can be downloaded, tested and deleted.
-No tool uses them yet. Nothing is downloaded without a click; each file is
+The Colour tab uses them: the arrow beside the A button of the Primaries
+chooses what A does - the built-in auto balance, AutoLUT ("AI Color Correction
+by Mario Bock") or, once it is in the list, DeepLPF. The model looks at the
+current frame and makes a 3D LUT, which gets a node of its own before the
+selected one (one undo step). These LUTs are listed in Gallery > LUTs: drag one
+onto a node of any clip, or bring in and export `.cube` files. They are stored
+in the project's `luts` folder. Nothing is downloaded without a click; each file is
 checked against a fixed SHA-256 and kept in
 `~/.local/share/gpu-cine-studio/models` and `runtimes`. No picture leaves the
 computer. The models run in a process of their own with
