@@ -1639,6 +1639,7 @@ void CacheManager::refreshCacheUsage()
                 e["label"] = k.name == "proxies" ? QStringLiteral("Proxy files")
                            : k.name == "waveforms" ? QStringLiteral("Waveforms")
                            : k.name == "thumbs" ? QStringLiteral("Thumbnails")
+                           : k.name == "audio-analysis" ? QStringLiteral("Sound measurements")
                            : k.name == "history" ? QStringLiteral("Undo history") : k.name;
                 e["bytes"] = double(k.bytes);
                 e["files"] = double(k.files);

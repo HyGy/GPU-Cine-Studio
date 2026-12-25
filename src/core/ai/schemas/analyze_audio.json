@@ -1,0 +1,544 @@
+{
+  "name": "analyze_audio",
+  "title": "Measure sound",
+  "description": "Measures sound without playing it: loudness (EBU R128 / ITU-R BS.1770: integrated LUFS, loudness range, true peak, a coarse curve), clipping (3 or more samples in a row at full scale), silences, and - only when asked for in `include` - tempo and beat times. Give exactly ONE target. timeline:true = the mix of the active timeline as it is heard and exported (track volume, pan, mute, solo, master volume, audio effects, crossfades, timelines inside timelines). clipId = the used part of the clip's SOURCE sound, before its effects and the track volume (the picture of a linked pair means its sound); times come in timeline time and source time. binItemId = a file of the Project Bin; times are times in the file and can be used as inPoint of add_clip. Changes nothing, does not touch the preview or the playback; results are kept, so further pages and repeated calls are fast. Long material takes a while (10 minutes: a few seconds; notifications/progress when a progressToken is sent; can be cancelled). Beat times are only given when `beats.reliable` is true; speech, noise and free rhythm have none. Downbeats (bar starts) are not measured.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "A clip of the active timeline."
+      },
+      "binItemId": {
+        "type": "string",
+        "description": "A file of the Project Bin (list_bin_items: itemId)."
+      },
+      "timeline": {
+        "type": "boolean",
+        "description": "true = the mix of the active timeline."
+      },
+      "from_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Start of the range (timeline time; with binItemId: time in the file) in seconds (snapped to the project frame grid)."
+      },
+      "from_tc": {
+        "type": "string",
+        "description": "Start of the range (timeline time; with binItemId: time in the file) as timecode \"HH:MM:SS:FF\" at the PROJECT frame rate."
+      },
+      "from_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Start of the range (timeline time; with binItemId: time in the file) as a frame number at the project frame rate."
+      },
+      "to_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "End of the range (exclusive) in seconds (snapped to the project frame grid)."
+      },
+      "to_tc": {
+        "type": "string",
+        "description": "End of the range (exclusive) as timecode \"HH:MM:SS:FF\" at the PROJECT frame rate."
+      },
+      "to_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "End of the range (exclusive) as a frame number at the project frame rate."
+      },
+      "include": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "enum": [
+            "loudness",
+            "clipping",
+            "silences",
+            "beats"
+          ]
+        },
+        "description": "What to measure. Default: loudness, clipping, silences."
+      },
+      "silenceThreshold_dB": {
+        "type": "number",
+        "minimum": -90,
+        "maximum": -10,
+        "default": -50,
+        "description": "Silent = every channel stays below this level (dBFS). For recordings with room noise try -40."
+      },
+      "silenceMin_s": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 60,
+        "default": 0.5,
+        "description": "Shortest silence that is reported."
+      },
+      "curvePoints": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000,
+        "default": 60,
+        "description": "At most this many points in the loudness curve, 0 = no curve."
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "default": 0,
+        "description": "First entry of every list (clipping, silences, beats)."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "default": 100,
+        "description": "At most this many entries per list."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "target": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "timeline",
+              "clip",
+              "bin_item"
+            ]
+          },
+          "clipId": {
+            "type": "string"
+          },
+          "audioClipId": {
+            "type": "string",
+            "description": "The clip that holds the sound (the partner of a linked picture)."
+          },
+          "trackId": {
+            "type": "string"
+          },
+          "binItemId": {
+            "type": "string"
+          },
+          "timelineId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "measured": {
+        "type": "string",
+        "enum": [
+          "mix",
+          "source"
+        ],
+        "description": "mix = as heard; source = the file before clip effects and track volume."
+      },
+      "range": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "start_s": {
+            "type": "number"
+          },
+          "end_s": {
+            "type": "number"
+          },
+          "duration_s": {
+            "type": "number"
+          }
+        },
+        "description": "What was measured, times as in the lists."
+      },
+      "sampleRate": {
+        "type": "integer"
+      },
+      "channels": {
+        "type": "integer"
+      },
+      "loudness": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "integrated_LUFS": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "null = silent or shorter than 0.4 s."
+          },
+          "range_LU": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "null = shorter than 3 s."
+          },
+          "truePeak_dBTP": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "samplePeak_dBFS": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxShortTerm_LUFS": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Loudest 3 s."
+          },
+          "maxMomentary_LUFS": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Loudest 0.4 s."
+          },
+          "curve": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "start_s": {
+                "type": "number"
+              },
+              "step_s": {
+                "type": "number"
+              },
+              "values_LUFS": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "Point i is the loudness of [start_s + i * step_s, + step_s); null = silence."
+          }
+        }
+      },
+      "clipping": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "totalDuration_s": {
+            "type": "number"
+          },
+          "nextOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `offset` for the next page of this list, null at its end."
+          },
+          "ranges": {
+            "type": "array",
+            "description": "Clipped places (closer than 0.1 s = one).",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "start_s": {
+                  "type": "number"
+                },
+                "start_tc": {
+                  "type": "string"
+                },
+                "start_frame": {
+                  "type": "integer"
+                },
+                "end_s": {
+                  "type": "number"
+                },
+                "end_tc": {
+                  "type": "string"
+                },
+                "end_frame": {
+                  "type": "integer"
+                },
+                "sourceStart_s": {
+                  "type": "number",
+                  "description": "clipId only: the same moment in the source file."
+                },
+                "sourceEnd_s": {
+                  "type": "number"
+                },
+                "duration_s": {
+                  "type": "number"
+                },
+                "peak_dBFS": {
+                  "type": "number"
+                },
+                "channels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "left, right, mono, or the channel number from 1."
+                },
+                "samples": {
+                  "type": "integer",
+                  "description": "Samples at / above full scale."
+                }
+              }
+            }
+          },
+          "overFullScale": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "totalDuration_s": {
+                "type": "number"
+              },
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Pass as `offset` for the next page of this list, null at its end."
+              },
+              "samples": {
+                "type": "integer"
+              },
+              "ranges": {
+                "type": "array",
+                "description": "Places where the sum of the tracks is above 0 dBFS; the output cuts it off there.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "start_s": {
+                      "type": "number"
+                    },
+                    "start_tc": {
+                      "type": "string"
+                    },
+                    "start_frame": {
+                      "type": "integer"
+                    },
+                    "end_s": {
+                      "type": "number"
+                    },
+                    "end_tc": {
+                      "type": "string"
+                    },
+                    "end_frame": {
+                      "type": "integer"
+                    },
+                    "sourceStart_s": {
+                      "type": "number",
+                      "description": "clipId only: the same moment in the source file."
+                    },
+                    "sourceEnd_s": {
+                      "type": "number"
+                    },
+                    "duration_s": {
+                      "type": "number"
+                    },
+                    "peak_dBFS": {
+                      "type": "number"
+                    },
+                    "channels": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "left, right, mono, or the channel number from 1."
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "description": "Samples at / above full scale."
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Mix only: levels above 0 dBFS before anything limits them."
+          }
+        }
+      },
+      "silences": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "totalDuration_s": {
+            "type": "number"
+          },
+          "nextOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `offset` for the next page of this list, null at its end."
+          },
+          "threshold_dB": {
+            "type": "number"
+          },
+          "min_s": {
+            "type": "number"
+          },
+          "ranges": {
+            "type": "array",
+            "description": "Silent places.",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "start_s": {
+                  "type": "number"
+                },
+                "start_tc": {
+                  "type": "string"
+                },
+                "start_frame": {
+                  "type": "integer"
+                },
+                "end_s": {
+                  "type": "number"
+                },
+                "end_tc": {
+                  "type": "string"
+                },
+                "end_frame": {
+                  "type": "integer"
+                },
+                "sourceStart_s": {
+                  "type": "number",
+                  "description": "clipId only: the same moment in the source file."
+                },
+                "sourceEnd_s": {
+                  "type": "number"
+                },
+                "duration_s": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      },
+      "beats": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "reliable": {
+            "type": "boolean"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "0..1"
+          },
+          "tempo_BPM": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "null when not reliable. Half or double of what a person taps is possible."
+          },
+          "total": {
+            "type": "integer"
+          },
+          "times_s": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The nearest project frames of times_s."
+          },
+          "sourceTimes_s": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "clipId only."
+          },
+          "downbeats": {
+            "type": "null",
+            "description": "Not measured."
+          },
+          "nextOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `offset` for the next page of this list, null at its end."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "fps": {
+        "type": "number"
+      },
+      "fpsText": {
+        "type": "string"
+      },
+      "offset": {
+        "type": "integer"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "revision": {
+        "type": "integer"
+      },
+      "cached": {
+        "type": "boolean",
+        "description": "Taken from an earlier call."
+      },
+      "analysisTime_s": {
+        "type": "number"
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "target",
+      "measured",
+      "range",
+      "fps",
+      "revision",
+      "warnings"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

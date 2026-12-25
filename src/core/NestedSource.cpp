@@ -6,6 +6,7 @@
 #include <QMutex>
 #include <QSharedPointer>
 #include <atomic>
+#include <gst/audio/audio.h>
 
 using ClipBuilder::Clip;
 
@@ -204,6 +205,10 @@ GESTimeline *buildTimeline(const Inner &in, GESTrackType type)
         NestedSource::addTrack(ctx.preview, track);
         ges_track_set_create_element_for_gap_func(track, transparentGap);
         g_signal_connect(track, "deep-element-added", G_CALLBACK(onDeepElement), nullptr);
+    } else if (ctx.floatAudio) {
+        GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32), nullptr);
+        ges_track_update_restriction_caps(track, caps);      // rate and channels stay GES's own
+        gst_caps_unref(caps);
     }
 
     QStringList trackIds;
@@ -396,6 +401,15 @@ GESClip *addClip(GESLayer *layer, const Clip &clip, GESTrackType type, const Con
     g_object_set(c, "start", span.start, "in-point", TimeConv::secToNs(clip.sourceOffset),
                  "duration", span.duration, nullptr);
     return ges_layer_add_clip(layer, c) ? c : nullptr;
+}
+
+GESTimeline *audioTimeline(const QVariantList &clips, const Context &ctx)
+{
+    Inner in;
+    in.clips = ClipBuilder::fromList(clips);
+    in.ctx = ctx;
+    in.end = endOf(in.clips);
+    return buildTimeline(in, GES_TRACK_TYPE_AUDIO);
 }
 
 static void collect(const QVariantList &clips, QStringList &out)

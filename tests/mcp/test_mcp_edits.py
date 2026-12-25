@@ -60,7 +60,7 @@ CLIENT = "claude-code"
 XENV = {**os.environ, "DISPLAY": mcp_env.DISPLAY}
 READ_TOOLS = {"get_status", "get_project", "list_tracks", "list_clips", "get_clip", "list_transitions",
               "list_bin_items", "get_bin_item", "list_effect_types", "list_keyframes", "get_undo_history",
-              "get_timeline", "list_timelines", "list_stills", "compare_still"}
+              "get_timeline", "list_timelines", "list_stills", "compare_still", "analyze_audio"}
 EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
               "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items",
@@ -183,7 +183,7 @@ def click_item(inst, expr, what):
 def section_schemas(tools):
     log("== 1: schemas")
     names = {t["name"] for t in tools}
-    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 45, f"45 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
+    check(names == READ_TOOLS | EDIT_TOOLS | {"preview_frame"} and len(tools) == 46, f"46 tools ({sorted(names ^ (READ_TOOLS | EDIT_TOOLS | {'preview_frame'}))})")
     probs = []
     for t in tools:
         SCHEMAS[t["name"]] = t.get("outputSchema", {})
@@ -757,8 +757,8 @@ def section_empty_env(E):
         info = r.initialize(name="empty-env")
         tools = r.list_tools()
         data, is_err, _ = r.call_tool("get_status")
-        check(info.get("serverInfo") and len(tools) == 45 and not is_err and data["project"]["open"] is True,
-              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 45 tools, get_status")
+        check(info.get("serverInfo") and len(tools) == 46 and not is_err and data["project"]["open"] is True,
+              "env -i HOME XDG_RUNTIME_DIR gpu-cine-studio --mcp: initialize, 46 tools, get_status")
     finally:
         r.close()
     rp = subprocess.run(["readelf", "-d", mcp_env.APP_BIN], capture_output=True, text=True).stdout

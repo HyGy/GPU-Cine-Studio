@@ -31,12 +31,20 @@ struct Context {
     // The asset for a file, or null when there is none (the clip is left out).
     // Borrowed; must not run the event loop (GES_GL_MODE is pinned meanwhile).
     std::function<GESAsset *(const QString &path)> asset;
+    // Sound mixed as float: nothing is cut off at full scale (measuring).
+    bool floatAudio = false;
 };
 
 // Places a "timeline" clip. Everything inner is built before it returns; null
 // when the layer refuses it or there is nothing in it. As everything in
 // ClipBuilder: main thread, GL mode in force.
 GESClip *addClip(GESLayer *layer, const ClipBuilder::Clip &clip, GESTrackType type, const Context &ctx);
+
+// The sound of a clip list alone as a timeline of its own, built as the sound of
+// a "timeline" clip (analyze_audio). No video track, so nothing of a picture is
+// decoded. As long as the clips, silent at the end where the sound is shorter.
+// Floating reference; main thread, GL mode off.
+GESTimeline *audioTimeline(const QVariantList &clips, const Context &ctx);
 
 // Files used by the clip list, those inside "timeline" clips included; once
 // each, in order of appearance.

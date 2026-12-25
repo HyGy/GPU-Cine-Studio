@@ -96,6 +96,7 @@ for _id, _prog, _title, _desc in (
         ("unit-timeline-file", "tst_timelinefile", "Own timeline file and import from projects", "there and back, new ids, bin folders, moved files, damaged and newer files"),
         ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-ai-models", "tst_aimodels", "AI models: list, worker messages, archives", "broken lists, messages and archives are refused"),
+        ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 
@@ -332,9 +333,13 @@ for _id, _script, _title, _desc, _kw in (
          "one undo step per gesture, snapping, axis lock", {}),
         ("mcp-preview", "preview", "AI preview frames", "preview_frame pixels, timing, playhead restore",
          {"modes": BOTH}),
+        ("mcp-audio", "audio", "AI measures sound", "loudness, clipping, silences and beats of files, clips and the mix; against ffmpeg and the export", {}),
         ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",
          {"modes": BOTH})):
     T(_id, "ai-mcp", _title, _desc, [mcp("test_mcp_%s.py" % _script)], **_kw)
+
+T("mcp-audio-long", "ai-mcp", "AI measures 10 minutes of sound", "speed, progress, cancelling, playback goes on",
+  [mcp("test_mcp_audio.py", "--long")], alone=True)
 
 # -- stability ---------------------------------------------------------------
 T("uaf-canary", "stability", "Is the GStreamer crash workaround still needed?",

@@ -3,6 +3,7 @@
 #include "McpSocketServer.h"
 #include "TimeFmt.h"
 #include "TimelineQueries.h"
+#include "AudioTools.h"
 #include "MediaTools.h"
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
@@ -83,6 +84,8 @@ AiControl::AiControl(const QStringList &args, QObject *parent)
 
 AiControl::~AiControl()
 {
+    delete m_audio;
+    m_audio = nullptr;
     delete m_queries;
     m_queries = nullptr;
     delete m_media;
@@ -124,6 +127,10 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
         delete m_media;
         m_media = new MediaTools(edit, engine, rootObject);
         m_media->registerTools(m_tools);
+        // analyze_audio.
+        delete m_audio;
+        m_audio = new AudioTools(edit, m_queries, engine, rootObject);
+        m_audio->registerTools(m_tools);
     }
     if (m_window) {
         connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
@@ -618,7 +625,8 @@ QString AiControl::instructions() const
         "remove_keyframes with effectId \"grade\" and param \"<node id>/<parameter>\", e.g. \"n1/windows[0].pan\"; apply_still copies a still's grade. remove_bin_items drops bin "
         "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable. "
         "A project can hold MULTIPLE timelines: list_timelines shows them, switch_timeline / create_timeline / rename_timeline / "
-        "delete_timeline / set_timeline_settings manage them (each timeline has its own profile and clip fitting), and every other tool acts on the ACTIVE timeline (get_timeline reports it as timelineId / timelineName).");
+        "delete_timeline / set_timeline_settings manage them (each timeline has its own profile and clip fitting), and every other tool acts on the ACTIVE timeline (get_timeline reports it as timelineId / timelineName). "
+        "To HEAR use analyze_audio: loudness, clipping and silences of a clip, a bin item or the whole mix, and beat times to cut to music (include beats).");
 }
 
 QString AiControl::serverVersion() const

@@ -52,9 +52,10 @@ public:
 
     struct Model;   // one snapshot of the timeline + derived indexes (.cpp)
 
-private:
-    // no_project / busy error, else {}.
+    // no_project / busy error, else {}: what every read checks first.
     QJsonObject guard() const;
+
+private:
     Model model() const;
     BackendManager *backend() const;
 

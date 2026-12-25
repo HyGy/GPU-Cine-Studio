@@ -66,7 +66,8 @@ public:
     // runs with error "cancelled". callId 0 = assign one. Returns the id.
     quint64 call(const QString &name, const QJsonObject &args, const CallContext &ctx, Done done,
                  quint64 callId = 0);
-    // A queued (not yet started) call is dropped; a running one finishes.
+    // A queued (not yet started) call is dropped; a running one is told through
+    // CallContext::cancelled (long running tools stop, the others finish).
     void cancel(quint64 callId);
     // Synchronous convenience for sync tools (no queue wait: refused with
     // "busy" when an async edit is running). Async tools -> error.
@@ -121,6 +122,7 @@ private:
     QTimer *m_timeout = nullptr;
     FrameGrabber *m_grabber = nullptr;
     Done m_runningDone;
+    QHash<quint64, std::shared_ptr<std::atomic<bool>>> m_active;   // running async calls
 };
 
 #endif // TOOLREGISTRY_H

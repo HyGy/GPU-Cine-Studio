@@ -25,6 +25,14 @@ target_link_libraries(tst_frameencode PRIVATE Qt6::Test Qt6::Gui)
 set_target_properties(tst_frameencode PROPERTIES AUTOMOC ON)
 add_test(NAME tst_frameencode COMMAND tst_frameencode)
 
+# AudioAnalysis: loudness, clipping, silences, beats (Qt Core only).
+add_executable(tst_audioanalysis tst_audioanalysis.cpp ${CMAKE_SOURCE_DIR}/src/core/AudioAnalysis.cpp)
+target_include_directories(tst_audioanalysis PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_audioanalysis PRIVATE Qt6::Test Qt6::Core)
+target_compile_options(tst_audioanalysis PRIVATE -O2)
+set_target_properties(tst_audioanalysis PROPERTIES AUTOMOC ON)
+add_test(NAME tst_audioanalysis COMMAND tst_audioanalysis)
+
 # PushPlanner.js is run from the source tree in a QJSEngine.
 add_executable(tst_pushplanner tst_pushplanner.cpp)
 target_link_libraries(tst_pushplanner PRIVATE Qt6::Test Qt6::Qml)

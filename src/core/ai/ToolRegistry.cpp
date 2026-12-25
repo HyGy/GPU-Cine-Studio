@@ -249,6 +249,7 @@ quint64 ToolRegistry::call(const QString &name, const QJsonObject &args, const C
 
 void ToolRegistry::cancel(quint64 callId)
 {
+    if (const auto running = m_active.value(callId)) running->store(true);
     for (int i = 0; i < m_queue.size(); ++i) {
         if (m_queue.at(i).id != callId) continue;
         Pending p = m_queue.takeAt(i);
@@ -297,10 +298,14 @@ void ToolRegistry::start(const Pending &p)
     }
     QPointer<ToolRegistry> self(this);
     Done userDone = p.done;
-    t.async(p.args, p.ctx, [self, finished, id, exclusive, userDone](const QJsonObject &r) {
+    CallContext ctx = p.ctx;
+    ctx.cancelled = std::make_shared<std::atomic<bool>>(false);
+    m_active.insert(id, ctx.cancelled);
+    t.async(p.args, ctx, [self, finished, id, exclusive, userDone](const QJsonObject &r) {
         if (*finished) return;
         *finished = true;
         if (!self) return;
+        self->m_active.remove(id);
         if (exclusive) {
             if (!self->m_running || self->m_runningId != id) return;   // timed out already
             self->m_timeout->stop();

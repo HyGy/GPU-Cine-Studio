@@ -19,6 +19,7 @@ class EditCommands;
 class McpSession;
 class McpSocketServer;
 class TimelineQueries;
+class AudioTools;
 class MediaTools;
 class ToolRegistry;
 
@@ -201,6 +202,7 @@ private:
     ToolRegistry *m_tools = nullptr;
     TimelineQueries *m_queries = nullptr;
     MediaTools *m_media = nullptr;
+    AudioTools *m_audio = nullptr;
     QPointer<QQmlEngine> m_engine;
     bool m_paused = false;
     bool m_pauseOnNextCall = false;

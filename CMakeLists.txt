@@ -57,6 +57,7 @@ endif()
 pkg_check_modules(GST REQUIRED
     gstreamer-1.0>=1.20
     gstreamer-video-1.0
+    gstreamer-audio-1.0
     gstreamer-gl-1.0
     gstreamer-app-1.0
     gstreamer-pbutils-1.0
@@ -96,6 +97,7 @@ set(SOURCES
     src/core/CodecCheck.cpp
     src/core/ProxyAssets.cpp
     src/core/ClipThumbnailer.cpp
+    src/core/AudioAnalysis.cpp
     src/core/ScopeEngine.cpp
     src/core/StillGallery.cpp
     src/core/ColourMatte.cpp
@@ -124,6 +126,7 @@ set(SOURCES
     src/core/ai/AiControl.cpp
     src/core/ai/TimelineQueries.cpp
     src/core/ai/MediaTools.cpp
+    src/core/ai/AudioTools.cpp
     src/core/ai/MediaColour.cpp
     src/core/ml/AiArchive.cpp
     src/core/ml/AiCatalogue.cpp
@@ -209,6 +212,8 @@ set(HEADERS
     src/core/ai/AiControl.h
     src/core/ai/TimelineQueries.h
     src/core/ai/MediaTools.h
+    src/core/ai/AudioTools.h
+    src/core/AudioAnalysis.h
     src/core/ai/MediaColour.h
     src/core/ml/AiArchive.h
     src/core/ml/AiCatalogue.h
@@ -281,6 +286,7 @@ add_executable(${PROJECT_NAME}
 if(NOT MSVC)
     set_source_files_properties(src/core/ScopeEngine.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/StillGallery.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/AudioAnalysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
     set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")

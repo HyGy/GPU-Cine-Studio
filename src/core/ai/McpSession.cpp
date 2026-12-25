@@ -216,6 +216,19 @@ void McpSession::callTool(const QJsonValue &id, const QJsonObject &params)
     ctx.approvalPending = m_approvalPending;
 
     QPointer<McpSession> self(this);
+    // notifications/progress for a client that asked for it (_meta.progressToken).
+    const QJsonValue token = params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
+    if (token.isString() || token.isDouble())
+        ctx.progress = [self, key, callId, token](double progress, const QString &message) {
+            if (!self) return;
+            const auto it = self->m_pending.constFind(key);
+            if (it == self->m_pending.constEnd() || it->callId != callId || it->cancelled) return;
+            emit self->send(Mcp::notification(QStringLiteral("notifications/progress"),
+                                              QJsonObject{{QStringLiteral("progressToken"), token},
+                                                          {QStringLiteral("progress"), progress},
+                                                          {QStringLiteral("total"), 1},
+                                                          {QStringLiteral("message"), message}}));
+        };
     m_backend->callTool(callId, name, argsV.toObject(), ctx,
                         [self, key, callId](const QJsonObject &result, const QJsonArray &extra) {
         if (!self) return;
