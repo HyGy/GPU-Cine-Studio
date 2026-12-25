@@ -52,11 +52,11 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 
 // {kind: "kout" | "kin" | "kmixer" | "klink" | "", id, port, key}
 function hit(kl, wx, wy, r) {
+    var inp = inputAt(kl, wx, wy, r / 1.4)
     for (var id in kl.ports) {
         var p = kl.ports[id]
         if (Math.hypot(wx - p.kout.x, wy - p.kout.y) <= r) return { kind: "kout", id: id }
-        for (var i = 0; i < p.kin.length; i++)
-            if (Math.hypot(wx - p.kin[i].x, wy - p.kin[i].y) <= r) return { kind: "kin", id: id, port: i }
+        if (inp && inp.id === id) return { kind: "kin", id: id, port: inp.port }
     }
     for (var j = kl.mixerIds.length - 1; j >= 0; j--) {
         var m = kl.mixers[kl.mixerIds[j]]
@@ -69,12 +69,16 @@ function hit(kl, wx, wy, r) {
     return { kind: "" }
 }
 
-// key input under (wx, wy), or null
+// key input nearest to (wx, wy), or null: zoomed out, the inputs of a Key Mixer
+// are closer to each other than the reach of the mouse
 function inputAt(kl, wx, wy, r) {
+    var best = null, dist = r * 1.4
     for (var id in kl.ports) {
         var p = kl.ports[id]
-        for (var i = 0; i < p.kin.length; i++)
-            if (Math.hypot(wx - p.kin[i].x, wy - p.kin[i].y) <= r * 1.4) return { id: id, port: i }
+        for (var i = 0; i < p.kin.length; i++) {
+            var d = Math.hypot(wx - p.kin[i].x, wy - p.kin[i].y)
+            if (d <= dist) { dist = d; best = { id: id, port: i } }
+        }
     }
-    return null
+    return best
 }
