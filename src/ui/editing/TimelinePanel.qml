@@ -3080,6 +3080,11 @@ Rectangle {
     // Window values, ColourStaticStore) is written first, so it is undone too.
     signal aboutToUndoRedo()
 
+    // after every undo / redo: what was taken back or done again (main.qml shows it)
+    signal historyStepped(string text)
+    function steppedText(steps, label) {
+        return (steps < 0 ? "Undo: " : "Redo: ") + (Math.abs(steps) === 1 ? label : Math.abs(steps) + " steps")
+    }
     function undo() { stepHistory(-1) }
     function redo() { stepHistory(1) }
 
@@ -3094,6 +3099,7 @@ Rectangle {
             var why = steps < 0 ? store.undoImport(imp.group) : store.redoImport(imp.group)
             if (why !== "") { showTimelineNotice(why); return false }
             Backend.logOperation(steps < 0 ? "undo" : "redo", { label: imp.label, steps: 1, undoLeft: undoCount, redoLeft: redoCount })
+            historyStepped(steppedText(steps, imp.label))
             return true
         }
         var label = steps < 0 ? undoHistory.undoLabel : undoHistory.redoLabel
@@ -3108,6 +3114,7 @@ Rectangle {
         for (var g = 0; g < group.parts.length; g++) undoHistory.moveStored(group.parts[g].id, group.parts[g].steps)
         Backend.logOperation(steps < 0 ? "undo" : "redo",
                              { label: label, steps: Math.abs(steps), undoLeft: undoCount, redoLeft: redoCount })
+        historyStepped(steppedText(steps, label))
         return true
     }
 

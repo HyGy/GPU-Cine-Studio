@@ -230,14 +230,14 @@ QtObject {
         var i = nodeIndex(g, nodeId)
         if (i < 0) return
         g.nodes[i].enabled = !g.nodes[i].enabled
-        write(g, "Toggle node")
+        write(g, g.nodes[i].enabled ? "Turn node on" : "Turn node off")
     }
 
     function toggleGrade() {
         var g = grade()
         if (!g) return
         g.enabled = !g.enabled
-        write(g, "Toggle grade")
+        write(g, g.enabled ? "Turn grade on" : "Turn grade off")
     }
 
     function resetGrade() {

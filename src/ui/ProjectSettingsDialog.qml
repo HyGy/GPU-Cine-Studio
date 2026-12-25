@@ -2654,44 +2654,17 @@ Window {
                 function reload() {
                     allRows = (!isNewProject && projectSettingsWindow.timelineStore) ? projectSettingsWindow.timelineStore.allHistoryRows() : []
                 }
-                readonly property bool filtered: historyFrom.text !== "" || historyTo.text !== "" || historySearch.text !== ""
-                readonly property var rows: {
-                    var from = historyFrom.value, to = historyTo.value
-                    var words = historySearch.text.trim().toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
-                    return allRows.filter(function(r) {
-                        var day = Qt.formatDate(new Date(r.ts), "yyyy-MM-dd")
-                        if ((from !== "" && day < from) || (to !== "" && day > to)) return false
-                        var t = (r.label + " " + r.timeline + " " + r.clientName).toLowerCase()
-                        return words.every(function(w) { return t.indexOf(w) >= 0 })
-                    })
-                }
+                readonly property alias rows: historyTabFilter.rows
 
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 10
                     spacing: 10
 
-                    RowLayout {
+                    HistoryFilter {
+                        id: historyTabFilter
                         Layout.fillWidth: true
-                        spacing: 8
-                        Label { text: "From"; color: colorDisabled; font.pixelSize: 12 }
-                        DateField { id: historyFrom; objectName: "historyFrom"; placeholder: "YYYY-MM-DD" }
-                        Label { text: "to"; color: colorDisabled; font.pixelSize: 12 }
-                        DateField { id: historyTo; objectName: "historyTo"; placeholder: "YYYY-MM-DD" }
-                        TextField {
-                            id: historySearch
-                            objectName: "historySearch"
-                            Layout.fillWidth: true
-                            placeholderText: "Search operation or timeline"
-                            color: colorText
-                            selectByMouse: true
-                            font.pixelSize: 12
-                        }
-                        Button {
-                            text: "Clear"
-                            enabled: historyTab.filtered
-                            onClicked: { historyFrom.text = ""; historyTo.text = ""; historySearch.text = "" }
-                        }
+                        allRows: historyTab.allRows
                     }
                     HistoryList {
                         objectName: "historyTabList"
@@ -2705,8 +2678,7 @@ Window {
                         objectName: "historyCount"
                         color: colorDisabled
                         font.pixelSize: 11
-                        text: historyTab.filtered ? historyTab.rows.length + " of " + historyTab.allRows.length + " operations"
-                                                  : historyTab.allRows.length + (historyTab.allRows.length === 1 ? " operation" : " operations")
+                        text: historyTabFilter.countText
                     }
                 }
             }

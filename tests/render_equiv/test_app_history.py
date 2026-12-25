@@ -76,6 +76,8 @@ def check_menu(api):
     check("Split cuts, Undo names it", api.eval(f"{P}.clipsModel.count") > n and m["menuUndo"][0]
           and "Split" in m["menuUndo"][1], m)
     click(api, "menuUndo")
+    check("a notice at the top names the step", api.eval("[historyNotice.visible, historyNotice.text]") == [True, "Undo: Split clip"]
+          or api.eval("historyNotice.text").startswith("Undo: Split"), {"n": api.eval("[historyNotice.visible, historyNotice.text]")})
     check("Undo from the menu", api.eval(f"{P}.clipsModel.count") == n and menu(api)["menuRedo"][0], menu(api))
     was = api.eval(f"{P}.rippleEditEnabled")
     click(api, "menuRipple")
@@ -122,6 +124,43 @@ def check_window(api):
           {"b": bright(api, "c2"), "labels": T.labels(api)})
     pick(api, 0)
     check("the start of the history", bright(api, "c2") is None and T.labels(api)[0] == [], {"labels": T.labels(api)})
+    pick(api, 2)
+    check("the notice for several steps", api.eval("historyNotice.text") == "Redo: 2 steps", {"n": api.eval("historyNotice.text")})
+
+    # filters: words, who, dates
+    r = api.tool("set_track", {"trackId": "A1", "muted": True}, source="ai", client="claude")
+    settle()
+
+    def shown():
+        return api.eval("(function(){" + FIND + f" return F({W}.contentItem,'historyRows').model.map(function(r){{return r.label}})}})()")
+
+    def flt(js):
+        api.exec("(function(){" + FIND + f" var f = F({W}.contentItem,'historyFilter'); {js}}})(); return true;")
+        settle()
+    everything = shown()
+    flt("f.searchField.text = 'edit 1'")
+    one = shown()
+    flt("F(f,'historyClearFilter').clicked()")
+    people = api.eval("(function(){" + FIND + f" return F({W}.contentItem,'historyFilter').people.map(function(p){{return p.name}})}})()")
+    flt("var c = F(f,'historyBy'); c.currentIndex = 2; c.activated(2)")
+    ai = shown()
+    flt("var c = F(f,'historyBy'); c.currentIndex = 1; c.activated(1)")
+    you = shown()
+    flt(f"F({W}.contentItem,'historyList').selectedPos = 1; F(f,'historyFrom').text = '2100-01-01'")
+    none = [shown(), api.eval("(function(){" + FIND + f" return F({W}.contentItem,'historyRestore').enabled}})()")]
+    if os.environ.get("RE_SCREENSHOT"):
+        flt("f.clear(); f.searchField.text = 'edit'")
+        time.sleep(0.3)
+        snap("history_filter.png")
+    flt("f.clear()")
+    check("window filters: words, who made it, dates; a hidden row cannot be restored",
+          r["ok"] and one == ["Edit 1"] and people == ["Everyone", "You", "claude"] and len(ai) == 1 and ai[0].startswith("AI: ")
+          and you == ["Edit 2", "Edit 1"] and none == [[], False] and shown() == everything and everything[-1] == "Start of the history",
+          {"r": r, "one": one, "people": people, "ai": ai, "you": you, "none": none, "all": everything})
+    api.exec(f"{P}.undo(); return true;")
+    settle()
+    for v in (3, 4):            # the redo steps the AI step took away
+        T.write_fx(api, "c2", v / 10, f"Edit {v}")
     pick(api, 2)
     workspace(api, "Render")
     off = api.eval("(function(){" + FIND + f" F({W}.contentItem,'historyList').selectedPos = 1; return F({W}.contentItem,'historyRestore').enabled}})()")

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
+import "HistoryWho.js" as Who
 
 // The rows of the undo history: time, operation, (timeline,) who made it.
 // Used by the History window (HistoryWindow.qml) and the History tab of
@@ -90,7 +91,7 @@ Rectangle {
                     }
                     Cell { visible: list.showTimeline; text: row.modelData.timeline || ""; dim: row.modelData.undone; Layout.preferredWidth: 130 }
                     Cell {
-                        text: row.modelData.ts > 0 ? (row.modelData.source === "ai" ? (row.modelData.clientName || "AI") : "You") : ""
+                        text: row.modelData.ts > 0 ? Who.name(row.modelData) : ""
                         dim: true
                         Layout.preferredWidth: 90
                     }

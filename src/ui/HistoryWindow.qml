@@ -11,9 +11,9 @@ import "components"
 Window {
     id: historyWindow
     title: "History" + (timelineName !== "" ? " \u2013 " + timelineName : "")
-    width: 640
+    width: 820
     height: 520
-    minimumWidth: 480
+    minimumWidth: 700
     minimumHeight: 300
     flags: Qt.Dialog
     color: "#31363b"
@@ -34,7 +34,7 @@ Window {
             out.push(Object.assign({}, e[i], { pos: i + 1, current: i + 1 === done }))
         return out.reverse()
     }
-    onRowsChanged: list.selectedPos = -1
+    onVisibleChanged: if (!visible) filter.clear()
 
     function restoreSelected() {
         if (!restoreButton.enabled) return
@@ -52,13 +52,21 @@ Window {
         anchors.margins: 12
         spacing: 10
 
+        HistoryFilter {
+            id: filter
+            objectName: "historyFilter"
+            Layout.fillWidth: true
+            allRows: historyWindow.rows
+            onRowsChanged: list.selectedPos = -1       // never restore a row that is not shown
+        }
         HistoryList {
             id: list
             objectName: "historyList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             selectable: true
-            rows: historyWindow.rows
+            rows: filter.rows
+            emptyText: filter.filtered ? "No operation matches the filter." : "No operations yet."
         }
         RowLayout {
             Layout.fillWidth: true
@@ -68,8 +76,8 @@ Window {
                 elide: Text.ElideRight
                 color: "#aaaaaa"
                 font.pixelSize: 11
-                text: historyWindow.editable ? "\u25b8 marks the current version."
-                                             : "Switch to Editing, Effects or Colour to restore a version."
+                text: !historyWindow.editable ? "Switch to Editing, Effects or Colour to restore a version."
+                      : filter.filtered ? filter.countText : "\u25b8 marks the current version."
             }
             Button {
                 id: restoreButton

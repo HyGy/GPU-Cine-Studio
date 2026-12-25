@@ -50,7 +50,6 @@ Rectangle {
     readonly property bool animated: !!nodeData && GK.has(nodeData.params)
     readonly property var shown: !nodeData || !nodeData.params ? null
                                  : animated && keys ? GK.resolve(nodeData.params, keys.time) : nodeData.params
-    onShownChanged: rev++
     property var gestureWhen: null
     // the keyframe track of the palette shown here
     readonly property string keyTrack: {

@@ -3742,6 +3742,45 @@ ApplicationWindow {
         }
     }
 
+    // "Undo: <step>" / "Redo: <step>" at the top for a moment: the step taken back
+    // may be another one than the user has in mind (a switch, not a value).
+    Rectangle {
+        id: historyNotice
+        objectName: "historyNotice"
+        property alias text: historyNoticeText.text
+        visible: opacity > 0
+        opacity: 0
+        z: 10000
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 44
+        width: historyNoticeText.width + 28
+        height: historyNoticeText.implicitHeight + 14
+        radius: 4
+        color: "#2d3a46"
+        border.color: "#4f7aa0"
+        border.width: 1
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Text {
+            id: historyNoticeText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, 520)
+            elide: Text.ElideRight
+            color: "#e6eef5"
+            font.pixelSize: 13
+        }
+        Timer { id: historyNoticeTimer; interval: 3000; onTriggered: historyNotice.opacity = 0 }
+        Connections {
+            target: root.timelinePanelRef
+            ignoreUnknownSignals: true
+            function onHistoryStepped(text) {
+                historyNotice.text = text
+                historyNotice.opacity = 1
+                historyNoticeTimer.restart()
+            }
+        }
+    }
+
     // "AI client connected: <name>" - shown on the first connection of each
     // MCP client session to this window (AiControl, src/core/ai/). A plain
     // item, not a Popup: never modal, never takes focus or input.
