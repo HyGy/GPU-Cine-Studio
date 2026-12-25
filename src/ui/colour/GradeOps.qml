@@ -1,4 +1,5 @@
 import QtQuick
+import VideoEditor 1.0
 import "GradeGraph.js" as GG
 import "GradeKeys.js" as GK
 
@@ -171,6 +172,46 @@ QtObject {
             for (var k in (n.params || {})) if (k !== "lut" && k !== "lutIntensity") p[k] = n.params[k]
             if (path !== "") { p["lut"] = path; p["lutIntensity"] = intensity === undefined ? 1.0 : intensity }
             n.params = p
+            return true
+        })
+    }
+
+    // A LUT from the Gallery on a node. nodeId "" = on a new node at the end.
+    // Returns the node's id, "" when refused (a mixer, a locked node).
+    function putLut(nodeId, path) {
+        var id = ""
+        edit("Set LUT", function(g) {
+            var n = nodeId === "" ? GG.addSerial(g, "", "corrector") : GG.nodeById(g, nodeId)
+            if (!n || n.locked || (n.type !== "corrector" && n.type !== "lut3d")) return "A LUT can be put on a corrector node that is not locked."
+            var p = {}
+            for (var k in (n.params || {})) p[k] = n.params[k]
+            if (n.type === "lut3d") p["lut-file"] = path
+            else { p["lut"] = path; p["lutIntensity"] = 1.0 }
+            n.params = p
+            id = n.id
+            return true
+        })
+        return id
+    }
+
+    // The automatic colour's node: a corrector with nothing but a LUT of the
+    // project that a model made, right before nodeId. "" = there is none.
+    function autoNodeBefore(nodeId) {
+        var g = grade(), from = []
+        if (!g) return ""
+        GG.links(g).forEach(function(l) { if (l.to === nodeId && !(l.port > 0)) from.push(l.from) })
+        var n = from.length === 1 ? GG.nodeById(g, from[0]) : null
+        if (!n || n.type !== "corrector" || n.locked || !n.enabled) return ""
+        for (var k in (n.params || {})) if (k !== "lut" && k !== "lutIntensity") return ""
+        return n.params && n.params.lut && Luts.byFile(n.params.lut).method ? n.id : ""
+    }
+    // Its LUT is replaced, or (autoId "") the node is made. One undo step.
+    function putAutoLut(nodeId, autoId, path, name) {
+        return edit(name, function(g) {
+            var n = autoId !== "" ? GG.nodeById(g, autoId) : GG.addBefore(g, nodeId, "corrector")
+            if (!n || n.locked) return false
+            n.params = { lut: path, lutIntensity: 1.0 }
+            n.label = name
             return true
         })
     }

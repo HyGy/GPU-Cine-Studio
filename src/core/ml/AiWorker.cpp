@@ -140,12 +140,17 @@ public:
         for (const QByteArray &line : text.split('\n')) {
             const qsizetype a = line.indexOf("Using \""), b = line.indexOf("\" with driver");
             if (a >= 0 && b > a) m_name = QString::fromUtf8(line.mid(a + 7, b - a - 7));
-            else if (!line.isEmpty() && !line.startsWith("DRIVER") && !line.startsWith("DEBUG") && !line.startsWith("LAYER"))
-                fprintf(stderr, "%s\n", line.constData());
+            else if (!line.isEmpty() && !isChatter(line)) fprintf(stderr, "%s\n", line.constData());
         }
         return m_name;
     }
 private:
+    // what the loader (older ones without "INFO | ") and Dawn say each time
+    static bool isChatter(const QByteArray &line)
+    {
+        return line.contains("DRIVER:") || line.startsWith("DEBUG") || line.startsWith("LAYER")
+            || (line.startsWith("Warning: max") && line.contains("artificially reduced"));
+    }
     int m_file, m_stderr;
     QString m_name;
 };
@@ -164,7 +169,7 @@ void loadRuntime(const QString &library)
     const auto base = reinterpret_cast<const OrtApiBase *(*)()>(dlsym(lib, "OrtGetApiBase"));
     ort = base ? base()->GetApi(ORT_API_VERSION) : nullptr;
     if (!ort) throw Problem{QStringLiteral("this ONNX Runtime does not fit the program"), false, {}};
-    check(ort->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "gcs-ai", &env));
+    check(ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "gcs-ai", &env));
     check(ort->DisableTelemetryEvents(env));
 }
 

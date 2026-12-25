@@ -309,6 +309,14 @@ Rectangle {
     }
     function zoomBy(f) { setZoomAt(view.width / 2, view.height / 2, zoom * f) }
     function browseLut() { lutDialog.open() }
+    // A LUT of the Gallery; nodeId "" = a new node. False (with the reason shown) when it cannot be.
+    function putLut(nodeId, file) {
+        if (clipId === "") return false
+        var id = ops.putLut(nodeId, file)
+        if (id === "") flash(ops.lastError || "The track of the clip is locked.")
+        else select(id)
+        return id !== ""
+    }
     function applyLut(path) {
         if (selectedNodeId === "" || path === "") return
         var l = recentLuts.filter(function(x) { return x !== path })
@@ -1074,6 +1082,41 @@ Rectangle {
                 text: "No grade on this clip yet. Add Serial (Alt+S) adds the first corrector node."
                 color: "#888888"
                 font.pixelSize: 11
+            }
+
+            // a LUT dragged from the Gallery: on a node, or on a new one at the end
+            DropArea {
+                id: lutDrop
+                objectName: "lutDrop"
+                anchors.fill: parent
+                keys: ["gcs-lut"]
+                enabled: root.clipId !== ""
+                property string over: ""
+                function nodeAt(x, y) {
+                    var p = root.toWorld(x, y), ns = root.lay.nodes
+                    for (var id in ns) {
+                        var b = ns[id]
+                        if (p.x >= b.left && p.x <= b.left + b.w && p.y >= b.top && p.y <= b.top + b.h) return id
+                    }
+                    return ""
+                }
+                onPositionChanged: function(d) { over = nodeAt(d.x, d.y) }
+                onExited: over = ""
+                onDropped: function(d) { over = ""; root.putLut(nodeAt(d.x, d.y), d.source.lutFile); d.accept() }
+                Rectangle {
+                    readonly property var b: lutDrop.over !== "" ? root.lay.nodes[lutDrop.over] : null
+                    visible: lutDrop.containsDrag
+                    x: b ? b.left * root.zoom + root.panX - 3 : 1; y: b ? b.top * root.zoom + root.panY - 3 : 1
+                    width: b ? b.w * root.zoom + 6 : parent.width - 2; height: b ? b.h * root.zoom + 6 : parent.height - 2
+                    color: "transparent"; radius: 4
+                    border.width: 2; border.color: "#e8803a"
+                }
+                Text {
+                    visible: lutDrop.containsDrag
+                    anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 8 }
+                    text: lutDrop.over !== "" ? "Put the LUT on this node" : "Put the LUT on a new node"
+                    color: "#f0c070"; font.pixelSize: 12
+                }
             }
 
             PinchHandler {

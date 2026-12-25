@@ -84,3 +84,10 @@ target_link_libraries(tst_aimodels PRIVATE Qt6::Test Qt6::Core ${GIO_LIBRARIES})
 target_compile_definitions(tst_aimodels PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 set_target_properties(tst_aimodels PROPERTIES AUTOMOC ON)
 add_test(NAME tst_aimodels COMMAND tst_aimodels)
+
+# The automatic colour's arithmetic.
+add_executable(tst_autolutmath tst_autolutmath.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/AutoLutMath.cpp)
+target_include_directories(tst_autolutmath PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_autolutmath PRIVATE Qt6::Test Qt6::Gui)
+set_target_properties(tst_autolutmath PROPERTIES AUTOMOC ON)
+add_test(NAME tst_autolutmath COMMAND tst_autolutmath)

@@ -177,6 +177,21 @@ Rectangle {
     }
     // The A button: levels = {black: [r, g, b], white: [r, g, b]} of the node's input
     function applyAuto(levels) { commitParams(CM.autoBalance(levels, function(name, def) { return root.val(name, def) }), "Auto balance") }
+    // The A button's mode: "auto" (Lift and Gain) or an AI method (AutoColour.methods). "ai" as pointTool =
+    // it waits for the picture; then ColourLayout runs the model and puts the LUT on a node before this one
+    property string autoMode: String(Backend.getSetting("colour/autoMode", "auto"))
+    readonly property var autoMethod: AutoColour.methods.filter(function(m) { return m.id === autoMode })[0] || null
+    property string autoNotice: ""
+    function sayAuto(text) { autoNotice = text; autoNoticeTimer.restart() }
+    Timer { id: autoNoticeTimer; interval: 8000; onTriggered: root.autoNotice = "" }
+    function setAutoMode(id) { autoMode = id; Backend.setSetting("colour/autoMode", id) }
+    function pressAuto() {
+        if (AutoColour.busy) return
+        if (pointTool === "auto" || pointTool === "ai") { pointTool = ""; return }
+        if (!autoMethod) { pointTool = "auto"; return }
+        if (autoMethod.ready) { autoNotice = ""; pointTool = "ai" }
+        else { sayAuto(autoMethod.name + " is not downloaded yet."); ApplicationWindow.window.showAiModels() }
+    }
     // what the palette needs without scrolling (the bottom row starts with it)
     readonly property real naturalHeight: 10 + 26 + 4 + topStrip.implicitHeight + wheelRow.implicitHeight + 16 + bottomStrip.implicitHeight
     // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
@@ -306,6 +321,18 @@ Rectangle {
                     font.pixelSize: 13
                     font.bold: true
                 }
+                // the A button's state; the credit its AI model asks for stays in sight
+                Text {
+                    objectName: "autoText"
+                    visible: root.paletteKind === "primaries" && root.nodeType === "corrector" && text !== ""
+                    text: AutoColour.busy || root.pointTool === "ai" ? (root.autoMethod ? root.autoMethod.name : "AI") + " is working..."
+                          : root.autoNotice !== "" ? root.autoNotice : root.autoMethod ? root.autoMethod.credit : ""
+                    color: root.autoNotice !== "" && !AutoColour.busy ? "#f0c070" : "#9aa0a6"
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 330
+                    Layout.rightMargin: 6
+                }
                 // mode icons of this panel (Resolve: Color Wheels, Color Bars, Log Wheels)
                 PaletteTabs {
                     objectName: "primariesModes"
@@ -406,9 +433,46 @@ Rectangle {
                     IconTool {
                         objectName: "autoBalanceButton"
                         kind: "autoBalance"
-                        on: root.pointTool === "auto"
-                        tip: "Auto balance: Lift and Gain from the darkest and the brightest part of this frame"
-                        onClicked: root.pointTool = root.pointTool === "auto" ? "" : "auto"
+                        on: root.pointTool === "auto" || root.pointTool === "ai" || AutoColour.busy
+                        tip: root.autoMethod ? root.autoMethod.name + ": a LUT made for this frame, on a node of its own before this one"
+                                               + (root.autoMethod.credit ? "\n" + root.autoMethod.credit : "")
+                                             : "Auto balance: Lift and Gain from the darkest and the brightest part of this frame"
+                        onClicked: root.pressAuto()
+                    }
+                    IconTool {
+                        objectName: "autoModeButton"
+                        kind: "menuArrow"
+                        implicitWidth: 14
+                        Layout.leftMargin: -4
+                        tip: "What the A button does"
+                        onClicked: autoMenu.popup(this, 0, height)
+                        Menu {
+                            id: autoMenu
+                            objectName: "autoModeMenu"
+                            width: 330
+                            MenuItem {
+                                objectName: "autoMode_auto"
+                                text: "Auto balance"
+                                checkable: true
+                                checked: !root.autoMethod
+                                onTriggered: { root.setAutoMode("auto"); checked = Qt.binding(function() { return !root.autoMethod }) }
+                            }
+                            Repeater {
+                                model: AutoColour.methods
+                                delegate: MenuItem {
+                                    required property var modelData
+                                    objectName: "autoMode_" + modelData.id
+                                    text: modelData.name + (modelData.ready ? (modelData.credit ? "  -  " + modelData.credit : "") : "  -  Download...")
+                                    checkable: modelData.ready
+                                    checked: modelData.ready && root.autoMode === modelData.id
+                                    onTriggered: {
+                                        root.setAutoMode(modelData.id)
+                                        if (!modelData.ready) { ApplicationWindow.window.showAiModels(); return }
+                                        checked = Qt.binding(function() { return modelData.ready && root.autoMode === modelData.id })
+                                    }
+                                }
+                            }
+                        }
                     }
                     IconTool {
                         objectName: "whiteBalancePicker"
@@ -470,7 +534,7 @@ Rectangle {
                     Text {
                         objectName: "nodeLutText"
                         Layout.preferredWidth: 220
-                        text: root.strVal("lut", "").split("/").pop()
+                        text: Luts.luts, Luts.byFile(root.strVal("lut", "")).name || root.strVal("lut", "").split("/").pop()
                         color: "#888888"; font.pixelSize: 11; elide: Text.ElideMiddle
                     }
                     ColourSlider {

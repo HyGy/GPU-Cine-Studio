@@ -7,6 +7,7 @@ import VideoEditor 1.0
 // (src/core/StillGallery.h). A click compares the still with the current
 // picture (StillCompare.qml), a double click puts its grade on the selected
 // clips (one undo step), the right button has the rest.
+// Second page: the project's LUTs (LutList.qml).
 Rectangle {
     id: root
 
@@ -15,6 +16,10 @@ Rectangle {
     property var takeInfo: null              // function() -> {clipName, timeline, timecode, grade}
     property string notice: ""
     property string editingId: ""            // the still whose name is being edited
+    property var nodeEditor: null
+    property string page: String(Backend.getSetting("colour/galleryPage", "stills")) === "luts" ? "luts" : "stills"
+    function showPage(p) { page = p; Backend.setSetting("colour/galleryPage", p) }
+    property alias lutList: lutList
 
     color: "#202326"
     clip: true
@@ -47,9 +52,23 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "Gallery"; color: "white"; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+            spacing: 2
+            Repeater {
+                model: [["stills", "Stills"], ["luts", "LUTs"]]
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool on: root.page === modelData[0]
+                    objectName: "galleryPage_" + modelData[0]
+                    implicitWidth: pageText.implicitWidth + 12; implicitHeight: 24; radius: 3
+                    color: on ? "#3b3f45" : pageMouse.containsMouse ? "#2d3035" : "transparent"
+                    Text { id: pageText; anchors.centerIn: parent; text: modelData[1]; color: parent.on ? "white" : "#aeb3b9"; font.pixelSize: 12; font.bold: parent.on }
+                    MouseArea { id: pageMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.showPage(modelData[0]) }
+                }
+            }
+            Item { Layout.fillWidth: true }
             Button {
                 objectName: "takeStillButton"
+                visible: root.page === "stills"
                 text: "+ Still"
                 implicitHeight: 24
                 font.pixelSize: 11
@@ -57,6 +76,16 @@ Rectangle {
                 ToolTip.visible: hovered; ToolTip.delay: 600
                 ToolTip.text: "Save the monitor's picture and the clip's grade"
                 onClicked: root.take()
+            }
+            Button {
+                objectName: "importLutButton"
+                visible: root.page === "luts"
+                text: "+ LUT"
+                implicitHeight: 24
+                font.pixelSize: 11
+                ToolTip.visible: hovered; ToolTip.delay: 600
+                ToolTip.text: "Bring in a .cube file"
+                onClicked: lutList.browse()
             }
         }
 
@@ -73,6 +102,7 @@ Rectangle {
         GridView {
             id: grid
             objectName: "galleryGrid"
+            visible: root.page === "stills"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -175,9 +205,19 @@ Rectangle {
             }
         }
 
+        LutList {
+            id: lutList
+            objectName: "lutList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.page === "luts"
+            nodeEditor: root.nodeEditor
+            onSaid: function(text) { root.say(text) }
+        }
+
         Text {
             Layout.fillWidth: true
-            visible: grid.count === 0
+            visible: root.page === "stills" && grid.count === 0
             text: "Save a still of a shot you like, then compare other shots with it."
             wrapMode: Text.Wrap
             color: "#8a8f95"

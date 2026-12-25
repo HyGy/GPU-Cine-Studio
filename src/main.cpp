@@ -21,6 +21,8 @@
 #include "core/ClipThumbnailer.h"
 #include "core/ScopeEngine.h"
 #include "core/StillGallery.h"
+#include "core/LutLibrary.h"
+#include "core/ml/AutoColour.h"
 #include "core/ColourMatte.h"
 #include "core/ProjectBinModel.h"
 #include "core/BinSectionModel.h"
@@ -619,6 +621,11 @@ int main(int argc, char *argv[]) {
     // Colour tab qualifier picker + Highlight view (src/core/ColourMatte.h), image://matte/<rev>.
     ColourMatte colourMatte;
     qmlRegisterSingletonInstance<ColourMatte>("VideoEditor", 1, 0, "Matte", &colourMatte);
+    // The project's LUTs (Gallery > LUTs), and the AI modes of the A button that make them.
+    LutLibrary lutLibrary;
+    qmlRegisterSingletonInstance<LutLibrary>("VideoEditor", 1, 0, "Luts", &lutLibrary);
+    AutoColour autoColour(&aiModels, &aiWorker, &colourMatte, &lutLibrary);
+    qmlRegisterSingletonInstance<AutoColour>("VideoEditor", 1, 0, "AutoColour", &autoColour);
 
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);

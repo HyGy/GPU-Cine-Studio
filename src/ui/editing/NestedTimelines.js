@@ -157,7 +157,7 @@ function absoluteAssets(effects, dir) {
         if (!o || typeof o !== "object") return
         Object.keys(o).forEach(function(k) {
             var v = o[k]
-            if ((k === "location" || k === "lut-file") && typeof v === "string") {
+            if ((k === "location" || k === "lut-file" || k === "lut") && typeof v === "string") {
                 if (v !== "" && v[0] !== "/") { o[k] = dir + "/" + v; changed = true }
             } else walk(v)
         })

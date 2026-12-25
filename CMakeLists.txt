@@ -101,6 +101,7 @@ set(SOURCES
     src/core/AudioAnalysis.cpp
     src/core/ScopeEngine.cpp
     src/core/StillGallery.cpp
+    src/core/LutLibrary.cpp
     src/core/ColourMatte.cpp
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
@@ -138,6 +139,8 @@ set(SOURCES
     src/core/ml/AiStore.cpp
     src/core/ml/AiWorker.cpp
     src/core/ml/AiWorkerHost.cpp
+    src/core/ml/AutoColour.cpp
+    src/core/ml/AutoLutMath.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -185,6 +188,7 @@ set(HEADERS
     src/core/MediaFrames.h
     src/core/ScopeEngine.h
     src/core/StillGallery.h
+    src/core/LutLibrary.h
     src/core/ColourMatte.h
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
@@ -227,6 +231,8 @@ set(HEADERS
     src/core/ml/AiStore.h
     src/core/ml/AiWorker.h
     src/core/ml/AiWorkerHost.h
+    src/core/ml/AutoColour.h
+    src/core/ml/AutoLutMath.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
@@ -291,6 +297,7 @@ if(NOT MSVC)
     set_source_files_properties(src/core/ScopeEngine.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/StillGallery.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/AudioAnalysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/ml/AutoLutMath.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
     set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")

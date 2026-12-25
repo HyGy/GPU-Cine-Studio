@@ -113,6 +113,8 @@ Canvas {
             c.lineWidth = 1.1
             c.beginPath(); c.arc(6, 6, 5.2, 0, Math.PI * 2); c.stroke()
             c.beginPath(); c.moveTo(3.9, 8.6); c.lineTo(6, 3.2); c.lineTo(8.1, 8.6); c.moveTo(4.7, 6.9); c.lineTo(7.3, 6.9); c.stroke()
+        } else if (kind === "menuArrow") {
+            c.beginPath(); c.moveTo(3, 4.5); c.lineTo(9, 4.5); c.lineTo(6, 8); c.closePath(); c.fill()
         } else if (kind === "wbPicker") {                      // an eyedropper with a drop
             c.lineWidth = 1.3
             c.beginPath(); c.moveTo(3.2, 11); c.lineTo(8, 5.8); c.stroke()

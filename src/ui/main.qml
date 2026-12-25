@@ -1032,11 +1032,14 @@ ApplicationWindow {
         st.suppressCapture = false
     }
 
+    function showAiModels() { settingsWindow.showAiModelsPage() }
+
     // The undo histories go with the project file just written.
     function historiesSaved() {
         if (timelineStoreRef) timelineStoreRef.saveHistories("saved")
         Backend.cacheManager.clearHistoryFiles("autosave")
         Stills.projectSaved()
+        Luts.projectSaved()
     }
 
     function saveProject() {
@@ -1117,6 +1120,8 @@ ApplicationWindow {
 
         if (!Stills.copyTo(newDir))
             console.warn("Save As: not every still of the Gallery could be copied")
+        if (!Luts.copyTo(newDir))
+            console.warn("Save As: not every LUT of the Gallery could be copied")
 
         // --- 3. rebind the session identity. Only these three keys:
         // description/profile/tracks/thumbnails/decoder are NOT a storage
@@ -1242,6 +1247,9 @@ ApplicationWindow {
         // the Colour workspace's stills (pictures in <project>/stills)
         var gallery = Stills.toJson()
         if (gallery.stills) projectData.gallery = gallery
+        // its LUTs (files in <project>/luts)
+        var luts = Luts.toJson()
+        if (luts.luts) projectData.luts = luts
 
         return JSON.stringify(projectData, null, 2)
     }
@@ -1344,6 +1352,7 @@ ApplicationWindow {
             if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                 editingWorkspaceLoader.item.timelineEngine.setProjectDir(loc)
             Stills.open(loc)
+            Luts.open(loc)
 
             if (fn !== "" && loc !== "") {
                 var fullPath = loc + "/" + fn
@@ -1839,6 +1848,7 @@ ApplicationWindow {
         if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
             editingWorkspaceLoader.item.timelineEngine.setProjectDir(newDir)
         Stills.open(newDir)
+        Luts.open(newDir)
 
         var fullPath = newDir + "/" + fn
         // isNewProject:true - a leftover cache_registry.json from a
@@ -1962,6 +1972,7 @@ ApplicationWindow {
                 var resolvedProjectDir = actualDir || (settings.location || "")
                 Backend.setSetting("project/location", resolvedProjectDir)
                 Stills.open(resolvedProjectDir, projectData.gallery || {})
+                Luts.open(resolvedProjectDir, projectData.luts || {})
                 if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                     editingWorkspaceLoader.item.timelineEngine.setProjectDir(resolvedProjectDir)
 

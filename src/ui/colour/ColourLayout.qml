@@ -134,8 +134,10 @@ Item {
     // with the node's key (the Key palette's preview).
     readonly property bool probeWanted: root.active && root.matteNode !== ""
                                         && (root.middleShown === "qualifier" || root.middleShown === "key" || root.highlightMode !== "" || root.pointTool !== "")
-    readonly property string probeKey: probeWanted ? root.clipId + "\n" + root.matteNode : ""
-    onProbeKeyChanged: Matte.setProbe(probeWanted ? root.clipId : "", probeWanted ? root.matteNode : "")
+    // the automatic colour looks at the input of ITS node when there is one already
+    readonly property string probeNode: autoNode !== "" ? autoNode : matteNode
+    readonly property string probeKey: probeWanted ? root.clipId + "\n" + root.probeNode : ""
+    onProbeKeyChanged: Matte.setProbe(probeWanted ? root.clipId : "", probeWanted ? root.probeNode : "")
     function updateHighlight() {
         var on = root.active && root.highlightMode !== "" && root.matteNode !== ""
         Matte.setHighlight(on ? root.highlightMode : "",
@@ -259,7 +261,7 @@ Item {
         z: 10
         readonly property rect pic: root.placedRect
         x: pic.x - root.monitorPic.x; y: pic.y - root.monitorPic.y; width: pic.width; height: pic.height
-        visible: root.active && root.matteNode !== "" && root.pointTool !== "" && root.pointTool !== "auto"
+        visible: root.active && root.matteNode !== "" && ["", "auto", "ai"].indexOf(root.pointTool) < 0
         enabled: visible
         cursorShape: Qt.CrossCursor
         hoverEnabled: true
@@ -333,6 +335,33 @@ Item {
             else if (root.matteNode !== "" && ++tries < 40) return
             nodeInspector.pointTool = ""
         }
+    }
+
+    // Its AI modes: the picture goes to the model, the LUT it makes to a node before the selected one
+    property string autoNode: ""
+    Timer {
+        interval: 50; repeat: true
+        running: root.pointTool === "ai"
+        property int tries: 0
+        onRunningChanged: { tries = 0; root.autoNode = running && root.matteNode !== "" ? ops.autoNodeBefore(root.matteNode) : "" }
+        onTriggered: {
+            if (root.matteNode === "") { nodeInspector.pointTool = ""; return }
+            if (!(Matte.sample(0.5, 0.5, 0).ok && Matte.usingProbe())) {
+                if (++tries >= 100) { nodeInspector.sayAuto("There is no picture of this node."); nodeInspector.pointTool = "" }
+                return
+            }
+            root.runAuto(nodeInspector.autoMethod, root.clipId, root.matteNode, root.autoNode)
+            nodeInspector.pointTool = ""
+        }
+    }
+    function runAuto(method, clip, node, auto) {
+        AutoColour.run(method.id, root.clipName, function(r) {
+            if (!r.ok) { nodeInspector.sayAuto(r.message); return }
+            if (root.clipId !== clip || !ops.node(node)) { nodeInspector.sayAuto("Another clip is selected: the LUT is in the Gallery."); return }
+            if (!ops.putAutoLut(node, ops.node(auto) ? auto : "", r.file, method.name)) { nodeInspector.sayAuto("The node could not be added: the LUT is in the Gallery."); return }
+            nodeInspector.refresher.flush()
+            if (r.note) nodeInspector.sayAuto(r.note)
+        })
     }
 
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
@@ -429,6 +458,7 @@ Item {
                 timelinePanel: root.timelinePanel
                 gradeOps: ops
                 takeInfo: root.stillInfo
+                nodeEditor: nodeEditor
             }
             Item {
                 SplitView.minimumWidth: 410

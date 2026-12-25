@@ -101,33 +101,71 @@ def set_list(api, runtimes, models):
         raise RuntimeError("list refused: " + error)
 
 
-def tiny_model():
-    """x [1,4,n,n], s [1,2] (f32) -> y = x*x (matrices) + x, t = s + s; the
-    protobuf bytes written by hand."""
-    def varint(n):
-        out = b""
-        while True:
-            n, low = n >> 7, n & 127
-            out += bytes([low | (128 if n else 0)])
-            if not n:
-                return out
+def _varint(n):
+    out = b""
+    while True:
+        n, low = n >> 7, n & 127
+        out += bytes([low | (128 if n else 0)])
+        if not n:
+            return out
 
-    def f(number, value):
-        if isinstance(value, int):
-            return varint(number << 3) + varint(value)
-        value = value.encode() if isinstance(value, str) else value
-        return varint(number << 3 | 2) + varint(len(value)) + value
 
+def _f(number, value):
+    """One protobuf field."""
+    if isinstance(value, int):
+        return _varint(number << 3) + _varint(value)
+    value = value.encode() if isinstance(value, str) else value
+    return _varint(number << 3 | 2) + _varint(len(value)) + value
+
+
+def _onnx(inputs, nodes, outputs, constants=()):
+    """An ONNX file, its bytes written by hand. inputs / outputs: (name,
+    shape), nodes: (op, inputs, output), constants: (name, shape, f32 bytes)."""
     def port(name, shape):
-        dims = b"".join(f(1, f(1, d) if isinstance(d, int) else f(2, d)) for d in shape)
-        return f(1, name) + f(2, f(1, f(1, 1) + f(2, dims)))
+        dims = b"".join(_f(1, _f(1, d) if isinstance(d, int) else _f(2, d)) for d in shape)
+        return _f(1, name) + _f(2, _f(1, _f(1, 1) + _f(2, dims)))
 
-    def node(op, inputs, output):
-        return b"".join(f(1, i) for i in inputs) + f(2, output) + f(3, op + output) + f(4, op)
-    graph = f(1, node("MatMul", ["x", "x"], "m")) + f(1, node("Add", ["m", "x"], "y")) + f(1, node("Add", ["s", "s"], "t")) \
-        + f(2, "tiny") + f(11, port("x", [1, 4, "n", "n"])) + f(11, port("s", [1, 2])) \
-        + f(12, port("y", [1, 4, "n", "n"])) + f(12, port("t", [1, 2]))
-    return f(1, 8) + f(7, graph) + f(8, f(1, "") + f(2, 13))
+    def node(op, ins, output):
+        return b"".join(_f(1, i) for i in ins) + _f(2, output) + _f(3, op + output) + _f(4, op)
+    graph = b"".join(_f(1, node(*n)) for n in nodes) + _f(2, "made") \
+        + b"".join(_f(5, b"".join(_f(1, d) for d in shape) + _f(2, 1) + _f(8, name) + _f(9, raw)) for name, shape, raw in constants) \
+        + b"".join(_f(11, port(*i)) for i in inputs) + b"".join(_f(12, port(*o)) for o in outputs)
+    return _f(1, 8) + _f(7, graph) + _f(8, _f(1, "") + _f(2, 13))
+
+
+def tiny_model():
+    """x [1,4,n,n], s [1,2] (f32) -> y = x*x (matrices) + x, t = s + s."""
+    return _onnx([("x", [1, 4, "n", "n"]), ("s", [1, 2])],
+                 [("MatMul", ["x", "x"], "m"), ("Add", ["m", "x"], "y"), ("Add", ["s", "s"], "t")],
+                 [("y", [1, 4, "n", "n"]), ("t", [1, 2])])
+
+
+def swap_model():
+    """The ports of AutoLUT; always answers: red and blue change places."""
+    import numpy as np
+    n = 33
+    at = np.linspace(0, 1, n, dtype="<f4")
+    b, g, r = np.meshgrid(at, at, at, indexing="ij")
+    return _onnx([("rgba_224", [1, 4, 224, 224]), ("stats_762", [1, 762])],
+                 [("Identity", ["one"], "lut_1d"), ("Identity", ["three"], "lut_3d")],
+                 [("lut_1d", [1, 3, 256]), ("lut_3d", [1, 3, n, n, n])],
+                 [("one", [1, 3, 256], np.tile(np.linspace(0, 1, 256, dtype="<f4"), 3).tobytes()),
+                  ("three", [1, 3, n, n, n], np.stack([b, g, r]).tobytes())])
+
+
+def square_model():
+    """The ports of DeepLPF; answers image * image (darker)."""
+    return _onnx([("image", [1, 3, 512, 960])], [("Mul", ["image", "image"], "result")], [("result", [1, 3, 512, 960])])
+
+
+def real_runtimes(srv, libs):
+    """The entries of the built-in list, served from `libs`."""
+    runtimes = json.load(open(os.path.join(ROOT, "src", "core", "ml", "models.json")))["runtimes"]
+    for r in runtimes:
+        for f in r["files"]:
+            srv.files[f["name"]] = open(os.path.join(libs, f["name"]), "rb").read()
+            f["url"] = srv.url + f["name"]
+    return runtimes
 
 
 class Window:

@@ -97,6 +97,7 @@ for _id, _prog, _title, _desc in (
         ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-ai-models", "tst_aimodels", "AI models: list, worker messages, archives", "broken lists, messages and archives are refused"),
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
+        ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 
@@ -196,6 +197,9 @@ T("linked-timelines", "timeline", "A timeline of another project as a clip",
 T("gallery", "colour", "Colour tab: Gallery",
   "stills: take, compare split with the scopes, apply, rename, delete, save, save as; the five AI tools",
   [app("test_app_gallery.py")], modes=BOTH, needs=("numpy",))
+T("auto-lut", "colour", "Colour tab: AutoLUT / DeepLPF and the LUTs page",
+  "real ONNX Runtime, made-up models: the A button's modes, node before the selected one, drag onto a node, import, export, rename, delete, save as",
+  [app("test_app_auto_lut.py")], modes=BOTH, needs=("numpy",))
 for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, menus"),
                ("panel", "switches, zoom, wide, a moving window, All / Color, stills, pasting"), ("render", "render = preview frame by frame, trim, split"),
                ("ai", "set / list / remove_keyframes on the grade, refusals")):

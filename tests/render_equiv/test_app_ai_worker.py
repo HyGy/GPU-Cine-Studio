@@ -105,11 +105,7 @@ def main():
 
     # the real runtimes and the tiny model, downloaded from a server of our own
     srv = F.Files()
-    runtimes = json.load(open(os.path.join(F.ROOT, "src/core/ml/models.json")))["runtimes"]
-    for r in runtimes:
-        for f in r["files"]:
-            srv.files[f["name"]] = open(os.path.join(LIBS, f["name"]), "rb").read()
-            f["url"] = srv.url + f["name"]
+    runtimes = F.real_runtimes(srv, LIBS)
     ids = [r["id"] for r in runtimes]
     models = [F.model(srv, "tiny", F.tiny_model(), ids), F.model(srv, "broken", b"this is no model", ids), F.model(srv, "absent", b"x", ids)]
     F.set_list(api, runtimes, models)

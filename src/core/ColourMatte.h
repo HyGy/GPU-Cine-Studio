@@ -76,6 +76,8 @@ public:
     // monitor frame). Whether the current frame is a probe picture: usingProbe.
     Q_INVOKABLE void setProbe(const QString &clipId, const QString &nodeId);
     Q_INVOKABLE bool usingProbe() const { return m_frameIsProbe; }
+    // The probed node's input picture, null until it is here.
+    QImage inputPicture() { return grab() && m_frameIsProbe ? m_frame : QImage(); }
 
     QQuickImageProvider *createProvider();
 

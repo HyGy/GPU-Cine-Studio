@@ -422,6 +422,21 @@ function lastBeforeOut(g) {
     return r
 }
 
+// A serial node between `id` and what feeds it (port 0), in its place; `id` and
+// what follows move on. Returns the new node, null when nothing feeds `id`.
+function addBefore(g, id, type) {
+    materialize(g)
+    var t = nodeById(g, id), l = g.links.filter(function(x) { return x.to === id && !(x.port > 0) })[0]
+    if (!t || !l) return null
+    var n = makeNode(g, type)
+    n.x = t.x; n.y = t.y
+    shift(g, [id].concat(descendants(g, id)), COL)
+    l.to = n.id
+    g.nodes.splice(g.nodes.indexOf(t), 0, n)
+    g.links.push({ from: n.id, to: id, port: 0 })
+    return n
+}
+
 // A serial node after `sel` ("" = the one before Output). Returns the new node or null.
 function addSerial(g, sel, type) {
     materialize(g)

@@ -58,7 +58,7 @@ void eachItem(const QJsonArray &bin, const std::function<void(const QJsonObject 
 
 // ---- files named by effects ------------------------------------------------
 
-bool isFileKey(const QString &key) { return key == QLatin1String("lut-file") || key == QLatin1String("location"); }
+bool isFileKey(const QString &key) { return key == QLatin1String("lut-file") || key == QLatin1String("lut") || key == QLatin1String("location"); }
 
 // Every file name in an effect list goes through fn (new name; the same = no change).
 QJsonValue mapFileNames(const QJsonValue &v, const std::function<QString(const QString &)> &fn)
@@ -81,7 +81,7 @@ QJsonValue mapFileNames(const QJsonValue &v, const std::function<QString(const Q
 }
 QString mapEffectFiles(const QString &effects, const std::function<QString(const QString &)> &fn)
 {
-    if (!effects.contains(QLatin1String("\"lut-file\"")) && !effects.contains(QLatin1String("\"location\""))) return effects;
+    if (!effects.contains(QLatin1String("\"lut-file\"")) && !effects.contains(QLatin1String("\"lut\"")) && !effects.contains(QLatin1String("\"location\""))) return effects;
     const QJsonDocument d = QJsonDocument::fromJson(effects.toUtf8());
     if (!d.isArray()) return effects;
     const QJsonArray before = d.array(), after = mapFileNames(before, fn).toArray();
