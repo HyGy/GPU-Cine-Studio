@@ -62,6 +62,7 @@ never deleted automatically):
 Results: `PASS`, `FAIL`, `TIMEOUT`, `SKIP` (something is missing on this
 computer; the reason says what to install), `STOPPED` / `NOT RUN` (Ctrl+C).
 The exit code is 0 only when nothing failed.
+`ai-worker` needs ONNX Runtime once: `scripts/fetch-onnxruntime.sh`.
 
 ## One-time setup
 

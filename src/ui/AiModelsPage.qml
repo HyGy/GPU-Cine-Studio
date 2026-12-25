@@ -303,9 +303,13 @@ Item {
                                         visible: card.m.state === "ready"
                                         enabled: card.m.testState !== "running"
                                         text: "Test"
-                                        ToolTip.visible: hovered
-                                        ToolTip.delay: 600
-                                        ToolTip.text: "Runs the model twice on a made-up grey picture"
+                                        // (below: above it would cover the result)
+                                        ToolTip {
+                                            y: parent.height + 4
+                                            visible: parent.hovered
+                                            delay: 600
+                                            text: "Runs the model twice on a made-up grey picture"
+                                        }
                                         onClicked: AiWorker.test(card.m.modelId)
                                     }
                                     PageButton {

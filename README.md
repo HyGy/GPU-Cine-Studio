@@ -52,6 +52,7 @@ codecs where available.
 - Notice about new releases: reads the public release list on GitHub at most
   once a day, sends nothing about you, downloads nothing; can be switched off
   in Settings > Updates
+- Optional AI models that run on this computer (see [AI models](#ai-models))
 
 ## Colour tab
 
@@ -102,6 +103,18 @@ it (the selection also follows the playhead).
   and `set_clip_grade` sets or removes it (undoable, validated).
 
 The grade is stored with the clip's effects in the `.gpucs` file.
+
+## AI models
+
+Settings > AI Models lists models that can be downloaded, tested and deleted.
+No tool uses them yet. Nothing is downloaded without a click; each file is
+checked against a fixed SHA-256 and kept in
+`~/.local/share/gpu-cine-studio/models` and `runtimes`. No picture leaves the
+computer. The models run in a process of their own with
+[ONNX Runtime](https://onnxruntime.ai) (downloaded with the first model), on
+the GPU chosen in the top bar (Vulkan) or on the CPU; when the GPU cannot be
+used the CPU does the work and the result says why. In CPU mode nothing of the
+GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
 ## Known limitations
 
