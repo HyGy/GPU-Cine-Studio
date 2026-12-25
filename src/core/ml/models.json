@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "runtimes": [
+    {
+      "id": "onnxruntime",
+      "name": "ONNX Runtime",
+      "version": "1.32.0",
+      "author": "Microsoft",
+      "homepage": "https://onnxruntime.ai",
+      "licence": {
+        "name": "MIT",
+        "url": "https://github.com/microsoft/onnxruntime/blob/v1.32.0/LICENSE"
+      },
+      "devices": [
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "onnxruntime-linux-x64-1.32.0.tgz",
+          "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz",
+          "size": 13425244,
+          "sha256": "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503"
+        }
+      ],
+      "take": [
+        "*/lib/libonnxruntime.so*",
+        "*/LICENSE"
+      ],
+      "library": "libonnxruntime.so.1.32.0",
+      "unpackedSize": 34825753
+    },
+    {
+      "id": "onnxruntime-webgpu",
+      "name": "ONNX Runtime GPU plugin (WebGPU)",
+      "version": "0.6.0",
+      "author": "Microsoft",
+      "homepage": "https://onnxruntime.ai",
+      "licence": {
+        "name": "MIT",
+        "url": "https://github.com/microsoft/onnxruntime/blob/plugin-ep-webgpu/v0.6.0/LICENSE"
+      },
+      "devices": [
+        "gpu"
+      ],
+      "files": [
+        {
+          "name": "onnxruntime_ep_webgpu-0.6.0-py3-none-manylinux_2_28_x86_64.whl",
+          "url": "https://files.pythonhosted.org/packages/98/57/656e7b4071d754674fc9f749bcd9dc0229efc685b084ca71932a34d7cad4/onnxruntime_ep_webgpu-0.6.0-py3-none-manylinux_2_28_x86_64.whl",
+          "size": 7244584,
+          "sha256": "791d991f2779ae23cdd273d4689413e798080cfa4b736012ec53da8cd14a7c79"
+        }
+      ],
+      "take": [
+        "onnxruntime_ep_webgpu/libonnxruntime_providers_webgpu.so",
+        "*/licenses/LICENSE"
+      ],
+      "library": "libonnxruntime_providers_webgpu.so",
+      "unpackedSize": 17388633
+    }
+  ],
+  "models": [
+    {
+      "id": "autolut-v4-small",
+      "name": "AutoLUT v4 Small",
+      "task": "auto-balance",
+      "summary": "Suggests a neutral colour correction for a picture. The small, fast version.",
+      "version": "4.0.0",
+      "author": "Mario Bock",
+      "homepage": "https://github.com/bockmar06/autolut",
+      "licence": {
+        "name": "Apache-2.0, credit must be shown",
+        "url": "https://github.com/bockmar06/autolut/blob/cfec73837382dfe897c1ac681b6ac77ddaeab300/LICENSE"
+      },
+      "attribution": "AI Color Correction by Mario Bock",
+      "trainingData": "Public-domain (CC0) photos, says the author.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "autolut_v4_small_fp16.onnx",
+          "url": "https://github.com/bockmar06/autolut/releases/download/v4.0.0/autolut_v4_small_fp16.onnx",
+          "size": 53604574,
+          "sha256": "ed1916dd6d8afcdc33526371f91c0a77c4dd63ceffb3caf1af6cbc1cf5b73c06"
+        }
+      ]
+    },
+    {
+      "id": "autolut-v4-base",
+      "name": "AutoLUT v4 Base",
+      "task": "auto-balance",
+      "summary": "Suggests a neutral colour correction for a picture. The bigger version: slower, stronger with difficult light.",
+      "version": "4.0.0",
+      "author": "Mario Bock",
+      "homepage": "https://github.com/bockmar06/autolut",
+      "licence": {
+        "name": "Apache-2.0, credit must be shown",
+        "url": "https://github.com/bockmar06/autolut/blob/cfec73837382dfe897c1ac681b6ac77ddaeab300/LICENSE"
+      },
+      "attribution": "AI Color Correction by Mario Bock",
+      "trainingData": "Public-domain (CC0) photos, says the author.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "autolut_v4_base_fp16.onnx",
+          "url": "https://github.com/bockmar06/autolut/releases/download/v4.0.0/autolut_v4_base_fp16.onnx",
+          "size": 188159108,
+          "sha256": "f97ecaffe990bfd829cea9abb2a2954854b877c14f69484a241e454a3057a203"
+        }
+      ]
+    }
+  ]
+}

@@ -15,4 +15,12 @@ inline QString configDir()
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
            + QStringLiteral("/gpu-cine-studio");
 }
+
+// Things the user downloaded through the app (AI models and what runs them):
+// <XDG_DATA_HOME>/gpu-cine-studio.
+inline QString dataDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+           + QStringLiteral("/gpu-cine-studio");
+}
 }

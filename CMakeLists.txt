@@ -68,6 +68,10 @@ message(STATUS "GStreamer ${GST_gstreamer-1.0_VERSION} headers/libs from: ${GST_
 # (src/core/gl/gstgloverlay.c) - the same decoder gst's gdkpixbufoverlay uses.
 pkg_check_modules(GDKPIXBUF REQUIRED gdk-pixbuf-2.0)
 
+# gio: unpacking of downloaded archives (src/core/ml/AiArchive.cpp). Comes
+# with glib, which GStreamer needs anyway.
+pkg_check_modules(GIO REQUIRED gio-2.0)
+
 # Source files
 set(SOURCES
     src/main.cpp

@@ -66,3 +66,13 @@ target_include_directories(tst_gpufreememory PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_gpufreememory PRIVATE Qt6::Test Qt6::Core)
 set_target_properties(tst_gpufreememory PROPERTIES AUTOMOC ON)
 add_test(NAME tst_gpufreememory COMMAND tst_gpufreememory)
+
+# AI models: the built-in list, the worker's messages, the archive check.
+add_executable(tst_aimodels tst_aimodels.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/ml/AiCatalogue.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/AiMessage.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/ml/AiArchive.cpp)
+target_include_directories(tst_aimodels PRIVATE ${CMAKE_SOURCE_DIR}/src ${GIO_INCLUDE_DIRS})
+target_link_libraries(tst_aimodels PRIVATE Qt6::Test Qt6::Core ${GIO_LIBRARIES})
+target_compile_definitions(tst_aimodels PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+set_target_properties(tst_aimodels PROPERTIES AUTOMOC ON)
+add_test(NAME tst_aimodels COMMAND tst_aimodels)

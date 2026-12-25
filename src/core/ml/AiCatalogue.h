@@ -1,0 +1,46 @@
+#pragma once
+#include <QByteArray>
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+// The built-in list of AI models and of the runtimes that run them
+// (src/core/ml/models.json). Files are downloaded only from the addresses in
+// it, and only accepted with the size and SHA-256 written there.
+struct AiFile {
+    QString name, url, sha256;
+    qint64 size = 0;
+};
+
+struct AiEntry {
+    QString id, name, version, author, homepage, licenceName, licenceUrl;
+    QStringList devices;        // what it can run on: "cpu", "gpu"
+    QList<AiFile> files;
+    // models
+    QString task, summary, attribution, trainingData;
+    QStringList runtimes;       // everything that must be there to run it
+    // runtimes: each file is an archive; `take` = what is unpacked from it
+    QStringList take;
+    QString library;
+    qint64 unpackedSize = 0;
+
+    qint64 downloadSize() const { qint64 n = 0; for (const AiFile &f : files) n += f.size; return n; }
+};
+
+struct AiCatalogue {
+    QList<AiEntry> models, runtimes;
+
+    const AiEntry *model(const QString &id) const { return find(models, id); }
+    const AiEntry *runtime(const QString &id) const { return find(runtimes, id); }
+
+    // An invalid list is refused as a whole (*error says why, the result is
+    // empty). localHttp: tests may use a server of their own on 127.0.0.1.
+    static AiCatalogue parse(const QByteArray &json, bool localHttp, QString *error);
+
+private:
+    static const AiEntry *find(const QList<AiEntry> &list, const QString &id)
+    {
+        for (const AiEntry &e : list) if (e.id == id) return &e;
+        return nullptr;
+    }
+};
