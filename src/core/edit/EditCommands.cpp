@@ -6,6 +6,7 @@
 #include "EffectParamInfo.h"
 #include "core/ai/TimeFmt.h"
 #include "core/ClipEffects.h"
+#include "core/GradeKeys.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -1254,7 +1255,16 @@ QJsonObject EditCommands::checkEffectList(const QJsonArray &effects)
         if (ClipEffects::isGradeEntry(v)) {
             if (++grades > 1)
                 return error(QStringLiteral("invalid_argument"), QStringLiteral("At most one grade entry per clip."));
-            const QJsonObject g = checkGradeEntry(e);
+            // Keyframed numbers: linear in between, so the smallest and the
+            // largest value inside the range means all of them are.
+            QJsonObject g;
+            if (GradeKeys::hasKeys(e)) {
+                const QString m = GradeKeys::check(e);
+                if (!m.isEmpty()) return error(QStringLiteral("invalid_argument"), QStringLiteral("grade: ") + m);
+                g = checkGradeEntry(GradeKeys::high(e));
+                if (!g.isEmpty()) return g;
+            }
+            g = checkGradeEntry(GradeKeys::low(e));
             if (!g.isEmpty()) return g;
         }
     }
@@ -1868,14 +1878,27 @@ namespace {
 struct Kf {
     double t = 0;   // clip media time (s)
     double v = 0;
+    bool hold = false;   // a grade's static keyframe
 };
+
+QJsonObject storedKf(const Kf &k)
+{
+    QJsonObject o{{QStringLiteral("t"), k.t}, {QStringLiteral("v"), k.v}};
+    if (k.hold) o.insert(QStringLiteral("hold"), true);
+    return o;
+}
+
+// The id the keyframe tools address a clip's grade by. Its params are the
+// numbers of all nodes, named "<node id>/<param>" (GradeKeys.h).
+constexpr QLatin1String kGradeTarget("grade");
 
 QList<Kf> parseKf(const QJsonValue &v)
 {
     QList<Kf> out;
     for (const QJsonValue &k : v.toObject().value(QStringLiteral("kf")).toArray()) {
         const QJsonObject o = k.toObject();
-        out.append(Kf{o.value(QStringLiteral("t")).toDouble(), o.value(QStringLiteral("v")).toDouble()});
+        out.append(Kf{o.value(QStringLiteral("t")).toDouble(), o.value(QStringLiteral("v")).toDouble(),
+                      o.value(QStringLiteral("hold")).toBool()});
     }
     std::sort(out.begin(), out.end(), [](const Kf &a, const Kf &b) { return a.t < b.t; });
     return out;
@@ -1890,6 +1913,13 @@ QJsonObject effectOf(const QJsonObject &clip, const QString &effectId)
 {
     for (const QJsonValue &v : effectsOf(clip))
         if (v.toObject().value(QStringLiteral("id")).toString() == effectId) return v.toObject();
+    if (effectId == kGradeTarget) {
+        const QJsonObject g = ClipEffects::gradeOf(
+            QJsonDocument::fromJson(clip.value(QStringLiteral("effects")).toString().toUtf8()).array());
+        if (!g.isEmpty())
+            return QJsonObject{{QStringLiteral("id"), kGradeTarget}, {QStringLiteral("type"), kGradeTarget},
+                               {QStringLiteral("params"), GradeKeys::numbers(g)}, {QStringLiteral("entry"), g}};
+    }
     return {};
 }
 
@@ -1926,6 +1956,7 @@ QJsonObject pointJson(const Kf &k, const ClipTime &ct, bool volume)
         {QStringLiteral("mediaTime_s"), k.t},
         {QStringLiteral("value"), k.v},
     };
+    if (k.hold) o.insert(QStringLiteral("hold"), true);
     if (volume)
         o.insert(QStringLiteral("value_db"), k.v > 0 ? QJsonValue(20.0 * std::log10(k.v)) : QJsonValue(QJsonValue::Null));
     return o;
@@ -1971,12 +2002,15 @@ QJsonObject EditCommands::keyframeTarget(const Snapshot &s, const QString &clipI
         for (const QJsonValue &v : effectsOf(*clip))
             ids << QStringLiteral("%1 (%2)").arg(v.toObject().value(QStringLiteral("id")).toString(),
                                                v.toObject().value(QStringLiteral("type")).toString());
+        if (effectId == kGradeTarget)
+            return error(QStringLiteral("not_found"), QStringLiteral("Clip %1 has no grade (set_clip_grade makes one).").arg(clipId));
         return error(QStringLiteral("not_found"),
                      QStringLiteral("Clip %1 has no effect %2 (its effects: %3). Effect ids come from get_clip.")
                          .arg(clipId, effectId, ids.isEmpty() ? QStringLiteral("none") : ids.join(QStringLiteral(", "))));
     }
     if (param.isEmpty()) return {};
     const QString type = effect->value(QStringLiteral("type")).toString();
+    if (type == kGradeTarget) return {};      // the path and the range are checked when it is written
     const EffectParamInfo::Info *info = EffectParamInfo::find(type, param);
     if (!info || !info->animatable) {
         QStringList ok;
@@ -2050,6 +2084,19 @@ QJsonObject EditCommands::writeParamValue(const QString &clipId, const QString &
                                           const QJsonValue &value, const QString &label, const EditContext &ctx,
                                           const Snapshot &before)
 {
+    if (effectId == kGradeTarget) {
+        QJsonObject clip, effect;
+        const QJsonObject e = keyframeTarget(before, clipId, effectId, param, &clip, &effect);
+        if (!e.isEmpty()) return e;
+        if (effect.value(QStringLiteral("type")).toString() == kGradeTarget) {
+            QJsonObject g = effect.value(QStringLiteral("entry")).toObject();
+            const QString bad = GradeKeys::setNumber(&g, param, value);
+            if (!bad.isEmpty()) return error(QStringLiteral("invalid_argument"), bad);
+            const QJsonObject refused = checkEffectList(QJsonArray{g});
+            if (!refused.isEmpty()) return refused;
+            return run("setClipGrade", {clipId, g.toVariantMap(), label}, ctx, before);
+        }
+    }
     // TimelinePanel.setClipEffectParams(): begin + setClipEffects + commit,
     // the same call the keyframe editor (EffectKeyframeEditor.qml) makes;
     // the engine applies a keyframe/param change in place
@@ -2080,7 +2127,8 @@ QJsonObject EditCommands::setKeyframes(const QString &clipId, const QString &eff
     const QJsonValue current = effect.value(QStringLiteral("params")).toObject().value(param);
 
     // Resolve + validate every new point (timeline frame grid).
-    QList<QPair<qint64, double>> wanted;   // frame, value
+    struct Wanted { qint64 first; double second; bool hold; };
+    QList<Wanted> wanted;   // frame, value
     for (int i = 0; i < points.size(); ++i) {
         const KeyPoint &p = points.at(i);
         const qint64 frame = p.time.isOffset ? TimeFmt::frameOf(ct.start + p.time.offsetSec, fps) : p.time.frame;
@@ -2096,7 +2144,10 @@ QJsonObject EditCommands::setKeyframes(const QString &clipId, const QString &eff
                              .arg(TimeFmt::timecodeOfFrame(ct.startFrame(), fps), TimeFmt::timecodeOfFrame(ct.endFrame(), fps))
                              .arg(ct.startFrame()).arg(ct.endFrame()).arg(fpsText(fps)),
                          QJsonObject{{QStringLiteral("clip"), clipRangeJson(ct)}});
-        if (!std::isfinite(p.value) || p.value < info->from || p.value > info->to)
+        if (p.hold && type != kGradeTarget)
+            return error(QStringLiteral("invalid_argument"),
+                         QStringLiteral("keyframes[%1].hold: only the keyframes of a grade can hold their value.").arg(i));
+        if (!std::isfinite(p.value) || (info && (p.value < info->from || p.value > info->to)))
             return error(QStringLiteral("invalid_argument"),
                          QStringLiteral("keyframes[%1].value %2 is outside %3.%4's range %5 .. %6 (%7).")
                              .arg(i).arg(p.value).arg(type, param).arg(info->from).arg(info->to)
@@ -2106,14 +2157,14 @@ QJsonObject EditCommands::setKeyframes(const QString &clipId, const QString &eff
                 return error(QStringLiteral("invalid_argument"),
                              QStringLiteral("Two keyframes at the same frame %1 (%2).")
                                  .arg(frame).arg(TimeFmt::timecodeOfFrame(frame, fps)));
-        wanted.append({frame, p.value});
+        wanted.append({frame, p.value, p.hold});
     }
 
     QList<Kf> list = (isAnimated(current) && !replace) ? parseKf(current) : QList<Kf>();
     QJsonArray setOut;
     for (const auto &w : std::as_const(wanted)) {
         const double tl = TimeFmt::secondsOfFrame(w.first, fps);
-        const Kf k{ct.mediaOf(tl), w.second};
+        const Kf k{ct.mediaOf(tl), w.second, w.hold};
         bool updated = false;
         for (Kf &x : list) {
             if (ct.frameOfMedia(x.t) == w.first) {   // same frame: update (the editor's "Move keyframe")
@@ -2130,7 +2181,7 @@ QJsonObject EditCommands::setKeyframes(const QString &clipId, const QString &eff
     std::sort(list.begin(), list.end(), [](const Kf &a, const Kf &b) { return a.t < b.t; });
     QJsonArray kfArr;
     for (const Kf &k : std::as_const(list))
-        kfArr.append(QJsonObject{{QStringLiteral("t"), k.t}, {QStringLiteral("v"), k.v}});
+        kfArr.append(storedKf(k));
     const QJsonValue newValue = QJsonObject{{QStringLiteral("kf"), kfArr}};
 
     QJsonObject res;
@@ -2202,7 +2253,7 @@ QJsonObject EditCommands::removeKeyframes(const QString &clipId, const QString &
     QString label;
     if (list.isEmpty()) {
         const double v = staticValue.value_or(old.first().v);
-        if (!std::isfinite(v) || v < info->from || v > info->to)
+        if (!std::isfinite(v) || (info && (v < info->from || v > info->to)))
             return error(QStringLiteral("invalid_argument"),
                          QStringLiteral("staticValue %1 is outside %2.%3's range %4 .. %5 (%6).")
                              .arg(v).arg(type, param).arg(info->from).arg(info->to).arg(QString::fromUtf8(info->unit)));
@@ -2211,7 +2262,7 @@ QJsonObject EditCommands::removeKeyframes(const QString &clipId, const QString &
     } else {
         QJsonArray kfArr;
         for (const Kf &k : std::as_const(list))
-            kfArr.append(QJsonObject{{QStringLiteral("t"), k.t}, {QStringLiteral("v"), k.v}});
+            kfArr.append(storedKf(k));
         newValue = QJsonObject{{QStringLiteral("kf"), kfArr}};
         label = QStringLiteral("Remove %1 keyframes").arg(param);
     }

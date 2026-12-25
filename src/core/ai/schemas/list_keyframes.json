@@ -1,7 +1,7 @@
 {
   "name": "list_keyframes",
   "title": "List keyframes",
-  "description": "Keyframes of an effect's parameters with times in timeline seconds, timecode (project fps), frames and seconds from the clip start, plus each parameter's range/unit. Without `param`: every numeric parameter of the effect (static ones with staticValue and no keyframes).",
+  "description": "Keyframes of an effect's parameters with times in timeline seconds, timecode (project fps), frames and seconds from the clip start, plus each parameter's range/unit. Without `param`: every numeric parameter of the effect (static ones with staticValue and no keyframes). effectId \"grade\" lists the numbers of all nodes of the clip's grade, named \"<node id>/<parameter>\".",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -12,11 +12,11 @@
       },
       "effectId": {
         "type": "string",
-        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"])."
+        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"]), or \"grade\" for the clip's Colour-tab grade."
       },
       "param": {
         "type": "string",
-        "description": "One parameter (default: all numeric parameters)."
+        "description": "One parameter (default: all numeric parameters). For effectId \"grade\": \"<node id>/<parameter>\" - any NUMBER of a grade node, named as in set_clip_grade: \"n1/saturation\", \"n1/gain-master\", \"n1/lutIntensity\", \"n1/qualifier.lum.low\", \"n1/windows[0].pan\", \"n1/key.outGain\", a layer mixer's \"m1/opacity\". Switches, modes, curve points and window points stay constant over the clip."
       }
     },
     "required": [
@@ -56,7 +56,7 @@
       },
       "interpolation": {
         "type": "string",
-        "description": "Always linear.",
+        "description": "Linear between keyframes; a grade keyframe with hold keeps its value until the next one.",
         "enum": [
           "linear"
         ]

@@ -382,6 +382,98 @@ gj_get (const GjVal * obj, const gchar * key)
 }
 
 /* ------------------------------------------------------------------ */
+/* Keyframed numbers                                                   */
+/* ------------------------------------------------------------------ */
+/* Any number of a node's params may be {"kf":[{"t":s,"v":x,"hold":bool},...]}
+ * (t = the clip's MEDIA time, as in the clip effects' keyframes): linear
+ * between keyframes, "hold" keeps its value up to the next one (Resolve's
+ * static keyframe), flat before the first and after the last. The value node
+ * of the parsed document becomes a plain GJ_NUM, so everything that reads
+ * params sees numbers; gg_graph_at () sets them for a frame's time. */
+
+typedef struct
+{
+  GjVal *v;                     /* in the document */
+  guint n;
+  gdouble *t, *val;
+  gboolean *hold;
+} GjAnim;
+
+/* half a millisecond: a frame's own keyframe counts as reached in spite of
+ * the ns rounding of its timestamp */
+#define GJ_ANIM_EPS 0.0005
+
+static gdouble
+gj_anim_at (const GjAnim * a, gdouble t)
+{
+  guint i;
+  if (t <= a->t[0])
+    return a->val[0];
+  for (i = a->n - 1; i > 0 && t + GJ_ANIM_EPS < a->t[i]; i--);
+  if (i == a->n - 1 || a->hold[i] || t <= a->t[i])
+    return a->val[i];
+  return a->val[i] + (a->val[i + 1] - a->val[i])
+      * ((t - a->t[i]) / (a->t[i + 1] - a->t[i]));
+}
+
+static void
+gj_anim_clear (gpointer p)
+{
+  GjAnim *a = p;
+  g_free (a->t);
+  g_free (a->val);
+  g_free (a->hold);
+}
+
+/* Turns every keyframed number under `v` into a number (its first value) and
+ * appends it to `out`. Malformed or empty lists stay objects: ignored like
+ * any value of the wrong type. */
+static void
+gj_anim_collect (GjVal * v, GArray * out)
+{
+  const GjVal *kf;
+  if (!v)
+    return;
+  kf = gj_get (v, "kf");
+  if (kf && kf->k == GJ_ARR && kf->n > 0) {
+    GjAnim a = { v, 0, NULL, NULL, NULL };
+    a.t = g_new (gdouble, kf->n);
+    a.val = g_new (gdouble, kf->n);
+    a.hold = g_new (gboolean, kf->n);
+    for (guint i = 0; i < kf->n; i++) {
+      const GjVal *t = gj_get (kf->items[i], "t"), *x =
+          gj_get (kf->items[i], "v"), *h = gj_get (kf->items[i], "hold");
+      guint j;
+      if (!t || t->k != GJ_NUM || !x || x->k != GJ_NUM) {
+        gj_anim_clear (&a);
+        return;
+      }
+      /* sorted by time; of two at the same time the later entry wins */
+      for (j = a.n; j > 0 && a.t[j - 1] > t->num; j--);
+      if (j > 0 && a.t[j - 1] == t->num) {
+        j--;
+      } else {
+        for (guint m = a.n; m > j; m--) {
+          a.t[m] = a.t[m - 1];
+          a.val[m] = a.val[m - 1];
+          a.hold[m] = a.hold[m - 1];
+        }
+        a.n++;
+      }
+      a.t[j] = t->num;
+      a.val[j] = x->num;
+      a.hold[j] = h && h->k == GJ_TRUE;
+    }
+    v->k = GJ_NUM;
+    v->num = a.val[0];
+    g_array_append_val (out, a);
+    return;
+  }
+  for (guint i = 0; i < v->n; i++)
+    gj_anim_collect (v->items[i], out);
+}
+
+/* ------------------------------------------------------------------ */
 /* Graph model and evaluation plan                                     */
 /* ------------------------------------------------------------------ */
 
@@ -889,7 +981,7 @@ typedef struct
                                  * -1 = its matte is computed in the op */
 } GgOp;
 
-typedef struct
+typedef struct _GgGraph
 {
   gint refcount;
   gboolean valid;
@@ -910,6 +1002,12 @@ typedef struct
   gint n_win_rows;              /* windows of all corrector mattes (GPU rows) */
   gint *node_slot;              /* per node: the slot holding its output when
                                  * it is on the evaluated path, else -1 */
+
+  /* keyframed graph (gg_graph_at ()); anim = NULL: the same on every frame */
+  GArray *anim;                 /* GjAnim, into doc */
+  GjVal *doc;
+  gchar *probe;
+  struct _GgGraph *cur;         /* the graph of the last frame's values */
 } GgGraph;
 
 G_GNUC_UNUSED static GgGraph *
@@ -941,6 +1039,11 @@ gg_graph_unref (GgGraph * g)
   g_free (g->error);
   if (g->warnings)
     g_ptr_array_unref (g->warnings);
+  if (g->anim)
+    g_array_unref (g->anim);
+  gj_free (g->doc);
+  g_free (g->probe);
+  gg_graph_unref (g->cur);
   g_free (g);
 }
 
@@ -1362,11 +1465,10 @@ gg_parse_keys (GgGraph * g, const GjVal * mixers, const GjVal * links)
 /* Parses `json` into a graph and builds its plan. Never NULL: an invalid
  * graph has valid = FALSE, error set, no ops (passthrough). The key of the
  * node `probe` (or NULL / "") is made even when the picture does not need it. */
-G_GNUC_UNUSED static GgGraph *
-gg_graph_new (const gchar * json, const gchar * probe)
+static GgGraph *
+gg_graph_build (const GjVal * root, const gchar * probe)
 {
   GgGraph *g = g_new0 (GgGraph, 1);
-  GjVal *root = NULL;
   const GjVal *nodes, *links, *kmix;
   gint n_mix;
 
@@ -1375,13 +1477,6 @@ gg_graph_new (const gchar * json, const gchar * probe)
   g->warnings = g_ptr_array_new_with_free_func (g_free);
   g->out_from = GG_FROM_NONE;
 
-  if (!json || !*json) {
-    /* no graph yet (element default): passthrough, not an error */
-    g->n_slots = 1;
-    g->last_use = g_new0 (gint, 1);
-    return g;
-  }
-  root = gj_parse (json);
   if (!root || root->k != GJ_OBJ) {
     gg_fail (g, g_strdup ("graph is not a JSON object"));
     goto done;
@@ -1574,8 +1669,91 @@ done:
     if (g->ops[o].kind == GG_OP_CORRECTOR && n->use_curves && n->curve_row < 0)
       n->curve_row = g->n_curve_rows++;
   }
-  gj_free (root);
   return g;
+}
+
+G_GNUC_UNUSED static GgGraph *
+gg_graph_new (const gchar * json, const gchar * probe)
+{
+  GgGraph *g;
+  GjVal *root;
+  GArray *anim;
+
+  if (!json || !*json) {
+    /* no graph yet (element default): passthrough, not an error */
+    g = g_new0 (GgGraph, 1);
+    g->refcount = 1;
+    g->valid = TRUE;
+    g->warnings = g_ptr_array_new_with_free_func (g_free);
+    g->out_from = GG_FROM_NONE;
+    g->n_slots = 1;
+    g->last_use = g_new0 (gint, 1);
+    return g;
+  }
+  root = gj_parse (json);
+  anim = g_array_new (FALSE, FALSE, sizeof (GjAnim));
+  g_array_set_clear_func (anim, gj_anim_clear);
+  gj_anim_collect ((GjVal *) gj_get (root, "nodes"), anim);
+  g = gg_graph_build (root, probe);
+  if (g->valid && anim->len > 0) {
+    g->anim = anim;
+    g->doc = root;
+    g->probe = g_strdup (probe);
+  } else {
+    g_array_unref (anim);
+    gj_free (root);
+  }
+  return g;
+}
+
+/* The graph for a frame at media time `t` (s): g itself, or for a keyframed
+ * one the graph with that time's values, made again only when a value differs
+ * from the last frame's. Transfer full. Streaming / GL thread only: g->doc
+ * and g->cur belong to the thread that renders. */
+G_GNUC_UNUSED static GgGraph *
+gg_graph_at (GgGraph * g, gdouble t)
+{
+  gboolean same = g->cur != NULL;
+  GgGraph *n;
+
+  if (!g->anim)
+    return gg_graph_ref (g);
+  for (guint i = 0; i < g->anim->len; i++) {
+    GjAnim *a = &g_array_index (g->anim, GjAnim, i);
+    const gdouble x = gj_anim_at (a, t);
+    if (x != a->v->num) {
+      a->v->num = x;
+      same = FALSE;
+    }
+  }
+  if (same)
+    return gg_graph_ref (g->cur);
+  n = gg_graph_build (g->doc, g->probe);
+  /* the CPU tables of correctors that did not change move over */
+  for (gint i = 0; g->cur && i < n->n_nodes && i < g->cur->n_nodes; i++) {
+    GgNode *a = &g->cur->nodes[i], *b = &n->nodes[i];
+    if (b->type != GG_NODE_CORRECTOR || memcmp (&a->k, &b->k, sizeof (a->k))
+        || a->use_curves != b->use_curves
+        || memcmp (a->curve_table, b->curve_table, sizeof (a->curve_table)))
+      continue;
+    b->chan = a->chan;
+    b->ref = a->ref;
+    a->chan = a->ref = NULL;
+  }
+  gg_graph_unref (g->cur);
+  g->cur = n;
+  return gg_graph_ref (n);
+}
+
+/* Media time of a buffer inside a clip's top effect: stream time (clip-start
+ * relative, see gstglcurves.c) + the clip's in-point ("time-offset"). */
+G_GNUC_UNUSED static gdouble
+gg_media_time (const GstSegment * seg, GstClockTime pts, gint64 offset)
+{
+  GstClockTime st = gst_segment_to_stream_time (seg, GST_FORMAT_TIME, pts);
+  if (!GST_CLOCK_TIME_IS_VALID (st))
+    st = GST_CLOCK_TIME_IS_VALID (pts) ? pts : 0;
+  return ((gdouble) st + (gdouble) offset) / GST_SECOND;
 }
 
 /* ------------------------------------------------------------------ */

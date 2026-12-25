@@ -1,6 +1,7 @@
 import QtQuick
 import "GradeGraph.js" as GG
 import "KeyGraph.js" as KG
+import "GradeKeys.js" as GK
 
 // The Qualifier / Window / Key palettes' values of a corrector node. They live in
 // the clip's grade (node params "qualifier" / "windows" / "key", the engine's matte:
@@ -19,6 +20,21 @@ QtObject {
     property var timelineEngine: null
     property int localRev: 0
     readonly property int revision: localRev + (timelinePanel ? timelinePanel.effectsRevision : 0)
+    // Keyframes (GradeKeyframes): values are read at the playhead's moment and a
+    // change is written into the track's keyframes (GradeKeys.write)
+    property var keys: null
+    readonly property bool animated: {
+        timelinePanel ? timelinePanel.effectsRevision : 0
+        return !!keys && keys.clipId !== "" && GK.has(timelinePanel.clipGrade(keys.clipId))
+    }
+    property Connections clock: Connections {
+        target: store.animated ? store.keys : null
+        function onTimeChanged() {
+            if (store.pending && Math.abs(store.pending.when.t - store.keys.time) > store.keys.eps
+                && !store.timelineEngine.playing) store.flush()
+            store.bump()
+        }
+    }
     property var nodes: new Map()          // clip/node -> palette-only state
 
     // Resolve's display scales (0..100, 50 = neutral where Resolve shows 50)
@@ -67,7 +83,8 @@ QtObject {
     }
     function savedParam(clipId, nodeId, name) {
         var n = gradeNode(clipId, nodeId)
-        return n && n.params ? n.params[name] : undefined
+        var v = n && n.params ? n.params[name] : undefined
+        return keys && clipId === keys.clipId && GK.has(v) ? GK.resolve(v, keys.time) : v
     }
 
     // ---- staged edits (one node at a time) ----
@@ -78,7 +95,8 @@ QtObject {
         if (!gradeNode(clipId, nodeId)) return false
         var k = key(clipId, nodeId)
         if (pending && pending.key !== k) flush()
-        if (!pending) pending = { clipId: clipId, nodeId: nodeId, key: k }
+        if (!pending) pending = { clipId: clipId, nodeId: nodeId, key: k,
+                                  when: keys ? keys.when() : { t: 0, eps: 0.01, auto: true } }
         for (var c in changes) pending[c] = changes[c]
         pending.label = label
         bump()
@@ -95,11 +113,15 @@ QtObject {
             if (g.nodes[i].id !== p.nodeId) continue
             if (g.nodes[i].locked) return null
             if (!g.nodes[i].params) g.nodes[i].params = {}
-            if (p.qualifier !== undefined) g.nodes[i].params.qualifier = forGrade(p.qualifier)
-            if (p.windows !== undefined) g.nodes[i].params.windows = p.windows
+            var change = {}
+            if (p.qualifier !== undefined) change.qualifier = forGrade(p.qualifier)
+            if (p.windows !== undefined) change.windows = p.windows
+            if (p.nodeKey !== undefined) change.key = p.nodeKey
+            if (p.deletedWindow !== undefined && g.nodes[i].params.windows) g.nodes[i].params.windows.splice(p.deletedWindow, 1)
+            g.nodes[i].params = GK.write(g.nodes[i].params, change, p.when, { qualifier: qualifierDefaults, key: keyDefaults })
             if (p.nodeKey !== undefined) {              // only what differs from Resolve's neutral values
-                var nk = {}
-                for (var f in p.nodeKey) if (p.nodeKey[f] !== keyDefaults[f]) nk[f] = p.nodeKey[f]
+                var nk = {}, full = g.nodes[i].params.key
+                for (var f in full) if (full[f] !== keyDefaults[f]) nk[f] = full[f]
                 if (Object.keys(nk).length) g.nodes[i].params.key = nk
                 else delete g.nodes[i].params.key
             }
@@ -227,7 +249,7 @@ QtObject {
         if (e.selected < 0 || e.selected >= ws.length) return
         var name = ws[e.selected].name || "window"
         ws.splice(e.selected, 1)
-        if (!stage(clipId, nodeId, { windows: ws }, "Delete " + name, true)) return
+        if (!stage(clipId, nodeId, { windows: ws, deletedWindow: e.selected }, "Delete " + name, true)) return
         e.selected = Math.min(e.selected, ws.length - 1)
         bump()
     }

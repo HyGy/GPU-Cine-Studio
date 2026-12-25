@@ -618,7 +618,8 @@ QtObject {
             return p || recs.filter(function(r) { return r.trackId.startsWith(prefix) })[0]
         }
         var v = half("V"), a = half("A")
-        return { video: v && v.trackId.startsWith("V") ? parseEffects(v.effects) : [],
+        return { media: v ? { itemPath: v.itemPath || "", sourceOffset: v.sourceOffset || 0 } : null,
+                 video: v && v.trackId.startsWith("V") ? parseEffects(v.effects) : [],
                  audio: a && a.trackId.startsWith("A") ? parseEffects(a.effects) : [] }
     }
     // {key: true} for every group the copied clip has.
@@ -646,7 +647,7 @@ QtObject {
             for (var k = 0; k < keys.length; k++) {
                 var group = from.filter(function(e) { return groupOf(e.type) === keys[k] })
                 if (!group.length) continue
-                if (keys[k] === "grade") { grade = JSON.parse(JSON.stringify(group[0])); continue }
+                if (keys[k] === "grade") { grade = timeline.gradeOnClip(JSON.parse(JSON.stringify(group[0])), ids[i], src.media); continue }
                 var at = list.findIndex(function(e) { return groupOf(e.type) === keys[k] })
                 list = list.filter(function(e) { return groupOf(e.type) !== keys[k] })
                 var copies = JSON.parse(JSON.stringify(group)).map(function(e) {

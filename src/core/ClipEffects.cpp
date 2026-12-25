@@ -748,7 +748,7 @@ QString gradeGraphJson(const QJsonObject &grade)
         lutOf.insert(id, lid);
         // composite-of: the LUT is part of the node, so the engine applies the
         // node's composite mode and matte (qualifier / windows) after the LUT.
-        const QJsonObject lp{{QStringLiteral("lut-file"), lut}, {QStringLiteral("intensity"), li.isDouble() ? li.toDouble() : 1.0},
+        const QJsonObject lp{{QStringLiteral("lut-file"), lut}, {QStringLiteral("intensity"), li.isUndefined() ? QJsonValue(1.0) : li},
                              {QStringLiteral("composite-of"), id}};
         nodes.append(QJsonObject{{QStringLiteral("id"), lid},
                                  {QStringLiteral("type"), QStringLiteral("lut3d")},
@@ -862,6 +862,16 @@ GstElement *gradeGraphElement(GESClip *clip)
     GstElement *el = GST_IS_ELEMENT(child) ? GST_ELEMENT(child) : nullptr;
     if (child) g_object_unref(child);
     return el;
+}
+
+// The grade's keyframes are in the clip's media time; the element sees
+// clip-start relative stream time and gets the in-point as "time-offset".
+// Set with every graph: a head trim without keyframes moves the in-point in
+// place, before the first keyframe exists.
+void setGradeTimeOffset(GESClip *clip)
+{
+    if (GstElement *el = gradeGraphElement(clip))
+        g_object_set(el, "time-offset", (gint64)ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip)), NULL);
 }
 
 bool setGradeProbe(GESClip *clip, const QString &nodeId, int width)
@@ -1031,6 +1041,7 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
         }
         if (!enabled && ges_track_element_is_active(GES_TRACK_ELEMENT(effect)))
             qWarning() << "ClipEffects: disabled effect active after add" << id;
+        if (type == QLatin1String(kGradeGraphType)) setGradeTimeOffset(clip);
         // A top-effect's control-source time base is CLIP-START-relative,
         // not media-time (verified live - different from the clip's own
         // source element, see applyAnimation()'s comment), so the offset
@@ -1068,6 +1079,7 @@ bool setParam(GESClip *clip, const QString &effectId, const QString &param,
         }
     }
     if (effect) {
+        if (param == QLatin1String(kGradeGraphParam)) setGradeTimeOffset(clip);
         return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), param,
                                            elementParamValue(param, value, projectDir));
     }
@@ -1484,6 +1496,7 @@ bool applyLive(GESClip *clip, const QVector<LiveOp> &ops, const QString &project
             // element's table).
             if (ges_track_element_get_control_binding(te, prop.constData()))   // transfer none
                 ges_track_element_remove_control_binding(te, prop.constData());
+            if (op.param == QLatin1String(kGradeGraphParam)) setGradeTimeOffset(clip);
             if (!setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(eff), op.param,
                                              elementParamValue(op.param, op.value, projectDir)))
                 ok = false;

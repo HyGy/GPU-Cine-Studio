@@ -67,6 +67,10 @@
         <file>ui/editing/EffectKeyframeEditor.qml</file>
         <file>ui/editing/EffectCurveEditor.qml</file>
         <file>ui/colour/GradeOps.qml</file>
+        <file>ui/colour/GradeKeys.js</file>
+        <file>ui/colour/GradeKeyframes.qml</file>
+        <file>ui/colour/KeyButton.qml</file>
+        <file>ui/colour/KeyframePanel.qml</file>
         <file>ui/colour/ColourClipList.qml</file>
         <file>ui/colour/MiniTimeline.qml</file>
         <file>ui/colour/ThumbnailStrip.qml</file>

@@ -53,6 +53,7 @@ enum
   PROP_NODE_THUMB_WIDTH,
   PROP_PROBE_NODE,
   PROP_PROBE_WIDTH,
+  PROP_TIME_OFFSET,
 };
 
 typedef struct
@@ -67,6 +68,7 @@ struct _GstGLGradeGraph
 
   /* written on the app/streaming thread, read on the GL thread */
   GMutex lock;
+  gint64 time_offset;           /* ns: media time of stream time 0 */
   gchar *graph_str;
   GgGraph *graph;
   gchar *last_warning;
@@ -1337,7 +1339,8 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   GstGLGradeGraph *self = GST_GL_GRADE_GRAPH (filter);
   GstGLContext *context = GST_GL_BASE_FILTER (filter)->context;
   const GstGLFuncs *gl = context->gl_vtable;
-  GgGraph *g;
+  GgGraph *g, *base;
+  gint64 offset;
   GstBuffer **bufs;
   GstGLMemory **mem;
   gboolean ok = TRUE, wrote_out = FALSE;
@@ -1357,8 +1360,12 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   }
 
   g_mutex_lock (&self->lock);
-  g = gg_graph_ref (self->graph);
+  base = gg_graph_ref (self->graph);
+  offset = self->time_offset;
   g_mutex_unlock (&self->lock);
+  g = gg_graph_at (base, gg_media_time (&GST_BASE_TRANSFORM (filter)->segment,
+          GST_BUFFER_PTS (filter->inbuf), offset));
+  gg_graph_unref (base);
 
   if (g != self->gl_graph)
     gst_gl_grade_graph_upload (self, context, g);
@@ -1621,6 +1628,11 @@ gst_gl_grade_graph_set_property (GObject * object, guint prop_id,
       self->probe_gen++;
       g_mutex_unlock (&self->lock);
       break;
+    case PROP_TIME_OFFSET:
+      g_mutex_lock (&self->lock);
+      self->time_offset = g_value_get_int64 (value);
+      g_mutex_unlock (&self->lock);
+      break;
     case PROP_NODE_THUMB_WIDTH:
       g_mutex_lock (&self->lock);
       self->node_thumb_width = g_value_get_int (value);
@@ -1646,6 +1658,11 @@ gst_gl_grade_graph_get_property (GObject * object, guint prop_id,
       break;
     case PROP_NODE_THUMBS:
       g_value_set_boolean (value, self->node_thumbs);
+      break;
+    case PROP_TIME_OFFSET:
+      g_mutex_lock (&self->lock);
+      g_value_set_int64 (value, self->time_offset);
+      g_mutex_unlock (&self->lock);
       break;
     case PROP_NODE_THUMB_WIDTH:
       g_value_set_int (value, self->node_thumb_width);
@@ -1698,6 +1715,11 @@ gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
           "(see gstgradegraphcommon.h). Empty = passthrough.", NULL,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
+  g_object_class_install_property (gobject_class, PROP_TIME_OFFSET,
+      g_param_spec_int64 ("time-offset", "Time offset",
+          "Added to a frame's stream time (ns) to get the media time the "
+          "graph's keyframes are in: the clip's in-point", G_MININT64,
+          G_MAXINT64, 0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
   g_object_class_install_property (gobject_class, PROP_NODE_THUMBS,
       g_param_spec_boolean ("node-thumbs", "Node thumbnails",
           "Post a \"gcs-node-thumbs\" element message with a small picture "

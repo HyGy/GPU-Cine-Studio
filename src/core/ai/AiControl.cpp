@@ -614,7 +614,8 @@ QString AiControl::instructions() const
         "is separate from its effect list: get_clip shows it as `grade`, "
         "get_timeline as `grades`, set_clip_grade writes it; it always runs AFTER the effect list. To make shots look alike use the "
         "Gallery: save_still keeps the picture and grade of a good shot, compare_still shows it beside another shot with the colour levels of both, "
-        "adjust with set_clip_grade and compare again; apply_still copies a still's grade. remove_bin_items drops bin "
+        "adjust with set_clip_grade and compare again; numbers of a grade can change over the clip: set_keyframes / list_keyframes / "
+        "remove_keyframes with effectId \"grade\" and param \"<node id>/<parameter>\", e.g. \"n1/windows[0].pan\"; apply_still copies a still's grade. remove_bin_items drops bin "
         "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable. "
         "A project can hold MULTIPLE timelines: list_timelines shows them, switch_timeline / create_timeline / rename_timeline / "
         "delete_timeline / set_timeline_settings manage them (each timeline has its own profile and clip fitting), and every other tool acts on the ACTIVE timeline (get_timeline reports it as timelineId / timelineName).");

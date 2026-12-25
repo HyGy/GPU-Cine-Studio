@@ -4,7 +4,7 @@ twin, src/core/cpu/gstcsgradegraph.c) on a set of grade graphs, and the
 backward-compatibility check against the old per-node elements.
 Build first: tests/gpu_equiv/build.sh
 
-    tests/gpu_equiv/gradegraph.py [BACKEND] [graphs|compat|defaults|direction|all]
+    tests/gpu_equiv/gradegraph.py [BACKEND] [graphs|matte|keys|compat|defaults|direction|all]
       BACKEND: gpu (default) | gpu-gles | gpu-nvidia | gpu-mesa | llvmpipe
 
 graphs: one equiv run, every graph a --point "graph=<json>"; bar on A-B
@@ -637,13 +637,13 @@ def per_channel(graph):
                for n in graph.get("nodes", []))
 
 
-def dump_run(backend, points, inp, outdir, env_extra=None):
+def dump_run(backend, points, inp, outdir, env_extra=None, extra=()):
     """Runs the graph pair on `points` with GCS_EQUIV_DUMP; returns the exit
     status. Files: outdir/<path>_<point index>.rgba (paths A, B, R)."""
     env = dict(os.environ, GCS_EQUIV_DUMP=outdir)
     env.update(env_extra or {})
     args = [RUN, backend, "--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0",
-            "--ref", "--input", inp]
+            "--ref", "--input", inp, *extra]
     for p in points:
         args += ["--point", p]
     print("+ run.sh", backend, f"({len(points)} points, {inp}, dump {outdir})", flush=True)
@@ -902,6 +902,80 @@ def run_direction(backend):
     return 1 if bad else 0
 
 
+def key_values(kf, t):
+    """The documented meaning of {"kf": [...]} at media time t."""
+    kf = sorted(kf, key=lambda k: k["t"])
+    if t <= kf[0]["t"]:
+        return kf[0]["v"]
+    for a, b in zip(kf, kf[1:]):
+        if a["t"] <= t < b["t"]:
+            return a["v"] if a.get("hold") else a["v"] + (b["v"] - a["v"]) * (t - a["t"]) / (b["t"] - a["t"])
+    return kf[-1]["v"]
+
+
+def at_time(x, t):
+    if isinstance(x, dict):
+        return key_values(x["kf"], t) if "kf" in x else {k: at_time(v, t) for k, v in x.items()}
+    return [at_time(v, t) for v in x] if isinstance(x, list) else x
+
+
+def K(*tv, hold=()):
+    return {"kf": [dict({"t": t, "v": v}, **({"hold": True} if t in hold else {})) for t, v in tv]}
+
+
+def keyed_graphs(cube):
+    """Every kind of number a node has, keyframed."""
+    w = win("circle", size=K((0, 30), (2, 70)), pan=K((0, 20), (2, 80)), tilt=60, rotate=K((1, 0), (3, 90)), soft1=20,
+            opacity=K((0, 100), (4, 40)))
+    q = qual(lum={"on": True, "low": K((0, 10), (2, 50)), "high": 90, "lsoft": 10, "hsoft": 5})
+    q["finesse"] = {"blurRadius": K((0, 0), (4, 40)), "blackClip": 0, "whiteClip": 100}
+    return [
+        ("primaries", {"nodes": [corr("n1", {"gain-master": K((0, 0.8), (2, 1.6)), "lift-b": K((1, 0), (3, 0.2)),
+                                             "saturation": K((3, 0), (0, 1.5)), "curve-points": "m:0,0;0.4,0.3;1,1"}),
+                                 corr("n2", {"contrast": 1.2, "mid-detail": K((0, -50), (4, 90))})]}),
+        ("static keyframes", {"nodes": [corr("n1", {"gain-r": K((0, 0.5), (1.5, 1.4), (3, 1), hold=(0, 1.5)),
+                                                    "log-shadow-g": K((0, 0.3), (3, -0.3))})]}),
+        ("window", {"nodes": [corr("n1", {"gain-master": 1.5, "windows": [w]})]}),
+        ("qualifier and key", {"nodes": [corr("n1", {"saturation": 0, "qualifier": q, "key": {"outGain": K((0, 1), (4, 0.2))}})]}),
+        ("lut and layer", {"nodes": [lut("n1", cube, K((0, 0), (4, 1))), corr("n2", P1),
+                                     {"id": "m1", "type": "layer", "enabled": True, "params": {"mode": "overlay", "opacity": K((1, 0), (2, 1))}}],
+                           "links": [L("src", "n1"), L("src", "n2"), L("n1", "m1", 0), L("n2", "m1", 1), L("m1", "out")]}),
+    ]
+
+
+def run_keys(backend, cube):
+    """Keyframed graphs: at every time the picture is byte-identical to the
+    plain graph with that time's values (GPU, CPU and the no-GL path), also
+    after jumping back and forth, and GPU = CPU while the time moves."""
+    gs = keyed_graphs(cube)
+    args = ["--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0", "--ref",
+            "--input", "pattern:640x360:alpha", "--pts", "0,0.04,0.5,1.5,1.54,2,3.2,5,1,0"]
+    for name, g in gs:
+        args += ["--point", point(g)]
+    rc = run(backend, args + ["--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-max", "2", "--bar-mean", "1.0"])
+    for t in (0, 1.25, 1.5, 2.75, 5):
+        with tempfile.TemporaryDirectory(prefix="gradekeys-") as d:
+            a, b = os.path.join(d, "keyed"), os.path.join(d, "plain")
+            os.mkdir(a)
+            os.mkdir(b)
+            rc |= dump_run(backend, [point(g) for _, g in gs], "pattern:640x360:alpha", a, extra=["--pts", f"3,0.4,{t}"])
+            rc |= dump_run(backend, [point(at_time(g, t)) for _, g in gs], "pattern:640x360:alpha", b)
+            for i, (name, _) in enumerate(gs):
+                bad = [k for k in "ABR" if not same_files(f"{a}/{k}_{i}.rgba", f"{b}/{k}_{i}.rgba")]
+                print(("FAIL" if bad else "PASS"), f"{name} at {t} s = its values set as plain numbers", bad or "", flush=True)
+                rc |= bool(bad)
+    # they do move the picture
+    with tempfile.TemporaryDirectory(prefix="gradekeys-") as d:
+        for t in (0, 2):
+            os.mkdir(f"{d}/{t}")
+            rc |= dump_run(backend, [point(g) for _, g in gs], "pattern:640x360:alpha", f"{d}/{t}", extra=["--pts", str(t)])
+        for i, (name, _) in enumerate(gs):
+            same = same_files(f"{d}/0/B_{i}.rgba", f"{d}/2/B_{i}.rgba")
+            print("FAIL" if same else "PASS", f"{name}: different pictures at 0 and 2 s", flush=True)
+            rc |= same
+    return rc
+
+
 def main():
     backend = sys.argv[1] if len(sys.argv) > 1 else "gpu"
     what = sys.argv[2] if len(sys.argv) > 2 else "all"
@@ -918,6 +992,8 @@ def main():
             rc |= run_key_where(backend)
         if what == "key":
             rc |= run_key_where(backend)
+        if what in ("keys", "all"):
+            rc |= run_keys(backend, cube)
         if what in ("compat", "all"):
             rc |= run_compat(backend, cube)
         if what in ("defaults", "all"):

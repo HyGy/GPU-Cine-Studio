@@ -6,6 +6,7 @@
 #include "core/ProjectSettings.h"
 #include "FrameGrabber.h"
 #include "core/ClipEffects.h"
+#include "core/GradeKeys.h"
 #include "core/StillGallery.h"
 
 #include <QDebug>
@@ -481,6 +482,7 @@ void ToolRegistry::registerEditTools()
             QJsonObject e = resolveKeyTime(o, fps, &p.time, S("keyframes[%1].").arg(i));
             if (!e.isEmpty()) return e;
             p.value = o.value(S("value")).toDouble();
+            p.hold = o.value(S("hold")).toBool(false);
             pts.append(p);
         }
         QJsonObject r = m_edit->setKeyframes(a.value(S("clipId")).toString(), a.value(S("effectId")).toString(),
@@ -729,9 +731,12 @@ void ToolRegistry::registerGalleryTools()
             if (!m_gallery) return;
             const QJsonObject clip = clipForStill(state, wanted, TimeFmt::secondsOfFrame(frame, fps));
             const QJsonArray fx = QJsonDocument::fromJson(clip.value(S("effects")).toString().toUtf8()).array();
+            // a keyframed grade: the still keeps what the picture shows
+            const double media = clip.value(S("sourceOffset")).toDouble() + TimeFmt::secondsOfFrame(frame, fps)
+                                 - clip.value(S("startTime")).toDouble();
             *id = m_gallery->add(img, {{S("name"), name}, {S("clipName"), clip.value(S("itemName")).toString()},
                                        {S("timeline"), timeline}, {S("timecode"), TimeFmt::timecodeOfFrame(frame, fps)},
-                                       {S("grade"), ClipEffects::gradeOf(fx).toVariantMap()}});
+                                       {S("grade"), GradeKeys::at(ClipEffects::gradeOf(fx), media).toVariantMap()}});
         };
         m_grabber->grab(req, [this, id, done](const QJsonObject &r) {
             if (!r.value(S("ok")).toBool()) { done(r); return; }

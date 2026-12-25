@@ -86,6 +86,7 @@ GstElement *gradeGraphElement(GESClip *clip);
 bool setGradeNodeThumbs(GESClip *clip, bool on, int width = 128);
 // The grade element's node input probe ("probe-node" / "probe-width",
 // gstgradegraphcommon.h): node "" = off. False when the clip has no grade.
+void setGradeTimeOffset(GESClip *clip);
 bool setGradeProbe(GESClip *clip, const QString &nodeId, int width);
 
 enum class DisabledEffects { Skip, AddInactive };

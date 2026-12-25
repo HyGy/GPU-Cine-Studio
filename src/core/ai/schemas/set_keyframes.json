@@ -1,7 +1,7 @@
 {
   "name": "set_keyframes",
   "title": "Set keyframes",
-  "description": "Adds or updates keyframes of one numeric effect parameter (linear interpolation between keyframes, the value holds before the first and after the last). Each keyframe: a time as exactly ONE of time_s / time_tc / time_frame (TIMELINE time, like the playhead) or offset_s (seconds from the clip start), plus value. A keyframe on the same frame as an existing one replaces it; replace:true makes the given keyframes the whole curve. A static parameter becomes animated (its old static value is dropped: add a keyframe holding it if you need it). Example - fade music back up from 108.0 s to 109.75 s: keyframes [{time_s:108.0, value:0.3}, {time_s:109.75, value:1.0}] on the clip's volume effect, param \"volume\". Keyframes must lie inside the clip. Applied to the running preview in place. One undo step (\"AI: Set <param> keyframes\"); the result lists the whole curve.",
+  "description": "Adds or updates keyframes of one numeric parameter of an effect or of the clip's Colour-tab grade (effectId \"grade\") (linear interpolation between keyframes, the value holds before the first and after the last). Each keyframe: a time as exactly ONE of time_s / time_tc / time_frame (TIMELINE time, like the playhead) or offset_s (seconds from the clip start), plus value. A keyframe on the same frame as an existing one replaces it; replace:true makes the given keyframes the whole curve. A static parameter becomes animated (its old static value is dropped: add a keyframe holding it if you need it). Example - fade music back up from 108.0 s to 109.75 s: keyframes [{time_s:108.0, value:0.3}, {time_s:109.75, value:1.0}] on the clip's volume effect, param \"volume\". Keyframes must lie inside the clip. Applied to the running preview in place. One undo step (\"AI: Set <param> keyframes\"); the result lists the whole curve. A grade that changes over the clip (a brightness correction that follows the light, a window that follows a face): one call per parameter; check it with preview_frame at several times.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -12,11 +12,11 @@
       },
       "effectId": {
         "type": "string",
-        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"])."
+        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"]), or \"grade\" for the clip's Colour-tab grade."
       },
       "param": {
         "type": "string",
-        "description": "Parameter name, e.g. \"volume\" of a volume effect, \"brightness\" of colorbalance. list_effect_types paramInfo says which parameters can be animated, their range and unit."
+        "description": "Parameter name, e.g. \"volume\" of a volume effect, \"brightness\" of colorbalance. list_effect_types paramInfo says which parameters can be animated, their range and unit. For effectId \"grade\": \"<node id>/<parameter>\" - any NUMBER of a grade node, named as in set_clip_grade: \"n1/saturation\", \"n1/gain-master\", \"n1/lutIntensity\", \"n1/qualifier.lum.low\", \"n1/windows[0].pan\", \"n1/key.outGain\", a layer mixer's \"m1/opacity\". Switches, modes, curve points and window points stay constant over the clip."
       },
       "keyframes": {
         "type": "array",
@@ -46,6 +46,11 @@
             "value": {
               "type": "number",
               "description": "Parameter value at that time in the parameter's own unit (volume.volume: LINEAR gain, 1.0 = 0 dB, 0.5 = -6 dB). Must be inside paramInfo min..max."
+            },
+            "hold": {
+              "type": "boolean",
+              "description": "Grade only: true = a static keyframe, the value stays until the next keyframe and jumps there (default false: linear change to the next one).",
+              "default": false
             }
           },
           "required": [
@@ -198,6 +203,10 @@
                 "added",
                 "updated"
               ]
+            },
+            "hold": {
+              "type": "boolean",
+              "description": "Static keyframe (grade)."
             }
           }
         },
@@ -244,6 +253,10 @@
                 "added",
                 "updated"
               ]
+            },
+            "hold": {
+              "type": "boolean",
+              "description": "Static keyframe (grade)."
             }
           }
         },

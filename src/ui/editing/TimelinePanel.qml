@@ -5,6 +5,7 @@ import QtQuick.Window
 import QtQml.Models
 import VideoEditor 1.0
 import "PushPlanner.js" as Planner
+import "../colour/GradeKeys.js" as GradeKeys
 
 Rectangle {
     id: timelineContainer
@@ -2028,7 +2029,21 @@ Rectangle {
     // The same grade (a deep copy per clip; null = remove) on several clips
     // as ONE undo step (Colour tab: paste / remove on the selection). Returns
     // the number of clips written.
-    function setClipsGrade(clipIds, gradeObj, label) {
+    // from (clipMedia() of the clip the grade was copied from): its keyframes are in
+    // that clip's media time. The same media: they stay on the same pictures. Other
+    // media: they keep their distance from the start of the clip.
+    function clipMedia(clipId) {
+        var row = findClipRowById(clipId)
+        return row < 0 ? null : { itemPath: clipsModel.get(row).itemPath || "", sourceOffset: clipsModel.get(row).sourceOffset || 0 }
+    }
+    function gradeOnClip(gradeObj, clipId, from) {
+        var to = from && gradeObj ? clipMedia(clipId) : null
+        if (!to || (to.itemPath !== "" && to.itemPath === from.itemPath) || !GradeKeys.has(gradeObj)) return gradeObj
+        return GradeKeys.shift(gradeObj, to.sourceOffset - from.sourceOffset)
+    }
+    // (separate from setClipsGrade(): C++ calls that one with exactly three arguments)
+    function setClipsGrade(clipIds, gradeObj, label) { return setClipsGradeFrom(clipIds, gradeObj, label, null) }
+    function setClipsGradeFrom(clipIds, gradeObj, label, from) {
         var rows = []
         clipIds = unlockedClipIds(clipIds)
         for (var i = 0; i < clipIds.length; i++) {
@@ -2038,7 +2053,7 @@ Rectangle {
         if (!rows.length) return 0
         beginUndoableEdit()
         for (var k = 0; k < rows.length; k++) {
-            var g = normalizedGrade(gradeObj)
+            var g = normalizedGrade(gradeOnClip(gradeObj, rows[k][0], from))
             clipsModel.setProperty(rows[k][1], "effects", JSON.stringify(withGrade(clipEffects(rows[k][0]), g)))
         }
         effectsRevision++

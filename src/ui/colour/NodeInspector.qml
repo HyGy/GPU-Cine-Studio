@@ -7,6 +7,7 @@ import "../editing"
 import "../components"
 import VideoEditor 1.0
 import "ColourMath.js" as CM
+import "GradeKeys.js" as GK
 
 // Inspector of the selected grade node (Colour tab, bottom right).
 // Corrector: Primaries (4 wheels + 5 sliders) / Curves. LUT: file + intensity.
@@ -43,6 +44,25 @@ Rectangle {
         return g ? g.id : "grade"
     }
 
+    // Keyframes (GradeKeyframes): the palettes show the values of the playhead's
+    // moment; a change goes where GradeKeys.write() puts it.
+    property var keys: null
+    readonly property bool animated: !!nodeData && GK.has(nodeData.params)
+    readonly property var shown: !nodeData || !nodeData.params ? null
+                                 : animated && keys ? GK.resolve(nodeData.params, keys.time) : nodeData.params
+    onShownChanged: rev++
+    property var gestureWhen: null
+    // the keyframe track of the palette shown here
+    readonly property string keyTrack: {
+        if (!nodeData || nodeType === "parallel" || paletteKind === "curves") return ""
+        if (paletteKind === "window") {
+            var i = store ? (store.revision, store.selectedWindow(clipId, nodeId)) : -1
+            return i >= 0 ? "window:" + i : ""
+        }
+        return paletteKind === "primaries" ? "color" : nodeType === "corrector" ? paletteKind : ""
+    }
+    readonly property var trackKeys: keyTrack !== "" && keys ? GK.keys(nodeData.params, keyTrack, keys.eps) : []
+
     // Live values of a running gesture, folded into val(). rev changes with
     // every live value and every node change: bindings read it to refresh.
     property var live: ({})
@@ -60,7 +80,7 @@ Rectangle {
     function val(name, def) {
         rev
         if (gesturing && live[name] !== undefined) return live[name]
-        var p = nodeData && nodeData.params ? nodeData.params[name] : undefined
+        var p = shown ? shown[name] : undefined
         return typeof p === "number" ? p : def
     }
     function strVal(name, def) {
@@ -73,6 +93,7 @@ Rectangle {
     function gestureBegin() {
         if (!timelinePanel || nodeId === "") return
         timelinePanel.beginUndoableGesture()
+        gestureWhen = keys ? keys.when() : null       // the whole drag belongs to the moment it began at
         live = ({})
         gesturing = true
     }
@@ -91,8 +112,10 @@ Rectangle {
         var i = g ? ops.nodeIndex(g, nodeId) : -1
         if (i < 0) return
         if (!g.nodes[i].params) g.nodes[i].params = {}
-        for (var k in live) g.nodes[i].params[k] = live[k]
-        for (var e in extra) g.nodes[i].params[e] = extra[e]
+        var changed = {}
+        for (var k in live) changed[k] = live[k]
+        for (var e in extra) changed[e] = extra[e]
+        g.nodes[i].params = GK.write(g.nodes[i].params, changed, gesturing && gestureWhen ? gestureWhen : keys ? keys.when() : { t: 0, eps: 0.01, auto: true })
         timelineEngine.setClipGradeLive(clipId, JSON.stringify(g))
     }
     function gestureEnd(label) {
@@ -103,7 +126,7 @@ Rectangle {
         var any = false
         for (var k in p) any = true
         if (any) {
-            ops.setNodeParams(nodeId, p, label)       // nested in the open scope
+            ops.setNodeParams(nodeId, p, label, gestureWhen)       // nested in the open scope
             timelinePanel.commitUndoableEdit(label)
         } else {
             timelinePanel.abortUndoableEdit()
@@ -115,7 +138,7 @@ Rectangle {
     function commitParams(params, label) {
         if (!ops || nodeId === "") return
         for (var k in params) params[k] = limited(k, params[k])
-        ops.setNodeParams(nodeId, params, label)
+        ops.setNodeParams(nodeId, params, label, keys ? keys.when() : null)
         liveRefresh.flush()
     }
     // A paused pipeline does not repaint just because a property changed:
@@ -290,6 +313,14 @@ Rectangle {
                     onActivated: function(kind) {
                         root.store.setQualifier(root.clipId, root.nodeId, "mode", ({ modeHsl: "hsl", modeRgb: "rgb", modeLum: "lum" })[kind])
                     }
+                }
+                KeyButton {
+                    objectName: "paletteKeyButton"
+                    visible: root.keyTrack !== "" && !!root.keys
+                    animated: root.trackKeys.length > 0
+                    here: !!root.keys && GK.keyAt(root.trackKeys, root.keys.time, root.keys.eps) >= 0
+                    what: root.paletteKind === "primaries" ? (root.nodeType === "corrector" ? "Color" : "node") : root.paletteKind === "window" ? "window" : root.paletteKind === "key" ? "Key" : "Qualifier"
+                    onClicked: root.keys.toggle(root.nodeId, root.keyTrack)
                 }
                 Button {
                     objectName: "resetQualifierButton"

@@ -846,40 +846,53 @@ namespace {
 
 using namespace TimelineCompact;
 
-// Effects of a clip as compact rows [id, type, enabled, params]. Animated
-// parameters ({kf:[{t,v}]}, t = clip media time) become {keyframes: count}
-// or, with `full`, {keyframes: [[timelineTime, value], ...]}.
+// Animated parameters ({kf:[{t,v}]}, t = clip media time) as {keyframes:
+// count} or, with `full`, {keyframes: [[timelineTime, value], ...]}, at any
+// depth (a grade's qualifier / windows / key). A keyframe that holds its value
+// (grade only) has a third element "hold".
+struct KeyRows { double start, src, fps; Unit unit; bool full; };
+
+QJsonValue compactKeys(const QJsonValue &v, const KeyRows &r)
+{
+    if (v.isArray()) {
+        QJsonArray a = v.toArray();
+        for (int i = 0; i < a.size(); ++i) a[i] = compactKeys(a.at(i), r);
+        return a;
+    }
+    if (!v.isObject()) return v;
+    QJsonObject o = v.toObject();
+    if (!o.contains(QStringLiteral("kf"))) {
+        for (auto it = o.begin(); it != o.end(); ++it) it.value() = compactKeys(it.value(), r);
+        return o;
+    }
+    const QJsonArray kf = o.value(QStringLiteral("kf")).toArray();
+    if (!r.full) return QJsonObject{{QStringLiteral("keyframes"), int(kf.size())}};
+    QList<QJsonObject> pts;
+    for (const QJsonValue &k : kf) pts.append(k.toObject());
+    std::stable_sort(pts.begin(), pts.end(), [](const QJsonObject &a, const QJsonObject &b) {
+        return a.value(QStringLiteral("t")).toDouble() < b.value(QStringLiteral("t")).toDouble();
+    });
+    QJsonArray arr;
+    for (const QJsonObject &p : std::as_const(pts)) {
+        QJsonArray row{timeValue(r.start + (p.value(QStringLiteral("t")).toDouble() - r.src), r.fps, r.unit),
+                       p.value(QStringLiteral("v")).toDouble()};
+        if (p.value(QStringLiteral("hold")).toBool()) row.append(QStringLiteral("hold"));
+        arr.append(row);
+    }
+    return QJsonObject{{QStringLiteral("keyframes"), arr}};
+}
+
+// Effects of a clip as compact rows [id, type, enabled, params].
 QJsonArray compactEffects(const QJsonObject &c, double fps, Unit unit, bool full)
 {
     const QString raw = str(c, "effects");
     if (raw.isEmpty()) return {};
-    const double start = num(c, "startTime"), src = num(c, "sourceOffset");
+    const KeyRows rows{num(c, "startTime"), num(c, "sourceOffset"), fps, unit, full};
     QJsonArray out;
     for (const QJsonValue &v : parseArray(raw)) {
         if (ClipEffects::isGradeEntry(v)) continue;         // see compactGrade()
         const QJsonObject e = v.toObject();
-        QJsonObject params;
-        const QJsonObject in = e.value(QStringLiteral("params")).toObject();
-        for (auto it = in.begin(); it != in.end(); ++it) {
-            const QJsonObject o = it.value().toObject();
-            if (!it.value().isObject() || !o.contains(QStringLiteral("kf"))) {
-                params.insert(it.key(), it.value());
-                continue;
-            }
-            const QJsonArray kf = o.value(QStringLiteral("kf")).toArray();
-            if (!full) {
-                params.insert(it.key(), QJsonObject{{QStringLiteral("keyframes"), int(kf.size())}});
-                continue;
-            }
-            QList<QPair<double, double>> pts;
-            for (const QJsonValue &k : kf)
-                pts.append({k.toObject().value(QStringLiteral("t")).toDouble(), k.toObject().value(QStringLiteral("v")).toDouble()});
-            std::sort(pts.begin(), pts.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-            QJsonArray arr;
-            for (const auto &p : std::as_const(pts))
-                arr.append(QJsonArray{timeValue(start + (p.first - src), fps, unit), p.second});
-            params.insert(it.key(), QJsonObject{{QStringLiteral("keyframes"), arr}});
-        }
+        const QJsonObject params = compactKeys(e.value(QStringLiteral("params")).toObject(), rows).toObject();
         QJsonArray row{str(e, "id"), str(e, "type"),
                        e.contains(QStringLiteral("enabled")) ? e.value(QStringLiteral("enabled")).toBool() : true};
         if (!params.isEmpty()) row.append(params);
@@ -890,7 +903,7 @@ QJsonArray compactEffects(const QJsonObject &c, double fps, Unit unit, bool full
 
 // The clip's grade as {on, nodes: [[id, type, enabled, params], ...]} (same
 // row shape as the effect rows); empty object when the clip has none.
-QJsonObject compactGrade(const QJsonObject &c)
+QJsonObject compactGrade(const QJsonObject &c, double fps, Unit unit, bool full)
 {
     const QJsonValue gv = gradeJson(c);
     if (gv.isNull()) return {};
@@ -899,7 +912,8 @@ QJsonObject compactGrade(const QJsonObject &c)
     for (const QJsonValue &nv : g.value(QStringLiteral("nodes")).toArray()) {
         const QJsonObject n = nv.toObject();
         QJsonArray row{str(n, "id"), str(n, "type"), n.value(QStringLiteral("enabled")).toBool()};
-        const QJsonObject p = n.value(QStringLiteral("params")).toObject();
+        const QJsonObject p = compactKeys(n.value(QStringLiteral("params")),
+                                          {num(c, "startTime"), num(c, "sourceOffset"), fps, unit, full}).toObject();
         if (!p.isEmpty()) row.append(p);
         nodes.append(row);
     }
@@ -1209,7 +1223,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
         }
         QJsonObject gr;
         if (wantFx) {
-            gr = compactGrade(c);
+            gr = compactGrade(c, fps, unit, wantKf);
             if (!gr.isEmpty()) cost += jsonSize(id) + 2 + jsonSize(gr);
         }
         if (wantTitles && title) cost += jsonSize(id) + 2 + jsonSize(titleOut);

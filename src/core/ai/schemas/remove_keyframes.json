@@ -1,7 +1,7 @@
 {
   "name": "remove_keyframes",
   "title": "Remove keyframes",
-  "description": "Removes keyframes of one effect parameter: the ones at `times` (each must match an existing keyframe's frame; list_keyframes shows them) or all:true. When no keyframe is left the parameter becomes a static value again: staticValue, default the first keyframe's value. One undo step.",
+  "description": "Removes keyframes of one effect or grade parameter (effectId \"grade\"): the ones at `times` (each must match an existing keyframe's frame; list_keyframes shows them) or all:true. When no keyframe is left the parameter becomes a static value again: staticValue, default the first keyframe's value. One undo step.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -12,11 +12,11 @@
       },
       "effectId": {
         "type": "string",
-        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"])."
+        "description": "Effect id on that clip: effects[].id from get_clip (or list_clips with fields [\"effects\"]), or \"grade\" for the clip's Colour-tab grade."
       },
       "param": {
         "type": "string",
-        "description": "Parameter name, e.g. \"volume\" of a volume effect, \"brightness\" of colorbalance. list_effect_types paramInfo says which parameters can be animated, their range and unit."
+        "description": "Parameter name, e.g. \"volume\" of a volume effect, \"brightness\" of colorbalance. list_effect_types paramInfo says which parameters can be animated, their range and unit. For effectId \"grade\": \"<node id>/<parameter>\" - any NUMBER of a grade node, named as in set_clip_grade: \"n1/saturation\", \"n1/gain-master\", \"n1/lutIntensity\", \"n1/qualifier.lum.low\", \"n1/windows[0].pan\", \"n1/key.outGain\", a layer mixer's \"m1/opacity\". Switches, modes, curve points and window points stay constant over the clip."
       },
       "times": {
         "type": "array",

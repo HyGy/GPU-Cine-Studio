@@ -191,10 +191,13 @@ public:
     struct KeyPoint {
         KeyTime time;
         double value = 0;
+        bool hold = false;       // grade only: the value stays until the next keyframe
     };
     // Stored form (ClipEffects.cpp): params[param] = {"kf":[{"t": clip MEDIA
     // time (sourceOffset-based) s, "v": value}]}, linear interpolation,
     // held flat before the first / after the last point.
+    // effectId "grade" = the clip's grade (Colour tab): param is
+    // "<node id>/<param>" (GradeKeys.h) and a point may have "hold".
     QJsonObject listKeyframes(const QString &clipId, const QString &effectId, const QString &param,
                               double fps) const;
     // Adds / updates (same frame) points; replace = the given points become

@@ -1,5 +1,6 @@
 import QtQuick
 import "GradeGraph.js" as GG
+import "GradeKeys.js" as GK
 
 // Edits of ONE clip's grade entry (Colour tab). Every write is a single
 // timelinePanel.setClipGrade() call = one undo step; the live drag path
@@ -21,9 +22,12 @@ QtObject {
     property string clipboardJson: ""
     readonly property bool hasClipboard: clipboardJson !== ""
 
+    // the copied clip's media: keyframes are in media time (TimelinePanel.gradeOnClip)
+    property var clipboardFrom: null
     function copyGradeOf(id) {
         var g = timelinePanel ? timelinePanel.clipGrade(id) : null
         if (!g) return false
+        clipboardFrom = timelinePanel.clipMedia(id)
         clipboardJson = JSON.stringify(g)
         return true
     }
@@ -31,7 +35,7 @@ QtObject {
     // The clipboard grade onto every clip of `ids`: ONE undo step.
     function pasteGrade(ids) {
         if (!hasClipboard || !timelinePanel || !ids || !ids.length) return 0
-        return timelinePanel.setClipsGrade(ids, JSON.parse(clipboardJson), ids.length > 1 ? "Paste grade (" + ids.length + " clips)" : "Paste grade")
+        return timelinePanel.setClipsGradeFrom(ids, JSON.parse(clipboardJson), ids.length > 1 ? "Paste grade (" + ids.length + " clips)" : "Paste grade", clipboardFrom)
     }
 
     // Removes the grade of every clip in `ids` that has one: ONE undo step.
@@ -242,13 +246,15 @@ QtObject {
 
     // Sets several params of one node in one undo step. `inScope`: the
     // caller already opened an undo scope (a drag gesture) - then only the
-    // write happens and the caller commits.
-    function setNodeParams(nodeId, params, label) {
+    // write happens and the caller commits. `when` (GradeKeyframes.when()): numbers
+    // of a track with keyframes go into its keyframes.
+    function setNodeParams(nodeId, params, label, when) {
         var g = grade()
         var i = nodeIndex(g, nodeId)
         if (i < 0 || g.nodes[i].locked) return false
         if (!g.nodes[i].params) g.nodes[i].params = {}
-        for (var k in params) g.nodes[i].params[k] = params[k]
+        if (when) g.nodes[i].params = GK.write(g.nodes[i].params, params, when)
+        else for (var k in params) g.nodes[i].params[k] = params[k]
         return write(g, label || "Adjust grade")
     }
 

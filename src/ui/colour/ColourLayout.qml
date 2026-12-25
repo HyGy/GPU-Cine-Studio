@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
 import "../editing"
+import "GradeKeys.js" as GK
 
 // The Colour tab (EditingWorkspace layoutMode "colour"). The regular
 // TimelinePanel is NOT shown here - it is parked in a hidden slot; the tab
@@ -33,6 +34,8 @@ Item {
     property alias gradeOps: ops
     property alias scopePanel: scopePanel
     property alias galleryPanel: galleryPanel
+    property alias gradeKeyframes: gradeKeyframes
+    property alias keyframePanel: keyframePanel
     property var timelineStore: null
 
     readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
@@ -54,8 +57,18 @@ Item {
 
     // Qualifier / Window values: in the selected clip's grade (staged edits,
     // one undo step per run of changes - see ColourStaticStore)
+    GradeKeyframes {
+        id: gradeKeyframes
+        timelinePanel: root.timelinePanel
+        timelineEngine: root.timelineEngine
+        ops: ops
+        store: staticStore
+        clipId: root.clipId
+        active: root.active
+    }
     ColourStaticStore {
         id: staticStore
+        keys: gradeKeyframes
         timelinePanel: root.timelinePanel
         timelineEngine: root.timelineEngine
     }
@@ -223,8 +236,11 @@ Item {
         }
         var row = id !== "" ? timelinePanel.findClipRowById(id) : -1
         var it = timelineStore ? timelineStore.activeItem() : null
+        // a keyframed grade: the still keeps what the picture shows (Resolve's default too)
+        var g = id !== "" ? timelinePanel.clipGrade(id) : null
+        if (g && GK.has(g)) { var ct = timelinePanel.clipTiming(id); g = GK.resolveGrade(g, ct.sourceOffset + sec - ct.startTime) }
         return { clipName: row >= 0 ? timelinePanel.clipsModel.get(row).itemName : "", timeline: it ? it.name : "",
-                 timecode: formatTimecode ? formatTimecode(sec * 1000) : "", grade: id !== "" ? timelinePanel.clipGrade(id) : null }
+                 timecode: formatTimecode ? formatTimecode(sec * 1000) : "", grade: g }
     }
 
     // Black / white point picker (Lift / Gain header): one click on the picture, in the node's INPUT
@@ -311,13 +327,31 @@ Item {
         active: root.active
     }
 
+    // ---- the selected node's keyframes, along the bottom edge ----
+    KeyframePanel {
+        id: keyframePanel
+        objectName: "keyframePanel"
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: implicitHeight
+        keyframes: gradeKeyframes
+        nodeId: nodeEditor.selectedNodeId
+        nodeName: {
+            var n = node, i = n ? ops.nodeIndex(ops.grade(), nodeId) : -1
+            return i < 0 ? "" : "Node " + (i + 1) + (n.label ? " " + n.label : "")
+        }
+        formatTimecode: root.formatTimecode
+        enabled: root.lockedTrack === ""
+    }
+    Shortcut { sequence: "["; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(nodeEditor.selectedNodeId, -1) }
+    Shortcut { sequence: "]"; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(nodeEditor.selectedNodeId, 1) }
+
     // ---- remembered splitter sizes ----
     function saved(key) { return Backend.getSetting("colour/" + key, 0) }
     function remember(key, v) { if (v > 0) Backend.setSetting("colour/" + key, Math.round(v)) }
 
     SplitView {
         id: vsplit
-        anchors.fill: parent
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: keyframePanel.top }
         orientation: Qt.Vertical
         onResizingChanged: if (!resizing) root.remember("bottomHeight", bottomRow.height)
 
@@ -443,6 +477,7 @@ Item {
                 id: nodeInspector
                 objectName: "nodeInspector"
                 paletteKind: "primaries"
+                keys: gradeKeyframes
                 enabled: root.lockedTrack === ""
                 primariesMode: String(Backend.getSetting("colour/primariesMode", "wheels")) === "log" ? "log" : "wheels"
                 SplitView.minimumWidth: 420
@@ -461,6 +496,7 @@ Item {
                 paletteKind: ["curves", "qualifier", "window", "key"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
+                keys: gradeKeyframes
                 SplitView.minimumWidth: 260
                 SplitView.preferredWidth: root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)
                 timelinePanel: root.timelinePanel

@@ -100,6 +100,7 @@ set(SOURCES
     src/core/ClipBuilder.cpp
     src/core/NestedSource.cpp
     src/core/ClipEffects.cpp
+    src/core/GradeKeys.cpp
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
     src/core/KdenliveImporter.cpp

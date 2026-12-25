@@ -609,6 +609,11 @@ function tools(n) {
     if (n.type !== "corrector" || !n.params) return t
     for (var k in n.params) {
         var v = n.params[k]
+        if (v && v.kf) {                                         // keyframed: used when any keyframe differs
+            var one = n.params[k].kf.some(function(e) { var p = {}; p[k] = e.v; var u = tools({ type: n.type, params: p }); return u.wheels || u.curves })
+            if (one) { if (k.indexOf("clip-") === 0) t.curves = true; else t.wheels = true }
+            continue
+        }
         if (k === "lut") { if (typeof v === "string" && v !== "") t.lut = true; continue }
         if (k === "lutIntensity") continue
         if (k === "curve-points") {
