@@ -103,6 +103,27 @@ def main():
     now = grab(api)
     check("the picture: red and blue changed places", np.abs(now - plain[:, :, ::-1]).mean() < 1.5 and np.abs(now - plain).mean() > 5, {"off": float(np.abs(now - plain[:, :, ::-1]).mean())})
 
+    # --- the LUT palette: an icon of its own, nothing of the LUT in Primaries
+    ci = lambda name: named(name).replace("F(root.contentItem)", f"F({CL}.curvesInspector)")
+    api.exec(f"{NE}.select('n2'); return true;"); ready(api)
+    click(api, named("paletteTab_lut")); ready(api)
+    check("the LUT icon: a dot, its panel has the LUT and the credit", api.eval(f"{named('paletteDot_lut')}.visible && {ci('paletteTitle')}.text === 'LUT'") is True
+          and api.eval(f"{ci('nodeLutText')}.text") == lut["name"] and api.eval(f"{named('paletteDot_primaries')}.visible") is False, {})
+    wait_until(lambda: api.eval(f"{ci('lutPicture')}.visible && {ci('lutPicture')}.children[0].status") == 1, 5, "the LUT's picture")
+    snap("lut_palette.png")
+    u = api.eval(f"{P}.undoCount")
+    x, y = point(api, ci("slider_lutIntensity"), 0.9, 0.8); x2 = point(api, ci("slider_lutIntensity"), 0.5, 0.8)[0]
+    xdo("mousemove", "--sync", x, y); xdo("mousedown", 1)
+    for k in (0.3, 0.7, 1): xdo("mousemove", "--sync", round(x + (x2 - x) * k), y); settle()
+    xdo("mouseup", 1); ready(api)
+    v = [x for x in grade(api, cid)["nodes"] if x["id"] == "n2"][0]["params"]["lutIntensity"]
+    check("half the intensity: one undo step, half the change in the picture", 0.35 < v < 0.65 and api.eval(f"{P}.undoCount") == u + 1
+          and np.abs(grab(api) - (plain + (plain[:, :, ::-1] - plain) * v)).mean() < 2, {"v": v, "off": float(np.abs(grab(api) - (plain + (plain[:, :, ::-1] - plain) * v)).mean())})
+    click(api, ci("lutRemoveButton")); ready(api)
+    check("Remove", "lut" not in [x for x in grade(api, cid)["nodes"] if x["id"] == "n2"][0]["params"] and api.eval(f"{named('paletteDot_lut')}.visible") is False, {})
+    T.steps(api, "undo", 2); ready(api)
+    api.exec(f"{NE}.select('n1'); {CL}.showMiddle('curves'); return true;"); ready(api)
+
     # --- DeepLPF: the same node gets the other LUT, made from the same input
     click(api, named("autoModeButton")); click(api, menu_item("autoModeMenu", "autoMode_deeplpf"))
     lut2 = press("DeepLPF")

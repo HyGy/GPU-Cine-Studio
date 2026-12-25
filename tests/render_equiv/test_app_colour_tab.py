@@ -2815,7 +2815,8 @@ def part_nodes(api, t, path):
           and G.gnode(api, "c1", "n2") is not None, {"grade": g})
     check("LUT node selected, inspector shows LUT", api.eval(f"{CL}.nodeInspector.nodeType") == "lut3d", {})
     api.exec(f"{CL}.nodeInspector.commitParams({{'lut-file': {json.dumps(lut)}}}, 'Set LUT file'); return true;"); t.idle()
-    ir = t.rect("slider_intensity", f"{CL}.nodeInspector")
+    api.exec(f"{CL}.showMiddle('lut'); return true;"); t.idle()
+    ir = t.rect("slider_intensity", f"{CL}.curvesInspector")
     s0 = G.stats(api); u0 = t.undo_count()
     t.drag(ir[0] + ir[2] * 0.95, ir[1] + ir[3] - 9, ir[0] + ir[2] * 0.4, ir[1] + ir[3] - 9)
     t.idle()
@@ -2823,7 +2824,8 @@ def part_nodes(api, t, path):
     check("LUT intensity slider: value changed, one undo step, no rebuild",
           inten is not None and inten < 0.7 and t.undo_count() == u0 + 1 and G.stats(api)["fullRebuilds"] == s0["fullRebuilds"],
           {"intensity": inten})
-    check("LUT file shown", t.js(f"return F({CL}.nodeInspector,'lutFileText').text").endswith("warm.cube"), {})
+    check("LUT file shown", t.js(f"return F({CL}.curvesInspector,'nodeLutText').text").endswith("warm.cube"), {})
+    api.exec(f"{CL}.showMiddle('curves'); return true;"); t.idle()
 
     # ---- graph editor: old serial grade, pan/zoom, thumbnails ----
     check_graph_basics(api, t, cells, NE)

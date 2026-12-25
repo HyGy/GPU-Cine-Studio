@@ -18,7 +18,7 @@ Rectangle {
     signal rightPicked(string kind)
 
     readonly property bool merged: !middlePanel || !middlePanel.visible || !leftPanel || !leftPanel.visible
-    readonly property var middleKinds: [["curves", "Curves"], ["qualifier", "Qualifier"], ["window", "Window"], ["key", "Key"]]
+    readonly property var middleKinds: [["curves", "Curves"], ["qualifier", "Qualifier"], ["window", "Window"], ["key", "Key"], ["lut", "LUT"]]
     function entries(kinds, current) { return kinds.map(function(k) { return { kind: k[0], tip: k[1], current: current === k[0] } }) }
 
     implicitHeight: 34

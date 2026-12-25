@@ -101,6 +101,7 @@
         <file>ui/colour/ScopePanel.qml</file>
         <file>ui/colour/GalleryPanel.qml</file>
         <file>ui/colour/LutList.qml</file>
+        <file>ui/colour/LutPanel.qml</file>
         <file>ui/colour/StillCompare.qml</file>
         <file>ui/colour/ColourLayout.qml</file>
         <file>ui/colour/ColourMath.js</file>

@@ -10,7 +10,7 @@ import "ColourMath.js" as CM
 import "GradeKeys.js" as GK
 
 // Inspector of the selected grade node (Colour tab, bottom right).
-// Corrector: Primaries (4 wheels + 5 sliders) / Curves. LUT: file + intensity.
+// Corrector: Primaries (4 wheels + 5 sliders) / Curves / ... / LUT (LutPanel).
 //
 // Drag gestures follow the Effect Stack sliders' pattern: press opens an undo
 // scope, every move only pushes the value to GES (the whole grade with the
@@ -203,8 +203,8 @@ Rectangle {
     // "log" (Shadow / Midtone / Highlights)
     property string primariesMode: "wheels"
     readonly property bool logMode: primariesMode === "log"
-    readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : 0
-    readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window" || paletteKind === "key"
+    readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : paletteKind === "lut" ? 5 : 0
+    readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window" || paletteKind === "key" || paletteKind === "lut"
     // Qualifier / Window values (UI-first round: ColourStaticStore, not the grade)
     property var store: null
     readonly property var qualifierModeNames: ({ hsl: "HSL", rgb: "RGB", lum: "Luminance", "3d": "3D" })
@@ -213,7 +213,7 @@ Rectangle {
         id: lutDialog
         title: "Choose a 3D LUT"
         nameFilters: ["3D LUT (*.cube)", "All files (*)"]
-        onAccepted: root.commitParams({ "lut-file": selectedFile.toString().replace("file://", "") }, "Set LUT file")
+        onAccepted: root.ops.putLut(root.nodeId, decodeURIComponent(selectedFile.toString().replace("file://", "")))
     }
 
     readonly property var midDetailField: ({ p: "mid-detail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6" })
@@ -314,6 +314,7 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "key" ? "Key"
+                          : root.paletteKind === "lut" ? "LUT"
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - " + (root.logMode ? "Log Wheels" : root.primariesMode === "bars" ? "Color Bars" : "Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
@@ -388,9 +389,9 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: root.middle && !!root.nodeData && root.nodeType !== "corrector"
+            visible: root.middle && !!root.nodeData && root.nodeType !== "corrector" && !(root.page === 5 && root.nodeType === "lut3d")
             text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply"
-                   : root.paletteKind === "key" ? "Key settings apply" : "Windows apply")
+                   : root.paletteKind === "key" ? "Key settings apply" : root.paletteKind === "lut" ? "LUTs apply" : "Windows apply")
                   + " to corrector nodes."
             color: "#888888"
             font.pixelSize: 11
@@ -522,32 +523,6 @@ Rectangle {
                             { p: "lum-mix", label: "Lum Mix", grad: ["#e04040", "#40c060", "#4060e0", "#ffffff"], from: 0, to: 100, def: 100, dec: 2, ul: "#9aa0a6" }
                         ])
                         delegate: SpacedField {}
-                    }
-                }
-                // the node's LUT (right-click > LUT): runs after the corrections above
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.strVal("lut", "") !== ""
-                    spacing: 8
-                    ToolGlyph { kind: "lut" }
-                    Text { text: "LUT"; color: "#cccccc"; font.pixelSize: 11; Layout.preferredWidth: 30 }
-                    Text {
-                        objectName: "nodeLutText"
-                        Layout.preferredWidth: 220
-                        text: Luts.luts, Luts.byFile(root.strVal("lut", "")).name || root.strVal("lut", "").split("/").pop()
-                        color: "#888888"; font.pixelSize: 11; elide: Text.ElideMiddle
-                    }
-                    ColourSlider {
-                        objectName: "slider_lutIntensity"
-                        Layout.preferredWidth: 220
-                        label: "LUT intensity"
-                        from: 0; to: 1; defaultValue: 1
-                        value: (root.rev, root.val("lutIntensity", 1))
-                        onGestureStarted: root.gestureBegin()
-                        onMoved: function(v) { root.liveParam("lutIntensity", v) }
-                        onGestureFinished: root.gestureEnd("Adjust LUT intensity")
-                        onTyped: function(v) { root.commitParams({ lutIntensity: v }, "Set LUT intensity") }
-                        onResetRequested: root.commitParams({ lutIntensity: 1.0 }, "Reset LUT intensity")
                     }
                 }
             }
@@ -836,44 +811,24 @@ Rectangle {
         }
         Item { Layout.fillHeight: true; visible: root.nodeType === "parallel" && root.paletteKind === "primaries" }
 
+        Text {
+            Layout.fillWidth: true
+            visible: root.nodeType === "lut3d" && root.paletteKind === "primaries"
+            text: "The settings of this node are in the LUT palette."
+            color: "#888888"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        Item { Layout.fillHeight: true; visible: root.nodeType === "lut3d" && root.page !== 5 }
+
         // ---- LUT ----
-        ColumnLayout {
+        LutPanel {
+            objectName: "lutPanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.nodeType === "lut3d" && root.paletteKind === "primaries"
-            spacing: 8
-            RowLayout {
-                Layout.fillWidth: true
-                Text { text: "LUT file"; color: "#cccccc"; font.pixelSize: 11; Layout.preferredWidth: 60 }
-                Text {
-                    objectName: "lutFileText"
-                    Layout.fillWidth: true
-                    text: root.strVal("lut-file", "(none)")
-                    color: "#888888"
-                    font.pixelSize: 11
-                    elide: Text.ElideMiddle
-                }
-                Button {
-                    objectName: "lutFileButton"
-                    text: "..."
-                    implicitWidth: 32; implicitHeight: 22
-                    onClicked: lutDialog.open()
-                }
-            }
-            ColourSlider {
-                objectName: "slider_intensity"
-                Layout.fillWidth: true
-                Layout.maximumWidth: 320
-                label: "Intensity"
-                from: 0; to: 1; defaultValue: 1
-                value: (root.rev, root.val("intensity", 1))
-                onGestureStarted: root.gestureBegin()
-                onMoved: function(v) { root.liveParam("intensity", v) }
-                onGestureFinished: root.gestureEnd("Adjust LUT intensity")
-                onTyped: function(v) { root.commitParams({ intensity: v }, "Set LUT intensity") }
-                onResetRequested: root.commitParams({ intensity: 1.0 }, "Reset LUT intensity")
-            }
-            Item { Layout.fillHeight: true }
+            visible: root.page === 5 && (root.nodeType === "corrector" || root.nodeType === "lut3d")
+            ctl: root
+            onBrowse: lutDialog.open()
         }
 
         // ---- Qualifier / Window (UI-first: not wired to the engine yet) ----

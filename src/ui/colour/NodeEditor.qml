@@ -355,7 +355,7 @@ Rectangle {
         id: lutDialog
         title: "Choose a 3D LUT"
         nameFilters: ["3D LUT (*.cube)", "All files (*)"]
-        onAccepted: root.applyLut(selectedFile.toString().replace("file://", ""))
+        onAccepted: root.applyLut(decodeURIComponent(selectedFile.toString().replace("file://", "")))
     }
 
     Dialog {
