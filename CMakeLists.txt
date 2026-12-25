@@ -97,6 +97,7 @@ set(SOURCES
     src/core/CodecCheck.cpp
     src/core/ProxyAssets.cpp
     src/core/ClipThumbnailer.cpp
+    src/core/MediaFrames.cpp
     src/core/AudioAnalysis.cpp
     src/core/ScopeEngine.cpp
     src/core/StillGallery.cpp
@@ -127,6 +128,7 @@ set(SOURCES
     src/core/ai/TimelineQueries.cpp
     src/core/ai/MediaTools.cpp
     src/core/ai/AudioTools.cpp
+    src/core/ai/BinFrames.cpp
     src/core/ai/MediaColour.cpp
     src/core/ml/AiArchive.cpp
     src/core/ml/AiCatalogue.cpp
@@ -180,6 +182,7 @@ set(HEADERS
     src/core/ProxyGenerator.h
     src/core/ProxyAssets.h
     src/core/ClipThumbnailer.h
+    src/core/MediaFrames.h
     src/core/ScopeEngine.h
     src/core/StillGallery.h
     src/core/ColourMatte.h
@@ -213,6 +216,7 @@ set(HEADERS
     src/core/ai/TimelineQueries.h
     src/core/ai/MediaTools.h
     src/core/ai/AudioTools.h
+    src/core/ai/BinFrames.h
     src/core/AudioAnalysis.h
     src/core/ai/MediaColour.h
     src/core/ml/AiArchive.h

@@ -1,7 +1,7 @@
 #include <QThread>
 #include <QRegularExpression>
 #include "ClipThumbnailer.h"
-#include "GstElementDiscovery.h"
+#include "MediaFrames.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -14,96 +14,6 @@
 #include <gst/video/video.h>
 
 namespace {
-
-// Video decoders. A GPU decoder (nvcodec, va) is only accepted when it belongs
-// to the chosen device (its factory name is in the allowed set). A software
-// decoder is rejected while the chosen device has a decoder for the very caps
-// at hand - the ranks decide otherwise (the preview's backend may have demoted
-// this device's decoders below the software ones) - and accepted for a codec
-// the device cannot decode. GstAutoplugSelectResult is a plugin-private enum:
-// 0 try, 1 expose, 2 skip.
-constexpr int kAutoplugTry = 0, kAutoplugSkip = 2;
-int onAutoplugSelect(GstElement *, GstPad *, GstCaps *caps, GstElementFactory *factory, gpointer userData)
-{
-    const auto *allowed = static_cast<const QStringList *>(userData);
-    if (!gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO))
-        return kAutoplugTry;
-    if (GstElementDiscovery::backendOfFeature(GST_PLUGIN_FEATURE(factory)) != QLatin1String("cpu"))
-        return allowed->contains(QString::fromUtf8(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory))))
-                   ? kAutoplugTry : kAutoplugSkip;
-    for (const QString &name : *allowed) {
-        GstElementFactory *hw = gst_element_factory_find(name.toUtf8().constData());
-        if (!hw) continue;
-        const bool can = gst_element_factory_can_sink_any_caps(hw, caps);
-        gst_object_unref(hw);
-        if (can) return kAutoplugSkip;
-    }
-    return kAutoplugTry;
-}
-
-void onPadAdded(GstElement *, GstPad *pad, gpointer userData)
-{
-    GstElement *convert = GST_ELEMENT(userData);
-    GstPad *sink = gst_element_get_static_pad(convert, "sink");
-    if (sink && !gst_pad_is_linked(sink)) {
-        GstCaps *caps = gst_pad_get_current_caps(pad);
-        if (!caps) caps = gst_pad_query_caps(pad, nullptr);
-        const bool video = caps && gst_caps_get_size(caps) > 0
-            && g_str_has_prefix(gst_structure_get_name(gst_caps_get_structure(caps, 0)), "video/");
-        // nvcodec decoders only output CUDA memory: download it to system
-        // memory (the small thumbnail frame) before the software converter.
-        const bool cuda = video && gst_caps_features_contains(gst_caps_get_features(caps, 0), "memory:CUDAMemory");
-        if (caps) gst_caps_unref(caps);
-        if (video && cuda) {
-            GstElement *dl = gst_element_factory_make("cudadownload", nullptr);
-            GstElement *pipeline = convert ? GST_ELEMENT(gst_element_get_parent(convert)) : nullptr;
-            if (dl && pipeline) {
-                gst_bin_add(GST_BIN(pipeline), dl);
-                gst_element_sync_state_with_parent(dl);
-                GstPad *dlSink = gst_element_get_static_pad(dl, "sink");
-                GstPad *dlSrc = gst_element_get_static_pad(dl, "src");
-                gst_pad_link(dlSrc, sink);
-                gst_pad_link(pad, dlSink);
-                gst_object_unref(dlSink);
-                gst_object_unref(dlSrc);
-            } else if (dl) {
-                gst_object_unref(dl);
-            }
-            if (pipeline) gst_object_unref(pipeline);
-        } else if (video) {
-            gst_pad_link(pad, sink);
-        }
-    }
-    if (sink) gst_object_unref(sink);
-}
-
-// Names of the video decoder elements inside the pipeline.
-QString decoderNames(GstElement *pipeline)
-{
-    QStringList names;
-    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(pipeline));
-    GValue v = G_VALUE_INIT;
-    bool done = false;
-    while (!done) {
-        switch (gst_iterator_next(it, &v)) {
-        case GST_ITERATOR_OK: {
-            GstElement *e = GST_ELEMENT(g_value_get_object(&v));
-            if (GstElementFactory *f = gst_element_get_factory(e)) {
-                const gchar *klass = gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS);
-                if (klass && g_strrstr(klass, "Decoder") && g_strrstr(klass, "Video"))
-                    names << QString::fromUtf8(GST_OBJECT_NAME(f));
-            }
-            g_value_reset(&v);
-            break;
-        }
-        case GST_ITERATOR_RESYNC: gst_iterator_resync(it); names.clear(); break;
-        default: done = true; break;
-        }
-    }
-    g_value_unset(&v);
-    gst_iterator_free(it);
-    return names.join(QLatin1Char(','));
-}
 
 class ThumbProvider : public QQuickAsyncImageProvider
 {
@@ -365,11 +275,9 @@ QImage ClipThumbnailer::produce(const Job &job, bool *fromDisk, QString *error)
 QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QString *error, const QStringList &hwElements)
 {
     if (!QFileInfo::exists(path)) { *error = QStringLiteral("file missing"); return QImage(); }
-    const QByteArray uri = QUrl::fromLocalFile(path).toEncoded();
-
     GstElement *pipeline = gst_pipeline_new("clipthumb");
-    GstElement *src = gst_element_factory_make("uridecodebin", nullptr);
     GstElement *convert = gst_element_factory_make("videoconvert", nullptr);
+    GstElement *src = MediaFrames::videoSource(path, &hwElements, convert);
     GstElement *scale = gst_element_factory_make("videoscale", nullptr);
     GstElement *sink = gst_element_factory_make("appsink", nullptr);
     if (!pipeline || !src || !convert || !scale || !sink) {
@@ -377,12 +285,6 @@ QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QStrin
         if (pipeline) gst_object_unref(pipeline);
         return QImage();
     }
-    // System memory; a chosen NVIDIA device additionally may deliver CUDA memory
-    // (nvcodec has no system-memory output), downloaded in onPadAdded.
-    GstCaps *rawCaps = gst_caps_from_string(
-        hwElements.isEmpty() ? "video/x-raw" : "video/x-raw; video/x-raw(memory:CUDAMemory)");
-    g_object_set(src, "uri", uri.constData(), "caps", rawCaps, nullptr);
-    gst_caps_unref(rawCaps);
     GstCaps *outCaps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "BGRA",
                                            "width", G_TYPE_INT, width,
                                            "pixel-aspect-ratio", GST_TYPE_FRACTION, 1, 1, nullptr);
@@ -391,8 +293,6 @@ QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QStrin
     gst_caps_unref(outCaps);
     gst_bin_add_many(GST_BIN(pipeline), src, convert, scale, sink, nullptr);
     gst_element_link_many(convert, scale, sink, nullptr);
-    g_signal_connect(src, "pad-added", G_CALLBACK(onPadAdded), convert);
-    g_signal_connect(src, "autoplug-select", G_CALLBACK(onAutoplugSelect), const_cast<QStringList *>(&hwElements));
 
     QImage result;
     GstBus *bus = gst_element_get_bus(pipeline);
@@ -420,7 +320,7 @@ QImage ClipThumbnailer::decode(const QString &path, qint64 ms, int width, QStrin
             ok = waitDone(8 * GST_SECOND);
     }
     if (ok) {
-        const QString dec = decoderNames(pipeline);
+        const QString dec = MediaFrames::decoderNames(pipeline);
         GstSample *sample = gst_app_sink_try_pull_preroll(GST_APP_SINK(sink), 2 * GST_SECOND);
         if (sample) {
             GstCaps *caps = gst_sample_get_caps(sample);

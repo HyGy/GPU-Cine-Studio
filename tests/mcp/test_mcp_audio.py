@@ -369,6 +369,16 @@ def main():
             clip_section(c, E)
             engine_idle(E)
             E.settle()
+            # the preview builds its own pipeline after the undo: wait until that is over
+            seen = [time.monotonic(), -1]
+
+            def quiet():
+                size = os.path.getsize(factories)
+                if size != seen[1]:
+                    seen[:] = [time.monotonic(), size]
+                return time.monotonic() - seen[0] > 2
+
+            wait_until(quiet, 30, "the preview stands still")
             at = os.path.getsize(factories)
             r, _ = analyze(c, binItemId=audio_fixture.ITEMS["av.mp4"], from_s=0.2)
             analyze(c, timeline=True, to_s=43)

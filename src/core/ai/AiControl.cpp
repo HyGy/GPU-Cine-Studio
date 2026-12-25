@@ -4,6 +4,7 @@
 #include "TimeFmt.h"
 #include "TimelineQueries.h"
 #include "AudioTools.h"
+#include "BinFrames.h"
 #include "MediaTools.h"
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
@@ -84,6 +85,8 @@ AiControl::AiControl(const QStringList &args, QObject *parent)
 
 AiControl::~AiControl()
 {
+    delete m_binFrames;
+    m_binFrames = nullptr;
     delete m_audio;
     m_audio = nullptr;
     delete m_queries;
@@ -131,6 +134,10 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
         delete m_audio;
         m_audio = new AudioTools(edit, m_queries, engine, rootObject);
         m_audio->registerTools(m_tools);
+        // get_bin_frames.
+        delete m_binFrames;
+        m_binFrames = new BinFrames(m_queries, engine);
+        m_binFrames->registerTools(m_tools);
     }
     if (m_window) {
         connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
@@ -626,7 +633,8 @@ QString AiControl::instructions() const
         "entries only (never files on disk), refuses with conflict / in_use while a timeline clip uses them, and is not undoable. "
         "A project can hold MULTIPLE timelines: list_timelines shows them, switch_timeline / create_timeline / rename_timeline / "
         "delete_timeline / set_timeline_settings manage them (each timeline has its own profile and clip fitting), and every other tool acts on the ACTIVE timeline (get_timeline reports it as timelineId / timelineName). "
-        "To HEAR use analyze_audio: loudness, clipping and silences of a clip, a bin item or the whole mix, and beat times to cut to music (include beats).");
+        "To HEAR use analyze_audio: loudness, clipping and silences of a clip, a bin item or the whole mix, and beat times to cut to music (include beats). "
+        "To SEE footage before you use it take get_bin_frames: pictures of a bin file over its length, or one of every file in a folder.");
 }
 
 QString AiControl::serverVersion() const
