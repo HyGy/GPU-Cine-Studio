@@ -1560,9 +1560,9 @@ def check_qualifier_window(api, t, NE):
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ci = f"{CL}.curvesInspector"
     g0 = json.dumps(t.grade("c1"))
-    tab = t.rect("paletteTab_qualifier", ci)
-    check("palette row has Curves, Qualifier and Window", tab is not None and t.rect("paletteTab_window", ci) is not None
-          and t.rect("paletteTab_curves", ci) is not None, {})
+    tab = t.rect("paletteTab_qualifier", f"{CL}.paletteBar")
+    check("palette row has Curves, Qualifier and Window", tab is not None and t.rect("paletteTab_window", f"{CL}.paletteBar") is not None
+          and t.rect("paletteTab_curves", f"{CL}.paletteBar") is not None, {})
     t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); settle()
     title = t.js(f"return F({ci},'paletteTitle').text")
     check("Qualifier tab: panel shown, title 'Qualifier - HSL', remembered",
@@ -1592,7 +1592,7 @@ def check_qualifier_window(api, t, NE):
     check("undo takes the last qualifier step back (RGB -> HSL)", m == "hsl", {"mode": m})
     api.eval(f"{CL}.timelinePanel.redo()"); settle()
     # Window
-    wt = t.rect("paletteTab_window", ci)
+    wt = t.rect("paletteTab_window", f"{CL}.paletteBar")
     t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); settle()
     add = t.rect("winAdd_circle", ci)
     t.click(add[0] + add[2] / 2, add[1] + add[3] / 2); settle()
@@ -1620,7 +1620,7 @@ def check_qualifier_window(api, t, NE):
     gw = n1.get("params", {}).get("windows", [])
     check("window values are written into the grade node (one window left, moved)",
           len(gw) == 1 and 58 < gw[0]["pan"] < 62, {"windows": gw})
-    cu = t.rect("paletteTab_curves", ci)
+    cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
     check("back to Curves: curve editor shown, overlay hidden",
           api.eval(f"{ci}.paletteKind") == "curves" and api.eval(f"{CL}.windowOverlay.visible") is False, {})
@@ -1633,7 +1633,7 @@ def check_window_points(api, t, NE):
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     ci = f"{CL}.curvesInspector"
     st = f"{CL}.staticStore"
-    wt = t.rect("paletteTab_window", ci)
+    wt = t.rect("paletteTab_window", f"{CL}.paletteBar")
     t.click(wt[0] + wt[2] / 2, wt[1] + wt[3] / 2); settle()
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
     add = t.rect("winAdd_polygon", ci)
@@ -1662,7 +1662,7 @@ def check_window_points(api, t, NE):
     check("right-click on a point removes it", len(p3) == len(p2) - 1 and p3[0] != p2[0], {"points": p3})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_polygon.png"))
-    cu = t.rect("paletteTab_curves", ci)
+    cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 
@@ -1721,7 +1721,7 @@ def check_key_ui(api, t, NE):
     check("right-click on a mixer input sets its mode and invert", ins[1] == {"mode": "subtract", "invert": True} and ins[0] == {"mode": "add"}, {"inputs": ins})
     # Key palette
     ci = f"{CL}.curvesInspector"
-    kt = t.rect("paletteTab_key", ci)
+    kt = t.rect("paletteTab_key", f"{CL}.paletteBar")
     t.click(kt[0] + kt[2] / 2, kt[1] + kt[3] / 2); settle()
     title = t.js(f"return F({ci},'paletteTitle').text")
     f = t.rect("key_inGain", ci)
@@ -1782,7 +1782,7 @@ def check_key_ui(api, t, NE):
           and "keyMixers" not in t.grade("c1"), {"kg": kg})
     api.eval(f"{CL}.gradeOps.removeNode('n1')"); t.idle()
     check("deleting a node removes its key links", "keyLinks" not in t.grade("c1") and len(t.grade("c1")["nodes"]) == len(g0["nodes"]) - 1, {"grade": t.grade("c1")})
-    cu = t.rect("paletteTab_curves", ci)
+    cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 
@@ -1888,7 +1888,7 @@ def check_picker_highlight(api, t, NE):
     api.eval(f"(function(){{while({st}.windows('c1','n1').length) {{ {st}.selectWindow('c1','n1',0); {st}.deleteWindow('c1','n1') }} }})()")
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
     ci = f"{CL}.curvesInspector"
-    tab = t.rect("paletteTab_qualifier", ci)
+    tab = t.rect("paletteTab_qualifier", f"{CL}.paletteBar")
     t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); settle()
     g0 = json.dumps(t.grade("c1"))
     for _ in range(40):
@@ -2017,7 +2017,7 @@ def check_picker_highlight(api, t, NE):
     check("narrow palette: scrolls sideways, the tools never run into Matte Finesse",
           qf[3] > qf[2] + 20 and (qf[0] >= 640 or qf[1] >= 640), {"flick": qf})
     api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
-    cu = t.rect("paletteTab_curves", ci)
+    cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 

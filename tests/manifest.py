@@ -193,7 +193,8 @@ T("linked-timelines", "timeline", "A timeline of another project as a clip",
 T("gallery", "colour", "Colour tab: Gallery",
   "stills: take, compare split with the scopes, apply, rename, delete, save, save as; the five AI tools",
   [app("test_app_gallery.py")], modes=BOTH, needs=("numpy",))
-for _p, _w in (("ui", "diamonds, Auto, lanes, a moving window, stills, pasting"), ("render", "render = preview frame by frame, trim, split"),
+for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, menus"),
+               ("panel", "switches, zoom, wide, a moving window, All / Color, stills, pasting"), ("render", "render = preview frame by frame, trim, split"),
                ("ai", "set / list / remove_keyframes on the grade, refusals")):
     T("grade-keyframes-" + _p, "colour", "Keyframes in a grade: " + _p, _w,
       [app("test_app_grade_keyframes.py", env={"GKF_PART": _p, "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(170, 250)))})], modes=BOTH, needs=("numpy",))

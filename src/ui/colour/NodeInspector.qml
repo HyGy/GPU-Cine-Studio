@@ -51,16 +51,6 @@ Rectangle {
     readonly property var shown: !nodeData || !nodeData.params ? null
                                  : animated && keys ? GK.resolve(nodeData.params, keys.time) : nodeData.params
     property var gestureWhen: null
-    // the keyframe track of the palette shown here
-    readonly property string keyTrack: {
-        if (!nodeData || nodeType === "parallel" || paletteKind === "curves") return ""
-        if (paletteKind === "window") {
-            var i = store ? (store.revision, store.selectedWindow(clipId, nodeId)) : -1
-            return i >= 0 ? "window:" + i : ""
-        }
-        return paletteKind === "primaries" ? "color" : nodeType === "corrector" ? paletteKind : ""
-    }
-    readonly property var trackKeys: keyTrack !== "" && keys ? GK.keys(nodeData.params, keyTrack, keys.eps) : []
 
     // Live values of a running gesture, folded into val(). rev changes with
     // every live value and every node change: bindings read it to refresh.
@@ -92,7 +82,7 @@ Rectangle {
     function gestureBegin() {
         if (!timelinePanel || nodeId === "") return
         timelinePanel.beginUndoableGesture()
-        gestureWhen = keys ? keys.when() : null       // the whole drag belongs to the moment it began at
+        gestureWhen = keys ? keys.when(nodeId) : null       // the whole drag belongs to the moment it began at
         live = ({})
         gesturing = true
     }
@@ -114,7 +104,7 @@ Rectangle {
         var changed = {}
         for (var k in live) changed[k] = live[k]
         for (var e in extra) changed[e] = extra[e]
-        g.nodes[i].params = GK.write(g.nodes[i].params, changed, gesturing && gestureWhen ? gestureWhen : keys ? keys.when() : { t: 0, eps: 0.01, auto: true })
+        g.nodes[i].params = GK.write(g.nodes[i].params, changed, gesturing && gestureWhen ? gestureWhen : keys ? keys.when(nodeId) : { t: 0, eps: 0.01, start: 0 })
         timelineEngine.setClipGradeLive(clipId, JSON.stringify(g))
     }
     function gestureEnd(label) {
@@ -137,7 +127,7 @@ Rectangle {
     function commitParams(params, label) {
         if (!ops || nodeId === "") return
         for (var k in params) params[k] = limited(k, params[k])
-        ops.setNodeParams(nodeId, params, label, keys ? keys.when() : null)
+        ops.setNodeParams(nodeId, params, label, keys ? keys.when(nodeId) : null)
         liveRefresh.flush()
     }
     // A paused pipeline does not repaint just because a property changed:
@@ -186,7 +176,7 @@ Rectangle {
     // "primaries" (wheels + sliders; the LUT / layer / parallel inspectors too)
     // or "curves" (the corrector's curve editor): the Colour tab shows one of
     // each side by side, like Resolve's palettes.
-    // The middle panel switches between "curves", "qualifier" and "window" (its palette icon row).
+    // The middle panel switches between "curves", "qualifier" and "window" (the icons of the PaletteBar).
     property string paletteKind: "primaries"
     // page of the primaries palette: "wheels" (Lift / Gamma / Gain) or "log" (Shadow / Midtone / Highlights)
     property string primariesMode: "wheels"
@@ -239,30 +229,6 @@ Rectangle {
         spacing: 4
         enabled: !(root.nodeData && root.nodeData.locked)     // a locked node is read-only
 
-        // the palette icons above the Curves panel (Resolve: Curves, Color Warper, Qualifier, Window, ...):
-        // only the palettes that exist; one more model line adds the next one
-        Rectangle {
-            objectName: "paletteIconRow"
-            visible: root.middle
-            Layout.fillWidth: true
-            Layout.preferredHeight: 30
-            color: "#2a2d31"
-            PaletteTabs {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 6
-                iconSize: 18
-                model: [ { kind: "curves", tip: "Curves", current: root.paletteKind === "curves" },
-                         { kind: "qualifier", tip: "Qualifier", current: root.paletteKind === "qualifier" },
-                         { kind: "window", tip: "Window", current: root.paletteKind === "window" },
-                         { kind: "key", tip: "Key", current: root.paletteKind === "key" } ]
-                onActivated: function(kind) {
-                    root.paletteKind = kind
-                    Backend.setSetting("colour/middlePalette", kind)
-                }
-            }
-        }
-
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 26
@@ -312,14 +278,6 @@ Rectangle {
                     onActivated: function(kind) {
                         root.store.setQualifier(root.clipId, root.nodeId, "mode", ({ modeHsl: "hsl", modeRgb: "rgb", modeLum: "lum" })[kind])
                     }
-                }
-                KeyButton {
-                    objectName: "paletteKeyButton"
-                    visible: root.keyTrack !== "" && !!root.keys
-                    animated: root.trackKeys.length > 0
-                    here: !!root.keys && GK.keyAt(root.trackKeys, root.keys.time, root.keys.eps) >= 0
-                    what: root.paletteKind === "primaries" ? (root.nodeType === "corrector" ? "Color" : "node") : root.paletteKind === "window" ? "window" : root.paletteKind === "key" ? "Key" : "Qualifier"
-                    onClicked: root.keys.toggle(root.nodeId, root.keyTrack)
                 }
                 Button {
                     objectName: "resetQualifierButton"

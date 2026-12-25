@@ -6,6 +6,7 @@ import QtQuick.Dialogs
 import VideoEditor 1.0
 import "GradeGraph.js" as GG
 import "KeyGraph.js" as KG
+import "GradeKeys.js" as GK
 
 // The grade's node graph (Colour tab, bottom left): a free canvas like
 // Resolve's. Source / Output tabs at the two edges, corrector and LUT nodes
@@ -951,6 +952,7 @@ Rectangle {
                                         visible: !!root.store && (root.store.revision, root.store.qualifierActive(root.clipId, nb.nid)) }
                             ToolGlyph { objectName: "nodeWinIcon_" + nb.nid; kind: "window"
                                         visible: !!root.store && (root.store.revision, root.store.windowsActive(root.clipId, nb.nid)) }
+                            ToolGlyph { objectName: "nodeKeyframesIcon_" + nb.nid; kind: "keyed"; visible: !!nb.nd && GK.has(nb.nd.params) }
                         }
                         // key ports (blue): key input triangle, key output square, at the bottom edge
                         Text {

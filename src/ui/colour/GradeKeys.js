@@ -87,13 +87,19 @@ function eachNumber(params, track, fn) {
 
 function tracks(node) {
     if (!node) return []
-    var out = [{ id: "color", name: node.type === "layer" ? "Layer" : node.type === "lut3d" ? "LUT" : "Color" }]
     if (node.type === "parallel") return []
-    var p = node.params || {}
-    if (p.qualifier) out.push({ id: "qualifier", name: "Qualifier" })
-    ;(p.windows || []).forEach(function(w, i) { out.push({ id: "window:" + i, name: w.name || "Window " + (i + 1) }) })
-    if (p.key) out.push({ id: "key", name: "Key" })
+    if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : "LUT" }]
+    // Resolve's order: the windows, Color Corrector, Qualifier, Key
+    var out = ((node.params || {}).windows || []).map(function(w, i) { return { id: "window:" + i, name: w.name || "Window " + (i + 1) } })
+    out.push({ id: "color", name: "Color Corrector" }, { id: "qualifier", name: "Qualifier" }, { id: "key", name: "Key" })
     return out
+}
+
+// Does the node have a number in the track that a keyframe could hold?
+function hasNumbers(params, track) {
+    var n = 0
+    eachNumber(params, track, function() { n++ })
+    return n > 0
 }
 
 // The track's keyframes: [{t, hold}] in time order (times within eps are one).
@@ -142,16 +148,19 @@ function neutral(name) {
 }
 
 // ---- edits ----
-// when: {t: media time, eps: half a frame, auto: bool}
+// when: {t: media time, eps: half a frame, start: the clip's first frame, auto: function(track) -> bool}
+//
+// The first frame has a static keyframe by default (Resolve): it is only stored
+// once the track gets a keyframe further on - the clip keeps its look up to there.
 //
 // New values (plain numbers, as the palettes work with them) into the stored
 // params. changes: {name: new value}; a number that is unchanged keeps its
 // keyframes. A changed one in a track with keyframes:
-//   auto on:  gets a keyframe at t
+//   auto on:  gets a dynamic keyframe at t (also the first one of a track)
 //   auto off: Resolve's rule: the keyframe at or left of t changes (left of the
 //             first: the first)
 // and a number that was constant so far keeps its old value at the track's
-// other keyframes. In a track without keyframes numbers stay constant.
+// other keyframes. Without auto, numbers of a track without keyframes stay constant.
 // known: {name: object} the full defaults of qualifier / key.
 function write(params, changes, when, known) {
     var out = {}
@@ -162,9 +171,9 @@ function write(params, changes, when, known) {
             var ks = keys(params, track, when.eps)
             var i = ks.length - 1
             while (i > 0 && ks[i].t > when.t + when.eps) i--
-            // a new keyframe inside a held stretch holds too: the steps stay steps
-            var held = i >= 0 && ks[i].t <= when.t + when.eps && ks[i].hold
-            cache[track] = { list: ks, t: when.auto || i < 0 ? when.t : ks[i].t, hold: held }
+            var auto = typeof when.auto === "function" ? when.auto(track) : false
+            if (auto && !ks.length) ks = firstKeys(when)
+            cache[track] = { list: ks, t: auto || i < 0 ? when.t : ks[i].t }
         }
         return cache[track]
     }
@@ -176,7 +185,7 @@ function write(params, changes, when, known) {
         if (!tr.list.length) return x
         if (!isKf(old)) old = { kf: tr.list.map(function(k) { return k.hold ? { t: k.t, v: cur, hold: true } : { t: k.t, v: cur } }) }
         var i = keyAt(sorted(old), tr.t, when.eps)
-        return put(old, tr.t, x, i >= 0 ? sorted(old)[i].hold : tr.hold, when.eps)
+        return put(old, tr.t, x, i >= 0 ? sorted(old)[i].hold : false, when.eps)
     }
     function fold(old, x, path, def) {
         if (path[path.length - 1] === "points") return x
@@ -194,37 +203,44 @@ function write(params, changes, when, known) {
 
 function edited(params, fn) { var p = JSON.parse(JSON.stringify(params || {})); fn(p); return p }
 
-// A keyframe at t: every number of the track gets one with its present value.
-// The first keyframe of a track without any number starts with a neutral one.
-function addKey(params, track, when) {
+// What a track without keyframes begins with when one is made at when.t.
+function firstKeys(when) {
+    return when.t > when.start + when.eps ? [{ t: when.start, hold: true }, { t: when.t, hold: false }] : [{ t: when.t, hold: false }]
+}
+
+// A keyframe at t (hold = static): every number of the track gets one with its
+// present value. A track without any number starts with a neutral one.
+function addKey(params, track, when, hold) {
     return edited(params, function(p) {
-        var ks = keys(p, track, when.eps), n = 0
-        var held = false
-        ks.forEach(function(k) { if (k.t <= when.t + when.eps) held = k.hold })
-        if (!ks.length) {
-            eachNumber(p, track, function() { n++ })
-            if (!n) {
-                if (track === "color") p["saturation"] = 1
-                else if (track === "key") p.key = { outGain: 1 }
-                else if (track === "qualifier") { p.qualifier = p.qualifier || {}; p.qualifier.finesse = p.qualifier.finesse || {}; p.qualifier.finesse.blackClip = 0 }
-            }
+        var ks = keys(p, track, when.eps)
+        if (!ks.length && !hasNumbers(p, track)) {
+            if (track === "color") p["saturation"] = 1
+            else if (track === "key") p.key = { outGain: 1 }
+            else if (track === "qualifier") { p.qualifier = p.qualifier || {}; p.qualifier.finesse = p.qualifier.finesse || {}; p.qualifier.finesse.blackClip = 0 }
         }
         eachNumber(p, track, function(o, k) {
-            if (isKf(o[k])) { if (keyAt(o[k].kf, when.t, when.eps) < 0) o[k] = put(o[k], when.t, at(o[k], when.t), held, when.eps) }
-            else if (!ks.length) o[k] = { kf: [{ t: when.t, v: o[k] }] }
+            if (isKf(o[k])) o[k] = put(o[k], when.t, at(o[k], when.t), hold, when.eps)
+            else if (!ks.length) {
+                var v = o[k]
+                o[k] = { kf: firstKeys(when).map(function(e) {
+                    var here = Math.abs(e.t - when.t) < when.eps
+                    return (here ? hold : e.hold) ? { t: e.t, v: v, hold: true } : { t: e.t, v: v }
+                }) }
+            }
         })
     })
 }
 
-// Without a keyframe left a number keeps the value of the last one removed.
-function removeKey(params, track, t, eps) {
+// Without a keyframe left a number keeps the value of the last one removed; a
+// lone static one on the first frame is the default one: the number is constant.
+function removeKey(params, track, t, eps, start) {
     return edited(params, function(p) {
         eachNumber(p, track, function(o, k) {
             if (!isKf(o[k])) return
             var gone = o[k].kf.filter(function(e) { return Math.abs(e.t - t) < eps })
             if (!gone.length) return
             var left = o[k].kf.filter(function(e) { return Math.abs(e.t - t) >= eps })
-            o[k] = left.length ? { kf: left } : gone[0].v
+            o[k] = !left.length ? gone[0].v : left.length === 1 && left[0].hold && left[0].t < start + eps ? left[0].v : { kf: left }
         })
     })
 }
@@ -234,20 +250,18 @@ function clear(params, track, t) {
     return edited(params, function(p) { eachNumber(p, track, function(o, k) { if (isKf(o[k])) o[k] = at(o[k], t) }) })
 }
 
-// A keyframe already at the new place is replaced.
-function moveKey(params, track, from, to, eps) {
-    if (Math.abs(from - to) < 1e-6) return params
+// The keyframes at `times` go dt seconds further; others already there are replaced.
+function moveKeys(params, track, times, dt, eps) {
+    if (Math.abs(dt) < 1e-6) return params
     return edited(params, function(p) {
         eachNumber(p, track, function(o, k) {
             if (!isKf(o[k])) return
-            var i = keyAt(o[k].kf, from, eps)
-            if (i < 0) return
-            var e = o[k].kf[i]
-            var rest = o[k].kf.filter(function(x, j) { return j !== i && Math.abs(x.t - to) >= eps })
-            e.t = to
-            rest.push(e)
-            rest.sort(function(a, b) { return a.t - b.t })
-            o[k] = { kf: rest }
+            var moved = [], rest = []
+            o[k].kf.forEach(function(e) { (times.some(function(t) { return Math.abs(e.t - t) < eps }) ? moved : rest).push(e) })
+            if (!moved.length) return
+            moved.forEach(function(e) { e.t += dt })
+            rest = rest.filter(function(e) { return keyAt(moved, e.t, eps) < 0 })
+            o[k] = { kf: rest.concat(moved).sort(function(a, b) { return a.t - b.t }) }
         })
     })
 }
@@ -255,6 +269,6 @@ function moveKey(params, track, from, to, eps) {
 // Static (hold) <-> dynamic
 function setHold(params, track, t, hold, eps) {
     return edited(params, function(p) {
-        eachNumber(p, track, function(o, k) { if (isKf(o[k])) o[k] = put(o[k], t, at(o[k], t), hold, eps) })
+        eachNumber(p, track, function(o, k) { if (isKf(o[k]) && keyAt(o[k].kf, t, eps) >= 0) o[k] = put(o[k], t, at(o[k], t), hold, eps) })
     })
 }

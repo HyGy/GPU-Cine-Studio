@@ -96,7 +96,7 @@ QtObject {
         var k = key(clipId, nodeId)
         if (pending && pending.key !== k) flush()
         if (!pending) pending = { clipId: clipId, nodeId: nodeId, key: k,
-                                  when: keys ? keys.when() : { t: 0, eps: 0.01, auto: true } }
+                                  when: keys ? keys.when(nodeId) : { t: 0, eps: 0.01, start: 0 } }
         for (var c in changes) pending[c] = changes[c]
         pending.label = label
         bump()

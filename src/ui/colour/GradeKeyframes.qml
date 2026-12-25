@@ -3,8 +3,9 @@ import VideoEditor 1.0
 import "GradeKeys.js" as GK
 
 // The time side of the Colour tab's keyframes: where the playhead is in the
-// selected clip (MEDIA time, on the timeline's frame grid), the Auto switch and
-// the edits of a node's tracks (GradeKeys.js), each ONE undo step.
+// selected clip (MEDIA time, on the timeline's frame grid), the Auto-Keyframe
+// switches and the edits of the nodes' tracks (GradeKeys.js), each ONE undo step.
+// nodeId "" = every node (the Master track), track "" = every track of the node.
 QtObject {
     id: root
     property var timelinePanel: null
@@ -14,10 +15,27 @@ QtObject {
     property string clipId: ""
     property bool active: false
 
-    // on: a change in a track with keyframes makes one at the playhead; off: it
-    // changes the keyframe left of the playhead (Resolve)
-    property bool auto: String(Backend.getSetting("colour/autoKeyframe", true)) === "true"
-    function setAuto(on) { auto = on; Backend.setSetting("colour/autoKeyframe", on) }
+    // Auto-Keyframe of a node's track (Resolve): on = a change makes a dynamic keyframe
+    // at the playhead; off (as the app starts) = it changes the keyframe left of the
+    // playhead. "clip/node/track" -> true, track "*" = the whole node.
+    property var autoOn: ({})
+    function isAuto(nodeId, track) {
+        var k = clipId + "/" + nodeId + "/"
+        return autoOn[k + "*"] === true || (track !== "" && autoOn[k + track] === true)
+    }
+    function setAuto(nodeId, track, on) {
+        var k = clipId + "/" + nodeId + "/", all = autoOn[k + "*"] === true, next = {}
+        for (var a in autoOn) if (track !== "" || a.indexOf(k) !== 0) next[a] = autoOn[a]
+        if (track === "") next[k + "*"] = on
+        else {
+            if (all) {                      // one track leaves the node's switch: the others stay on
+                next[k + "*"] = false
+                GK.tracks(node(nodeId)).forEach(function(t) { next[k + t.id] = true })
+            }
+            next[k + track] = on
+        }
+        autoOn = next
+    }
 
     readonly property real fps: {
         timingRev                               // read again whenever the tab is opened
@@ -60,36 +78,85 @@ QtObject {
         onTriggered: root.refresh()
     }
 
-    function when() { refresh(); return { t: time, eps: eps, auto: auto } }
+    function when(nodeId) {
+        refresh()
+        return { t: time, eps: eps, start: mediaStart, auto: function(track) { return root.isAuto(nodeId, track) } }
+    }
 
     function node(nodeId) {
         timelinePanel ? timelinePanel.effectsRevision : 0
         ops ? ops.clipId : ""
         return ops && nodeId ? ops.node(nodeId) : null
     }
-    function keysOf(nodeId, track) { var n = node(nodeId); return n ? GK.keys(n.params, track, eps) : [] }
-
-    function edit(nodeId, label, fn) {
-        if (store) store.flush()
+    function nodes() {
+        timelinePanel ? timelinePanel.effectsRevision : 0
+        var g = ops && ops.clipId !== "" ? ops.grade() : null
+        return g ? g.nodes : []
+    }
+    function keysOf(nodeId, track) {
+        if (nodeId === "") return GK.keys(nodes().map(function(n) { return n.params || {} }), "", eps)
         var n = node(nodeId)
-        if (!n || n.locked || (timelinePanel && timelinePanel.isClipLocked(clipId))) return false
-        var p = fn(n.params || {})
-        if (JSON.stringify(p) === JSON.stringify(n.params || {})) return false
-        return ops.edit(label, function(g) { g.nodes[ops.nodeIndex(g, nodeId)].params = p; return true })
-    }
-    function toggle(nodeId, track) {
-        var w = when()
-        if (GK.keyAt(keysOf(nodeId, track), w.t, eps) >= 0) return remove(nodeId, track, w.t)
-        return edit(nodeId, "Add keyframe", function(p) { return GK.addKey(p, track, w) })
-    }
-    function remove(nodeId, track, t) { return edit(nodeId, "Remove keyframe", function(p) { return GK.removeKey(p, track, t, eps) }) }
-    function removeAll(nodeId, track) { return edit(nodeId, "Remove all keyframes", function(p) { return GK.clear(p, track, when().t) }) }
-    function move(nodeId, track, from, to) { return edit(nodeId, "Move keyframe", function(p) { return GK.moveKey(p, track, from, to, eps) }) }
-    function setHold(nodeId, track, t, hold) {
-        return edit(nodeId, hold ? "Change to static keyframe" : "Change to dynamic keyframe", function(p) { return GK.setHold(p, track, t, hold, eps) })
+        return n ? GK.keys(n.params, track, eps) : []
     }
 
-    // The nearest keyframe of the node before (dir < 0) / after the playhead; NaN = none
+    // One undo step over several places. targets: [{node, track, ...}]; fn(params, target, node) -> params.
+    // Locked nodes stay as they are.
+    function editAll(label, targets, fn) {
+        if (store) store.flush()
+        if (!ops || (timelinePanel && timelinePanel.isClipLocked(clipId))) return false
+        return ops.edit(label, function(g) {
+            var before = JSON.stringify(g)
+            targets.forEach(function(t) {
+                g.nodes.forEach(function(n) {
+                    if (n.locked || (t.node !== "" && t.node !== n.id)) return
+                    var p = fn(n.params || {}, t, n)
+                    if (JSON.stringify(p) !== JSON.stringify(n.params || {})) n.params = p
+                })
+            })
+            return JSON.stringify(g) !== before
+        })
+    }
+    // A keyframe that is also there as part of the node's / the Master's: once is enough.
+    function distinct(list) {
+        return list.filter(function(a) {
+            return !list.some(function(b) {
+                return b !== a && Math.abs(a.t - b.t) < root.eps
+                       && ((b.node === "" && a.node !== "") || (b.node === a.node && b.track === "" && a.track !== ""))
+            })
+        })
+    }
+    function add(nodeId, track, hold) {
+        var w = when(nodeId)
+        return editAll(hold ? "Add static keyframe" : "Add dynamic keyframe", [{ node: nodeId, track: track }], function(p, t, n) {
+            if (t.track !== "") return GK.addKey(p, t.track, w, hold)
+            GK.tracks(n).forEach(function(tr) { if (tr.id === "color" || GK.hasNumbers(p, tr.id)) p = GK.addKey(p, tr.id, w, hold) })
+            return p
+        })
+    }
+    // list: [{node, track, t}]
+    function remove(list) {
+        return editAll(list.length > 1 ? "Remove keyframes" : "Remove keyframe", distinct(list),
+                       function(p, k) { return GK.removeKey(p, k.track, k.t, eps, mediaStart) })
+    }
+    function removeAll(nodeId, track) {
+        var t = when(nodeId).t
+        return editAll("Remove all keyframes", [{ node: nodeId, track: track }], function(p, k) { return GK.clear(p, k.track, t) })
+    }
+    function move(list, dt) {
+        var places = []                     // one entry per track, with all its times
+        distinct(list).forEach(function(k) {
+            var at = places.filter(function(q) { return q.node === k.node && q.track === k.track })[0]
+            if (at) at.times.push(k.t)
+            else places.push({ node: k.node, track: k.track, times: [k.t] })
+        })
+        return editAll(list.length > 1 ? "Move keyframes" : "Move keyframe", places, function(p, k) { return GK.moveKeys(p, k.track, k.times, dt, eps) })
+    }
+    function setHold(list, hold) {
+        return editAll(hold ? "Change to static keyframe" : "Change to dynamic keyframe", distinct(list),
+                       function(p, k) { return GK.setHold(p, k.track, k.t, hold, eps) })
+    }
+
+    // The nearest keyframe of the node ("" = of all) before (dir < 0) / after the playhead; NaN = none
     function neighbour(nodeId, track, dir) {
         var ks = keysOf(nodeId, track || ""), t = time, best = NaN
         ks.forEach(function(k) {

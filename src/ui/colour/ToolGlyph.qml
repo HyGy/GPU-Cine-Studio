@@ -102,6 +102,38 @@ Canvas {
             for (var ky = 0; ky < 3; ky++) for (var kx = 0; kx < 2; kx++) if ((kx + ky) % 2 === 0) c.fillRect(1.5 + kx * 2.25, 1.5 + ky * 3, 2.25, 3)
             c.globalAlpha = 1
             c.beginPath(); c.arc(7, 6, 2.6, 0, Math.PI * 2); c.fill()
+        } else if (kind === "keyframes") {                     // three diamonds, one over the other
+            c.lineWidth = 0.9
+            var kd = [[3.6, 0.45], [5.8, 0.7], [8, 1]]
+            for (var kq = 0; kq < 3; kq++) {
+                c.globalAlpha = kd[kq][1]
+                c.beginPath(); c.moveTo(kd[kq][0] - 3.4, 6); c.lineTo(kd[kq][0], 2.6); c.lineTo(kd[kq][0] + 3.4, 6); c.lineTo(kd[kq][0], 9.4); c.closePath()
+                if (kq === 2) c.fill()
+                c.stroke()
+            }
+            c.globalAlpha = 1
+        } else if (kind === "keyed") {                         // a diamond, half filled: a node with keyframes
+            c.lineWidth = 1.1
+            c.beginPath(); c.moveTo(6, 1.5); c.lineTo(10.5, 6); c.lineTo(6, 10.5); c.lineTo(1.5, 6); c.closePath(); c.stroke()
+            c.beginPath(); c.moveTo(6, 1.5); c.lineTo(6, 10.5); c.lineTo(1.5, 6); c.closePath(); c.fill()
+        } else if (kind === "scopes") {                        // axes with a waveform
+            c.lineWidth = 1
+            c.beginPath(); c.moveTo(1, 1); c.lineTo(1, 11); c.lineTo(11.5, 11); c.stroke()
+            c.beginPath(); c.moveTo(2.5, 8); c.lineTo(4, 3); c.lineTo(5.5, 7); c.lineTo(7, 2.5); c.lineTo(8.5, 7); c.lineTo(9.5, 5); c.lineTo(11, 8.5); c.stroke()
+        } else if (kind === "expand" || kind === "collapse") {  // four corners, outwards / inwards
+            c.lineWidth = 1.2
+            var ce = kind === "expand" ? [1.5, 4.5] : [4.5, 1.5]
+            for (var cx = 0; cx < 2; cx++) for (var cy = 0; cy < 2; cy++) {
+                var fx = function(v) { return cx ? 12 - v : v }, fy = function(v) { return cy ? 12 - v : v }
+                c.beginPath(); c.moveTo(fx(ce[1]), fy(ce[0])); c.lineTo(fx(ce[0]), fy(ce[0])); c.lineTo(fx(ce[0]), fy(ce[1])); c.stroke()
+            }
+        } else if (kind === "lock" || kind === "unlock") {
+            c.lineWidth = 1.1
+            c.strokeRect(2, 5.5, 8, 5.5)
+            c.beginPath()
+            if (kind === "lock") { c.moveTo(3.8, 5.5); c.lineTo(3.8, 3.4); c.arc(6, 3.4, 2.2, Math.PI, 0); c.lineTo(8.2, 5.5) }
+            else { c.moveTo(3.8, 3.8); c.lineTo(3.8, 3); c.arc(6, 3, 2.2, Math.PI, 0); c.lineTo(8.2, 5.5) }
+            c.stroke()
         } else if (kind === "lut") {
             c.lineWidth = 1.2
             c.beginPath(); c.moveTo(6, 1); c.lineTo(11, 3.5); c.lineTo(11, 8.5); c.lineTo(6, 11); c.lineTo(1, 8.5); c.lineTo(1, 3.5); c.closePath()

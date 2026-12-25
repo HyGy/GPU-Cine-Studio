@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import VideoEditor 1.0
 import "../editing"
 import "GradeKeys.js" as GK
+import "GradeGraph.js" as GG
 
 // The Colour tab (EditingWorkspace layoutMode "colour"). The regular
 // TimelinePanel is NOT shown here - it is parked in a hidden slot; the tab
@@ -12,7 +13,8 @@ import "GradeKeys.js" as GK
 // DaVinci Resolve's arrangement:
 //   top:    program monitor (reparented into monitorSlot) | node graph editor
 //   middle: thumbnail strip, the thin mini-timeline under it
-//   bottom: Primaries palette | Curves palette | Scopes
+//   bottom: the palette bar (its icons switch the panel under them), then
+//           Primaries | Curves / Qualifier / Window / Key | Keyframes / Scopes
 // Splitter positions are remembered app-wide (Backend.setSetting "colour/...").
 Item {
     id: root
@@ -36,6 +38,7 @@ Item {
     property alias galleryPanel: galleryPanel
     property alias gradeKeyframes: gradeKeyframes
     property alias keyframePanel: keyframePanel
+    property alias paletteBar: paletteBar
     property var timelineStore: null
 
     readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
@@ -112,7 +115,7 @@ Item {
         objectName: "windowOverlay"
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         anchors.fill: parent
-        visible: root.active && curvesInspector.paletteKind === "window" && curvesInspector.nodeType === "corrector"
+        visible: root.active && root.middleShown === "window" && curvesInspector.nodeType === "corrector"
         enabled: visible && root.lockedTrack === ""
         store: staticStore
         clipId: root.clipId
@@ -130,7 +133,7 @@ Item {
     // the grade element posts it while the Qualifier or Key palette or a Highlight is up,
     // with the node's key (the Key palette's preview).
     readonly property bool probeWanted: root.active && root.matteNode !== ""
-                                        && (curvesInspector.paletteKind === "qualifier" || curvesInspector.paletteKind === "key" || root.highlightMode !== "" || root.pointTool !== "")
+                                        && (root.middleShown === "qualifier" || root.middleShown === "key" || root.highlightMode !== "" || root.pointTool !== "")
     readonly property string probeKey: probeWanted ? root.clipId + "\n" + root.matteNode : ""
     onProbeKeyChanged: Matte.setProbe(probeWanted ? root.clipId : "", probeWanted ? root.matteNode : "")
     function updateHighlight() {
@@ -172,7 +175,7 @@ Item {
         x: pic.x - root.monitorPic.x; y: pic.y - root.monitorPic.y; width: pic.width; height: pic.height
         // a picker tool chosen (clicking the lit tool again or Esc turns picking off)
         readonly property string tool: root.matteNode !== "" ? (staticStore.revision, staticStore.qualifier(root.clipId, root.matteNode).tool || "") : ""
-        visible: root.active && curvesInspector.paletteKind === "qualifier" && root.matteNode !== "" && tool !== ""
+        visible: root.active && root.middleShown === "qualifier" && root.matteNode !== "" && tool !== ""
         enabled: visible
         Shortcut {
             sequence: "Esc"
@@ -327,23 +330,22 @@ Item {
         active: root.active
     }
 
-    // ---- the selected node's keyframes, along the bottom edge ----
-    KeyframePanel {
-        id: keyframePanel
-        objectName: "keyframePanel"
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: implicitHeight
-        keyframes: gradeKeyframes
-        nodeId: nodeEditor.selectedNodeId
-        nodeName: {
-            var n = node, i = n ? ops.nodeIndex(ops.grade(), nodeId) : -1
-            return i < 0 ? "" : "Node " + (i + 1) + (n.label ? " " + n.label : "")
-        }
-        formatTimecode: root.formatTimecode
-        enabled: root.lockedTrack === ""
-    }
-    Shortcut { sequence: "["; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(nodeEditor.selectedNodeId, -1) }
-    Shortcut { sequence: "]"; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(nodeEditor.selectedNodeId, 1) }
+    // ---- the panels of the bottom row ----
+    // right: "keyframes" | "scopes"; the keyframe editor can be wide: then one panel is left beside it
+    property string rightPalette: String(Backend.getSetting("colour/rightPalette", "scopes")) === "keyframes" ? "keyframes" : "scopes"
+    function showRight(kind) { rightPalette = kind; Backend.setSetting("colour/rightPalette", kind) }
+    property bool keyframesWide: String(Backend.getSetting("colour/keyframesWide", false)) === "true"
+    function toggleKeyframesWide() { keyframesWide = !keyframesWide; Backend.setSetting("colour/keyframesWide", keyframesWide) }
+    readonly property bool wideRight: rightPalette === "keyframes" && keyframesWide
+    property bool wideShowsMiddle: false            // which one is left: Primaries or the middle panel
+    function showMiddle(kind) { curvesInspector.paletteKind = kind; Backend.setSetting("colour/middlePalette", kind) }
+    // the middle palette on the screen ("" = none)
+    readonly property string middleShown: wideRight && !wideShowsMiddle ? "" : curvesInspector.paletteKind
+    Shortcut { sequence: "["; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(keyframePanel.mode === "color" ? nodeEditor.selectedNodeId : "", -1) }
+    Shortcut { sequence: "]"; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(keyframePanel.mode === "color" ? nodeEditor.selectedNodeId : "", 1) }
+    Shortcut { sequence: "Ctrl+["; enabled: root.active && root.lockedTrack === ""; onActivated: keyframePanel.addHere(false) }
+    Shortcut { sequence: "Ctrl+]"; enabled: root.active && root.lockedTrack === ""; onActivated: keyframePanel.addHere(true) }
+    Shortcut { sequence: "Alt+]"; enabled: root.active && root.lockedTrack === "" && keyframePanel.keyCount > 0; onActivated: keyframePanel.removeHere() }
 
     // ---- remembered splitter sizes ----
     function saved(key) { return Backend.getSetting("colour/" + key, 0) }
@@ -351,7 +353,7 @@ Item {
 
     SplitView {
         id: vsplit
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: keyframePanel.top }
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
         orientation: Qt.Vertical
         onResizingChanged: if (!resizing) root.remember("bottomHeight", bottomRow.height)
 
@@ -462,21 +464,43 @@ Item {
             }
         }
 
-        // Primaries | Curves | Scopes
-        SplitView {
+        // the palette bar over Primaries | Curves ... | Keyframes / Scopes
+        Item {
+          SplitView.minimumHeight: 280 + paletteBar.height
+          SplitView.preferredHeight: (root.saved("bottomHeight") || 310) + paletteBar.height
+          PaletteBar {
+            id: paletteBar
+            objectName: "paletteBar"
+            width: parent.width; height: implicitHeight
+            leftPanel: nodeInspector; middlePanel: curvesInspector; rightPanel: rightArea
+            leftKind: root.wideRight && root.wideShowsMiddle ? curvesInspector.paletteKind : "primaries"
+            middleKind: curvesInspector.paletteKind
+            rightKind: root.rightPalette
+            dots: {
+                staticStore.revision
+                var n = ops.node(nodeEditor.selectedNodeId), t = GG.tools(n), id = nodeEditor.selectedNodeId
+                return { primaries: t.wheels || t.lut, curves: t.curves,
+                         qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
+                         key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
+            }
+            onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
+            onMiddlePicked: function(kind) { root.showMiddle(kind) }
+            onRightPicked: function(kind) { root.showRight(kind) }
+          }
+          SplitView {
             id: bottomRow
-            SplitView.minimumHeight: 290
-            SplitView.preferredHeight: root.saved("bottomHeight") || 320
+            anchors { left: parent.left; right: parent.right; top: paletteBar.bottom; bottom: parent.bottom }
             orientation: Qt.Horizontal
             onResizingChanged: if (!resizing) {
-                root.remember("primariesWidth", nodeInspector.width)
-                root.remember("curvesWidth", curvesInspector.width)
+                root.remember("primariesWidth", nodeInspector.visible ? nodeInspector.width : curvesInspector.width)
+                if (!root.wideRight) root.remember("curvesWidth", curvesInspector.width)
             }
 
             NodeInspector {
                 id: nodeInspector
                 objectName: "nodeInspector"
                 paletteKind: "primaries"
+                visible: !(root.wideRight && root.wideShowsMiddle)
                 keys: gradeKeyframes
                 enabled: root.lockedTrack === ""
                 primariesMode: String(Backend.getSetting("colour/primariesMode", "wheels")) === "log" ? "log" : "wheels"
@@ -491,6 +515,7 @@ Item {
             NodeInspector {
                 id: curvesInspector
                 objectName: "curvesInspector"
+                visible: !root.wideRight || root.wideShowsMiddle
                 enabled: root.lockedTrack === ""
                 // Curves / Qualifier / Window / Key, the last one shown is remembered
                 paletteKind: ["curves", "qualifier", "window", "key"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
@@ -498,22 +523,43 @@ Item {
                 store: staticStore
                 keys: gradeKeyframes
                 SplitView.minimumWidth: 260
-                SplitView.preferredWidth: root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)
+                SplitView.preferredWidth: root.wideRight ? (root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)) : root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)
                 timelinePanel: root.timelinePanel
                 timelineEngine: root.timelineEngine
                 ops: ops
                 clipId: root.clipId
                 nodeId: nodeEditor.selectedNodeId
             }
-            ScopePanel {
-                id: scopePanel
-                objectName: "scopePanel"
+            Item {
+                id: rightArea
                 SplitView.minimumWidth: 240
                 SplitView.fillWidth: true
-                timelineEngine: root.timelineEngine
-                timelinePanel: root.timelinePanel
-                active: root.active
+                ScopePanel {
+                    id: scopePanel
+                    objectName: "scopePanel"
+                    anchors.fill: parent
+                    visible: root.rightPalette === "scopes"
+                    timelineEngine: root.timelineEngine
+                    timelinePanel: root.timelinePanel
+                    active: root.active
+                }
+                KeyframePanel {
+                    id: keyframePanel
+                    objectName: "keyframePanel"
+                    anchors.fill: parent
+                    visible: root.rightPalette === "keyframes"
+                    enabled: root.lockedTrack === ""
+                    keyframes: gradeKeyframes
+                    ops: ops
+                    store: staticStore
+                    clipId: root.clipId
+                    nodeId: nodeEditor.selectedNodeId
+                    wide: root.keyframesWide
+                    onWideToggled: root.toggleKeyframesWide()
+                    onNodePicked: function(id) { nodeEditor.select(id) }
+                }
             }
+          }
         }
     }
 }

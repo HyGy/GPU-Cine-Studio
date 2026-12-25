@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Keyframes in a clip's grade (Colour tab), in the running app.
 
-  ui      the diamonds of the palettes, Auto on / off, the keyframe lanes (click,
-          drag, menu), [ and ], a window that moves, undo; what the palettes show
+  ui      the palette bar, the keyframe editor (Master, tracks, Auto-Keyframe, box,
+          drag, menus, zoom, wide), [ and ], a window that moves, undo; what the palettes show
           follows the playhead; stills and pasted grades
+  panel   the switches of the tracks, zoom, wide, windows, Key, All / Color, stills, paste
   render  the export is the preview, frame by frame, with every kind of
           keyframe; a head trim keeps the keyframes on their pictures; split
   ai      set / list / remove_keyframes on the grade, refusals, get_timeline
@@ -73,9 +74,17 @@ def drag_to(api, js, x2):
     ready(api)
 
 
-def menu(api, item):
+def menu(api, item, which="keyframeRailMenu"):
     m = f"{CL}.keyframePanel.resources"
-    click(api, f"(function(){{var m={m}; for (var i=0;i<m.length;i++) if (m[i].objectName==='keyframeMenu') for (var k=0;k<m[i].count;k++) if (m[i].itemAt(k).objectName==={J(item)}) return m[i].itemAt(k)}})()")
+    click(api, f"(function(){{var m={m}; for (var i=0;i<m.length;i++) if (m[i].objectName==={J(which)}) for (var k=0;k<m[i].count;k++) if (m[i].itemAt(k).objectName==={J(item)}) return m[i].itemAt(k)}})()")
+
+
+def ruler(api, media):
+    """A click in the ruler: the playhead goes there."""
+    y = point(api, named("keyframeRuler"))[1]
+    xdo("mousemove", "--sync", rail_x(api, "master", media), y)
+    xdo("click", 1)
+    ready(api)
 
 
 def params(api, cid="c3", node=0):
@@ -89,7 +98,7 @@ def kf(v):
 def rail_x(api, track, media):
     r = named("keyframeRail_" + track)
     x0, x1 = point(api, r, 0)[0], point(api, r, 1)[0]
-    return round(x0 + (media - OFF) / 3.0 * (x1 - x0))
+    return round(x0 + 8 + (media - OFF) / 3.0 * (x1 - x0 - 16))
 
 
 def undo_count(api):
@@ -106,24 +115,57 @@ def part_ui(api):
     g = {"id": "grade", "type": "grade", "enabled": True, "nodes": [{"id": "n1", "type": "corrector", "enabled": True, "label": "", "params": {}}]}
     api.exec(f"{P}.setClipGrade('c3', {J(g)}, 'setup'); {P}.selectOnly('c3'); root.currentWorkspace = 'Colour'; return true;")
     seek(api, 7.4)
-    api.exec(f"{CL}.nodeEditor.select('n1'); {MID}.paletteKind = 'curves'; return true;"); ready(api)
-    check("without keyframes a change is a plain number", (typed(api, INSP, "saturation", 0.5), params(api))[1] == {"saturation": 0.5}, {"p": params(api)})
-    check("the lanes are closed at first, the header is there", api.eval(f"{CL}.keyframePanel.open") is False and api.eval(f"{CL}.keyframePanel.height") == 24, {})
-    click(api, named("keyframesOpenButton"))
-    check("the arrow opens them: one lane, Color", api.eval(f"{CL}.keyframePanel.open") is True
-          and api.eval(f"{CL}.keyframePanel.tracks.map(function(t){{return t.name}})") == ["Color"], {})
+    api.exec(f"{CL}.nodeEditor.select('n1'); {CL}.showMiddle('curves'); return true;"); ready(api)
 
-    # --- diamond, then changes at other moments
+    # --- the palette bar: one strip, a part per panel, the icons switch the panel under them
+    BAR, KP = CL + ".paletteBar", CL + ".keyframePanel"
+    geo = lambda n: api.eval(f"(function(){{var i={n}; var p=i.mapToGlobal(0,0); return [Math.round(p.x),Math.round(p.x+i.width),Math.round(p.y),Math.round(p.y+i.height)]}})()")  # noqa: E731
+    bar, parts = geo(BAR), [geo(named("paletteBar" + n)) for n in ("Left", "Middle", "Right")]
+    panels = [geo(INSP), geo(MID), geo(CL + ".scopePanel")]
+    check("the bar runs over the three panels, each part as wide as its panel", bar[0] == panels[0][0] and bar[1] == panels[2][1] and all(bar[3] <= p[2] + 1 for p in panels)
+          and all(abs(a[0] - p[0]) <= 1 for a, p in zip(parts, panels)) and parts[0][1] == parts[1][0] and parts[1][1] == parts[2][0], {"bar": bar, "parts": parts, "panels": panels})
+    check("the scopes are there at first", api.eval(f"{CL}.scopePanel.visible") is True and api.eval(KP + ".visible") is False, {})
+    snap("palette_bar.png")
+    click(api, inside(BAR, "paletteTab_keyframes"))
+    check("the diamonds: the keyframe editor in the place of the scopes, which rest", api.eval(f"{CL}.scopePanel.visible") is False and api.eval(KP + ".visible") is True
+          and api.eval("Scopes.active") is False and geo(KP) == panels[2], {"kp": geo(KP)})
+    rows = lambda: api.eval(f"{KP}.rows.map(function(r){{return r.name}})")  # noqa: E731
+    check("Master and a track per node", rows() == ["Master", "Corrector 1"], {"rows": rows()})
+    click(api, named("keyframeOpen_n1"))
+    check("the arrow opens the node's tracks", rows() == ["Master", "Corrector 1", "Color Corrector", "Qualifier", "Key"], {"rows": rows()})
+    check("the timecode of the timeline", api.eval(f"{named('keyframeTimecode')}.text") == "00:00:07:10", {"tc": api.eval(f"{named('keyframeTimecode')}.text")})
+
+    # --- without Auto and keyframes a change is a plain number; Auto makes keyframes
+    typed(api, INSP, "saturation", 0.5)
+    check("without keyframes a change is a plain number", params(api) == {"saturation": 0.5}, {"p": params(api)})
+    ruler(api, 1.0)
+    check("the ruler moves the playhead", api.eval(f"{E}.position") == 7000, {"pos": api.eval(f"{E}.position")})
+    click(api, named("keyframeAuto_n1_color"))
+    check("Auto-Keyframe belongs to the track", api.eval(f"[{KF}.isAuto('n1','color'), {KF}.isAuto('n1','key'), {KF}.isAuto('n1','')]") == [True, False, False], {})
+    seek(api, 7.4)
     u = undo_count(api)
-    click(api, inside(INSP, "paletteKeyButton"))
-    check("the diamond keyframes what the node has, one undo step", kf(params(api)["saturation"]) == [(1.4, 0.5)] and undo_count(api) == u + 1,
+    typed(api, INSP, "saturation", 0.6)
+    check("Auto: the first change makes a dynamic keyframe; up to there the static one of the first frame holds the look",
+          kf(params(api)["saturation"]) == [(1.0, 0.5, "hold"), (1.4, 0.6)] and undo_count(api) == u + 1, {"p": params(api)})
+    T.steps(api, "undo", 1); ready(api)
+    seek(api, 7.0)
+    typed(api, INSP, "saturation", 0.7)
+    check("on the first frame it is that keyframe itself", kf(params(api)["saturation"]) == [(1.0, 0.7)], {"p": params(api)})
+    T.steps(api, "undo", 1); ready(api)
+
+    # --- by hand: right click in the track
+    seek(api, 7.4)
+    u = undo_count(api)
+    click(api, named("keyframeRail_n1_color"), button=3, fx=0.6)
+    menu(api, "keyframeMenuDynamic")
+    check("Add Dynamic Keyframe: at the playhead, one undo step", kf(params(api)["saturation"]) == [(1.0, 0.5, "hold"), (1.4, 0.5)] and undo_count(api) == u + 1,
           {"p": params(api), "label": api.eval(f"{P}.undoHistory.undoLabel")})
     seek(api, 9.4)
     typed(api, INSP, "saturation", 1.5)
     typed(api, INSP, "gain-r", 1.6)
     p = params(api)
     check("Auto: a change elsewhere makes a keyframe; a number that was neutral keeps that at the others",
-          kf(p["saturation"]) == [(1.4, 0.5), (3.4, 1.5)] and kf(p["gain-r"]) == [(1.4, 1), (3.4, 1.6)], {"p": p})
+          kf(p["saturation"]) == [(1.0, 0.5, "hold"), (1.4, 0.5), (3.4, 1.5)] and kf(p["gain-r"]) == [(1.0, 1, "hold"), (1.4, 1), (3.4, 1.6)], {"p": p})
     seek(api, 8.4)
     check("halfway the palette shows the value halfway", abs(api.eval(f"{INSP}.val('saturation', 1)") - 1.0) < 1e-6
           and abs(api.eval(f"{INSP}.val('gain-r', 1)") - 1.3) < 1e-6, {"s": api.eval(f"{INSP}.val('saturation', 1)")})
@@ -131,7 +173,9 @@ def part_ui(api):
     api.exec(f"{P}.setClipGrade('c3', {J(dict(g, nodes=[dict(g['nodes'][0], params={'saturation': 1.0, 'gain-r': 1.3})]))}, 'plain'); return true;"); ready(api)
     check("and the picture is that of these values", np.array_equal(mid, grab(api)), {})
     T.steps(api, "undo", 1); ready(api)
-    check("undo brings the keyframes back", np.array_equal(mid, grab(api)) and kf(params(api)["saturation"]) == [(1.4, 0.5), (3.4, 1.5)], {})
+    check("undo brings the keyframes back", np.array_equal(mid, grab(api)) and kf(params(api)["saturation"])[1:] == [(1.4, 0.5), (3.4, 1.5)], {})
+    check("the node has the keyframe badge, the bar its dots", api.eval(f"{named('nodeKeyframesIcon_n1')}.visible") is True
+          and api.eval(f"[{BAR}.dots.primaries, {BAR}.dots.curves, {BAR}.dots.keyframes]") == [True, False, True], {"d": api.eval(f"{BAR}.dots")})
 
     # --- a drag of a control is one step and one keyframe, live
     u = undo_count(api)
@@ -145,57 +189,125 @@ def part_ui(api):
     xdo("mouseup", 1); ready(api)
     c = params(api).get("contrast")
     check("a drag: a keyframe where the playhead is, one undo step, the picture as during the drag",
-          isinstance(c, dict) and [k["t"] for k in c["kf"]] == [1.4, 2.4, 3.4] and c["kf"][0]["v"] == c["kf"][2]["v"] == 1 != c["kf"][1]["v"]
+          isinstance(c, dict) and [k["t"] for k in c["kf"]] == [1.0, 1.4, 2.4, 3.4] and c["kf"][1]["v"] == c["kf"][3]["v"] == 1 != c["kf"][2]["v"]
           and undo_count(api) == u + 1 and np.array_equal(live, grab(api)), {"contrast": c, "steps": undo_count(api) - u})
 
-    # --- lanes
-    check("three keyframes in the lane", api.eval(f"{KF}.keysOf('n1','color').length") == 3, {})
+    # --- the tracks: select, drag, box, static, [ and ]
+    n = [api.eval(f"{KF}.keysOf({J(a)},{J(b)}).length") for a, b in (("", ""), ("n1", ""), ("n1", "color"), ("n1", "key"))]
+    check("the keyframes are in the track, in the node's and in the Master", n == [4, 4, 4, 0], {"n": n})
     snap("grade_keyframes.png")
     seek(api, 7.0)
-    click(api, named("keyframe_color_1"))
-    check("a click on a keyframe goes there", api.eval(f"{E}.position") == 8400, {"pos": api.eval(f"{E}.position")})
-    xdo("key", "bracketright"); ready(api)
+    click(api, named("keyframe_n1_color_2"))
+    picked = lambda: api.eval(f"{KP}.picked.map(function(k){{return [k.node,k.track,Math.round(k.t*1000)]}})")  # noqa: E731
+    check("a click selects a keyframe, the playhead stays", picked() == [["n1", "color", 2400]] and api.eval(f"{E}.position") == 7000, {"p": picked()})
+    for _ in range(2):
+        xdo("key", "bracketright"); ready(api)
     a = api.eval(f"{E}.position")
-    xdo("key", "bracketleft"); ready(api); xdo("key", "bracketleft"); ready(api)
-    check("] and [ jump", [a, api.eval(f"{E}.position")] == [9400, 7400], {"a": a, "b": api.eval(f"{E}.position")})
+    xdo("key", "bracketleft"); ready(api)
+    check("] and [ jump", [a, api.eval(f"{E}.position")] == [8400, 7400], {"a": a, "b": api.eval(f"{E}.position")})
     u = undo_count(api)
-    drag_to(api, named("keyframe_color_1"), rail_x(api, "color", 3.0))
-    t = kf(params(api)["contrast"])[1][0]
-    check("a drag moves it on the frame grid", abs(t - 3.0) < 0.05 and abs(t * FPS - round(t * FPS)) < 1e-6 and undo_count(api) == u + 1, {"t": t})
+    drag_to(api, named("keyframe_n1_color_2"), rail_x(api, "n1_color", 3.0))
+    t = kf(params(api)["contrast"])[2][0]
+    check("a drag moves it on the frame grid; it stays selected", abs(t - 3.0) < 0.05 and abs(t * FPS - round(t * FPS)) < 1e-6 and undo_count(api) == u + 1
+          and picked() == [["n1", "color", round(t * 1000)]], {"t": t, "p": picked()})
     T.steps(api, "undo", 1); ready(api)
-    click(api, named("keyframe_color_0"), button=3)
-    menu(api, "keyframeMenuHold")
+    # a box from the empty space under the last track up to the Color Corrector, around the last two keyframes
+    y1, y0 = point(api, named("keyframeRail_n1_key"))[1], point(api, named("keyframeRail_n1_color"), 0.5, 0.2)[1]
+    xdo("mousemove", "--sync", rail_x(api, "n1_color", 2.0), y1); xdo("mousedown", 1)
+    for x in (2.6, 3.7):
+        xdo("mousemove", "--sync", rail_x(api, "n1_color", x), y0)
+    xdo("mouseup", 1); ready(api)
+    check("a box selects several", picked() == [["n1", "color", 2400], ["n1", "color", 3400]], {"p": picked()})
+    drag_to(api, named("keyframe_n1_color_3"), rail_x(api, "n1_color", 3.2))
+    t = [k[0] for k in kf(params(api)["saturation"])]
+    c = [k[0] for k in kf(params(api)["contrast"])]
+    check("they move together", c[:2] == [1.0, 1.4] and abs(c[2] - 2.2) < 0.05 and abs(c[3] - c[2] - 1.0) < 1e-6 and t[-1] == c[3], {"contrast": c, "saturation": t})
+    T.steps(api, "undo", 1); ready(api)
+    click(api, named("keyframe_n1_color_1"), button=3)
+    menu(api, "keyframeMenuToStatic", "keyframeMenu")
     p = params(api)
-    check("static: the values stay until the next keyframe", kf(p["saturation"])[0] == (1.4, 0.5, "hold") and kf(p["gain-r"])[0] == (1.4, 1, "hold"), {"p": p})
-    seek(api, 8.36)
+    check("static: the values stay until the next keyframe", kf(p["saturation"])[1] == (1.4, 0.5, "hold") and kf(p["gain-r"])[1] == (1.4, 1, "hold"), {"p": p})
+    seek(api, 9.36)
     held = api.eval(f"{INSP}.val('saturation', 1)")
-    seek(api, 8.4)
-    check("... and jump there", held == 0.5, {"held": held})
+    seek(api, 9.4)
+    check("... and jump there", held == 0.5 and api.eval(f"{INSP}.val('saturation', 1)") == 1.5, {"held": held})
+    T.steps(api, "undo", 1); ready(api)
+    click(api, named("keyframe_n1_1"), button=3)
+    menu(api, "keyframeMenuDelete", "keyframeMenu")
+    check("a keyframe of the node's track stands for those under it", [k[0] for k in kf(params(api)["contrast"])] == [1.0, 2.4, 3.4], {"p": params(api)})
     T.steps(api, "undo", 1); ready(api)
 
     # --- Auto off
-    click(api, named("autoKeyframeButton"))
-    seek(api, 8.8)
+    click(api, named("keyframeAuto_n1_color"))
+    seek(api, 8.0)
     typed(api, INSP, "saturation", 0.2)
-    check("Auto off: the keyframe left of the playhead changes", api.eval(f"{KF}.auto") is False and kf(params(api)["saturation"]) == [(1.4, 0.5), (2.4, 0.2), (3.4, 1.5)]
-          or kf(params(api)["saturation"]) == [(1.4, 0.2), (3.4, 1.5)], {"p": kf(params(api)["saturation"])})
+    check("Auto off: the keyframe left of the playhead changes", kf(params(api)["saturation"]) == [(1.0, 0.5, "hold"), (1.4, 0.2), (3.4, 1.5)], {"p": kf(params(api)["saturation"])})
     T.steps(api, "undo", 1); ready(api)
-    click(api, named("autoKeyframeButton"))
+
+
+
+def part_panel(api):
+    """The rest of the editor, on a grade that has keyframes already."""
+    ks = lambda a, b, c: {"kf": [{"t": 1.0, "v": a, "hold": True}, {"t": 1.4, "v": b}, {"t": 3.4, "v": c}]}  # noqa: E731
+    g = {"id": "grade", "type": "grade", "enabled": True, "nodes": [{"id": "n1", "type": "corrector", "enabled": True, "label": "",
+         "params": {"saturation": ks(0.5, 0.5, 1.5), "gain-r": ks(1, 1, 1.6),
+                    "contrast": {"kf": [{"t": 1.0, "v": 1, "hold": True}, {"t": 1.4, "v": 1}, {"t": 2.4, "v": 1.5}, {"t": 3.4, "v": 1}]}}}]}
+    api.exec(f"{P}.setClipGrade('c3', {J(g)}, 'setup'); {P}.selectOnly('c3'); root.currentWorkspace = 'Colour'; return true;")
+    seek(api, 7.4)
+    api.exec(f"{CL}.nodeEditor.select('n1'); {CL}.showMiddle('curves'); return true;"); ready(api)
+    BAR, KP = CL + ".paletteBar", CL + ".keyframePanel"
+    geo = lambda n: api.eval(f"(function(){{var i={n}; var p=i.mapToGlobal(0,0); return [Math.round(p.x),Math.round(p.x+i.width),Math.round(p.y),Math.round(p.y+i.height)]}})()")  # noqa: E731
+    panels = [geo(INSP), geo(MID), geo(CL + ".scopePanel")]
+    click(api, inside(BAR, "paletteTab_keyframes"))
+    click(api, named("keyframeOpen_n1"))
+
+    # --- the header's switches, zoom, wide
+    click(api, named("keyframeEnable_n1"))
+    off = api.eval(f"{P}.clipGrade('c3')")["nodes"][0]["enabled"]
+    click(api, named("keyframeEnable_n1"))
+    click(api, named("keyframeLock_n1"))
+    lock = api.eval(f"{P}.clipGrade('c3')")["nodes"][0].get("locked")
+    before = J(params(api))
+    drag_to(api, named("keyframe_n1_color_2"), rail_x(api, "n1_color", 3.0))
+    same = J(params(api)) == before
+    click(api, named("keyframeLock_n1"))
+    check("the dot turns the node off, the lock keeps it as it is", off is False and lock is True and same
+          and not api.eval(f"{P}.clipGrade('c3')")["nodes"][0].get("locked"), {"off": off, "lock": lock, "same": same})
+    click(api, named("keyframeRail_master"), button=3, fx=0.6)
+    menu(api, "keyframeMenuMaxZoom")
+    z = api.eval(f"{KP}.viewSpan")
+    seek(api, 9.8)
+    v = api.eval(f"[{KP}.offset, {KP}.viewSpan]")
+    check("Maximum Zoom: a few frames, the playhead stays in sight", z < 0.6 and v[0] <= 2.8 <= v[0] + v[1], {"z": z, "v": v})
+    snap("grade_keyframes_zoom.png")
+    click(api, named("keyframeRail_master"), button=3, fx=0.6)
+    menu(api, "keyframeMenuResetZoom")
+    click(api, named("keyframeWideButton"))
+    w = geo(KP)
+    check("wide: two panels, two parts of the bar, all icons still there", api.eval(f"{MID}.visible") is False and w[1] - w[0] > (panels[2][1] - panels[2][0]) * 1.4
+          and api.eval(f"{named('paletteBarMiddle')}.visible") is False and api.eval(f"!!{inside(BAR + '.children[1]', 'paletteTab_window')}") is True, {"w": w})
+    snap("grade_keyframes_wide.png")
+    click(api, inside(BAR, "paletteTab_key"))
+    check("a middle palette in the place of Primaries", api.eval(f"[{INSP}.visible, {MID}.visible, {MID}.paletteKind]") == [False, True, "key"], {})
+    click(api, named("keyframeWideButton"))
+    check("narrow again: three panels", api.eval(f"[{INSP}.visible, {MID}.visible]") == [True, True] and abs(geo(KP)[0] - panels[2][0]) <= 2, {"kp": geo(KP), "was": panels[2]})
 
     # --- a window that moves
-    api.exec(f"{MID}.paletteKind = 'window'; {STORE}.addWindow('c3', 'n1', 'circle'); return true;"); ready(api)
-    seek(api, 7.4)
+    api.exec(f"{CL}.showMiddle('window'); {STORE}.addWindow('c3', 'n1', 'circle'); return true;"); ready(api)
+    seek(api, 7.0)
     api.exec(f"{STORE}.setWindow('c3','n1',0,'pan',20); {STORE}.flush(); return true;"); ready(api)
-    click(api, inside(MID, "paletteKeyButton"))
-    seek(api, 9.4)
+    click(api, named("keyframeRail_n1_window:0"), button=3, fx=0.6)
+    menu(api, "keyframeMenuDynamic")
+    click(api, named("keyframeAuto_n1_window:0"))
+    seek(api, 9.0)
     # the change is staged; moving the playhead before the pause must not take it along
-    api.exec(f"{STORE}.setWindow('c3','n1',0,'pan',80); {E}.seek(8400); return true;")
+    api.exec(f"{STORE}.setWindow('c3','n1',0,'pan',80); {E}.seek(8000); return true;")
     ready(api)
     wait_until(lambda: api.eval(f"{STORE}.pending === null") is True, 10, "staged edit written")
     ready(api)
     w = params(api)["windows"][0]
-    check("a window has a track of its own; the change belongs to the moment it was made", kf(w["pan"]) == [(1.4, 20), (3.4, 80)]
-          and api.eval(f"{KF}.keysOf('n1','color').length") == 3, {"pan": w["pan"]})
+    check("a window has a track of its own; the change belongs to the moment it was made", kf(w["pan"]) == [(1.0, 20), (3.0, 80)]
+          and api.eval(f"{KF}.keysOf('n1','color').length") == 4, {"pan": w["pan"]})
     check("the palette and the overlay follow", abs(api.eval(f"{STORE}.windows('c3','n1')[0].pan") - 50) < 1e-6
           and abs(api.eval(f"{CL}.windowOverlay.wins[0].pan") - 50) < 1e-6, {"pan": api.eval(f"{STORE}.windows('c3','n1')[0].pan")})
     snap("grade_keyframes_window.png")
@@ -204,30 +316,51 @@ def part_ui(api):
     check("deleting another window takes only its own keyframes", len(ws) == 1 and ws[0]["type"] == "linear" and ws[0]["pan"] == 50, {"w": ws})
     T.steps(api, "undo", 2); ready(api)
 
-    # --- qualifier / key: a value never stored before
-    api.exec(f"{MID}.paletteKind = 'key'; return true;"); ready(api)
-    click(api, inside(MID, "paletteKeyButton"))
+    # --- Key: a value never stored before
+    seek(api, 8.4)
+    click(api, named("keyframeRail_n1_key"), button=3, fx=0.6)
+    menu(api, "keyframeMenuDynamic")
+    click(api, named("keyframeAuto_n1_key"))
     seek(api, 9.0)
     api.exec(f"{STORE}.setKey('c3','n1','outOffset',0.3); {STORE}.setKey('c3','n1','outGain',0.4); {STORE}.flush(); return true;"); ready(api)
     k = params(api)["key"]
-    check("Key palette", kf(k["outGain"]) == [(2.4, 1), (3.0, 0.4)] and kf(k["outOffset"]) == [(2.4, 0), (3.0, 0.3)], {"k": k})
+    check("Key palette", kf(k["outGain"]) == [(1.0, 1, "hold"), (2.4, 1), (3.0, 0.4)] and kf(k["outOffset"]) == [(1.0, 0, "hold"), (2.4, 0), (3.0, 0.3)], {"k": k})
+
+    # --- All / Color: what Ctrl+[ and the Master mean
+    api.exec(f"{CL}.gradeOps.addNode('corrector', 'n1'); return true;"); ready(api)
+    n2 = api.eval(f"{P}.clipGrade('c3')")["nodes"][1]["id"]
+    seek(api, 9.6)
+    at = lambda i: any(abs(k["t"] - 3.6) < 0.01 for k in api.eval(f"{KF}.keysOf({J(i)}, 'color')"))  # noqa: E731
+    api.exec(f"{KP}.setMode('color'); {CL}.nodeEditor.select('n1'); {KP}.addHere(false); return true;"); ready(api)
+    one = [at("n1"), at(n2)]
+    T.steps(api, "undo", 1); ready(api)
+    api.exec(f"{KP}.setMode('all'); {KP}.addHere(true); return true;"); ready(api)
+    check("Color: only the selected node; All: every node", one == [True, False] and [at("n1"), at(n2)] == [True, True], {"one": one, "all": [at("n1"), at(n2)]})
+    u = undo_count(api)
+    api.exec(f"{KP}.removeHere(); return true;"); ready(api)
+    check("the keyframe at the playhead goes from every node in one step", [at("n1"), at(n2)] == [False, False] and undo_count(api) == u + 1, {})
+    T.steps(api, "undo", 3); ready(api)
 
     # --- the Gallery keeps the look, not the motion; a pasted grade keeps its place in the clip
-    seek(api, 8.4)
+    seek(api, 8.0)
+    pal = api.eval(f"{INSP}.val('saturation', 1)")
     api.exec("Stills.take(%s.stillInfo()); return true;" % CL); ready(api)
     sg = api.eval("Stills.grade(Stills.stills[Stills.stills.length-1].id)")
-    check("a still has the values of the moment, no keyframes", '"kf"' not in J(sg) and abs(sg["nodes"][0]["params"]["saturation"] - 1.0) < 1e-6
+    check("a still has the values of the moment, no keyframes", '"kf"' not in J(sg) and abs(sg["nodes"][0]["params"]["saturation"] - pal) < 1e-6
           and abs(sg["nodes"][0]["params"]["windows"][0]["pan"] - 50) < 1e-6, {"g": sg})
     api.exec(f"{CL}.gradeOps.copyGradeOf('c3'); {CL}.gradeOps.pasteGrade(['c1']); return true;"); ready(api)
-    check("pasted onto other media: as far from the clip's start as before", kf(params(api, "c1")["saturation"]) == [(0.4, 0.5), (2.4, 1.5)], {"p": params(api, "c1")["saturation"]})
+    check("pasted onto other media: as far from the clip's start as before", kf(params(api, "c1")["saturation"]) == [(0.0, 0.5, "hold"), (0.4, 0.5), (2.4, 1.5)], {"p": params(api, "c1")["saturation"]})
     api.exec(f"{CL}.gradeOps.pasteGrade(['c3']); return true;"); ready(api)
-    check("onto the same media: where it was", kf(params(api)["saturation"]) == [(1.4, 0.5), (3.4, 1.5)], {})
+    check("onto the same media: where it was", kf(params(api)["saturation"]) == [(1.0, 0.5, "hold"), (1.4, 0.5), (3.4, 1.5)], {})
 
     # --- off again
-    click(api, named("keyframeRail_color"), button=3, fx=0.05)
+    seek(api, 8.4)
+    click(api, named("keyframeRail_n1_color"), button=3, fx=0.6)
     menu(api, "keyframeMenuDeleteAll")
     p = params(api)
     check("Delete All: plain numbers, those of the playhead", abs(p["saturation"] - 1.0) < 1e-6 and not isinstance(p["gain-r"], dict) and isinstance(p["windows"][0]["pan"], dict), {"p": p})
+    click(api, inside(BAR, "paletteTab_scopes"))
+    check("back to the scopes; the choice is remembered", api.eval(f"{CL}.scopePanel.visible") is True and str(api.eval('Backend.getSetting("colour/rightPalette", "")')) == "scopes", {})
 
 
 KEYED = {"id": "grade", "type": "grade", "enabled": True, "nodes": [
@@ -337,7 +470,7 @@ def main():
         return json.dumps(d)
     path = T.load_fixture(api, "gkf_" + part, edit)[0]
     ready(api)
-    {"ui": part_ui, "render": part_render, "ai": part_ai}[part](api)
+    {"ui": part_ui, "panel": part_panel, "render": part_render, "ai": part_ai}[part](api)
     if part == "ai":        # saved and opened again: the same keyframes, the same picture
         api.exec(f"{P}.setClipGrade('c3', {J(KEYED)}, 'keyed'); return true;")
         seek(api, 8.4)
