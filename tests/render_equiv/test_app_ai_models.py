@@ -57,7 +57,7 @@ def main():
     settle()
     check("built-in list: two models, not downloaded", api.eval("AiModels.models.map(function(m){return m.modelId + ' ' + m.state})")
           == ["autolut-v4-small absent", "autolut-v4-base absent"], {})
-    check("says that no tool uses them", "No tool uses these models yet" in text(api, "aiModelsUse"), {})
+    check("says what uses them", "A button of the Primaries" in text(api, "aiModelsUse"), {})
     C.snap("ai_models_builtin.png")
     api.exec("AiModels.download('autolut-v4-small'); return true;")
     check("a test run downloads nothing from the internet", item(api, "autolut-v4-small", "state") == "failed"

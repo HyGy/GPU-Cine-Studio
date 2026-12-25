@@ -184,7 +184,7 @@ Item {
                 wrapMode: Text.WordWrap
                 color: page.colorText
                 font.pixelSize: 12
-                text: "No tool uses these models yet. You can download them and try whether they run on this computer."
+                text: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model."
             }
             Dim { text: "They run on this computer, no picture is sent anywhere. Downloads start only when you click." }
             RowLayout {
