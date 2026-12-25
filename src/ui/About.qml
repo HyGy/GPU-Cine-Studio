@@ -177,7 +177,7 @@ Window {
                         // only used when the user downloads them (Settings > AI Models)
                         ListElement { name: "ONNX Runtime (Microsoft) - optional download"; ver: "1.32.0"; lic: "MIT" }
                         ListElement { name: "AutoLUT (Mario Bock) - optional download"; ver: "4.0.0"; lic: "Apache-2.0 with credit" }
-                        ListElement { name: "DeepLPF (S. Moran et al., Huawei) - optional download"; ver: ""; lic: "MIT" }
+                        ListElement { name: "DeepLPF (S. Moran et al., Huawei) - optional download"; ver: "4faeef6"; lic: "MIT" }
                     }
                     Component.onCompleted: {
                         componentsModel.setProperty(0, "ver", Backend.appVersion)

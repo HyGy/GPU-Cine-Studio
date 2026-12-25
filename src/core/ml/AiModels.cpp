@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QLockFile>
+#include <QSaveFile>
 #include <QThread>
 #include <QUrl>
 
@@ -152,6 +153,14 @@ QString AiModels::filePath(const QString &id, const QString &name) const
 {
     const AiEntry *e = m_list.model(id);
     if (!e || !isReady(id)) return {};
+    if (name.isEmpty() && !e->graph.isEmpty()) {
+        QFile ours(QStringLiteral(":/ml/") + e->graph), there(AiStore::folder(*e, false) + QLatin1Char('/') + e->graph);
+        if (!ours.open(QIODevice::ReadOnly)) return {};
+        const QByteArray want = ours.readAll();
+        if (there.open(QIODevice::ReadOnly) && there.readAll() == want) return there.fileName();
+        QSaveFile f(there.fileName());      // the first time, or another version of the program made it
+        return f.open(QIODevice::WriteOnly) && f.write(want) == want.size() && f.commit() ? there.fileName() : QString();
+    }
     for (const AiFile &f : e->files)
         if (name.isEmpty() || f.name == name) return AiStore::folder(*e, false) + QLatin1Char('/') + f.name;
     return {};

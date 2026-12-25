@@ -41,13 +41,18 @@ private slots:
         QString error;
         const AiCatalogue c = AiCatalogue::parse(builtIn(), false, &error);
         QCOMPARE(error, QString());
-        QCOMPARE(c.models.size(), 2);
+        QCOMPARE(c.models.size(), 3);
         QCOMPARE(c.runtimes.size(), 2);
         const AiEntry *small = c.model(QStringLiteral("autolut-v4-small"));
         QVERIFY(small);
         QCOMPARE(small->downloadSize(), 53604574);
         QCOMPARE(small->attribution, QStringLiteral("AI Color Correction by Mario Bock"));
         for (const AiEntry &m : c.models) {
+            if (!m.graph.isEmpty()) {       // ours, and it names the file of the author
+                QFile f(QStringLiteral(GCS_SOURCE_DIR "/src/core/ml/") + m.graph);
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                QVERIFY(f.readAll().contains(m.files.first().name.toUtf8()));
+            }
             // exactly one runtime for the CPU, one part for the GPU
             int cpu = 0, gpu = 0;
             for (const QString &r : m.runtimes) {

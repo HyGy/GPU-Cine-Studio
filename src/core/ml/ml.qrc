@@ -2,5 +2,6 @@
 <RCC version="1.0">
     <qresource prefix="/ml">
         <file>models.json</file>
+        <file>deeplpf.onnx</file>
     </qresource>
 </RCC>

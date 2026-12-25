@@ -19,6 +19,9 @@ struct AiEntry {
     // models
     QString task, summary, attribution, trainingData;
     QStringList runtimes;       // everything that must be there to run it
+    // The network itself when the author's file only has its numbers: a file of
+    // the program (:/ml/<graph>) that is put beside it and refers to it.
+    QString graph;
     // runtimes: each file is an archive; `take` = what is unpacked from it
     QStringList take;
     QString library;

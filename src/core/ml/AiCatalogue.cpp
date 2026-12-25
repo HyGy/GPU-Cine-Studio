@@ -79,6 +79,9 @@ QString readEntry(const QJsonObject &o, bool isModel, bool localHttp, AiEntry *e
         e->attribution = str("attribution");
         e->trainingData = str("trainingData");
         e->runtimes = strings(o.value(QLatin1String("runtimes")));
+        e->graph = str("graph");
+        if (!e->graph.isEmpty() && (!isPlainName(e->graph) || names.contains(e->graph) || e->graph == QLatin1String("installed.json")))
+            return e->id + QStringLiteral(": bad graph name");
         if (e->task.isEmpty() || e->summary.isEmpty() || e->trainingData.isEmpty() || e->runtimes.isEmpty())
             return e->id + QStringLiteral(": task, summary, training data or runtimes missing");
     } else {

@@ -120,6 +120,38 @@
           "sha256": "f97ecaffe990bfd829cea9abb2a2954854b877c14f69484a241e454a3057a203"
         }
       ]
+    },
+    {
+      "id": "deeplpf",
+      "name": "DeepLPF",
+      "task": "auto-balance",
+      "summary": "Retouches a picture like a photographer: brighter, more colour. Stronger than AutoLUT.",
+      "version": "4faeef6",
+      "author": "Sean Moran et al. (Huawei Technologies)",
+      "homepage": "https://github.com/sjmoran/DeepLPF",
+      "licence": {
+        "name": "MIT",
+        "url": "https://github.com/sjmoran/DeepLPF/blob/4faeef6597f299d38acc597df9cfe970f8d90ca2/LICENSE"
+      },
+      "attribution": "",
+      "trainingData": "Photos of the MIT-Adobe FiveK set, retouched by people.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "graph": "deeplpf.onnx",
+      "files": [
+        {
+          "name": "deeplpf_psnr_24.180_ssim_0.917_model.pt",
+          "url": "https://raw.githubusercontent.com/sjmoran/DeepLPF/4faeef6597f299d38acc597df9cfe970f8d90ca2/pretrained_models/adobe_dpe/deeplpf_psnr_24.180_ssim_0.917_model.pt",
+          "size": 6903041,
+          "sha256": "da8a4b91936f1b7a424af6da17236c96d5950bcf4926d16afd976a69166de8cd"
+        }
+      ]
     }
   ]
 }

@@ -122,7 +122,7 @@ in the bin, as one contact sheet or separately, without using a monitor.
 Settings > AI Models lists models that can be downloaded, tested and deleted.
 The Colour tab uses them: the arrow beside the A button of the Primaries
 chooses what A does - the built-in auto balance, AutoLUT ("AI Color Correction
-by Mario Bock") or, once it is in the list, DeepLPF. The model looks at the
+by Mario Bock") or DeepLPF. The model looks at the
 current frame and makes a 3D LUT, which gets a node of its own before the
 selected one (one undo step). These LUTs are listed in Gallery > LUTs: drag one
 onto a node of any clip, or bring in and export `.cube` files. They are stored
