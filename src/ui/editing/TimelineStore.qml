@@ -1339,6 +1339,26 @@ QtObject {
         var group = "import:" + JSON.stringify({ ids: ids, from: from, bin: binIds })
         ids.forEach(function(id) { h.addMark(id === activeId ? "" : id, "Import timeline", group) })
     }
+    // A move in the Project Bin is a step of the open timeline (group "bin:" + the move).
+    property Connections binWatch: Connections {
+        target: Backend.projectBinModel
+        function onItemsMoved(moveJson, text) { var h = undoHistory(); if (h) h.pushOutside(text, "bin:" + moveJson) }
+    }
+    // The next `steps` ones: {moves: those in the bin, in the order they are taken, only: nothing else is among them}
+    function binStepsIn(steps) {
+        var h = undoHistory(), e = h.entriesOf(""), done = h.undoCount, moves = []
+        for (var i = 0; i < Math.abs(steps); i++) {
+            var x = e[steps < 0 ? done - 1 - i : done + i]
+            if (x && x.group.indexOf("bin:") === 0) moves.push(x.group.substring(4))
+        }
+        return { moves: moves, only: moves.length === Math.abs(steps) }
+    }
+    // "" or what did not go as it was
+    function stepBinMoves(moves, undo) {
+        var all = true
+        moves.forEach(function(m) { all = Backend.projectBinModel.stepMove(m, undo) && all })
+        return all ? "" : "Not everything could go back in the Project Bin: an item or a folder is no longer there."
+    }
     // The first import step among the next `steps` ones of the open timeline:
     // {group, label, before: the steps to do ahead of it} or null.
     function importStepIn(steps) {

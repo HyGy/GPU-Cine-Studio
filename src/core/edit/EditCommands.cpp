@@ -2006,12 +2006,11 @@ QJsonObject EditCommands::historyStep(bool isUndo, const QString &expectLabel, c
                      QStringLiteral("The %1 step is \"%2\", not \"%3\".")
                          .arg(isUndo ? QStringLiteral("undo") : QStringLiteral("redo"), label, expectLabel),
                      QJsonObject{{QStringLiteral("expected"), expectLabel}, {QStringLiteral("actual"), label}});
-    const bool settingsStep = !us->settingsAfter(isUndo ? -1 : 1).isEmpty();
     const qint64 revBefore = us->revision();
     const Snapshot before = snapshot();
     QJsonObject res = run(isUndo ? "undo" : "redo", {}, ctx, before);
-    // A timeline size / rate / fitting step may leave every clip as it was.
-    if (settingsStep && us->revision() != revBefore && !res.value(QStringLiteral("applied")).toBool()) {
+    // A timeline size / rate / fitting step, or a move in the bin, may leave every clip as it was.
+    if (us->revision() != revBefore && !res.value(QStringLiteral("applied")).toBool()) {
         res.insert(QStringLiteral("applied"), true);
         emit edited(res, ctx.source, ctx.clientName);
     }

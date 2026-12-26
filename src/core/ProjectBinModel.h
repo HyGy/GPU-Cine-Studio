@@ -23,7 +23,7 @@ public:
     // Tree structure
     void appendChild(ProjectBinItem *child);
     void insertChild(int row, ProjectBinItem *child);
-    void moveTo(ProjectBinItem *parent);   // as its last child; nothing is deleted
+    void moveTo(ProjectBinItem *parent, int row = -1);   // -1 = as its last child; nothing is deleted
     void removeChild(ProjectBinItem *child);
     ProjectBinItem *child(int row);
     int childCount() const;
@@ -271,6 +271,11 @@ public:
     // all moves when an id is unknown or not in Files, or when a folder would
     // land in itself.
     Q_INVOKABLE QStringList moveItems(const QStringList &itemIds, const QString &folderId);
+    // Undo / redo of a move, from what itemsMoved() told: back to the folder and
+    // the place each item had, or into the folder again. What is no longer in
+    // the bin is left out, a folder that is gone is the top level. false =
+    // something could not go where it was.
+    Q_INVOKABLE bool stepMove(const QString &moveJson, bool undo);
     Q_INVOKABLE void removeItem(const QString &itemId);
     Q_INVOKABLE void renameItem(const QString &itemId, const QString &newName);
     Q_INVOKABLE void toggleExpanded(const QString &itemId);
@@ -396,6 +401,9 @@ signals:
     // (it has no other way to observe updateItemMetadata, which is a
     // Q_INVOKABLE slot, not a signal).
     void itemMetadataUpdated(const QString &itemId);
+    // moveItems() moved something: {to, items: [{id, from, row}]} (row = the
+    // place it had), and in words. Not for stepMove().
+    void itemsMoved(const QString &moveJson, const QString &text);
     // The set of items flagged missing changed (setMissingItems()/relink).
     void missingItemsChanged();
 
@@ -416,6 +424,8 @@ private:
     ProjectBinItem *m_virtualRoot = nullptr;
     ProjectBinItem *m_timelinesRoot = nullptr;
     ProjectBinItem m_limbo{QString(), QString(), true};   // holds an item on its way (moveItems())
+    void takeOut(ProjectBinItem *item);                   // into m_limbo
+    void putIn(ProjectBinItem *item, ProjectBinItem *folder, int row = -1);
     // Appended to generateId()'s timestamp component to guarantee
     // uniqueness - the millisecond timestamp alone collides for any two
     // items created in the same millisecond, trivially reachable by a

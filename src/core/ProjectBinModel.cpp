@@ -103,11 +103,11 @@ void ProjectBinItem::insertChild(int row, ProjectBinItem *child)
     m_childItems.insert(row, child);
 }
 
-void ProjectBinItem::moveTo(ProjectBinItem *parent)
+void ProjectBinItem::moveTo(ProjectBinItem *parent, int row)
 {
     m_parentItem->m_childItems.removeOne(this);
     m_parentItem = parent;
-    parent->m_childItems.append(this);
+    parent->m_childItems.insert(row < 0 ? parent->m_childItems.size() : row, this);
 }
 
 void ProjectBinItem::removeChild(ProjectBinItem *child)
@@ -832,27 +832,76 @@ QStringList ProjectBinModel::moveItems(const QStringList &itemIds, const QString
         if (!items.contains(item)) items << item;
     }
     QStringList moved;
+    QJsonArray places;
+    QHash<ProjectBinItem *, int> rows;       // as they are before the first one goes
+    for (ProjectBinItem *item : std::as_const(items)) rows.insert(item, item->row());
     for (ProjectBinItem *item : std::as_const(items)) {
         bool along = false;
         for (ProjectBinItem *p = item->parentItem(); p; p = p->parentItem()) along = along || items.contains(p);
         ProjectBinItem *from = item->parentItem();
         if (along || from == target) continue;
-        // Out and in again, the same signals as a removal and an addition, which every view of the bin handles.
-        const QModelIndex fromIndex = indexFromItem(from);
-        beginRemoveRows(fromIndex, item->row(), item->row());
-        item->moveTo(&m_limbo);
-        endRemoveRows();
-        if (from->childCount() == 0 && fromIndex.isValid()) emit dataChanged(fromIndex, fromIndex);
-        const QModelIndex targetIndex = indexFromItem(target);
-        const int row = target->childCount();
-        beginInsertRows(targetIndex, row, row);
-        item->moveTo(target);
-        endInsertRows();
-        if (row == 0 && targetIndex.isValid()) emit dataChanged(targetIndex, targetIndex);
+        places.append(QJsonObject{{"id", item->id()}, {"from", parentFolderId(item->id())}, {"row", rows.value(item)}});
+        takeOut(item);
+        putIn(item, target);
         moved << item->id();
     }
-    if (!moved.isEmpty()) scheduleVirtualSync();
+    if (moved.isEmpty()) return moved;
+    scheduleVirtualSync();
+    const QString what = moved.size() == 1 ? m_rootItem->findItemById(moved.first())->name() : QStringLiteral("%1 items").arg(moved.size());
+    emit itemsMoved(QString::fromUtf8(QJsonDocument(QJsonObject{{"to", folderId}, {"items", places}}).toJson(QJsonDocument::Compact)),
+                    QStringLiteral("Move %1 to %2").arg(what, target == m_fsRoot ? QStringLiteral("the top of the Project Bin") : target->name()));
     return moved;
+}
+
+// Out and in again: the same signals as a removal and an addition, which every view of the bin handles.
+void ProjectBinModel::takeOut(ProjectBinItem *item)
+{
+    ProjectBinItem *from = item->parentItem();
+    const QModelIndex index = indexFromItem(from);
+    beginRemoveRows(index, item->row(), item->row());
+    item->moveTo(&m_limbo);
+    endRemoveRows();
+    if (from->childCount() == 0 && index.isValid()) emit dataChanged(index, index);
+}
+
+void ProjectBinModel::putIn(ProjectBinItem *item, ProjectBinItem *folder, int row)
+{
+    const QModelIndex index = indexFromItem(folder);
+    const int count = folder->childCount();
+    if (row < 0 || row > count) row = count;
+    beginInsertRows(index, row, row);
+    item->moveTo(folder, row);
+    endInsertRows();
+    if (count == 0 && index.isValid()) emit dataChanged(index, index);
+}
+
+bool ProjectBinModel::stepMove(const QString &moveJson, bool undo)
+{
+    const QJsonObject move = QJsonDocument::fromJson(moveJson.toUtf8()).object();
+    struct Place { ProjectBinItem *item; ProjectBinItem *folder; int row; };
+    QList<Place> places;
+    bool all = true;
+    for (const QJsonValue &v : move.value("items").toArray()) {
+        const QJsonObject o = v.toObject();
+        ProjectBinItem *item = m_rootItem->findItemById(o.value("id").toString());
+        if (!item || item == m_rootItem || item->isPseudo() || isUnderVirtual(item)) { all = false; continue; }
+        const QString id = (undo ? o.value("from") : move.value("to")).toString();
+        ProjectBinItem *folder = id.isEmpty() ? m_fsRoot : m_rootItem->findItemById(id);
+        const bool there = folder && folder->isFolder() && folder != m_rootItem && !isUnderVirtual(folder);
+        if (!there) { all = false; folder = m_fsRoot; }
+        places.append({item, folder, undo && there ? o.value("row").toInt() : -1});
+    }
+    // from the top: the rows are those of the time when all of them were there
+    if (undo) std::stable_sort(places.begin(), places.end(), [](const Place &a, const Place &b) { return a.row < b.row; });
+    for (const Place &p : std::as_const(places)) {
+        bool inside = false;            // the folder went into it since
+        for (ProjectBinItem *f = p.folder; f; f = f->parentItem()) inside = inside || f == p.item;
+        if (inside) { all = false; continue; }
+        takeOut(p.item);
+        putIn(p.item, p.folder, p.row);
+    }
+    if (!places.isEmpty()) scheduleVirtualSync();
+    return all;
 }
 
 void ProjectBinModel::removeItem(const QString &itemId)

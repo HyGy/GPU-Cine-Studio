@@ -1,5 +1,6 @@
 #include "MediaTools.h"
 #include "BinItemJson.h"
+#include "../edit/UndoStack.h"
 #include "TimeArgs.h"
 #include "TimeFmt.h"
 #include "ToolRegistry.h"
@@ -813,7 +814,11 @@ QJsonObject MediaTools::moveBinItems(const QJsonObject &a, const CallContext &c)
     }
     QHash<QString, QString> from;
     for (const QString &id : std::as_const(ids)) from.insert(id, b->parentFolderId(id));
+    // an undo step of the open timeline (TimelineStore.qml), named after the client
+    UndoStack *history = m_edit->undoStack();
+    if (history) history->setAttribution(S("ai"), c.clientName);
     const QStringList moved = b->moveItems(ids, folderId);
+    if (history) history->setAttribution(S("user"), QString());
     QJsonArray items;
     QStringList logItems;
     for (const QString &id : moved) {
@@ -824,7 +829,7 @@ QJsonObject MediaTools::moveBinItems(const QJsonObject &a, const CallContext &c)
     if (!moved.isEmpty())
         be->logOperationAlways(S("mcp_move_bin_items"), QVariantMap{{S("source"), c.source}, {S("client"), c.clientName},
                                                                     {S("folderId"), folderId}, {S("items"), logItems.join(S(" ; "))}});
-    return QJsonObject{{S("ok"), true}, {S("applied"), !moved.isEmpty()}, {S("undoable"), false}, {S("revision"), double(m_edit->revision())},
+    return QJsonObject{{S("ok"), true}, {S("applied"), !moved.isEmpty()}, {S("undoable"), !moved.isEmpty()}, {S("revision"), double(m_edit->revision())},
                        {S("folderId"), strOrNull(folderId)}, {S("moved"), int(moved.size())}, {S("items"), items}};
 }
 

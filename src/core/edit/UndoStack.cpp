@@ -249,6 +249,7 @@ void applyRows(Rows *rows, const QJsonObject &d, bool forward)
 }
 
 bool isMark(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("import:")); }
+bool isOutside(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("bin:")); }
 
 } // namespace
 
@@ -355,6 +356,19 @@ bool UndoStack::takeRedoMark()
     bump();
     emit stacksChanged();
     return true;
+}
+
+void UndoStack::pushOutside(const QString &label, const QString &group)
+{
+    Entry e = makeEntry(QStringLiteral("{}"), QStringLiteral("{}"), label);
+    e.group = group;
+    m_undo.append(e);
+    trim(m_undo);
+    m_redo.clear();
+    bump();
+    m_lastCommitRevision = m_revision;
+    emit stacksChanged();
+    emit committed(e.label, e.source, e.clientName);
 }
 
 void UndoStack::commit(const QString &label, const QString &afterState)
@@ -475,8 +489,8 @@ QVariantMap UndoStack::groupPlan(int steps) const
     const QVector<Entry> &live = steps < 0 ? m_undo : m_redo;
     QSet<QString> groups;
     for (int i = 0; i < qMin(qAbs(steps), int(live.size())); ++i) {
-        const QString &g = live.at(live.size() - 1 - i).group;
-        if (!g.isEmpty()) groups.insert(g);
+        const Entry &e = live.at(live.size() - 1 - i);
+        if (!e.group.isEmpty() && !isOutside(e)) groups.insert(e.group);
     }
     QVariantList items, blocked;
     if (!groups.isEmpty()) {

@@ -5,6 +5,7 @@
      (that folder takes it), onto the empty place under the list (top level)
   2  a folder into another one, not into itself or one of its own
   3  ids stay: the clips on the timeline keep their source; a file still goes to the timeline
+  4  every move is an undo step: back to its folder and place, and there again
 
 Run through run_app.sh, see tests/manifest.py ("bin-drag").
 """
@@ -50,6 +51,7 @@ def main():
     a, b = api.exec(f"var a={M}.addFolder('A'), b={M}.addFolder('B'); return [a,b];")
     settle()
 
+    start = api.eval(f"(function(){{var o=[];(function w(l,p){{l.forEach(function(x){{o.push(p+x.id);w(x.children||[],p+x.id+'/')}})}})(JSON.parse({M}.toJson()),'');return o}})()")
     lit = []
     panel = "(function(){function G(o){if(!o)return null;if(o.dropAt&&o.endDrop)return o;var c=o.children||[];for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null} return G(" + WS + ")})()"
     drag_onto(api, "item_pic.mp4", a, hold=lambda: lit.append(api.eval(panel + ".dropRowId")))
@@ -68,6 +70,28 @@ def main():
     check("onto the empty place: the top level", folder(api, "item_bars.mp4") == "", {"in": folder(api, "item_bars.mp4")})
     now = api.eval(f"(function(){{var o=[];for(var i=0;i<{P}.clipsModel.count;i++)o.push({P}.sourceItemOf({P}.clipsModel.get(i).clipId));return o}})()")
     check("the clips keep their sources", now == sources and "" not in now, {"sources": now})
+
+    # ---- undo / redo: each state of the bin again, without touching the clips
+    def bin_now():
+        return api.eval(f"(function(){{var o=[];(function w(l,p){{l.forEach(function(x){{o.push(p+x.id);w(x.children||[],p+x.id+'/')}})}})(JSON.parse({M}.toJson()),'');return o}})()")
+    end, rev = bin_now(), api.eval(f"{P}.undoHistory.undoLabel")
+    clips = api.eval(f"{P}.serializeTimelineState()")
+    check("the step is named", rev == "Move item_bars.mp4 to the top of the Project Bin" or rev.startswith("Move "), {"label": rev})
+    states = [end]
+    for _ in range(4):
+        api.exec(f"{P}.undo(); return true;")
+        states.append(bin_now())
+    check("four moves undone", states[4] == start and len(set(map(str, states))) == 5, {"start": start, "states": states})
+    check("the timeline stays", api.eval(f"{P}.serializeTimelineState()") == clips, {})
+    back = []
+    for _ in range(4):
+        api.exec(f"{P}.redo(); return true;")
+        back.append(bin_now())
+    check("and done again", back == states[3::-1], {"back": back})
+    api.exec(f"{P}.stepHistory(-3); return true;")
+    check("three at once", bin_now() == states[3], {})
+    api.exec(f"{M}.removeItem('item_pic.mp4'); {P}.stepHistory(-1); return true;")
+    check("an item that is gone does not stop it", api.eval(f"{P}.undoHistory.redoCount") == 4 and "no longer there" in api.eval(f"{P}.lastNotice"), {"notice": api.eval(f"{P}.lastNotice")})
 
     n = api.eval(f"{P}.clipsModel.count")
     r = api.eval("(function(){var p=" + P + ".mapToGlobal(0,0); return [p.x,p.y," + P + ".width," + P + ".height]})()")

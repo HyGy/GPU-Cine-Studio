@@ -102,6 +102,10 @@ public:
     // only in memory.
     Q_INVOKABLE void addMark(const QString &storedId, const QString &label, const QString &group, bool redo = false);
     Q_INVOKABLE bool takeRedoMark();
+    // An edit outside the timeline, as a step of the open one: without
+    // operations too, `group` = "bin:" + the move (ProjectBinModel::itemsMoved()).
+    // Unlike the above it goes both ways like any other step, by itself.
+    Q_INVOKABLE void pushOutside(const QString &label, const QString &group);
 
     // Steps with a group go together: what moving the live history by `steps`
     // takes along in the stored ones. {groups: how many of the steps have one,

@@ -1,7 +1,7 @@
 {
   "name": "move_bin_items",
   "title": "Move items in the project bin",
-  "description": "Moves files and/or folders (with everything inside) into another folder of the PROJECT BIN, to its end. Only the order in the bin changes: ids stay, so timeline clips, proxies and transcripts keep working, and files on disk are not touched. ATOMIC: an unknown id (not_found), an item of the Virtual / Timelines part or a folder moved into itself (invalid_argument) moves nothing. Items that are there already are left as they are; an item given together with a folder it is in goes along with that folder. NOT undoable: `items` tells where each one was (fromFolderId).",
+  "description": "Moves files and/or folders (with everything inside) into another folder of the PROJECT BIN, to its end. Only the order in the bin changes: ids stay, so timeline clips, proxies and transcripts keep working, and files on disk are not touched. ATOMIC: an unknown id (not_found), an item of the Virtual / Timelines part or a folder moved into itself (invalid_argument) moves nothing. Items that are there already are left as they are; an item given together with a folder it is in goes along with that folder. One undo step of the open timeline: undo puts everything back to its folder and place.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -46,7 +46,7 @@
       },
       "undoable": {
         "type": "boolean",
-        "description": "Always false: the bin has no undo."
+        "description": "true = undo takes it back (an undo step of the open timeline)."
       },
       "moved": {
         "type": "integer",
