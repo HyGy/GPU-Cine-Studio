@@ -80,9 +80,12 @@ QString readEntry(const QJsonObject &o, bool isModel, bool localHttp, AiEntry *e
         e->trainingData = str("trainingData");
         e->runtimes = strings(o.value(QLatin1String("runtimes")));
         e->graph = str("graph");
+        e->engine = str("engine");
+        e->wordTimes = str("wordTimes");
+        if (!e->engine.isEmpty() && e->engine != QLatin1String("whisper")) return e->id + QStringLiteral(": unknown engine");
         if (!e->graph.isEmpty() && (!isPlainName(e->graph) || names.contains(e->graph) || e->graph == QLatin1String("installed.json")))
             return e->id + QStringLiteral(": bad graph name");
-        if (e->task.isEmpty() || e->summary.isEmpty() || e->trainingData.isEmpty() || e->runtimes.isEmpty())
+        if (e->task.isEmpty() || e->summary.isEmpty() || e->trainingData.isEmpty() || (e->runtimes.isEmpty() && e->engine.isEmpty()))
             return e->id + QStringLiteral(": task, summary, training data or runtimes missing");
     } else {
         e->take = strings(o.value(QLatin1String("take")));

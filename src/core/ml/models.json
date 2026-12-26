@@ -152,6 +152,114 @@
           "sha256": "da8a4b91936f1b7a424af6da17236c96d5950bcf4926d16afd976a69166de8cd"
         }
       ]
+    },
+    {
+      "id": "whisper-large-v3",
+      "name": "Whisper large v3",
+      "task": "speech",
+      "engine": "whisper",
+      "wordTimes": "large-v3",
+      "summary": "The most accurate one, about 100 languages. For anything but English this is the one to take; needs about 2 GB of video memory.",
+      "version": "5359861",
+      "author": "OpenAI, converted by the whisper.cpp project",
+      "homepage": "https://github.com/openai/whisper",
+      "licence": {
+        "name": "MIT",
+        "url": "https://github.com/openai/whisper/blob/main/LICENSE"
+      },
+      "attribution": "",
+      "trainingData": "Speech with its text from the internet, says OpenAI.",
+      "runtimes": [],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "ggml-large-v3-q5_0.bin",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-q5_0.bin",
+          "size": 1081140203,
+          "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
+        },
+        {
+          "name": "ggml-silero-v6.2.0.bin",
+          "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+          "size": 885098,
+          "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+        }
+      ]
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "name": "Whisper large v3 turbo",
+      "task": "speech",
+      "engine": "whisper",
+      "wordTimes": "large-v3-turbo",
+      "summary": "Several times faster than large v3, a little less accurate; about 100 languages.",
+      "version": "5359861",
+      "author": "OpenAI, converted by the whisper.cpp project",
+      "homepage": "https://github.com/openai/whisper",
+      "licence": {
+        "name": "MIT",
+        "url": "https://github.com/openai/whisper/blob/main/LICENSE"
+      },
+      "attribution": "",
+      "trainingData": "Speech with its text from the internet, says OpenAI.",
+      "runtimes": [],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q5_0.bin",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+          "size": 574041195,
+          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+        },
+        {
+          "name": "ggml-silero-v6.2.0.bin",
+          "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+          "size": 885098,
+          "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+        }
+      ]
+    },
+    {
+      "id": "whisper-small",
+      "name": "Whisper small",
+      "task": "speech",
+      "engine": "whisper",
+      "wordTimes": "small",
+      "summary": "For computers without a strong GPU. Good for clear English, many mistakes in smaller languages.",
+      "version": "5359861",
+      "author": "OpenAI, converted by the whisper.cpp project",
+      "homepage": "https://github.com/openai/whisper",
+      "licence": {
+        "name": "MIT",
+        "url": "https://github.com/openai/whisper/blob/main/LICENSE"
+      },
+      "attribution": "",
+      "trainingData": "Speech with its text from the internet, says OpenAI.",
+      "runtimes": [],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "ggml-small-q5_1.bin",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+          "size": 190085487,
+          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+        },
+        {
+          "name": "ggml-silero-v6.2.0.bin",
+          "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+          "size": 885098,
+          "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+        }
+      ]
     }
   ]
 }

@@ -91,6 +91,7 @@ public:
     Q_INVOKABLE QString filePath(const QString &id, const QString &name = QString()) const;
     // The library of the model's runtime for this device ("cpu", "gpu"), "" = none.
     QString libraryPath(const QString &id, const QString &device) const;
+    QString wordTimes(const QString &id) const { const AiEntry *e = m_list.model(id); return e ? e->wordTimes : QString(); }
     void setTest(const QString &id, const QString &state, const QString &text);
 
     // Automated tests (GCS_TEST_API) give their own list with files on a

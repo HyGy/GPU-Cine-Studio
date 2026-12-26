@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import VideoEditor 1.0
 
@@ -20,12 +21,16 @@ Item {
     property var tc: function(s) { return s.toFixed(2) }
     signal seekRequested(real seconds)
     signal marksRequested(real from, real to)
+    signal inRequested(real seconds)
+    signal outRequested(real seconds)
+    signal modelsRequested()                // the model must be downloaded first
     signal placeRequested(real from, real to, bool atEnd)
 
     readonly property real silence: 1       // seconds; a shorter one is not listed
     readonly property var text: (store ? store.revision : 0, store && file !== "" ? store.of(file) : null)
     readonly property bool working: !!store && store.running !== "" && store.running === file
     readonly property string undoLabel: (store ? store.revision : 0, store && file !== "" ? store.undoLabel(file) : "")
+    readonly property string note: (store ? store.revision : 0, store && file !== "" ? store.note(file) : "")
     readonly property int current: now()
     property int first: -1                  // selected lines (indexes of text.lines)
     property int last: -1
@@ -106,6 +111,19 @@ Item {
         ToolTip.visible: hovered && tip !== ""; ToolTip.delay: 500; ToolTip.text: tip
     }
 
+    component Choice: ComboBox {
+        id: choice
+        implicitHeight: 24; font.pixelSize: 11
+        popup.height: Math.min(300, popup.contentItem.implicitHeight + 2)
+        delegate: ItemDelegate {
+            required property int index
+            required property var modelData
+            width: ListView.view ? ListView.view.width : 0; height: 22; font.pixelSize: 11
+            text: choice.textRole ? modelData[choice.textRole] : modelData
+            highlighted: choice.highlightedIndex === index
+        }
+    }
+
     // ---- no text yet ----
     ColumnLayout {
         visible: !root.text
@@ -119,35 +137,56 @@ Item {
             text: root.file === "" ? root.why : root.store && root.store.running !== "" ? "Another clip is being transcribed." : "This clip has no transcript yet."
             color: "#9aa0a6"; font.pixelSize: 11
         }
+        Text {
+            objectName: "transcriptNote"
+            Layout.fillWidth: true
+            visible: root.note !== ""
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: root.note
+            color: "#f0c070"; font.pixelSize: 11
+        }
         RowLayout {
             visible: root.file !== ""
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: parent.width
             spacing: 6
-            ComboBox {
+            Choice {
                 objectName: "transcriptLanguage"
-                Layout.preferredWidth: 150; Layout.fillWidth: true; Layout.minimumWidth: 60; implicitHeight: 24; font.pixelSize: 11
+                Layout.preferredWidth: 150; Layout.fillWidth: true; Layout.minimumWidth: 60
                 model: root.store ? root.store.languages : []
-                currentIndex: root.store ? root.store.languages.indexOf(root.store.language) : -1
-                onActivated: root.store.language = currentText
+                textRole: "name"
+                currentIndex: root.store ? root.store.languages.findIndex(function(l) { return l.code === root.store.language }) : -1
+                onActivated: function(i) { root.store.setLanguage(root.store.languages[i].code) }
             }
-            ComboBox {
+            Choice {
                 objectName: "transcriptModel"
-                Layout.preferredWidth: 160; Layout.fillWidth: true; Layout.minimumWidth: 60; implicitHeight: 24; font.pixelSize: 11
-                model: root.store ? root.store.models : []
-                currentIndex: root.store ? root.store.models.indexOf(root.store.model) : -1
-                onActivated: root.store.model = currentText
+                Layout.preferredWidth: 160; Layout.fillWidth: true; Layout.minimumWidth: 60
+                model: root.store ? root.store.models.map(function(m) { return m.info.name }) : []
+                currentIndex: root.store ? root.store.models.indexOf(root.store.modelItem) : -1
+                onActivated: function(i) { root.store.setModel(root.store.models[i].modelId) }
             }
             Small {
                 objectName: "transcribeButton"
                 implicitHeight: 24
-                text: "Transcribe"
+                text: !root.store || root.store.ready ? "Transcribe" : "Get the Model..."
+                tip: !root.store || root.store.ready ? "" : "Settings > AI Models: it is downloaded once"
                 enabled: !!root.store && root.store.running === "" && root.seconds > 0
-                onClicked: root.store.transcribe(root.file, root.seconds)
+                onClicked: root.store.ready ? root.store.transcribe(root.file) : root.modelsRequested()
+            }
+        }
+        RowLayout {
+            visible: root.file !== ""
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 6
+            Small {
+                objectName: "transcriptLoadButton"
+                text: "Load Subtitles..."
+                tip: "A .srt or .vtt file, for example the captions made by YouTube"
+                onClicked: loadDialog.open()
             }
             Small {
                 objectName: "transcriptUndoButton"
-                implicitHeight: 24
                 visible: root.undoLabel !== ""
                 text: "Undo " + root.undoLabel
                 onClicked: root.store.undo(root.file)
@@ -186,27 +225,6 @@ Item {
                 text: root.found.length === 0 ? "none" : (root.found.indexOf(root.first) + 1 || "-") + " / " + root.found.length
                 color: root.found.length === 0 ? "#f0c070" : "#9aa0a6"; font.pixelSize: 11
             }
-            Text {
-                objectName: "transcriptPart"
-                visible: root.placing && root.part !== null && root.width > 440
-                text: root.part ? (root.part.e - root.part.s).toFixed(1) + " s" : ""
-                color: "#9aa0a6"; font.pixelSize: 11
-            }
-            Small {
-                objectName: "transcriptMarks"; visible: root.placing; text: "Set In/Out"; enabled: root.part !== null && root.canMark
-                tip: "In and Out at the selected lines"
-                onClicked: root.marksRequested(root.part.s, root.part.e)
-            }
-            Small {
-                objectName: "transcriptInsert"; visible: root.placing; text: "Insert"; enabled: root.part !== null
-                tip: "The selected lines' part of the clip onto the active track at the playhead"
-                onClicked: root.placeRequested(root.part.s, root.part.e, false)
-            }
-            Small {
-                objectName: "transcriptAppend"; visible: root.placing; text: "Append"; enabled: root.part !== null
-                tip: "The selected lines' part of the clip onto the active track at the end of the timeline"
-                onClicked: root.placeRequested(root.part.s, root.part.e, true)
-            }
             Small {
                 objectName: "transcriptMenuButton"; text: "\u22ef"
                 onClicked: menu.popup(this, 0, height)
@@ -216,26 +234,70 @@ Item {
                     MenuItem { objectName: "transcriptUndo"; text: root.undoLabel === "" ? "Undo" : "Undo " + root.undoLabel; enabled: root.undoLabel !== "" && !root.working
                                onTriggered: root.store.undo(root.file) }
                     MenuSeparator {}
-                    MenuItem { text: "Transcribe Again..."; enabled: !!root.store && root.store.running === ""
+                    MenuItem { text: "Transcribe Again"; enabled: !!root.store && root.store.running === "" && root.store.ready
                                onTriggered: root.store.editedCount(root.file) > 0 ? again.open() : again.accepted() }
                     MenuSeparator {}
-                    MenuItem { text: "Load .srt... (coming)"; enabled: false }
-                    MenuItem { text: "Save as .srt... (coming)"; enabled: false }
+                    MenuItem { text: "Load Subtitles..."; enabled: !root.working; onTriggered: root.store.editedCount(root.file) > 0 ? load.open() : loadDialog.open() }
+                    MenuItem { text: "Save as .srt..."; onTriggered: root.saveAs() }
                     MenuSeparator {}
                     MenuItem { text: "Delete Transcript"; enabled: !root.working; onTriggered: root.store.editedCount(root.file) > 0 ? del.open() : del.accepted() }
                 }
             }
         }
         RowLayout {
-            visible: root.working || (!!root.store && root.store.sample)
+            visible: root.placing
+            Layout.fillWidth: true
+            spacing: 4
+            Small {
+                objectName: "transcriptIn"; text: "Set In"; enabled: root.part !== null && root.canMark
+                tip: "In at the start of the first selected line; Out stays"
+                onClicked: root.inRequested(root.part.s)
+            }
+            Small {
+                objectName: "transcriptOut"; text: "Set Out"; enabled: root.part !== null && root.canMark
+                tip: "Out at the end of the last selected line; In stays"
+                onClicked: root.outRequested(root.part.e)
+            }
+            Small {
+                objectName: "transcriptMarks"; text: "Set In/Out"; enabled: root.part !== null && root.canMark
+                tip: "In and Out at the selected lines"
+                onClicked: root.marksRequested(root.part.s, root.part.e)
+            }
+            Text {
+                objectName: "transcriptPart"
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: root.part ? (root.part.e - root.part.s).toFixed(1) + " s" : ""
+                color: "#9aa0a6"; font.pixelSize: 11
+            }
+            Small {
+                objectName: "transcriptInsert"; text: "Insert"; enabled: root.part !== null
+                tip: "The selected lines' part of the clip onto the active track at the playhead"
+                onClicked: root.placeRequested(root.part.s, root.part.e, false)
+            }
+            Small {
+                objectName: "transcriptAppend"; text: "Append"; enabled: root.part !== null
+                tip: "The selected lines' part of the clip onto the active track at the end of the timeline"
+                onClicked: root.placeRequested(root.part.s, root.part.e, true)
+            }
+        }
+        RowLayout {
+            visible: root.working
             Layout.fillWidth: true
             spacing: 6
-            Text { visible: !!root.store && root.store.sample; text: "Sample text"; color: "#f0c070"; font.pixelSize: 11
-                   ToolTip.visible: sampleHover.hovered; ToolTip.text: "Speech recognition is not connected yet: these are made-up lines to try the panel with."
-                   HoverHandler { id: sampleHover } }
-            ProgressBar { visible: root.working; Layout.fillWidth: true; value: root.store ? root.store.progress : 0 }
-            Small { objectName: "transcriptCancel"; visible: root.working; implicitHeight: 18; text: "Cancel"; onClicked: root.store.cancel() }
-            Item { visible: !root.working; Layout.fillWidth: true }
+            Text { objectName: "transcriptStage"; text: root.store ? root.store.stage : ""; color: "#9aa0a6"; font.pixelSize: 11 }
+            ProgressBar { Layout.fillWidth: true; implicitHeight: 6; value: root.store ? root.store.progress : 0; indeterminate: value === 0 }
+            Small { objectName: "transcriptCancel"; implicitHeight: 18; text: "Cancel"; onClicked: root.store.cancel() }
+        }
+        Text {
+            objectName: "transcriptNoteBelow"
+            visible: root.note !== "" && !root.working
+            Layout.fillWidth: true
+            elide: Text.ElideMiddle
+            text: root.note
+            color: "#f0c070"; font.pixelSize: 11
+            ToolTip.visible: noteHover.hovered; ToolTip.text: root.note
+            HoverHandler { id: noteHover }
         }
         ListView {
             id: list
@@ -360,7 +422,34 @@ Item {
         objectName: "transcriptAgainDialog"
         title: "Transcribe again"
         body: root.store ? root.store.editedCount(root.file) + " line(s) were corrected by hand. They will be lost." : ""
-        onAccepted: { root.first = root.last = -1; root.store.transcribe(root.file, root.seconds) }
+        onAccepted: { root.first = root.last = -1; root.store.transcribe(root.file) }
+    }
+    Ask {
+        id: load
+        objectName: "transcriptLoadDialog"
+        title: "Load subtitles"
+        body: again.body
+        onAccepted: loadDialog.open()
+    }
+    function pathOf(url) { return decodeURIComponent(url.toString().replace("file://", "")) }
+    function saveAs() {
+        saveDialog.currentFolder = "file://" + file.slice(0, file.lastIndexOf("/")).split("/").map(encodeURIComponent).join("/")
+        saveDialog.selectedFile = saveDialog.currentFolder + "/" + encodeURIComponent(file.slice(file.lastIndexOf("/") + 1).replace(/\.[^.]*$/, "") + ".srt")
+        saveDialog.open()
+    }
+    FileDialog {
+        id: loadDialog
+        title: "Load subtitles"
+        nameFilters: ["Subtitles (*.srt *.vtt)", "All files (*)"]
+        onAccepted: { root.first = root.last = -1; root.store.loadSubtitles(root.file, root.pathOf(selectedFile)) }
+    }
+    FileDialog {
+        id: saveDialog
+        title: "Save as .srt"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "srt"
+        nameFilters: ["Subtitles (*.srt)"]
+        onAccepted: root.store.saveSubtitles(root.file, root.pathOf(selectedFile))
     }
     Ask {
         id: del

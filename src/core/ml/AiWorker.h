@@ -1,4 +1,6 @@
 #pragma once
+#include <QJsonObject>
+#include <QString>
 
 // `gpu-cine-studio --ai-worker`: the process that runs the AI models, started
 // by AiWorkerHost. Reads requests from stdin and answers on stdout (AiMessage),
@@ -20,4 +22,8 @@
 // switched off before that (ORT_DISABLE_TELEMETRY).
 namespace AiWorker {
 int run(int argc, char *argv[]);
+
+// The name Vulkan has for the wanted GPU {vendors, deviceId, gpuName}, "" =
+// it is not there (also for SpeechWorker).
+QString vulkanName(const QJsonObject &want);
 }

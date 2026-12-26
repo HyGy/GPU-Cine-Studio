@@ -409,6 +409,7 @@ ApplicationWindow {
         // would leave this window's MCP socket + discovery file behind.
         AiControl.shutdown()
         AiWorker.shutdown()
+        Speech.shutdown()
 
         // Before tearing anything else down - see checkCleanupAndQuit()'s
         // generatingProxyCount wait, and this function's own comment on
@@ -1036,7 +1037,7 @@ ApplicationWindow {
         st.suppressCapture = false
     }
 
-    function showAiModels() { settingsWindow.showAiModelsPage() }
+    function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
 
     // The undo histories go with the project file just written.
     function historiesSaved() {
@@ -1126,6 +1127,8 @@ ApplicationWindow {
             console.warn("Save As: not every still of the Gallery could be copied")
         if (!Luts.copyTo(newDir))
             console.warn("Save As: not every LUT of the Gallery could be copied")
+        if (!Speech.copyTo(newDir))
+            console.warn("Save As: not every transcript could be copied")
 
         // --- 3. rebind the session identity. Only these three keys:
         // description/profile/tracks/thumbnails/decoder are NOT a storage
@@ -1357,6 +1360,7 @@ ApplicationWindow {
                 editingWorkspaceLoader.item.timelineEngine.setProjectDir(loc)
             Stills.open(loc)
             Luts.open(loc)
+            transcriptStore.open(loc)
 
             if (fn !== "" && loc !== "") {
                 var fullPath = loc + "/" + fn
@@ -1853,6 +1857,7 @@ ApplicationWindow {
             editingWorkspaceLoader.item.timelineEngine.setProjectDir(newDir)
         Stills.open(newDir)
         Luts.open(newDir)
+        transcriptStore.open(newDir)
 
         var fullPath = newDir + "/" + fn
         // isNewProject:true - a leftover cache_registry.json from a
@@ -1977,6 +1982,7 @@ ApplicationWindow {
                 Backend.setSetting("project/location", resolvedProjectDir)
                 Stills.open(resolvedProjectDir, projectData.gallery || {})
                 Luts.open(resolvedProjectDir, projectData.luts || {})
+                transcriptStore.open(resolvedProjectDir)
                 if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                     editingWorkspaceLoader.item.timelineEngine.setProjectDir(resolvedProjectDir)
 

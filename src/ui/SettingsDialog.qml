@@ -72,10 +72,11 @@ Window {
     }
 
     // Opens the dialog on the AI Models page (sidebar index 9).
-    function showAiModelsPage() {
+    function showAiModelsPage(task) {
         sidebar.currentIndex = 9
         show()
         raise()
+        if (task) Qt.callLater(aiModelsPage.show, task)
     }
 
     // Test/automation helper: the item with this objectName anywhere below
@@ -1309,6 +1310,7 @@ Window {
 
                 // --- AI Models ---
                 AiModelsPage {
+                    id: aiModelsPage
                     objectName: "aiModelsPage"
                     colorPanel: settingsWindow.colorPanel
                     colorText: settingsWindow.colorText

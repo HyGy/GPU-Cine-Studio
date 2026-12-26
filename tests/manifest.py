@@ -96,6 +96,7 @@ for _id, _prog, _title, _desc in (
         ("unit-timeline-file", "tst_timelinefile", "Own timeline file and import from projects", "there and back, new ids, bin folders, moved files, damaged and newer files"),
         ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-ai-models", "tst_aimodels", "AI models: list, worker messages, archives", "broken lists, messages and archives are refused"),
+        ("unit-speech-lines", "tst_speechlines", "Transcripts: lines and subtitle files", "sentences, pauses, long lines, .srt and .vtt"),
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
@@ -254,9 +255,9 @@ T("clip-monitor", "timeline", "Clip Monitor: playback bar, In / Out, to the time
   "click and drag on the bar (Editing and Logging), mark keys and handles, placing the marked part",
   [app("test_app_clip_monitor.py")])
 
-T("transcript", "timeline", "Transcript tab under the Clip Monitors (sample lines)",
-  "lines and silences, click, several lines, Set In/Out, Insert, Append, correcting, undo, search, Logging",
-  [app("test_app_transcript.py")])
+T("transcript", "timeline", "Transcript tab under the Clip Monitors (a stand-in for the recogniser)",
+  "lines and silences, click, several lines, Set In, Set Out, Set In/Out, cancel, no speech, a crash, no GPU, the files, subtitles, Insert, Append, correcting, undo, search, Logging",
+  [app("test_app_transcript.py")], modes=BOTH)
 T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
   "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
   [app("test_app_virtual_clips.py")])

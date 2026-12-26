@@ -167,6 +167,14 @@ Item {
         Dim { text: "Its files are removed from this computer. What runs it is removed too, unless another model needs it. You can download it again at any time." }
     }
 
+    // To the first model of this kind.
+    function show(task) {
+        var c = null
+        for (var i = 0; i < cards.count && !c; i++) if (cards.itemAt(i).info.task === task) c = cards.itemAt(i)
+        var f = scroll.contentItem
+        if (c) f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, c.mapToItem(f.contentItem, 0, 0).y))
+    }
+
     ScrollView {
         id: scroll
         anchors.fill: parent
@@ -184,9 +192,9 @@ Item {
                 wrapMode: Text.WordWrap
                 color: page.colorText
                 font.pixelSize: 12
-                text: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model."
+                text: "Used by the A button of the Primaries on the Colour tab (the arrow beside it chooses the model) and by the Transcript tab under the Clip Monitor."
             }
-            Dim { text: "They run on this computer, no picture is sent anywhere. Downloads start only when you click." }
+            Dim { text: "They run on this computer, no picture or sound is sent anywhere. Downloads start only when you click." }
             RowLayout {
                 spacing: 6
                 Label { text: "Runs on:"; color: page.colorSubText; font.pixelSize: 12 }
@@ -198,6 +206,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 10
                 Repeater {
+                    id: cards
                     model: AiModels.models
                     delegate: Rectangle {
                         id: card
@@ -308,9 +317,9 @@ Item {
                                             y: parent.height + 4
                                             visible: parent.hovered
                                             delay: 600
-                                            text: "Runs the model twice on a made-up grey picture"
+                                            text: card.info.engine === "whisper" ? "Loads the model and runs it on a second of silence" : "Runs the model twice on a made-up grey picture"
                                         }
-                                        onClicked: AiWorker.test(card.m.modelId)
+                                        onClicked: card.info.engine === "whisper" ? Speech.test(card.m.modelId) : AiWorker.test(card.m.modelId)
                                     }
                                     PageButton {
                                         objectName: "aiDelete_" + card.m.modelId

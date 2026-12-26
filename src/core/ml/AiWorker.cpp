@@ -419,6 +419,17 @@ void send(int fd, const QByteArray &bytes)
 }
 }
 
+QString AiWorker::vulkanName(const QJsonObject &want)
+{
+    try {
+        const QList<Gpu> all = vulkanDevices();
+        const int i = findGpu(all, want);
+        return i < 0 ? QString() : all[i].name;
+    } catch (const Problem &) {
+        return {};
+    }
+}
+
 int AiWorker::run(int, char **)
 {
     signal(SIGPIPE, SIG_IGN);

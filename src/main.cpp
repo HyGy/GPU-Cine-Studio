@@ -44,6 +44,8 @@
 #include "core/ml/AiModels.h"
 #include "core/ml/AiWorker.h"
 #include "core/ml/AiWorkerHost.h"
+#include "core/speech/Speech.h"
+#include "core/speech/SpeechWorker.h"
 #include "core/HangWatchdog.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
@@ -240,6 +242,8 @@ int main(int argc, char *argv[]) {
     // `--ai-worker`: the process that runs AI models, started by the editor
     // (src/core/ml/AiWorker.h). No settings, X11 or GStreamer here either.
     if (argc > 1 && strcmp(argv[1], "--ai-worker") == 0) return AiWorker::run(argc, argv);
+    // `--speech-worker`: one speech recognition (src/core/speech/SpeechWorker.h).
+    if (argc > 1 && strcmp(argv[1], "--speech-worker") == 0) return SpeechWorker::run(argc, argv);
 
     // Must run before any QSettings is constructed anywhere.
     setupSettingsIdentityAndMigrate();
@@ -600,6 +604,8 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<AiModels>("VideoEditor", 1, 0, "AiModels", &aiModels);
     AiWorkerHost aiWorker(&aiModels);
     qmlRegisterSingletonInstance<AiWorkerHost>("VideoEditor", 1, 0, "AiWorker", &aiWorker);
+    Speech speech(&aiModels);
+    qmlRegisterSingletonInstance<Speech>("VideoEditor", 1, 0, "Speech", &speech);
 
     // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
     // history per TimelinePanel, edits as QML singleton "Edit".
@@ -705,7 +711,7 @@ int main(int argc, char *argv[]) {
             applyDir();
             // AI models run on the GPU chosen in the top bar (CPU mode: none).
             // The signal also comes with every change of the decoder / CPU mode.
-            auto applyAi = [backend, &aiWorker]() { aiWorker.setDevice(backend->aiDevice()); };
+            auto applyAi = [backend, &aiWorker, &speech]() { aiWorker.setDevice(backend->aiDevice()); speech.setDevice(backend->aiDevice()); };
             QObject::connect(backend, &BackendManager::thumbnailDecodeChanged, &aiWorker, applyAi);
             applyAi();
         }
@@ -729,6 +735,7 @@ int main(int argc, char *argv[]) {
     // while the QML engine (tools, window) still exists.
     aiControl.shutdown();
     aiWorker.shutdown();
+    speech.shutdown();
     testApi.reset();
 
     // Cleanup GStreamer

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""The Transcript tab of the Clip Monitors (sample lines, no recognition yet):
-tabs, transcribing, going to a line, selecting, Set In/Out, Insert, Append,
-search, correcting, undo, the Logging workspace.
+"""The Transcript tab of the Clip Monitors with a stand-in for
+the recogniser (speech_stub.py): tabs, transcribing, its failures, the files in
+the project, subtitles, going to a line, selecting, Set In / Out, Insert,
+Append, search, correcting, undo, the Logging workspace.
 
 Run through run_app.sh:  RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_transcript.py \\
     tests/render_equiv/run_app.sh transcript
 """
+import glob
 import json
 import os
 import subprocess
@@ -19,6 +21,18 @@ from test_app_clip_monitor import SM, CE, P, R, T, GcsApi, check, find, idle, ma
 J = json.dumps
 FILE = os.path.join(R.WORK, "talk.mp4")
 LINES = "root.transcripts.of(%s)" % J(FILE)
+
+
+def mode(m):
+    with open(os.path.join(R.WORK, "speech_stub.mode"), "w") as f:
+        f.write(m)
+
+
+def files():
+    return glob.glob(os.path.join(PROJECT[0], "transcripts", "*", "*"))
+
+
+PROJECT = [""]
 
 
 def snap(name):
@@ -64,15 +78,60 @@ def main():
     item = api.eval(f"Backend.projectBinModel.itemIdForPath({J(FILE)})")
     wait_until(lambda: "25" in str(api.eval(f"Backend.projectBinModel.getItemMetadata({J(item)}).frameRate")), 60, "metadata")
     api.exec("editingWorkspaceLoader.item.fitProjectMonitorTo(800, 450); return true;")
+    PROJECT[0] = api.eval("Backend.getSetting('project/location', '')")
     settle()
 
+    api.exec(f"Speech.setForTests({J(os.path.join(HERE, 'speech_stub.py'))}); return true;")
     press(api, "infoTab_1")
     check("the tab without a clip says what to do", get(api, "transcriptHint", "text") == "Load a clip into the Clip Monitor." and get(api, "transcriptHint", "visible") is True, {})
     api.exec(f"{SM}.openPath({J(item)}, {J(FILE)}, false); return true;")
     wait_until(lambda: api.eval(f"{CE}.duration") > 0 and api.eval(f"{CE}.isBusy()") is False, 30, "load")
     settle()
-    check("a clip without a text: language, model, Transcribe", get(api, "transcribeButton", "visible") is True and get(api, "transcribeButton", "enabled") is True, {})
+    check("a clip without a text; the model is not there: the button leads to it", get(api, "transcribeButton", "text") == "Get the Model...", {})
+    press(api, "transcribeButton")
+    check("Settings > AI Models opens, with the speech models", api.eval("settingsWindow.visible") is True and api.eval("root.transcripts.models.map(function(m){return m.modelId})") ==
+          ["whisper-large-v3", "whisper-large-v3-turbo", "whisper-small"], {})
+    snap("transcript_models.png")
+    api.exec("settingsWindow.close(); root.transcripts.testing = true; return true;"); settle()
+    check("with a model: Transcribe", get(api, "transcribeButton", "text") == "Transcribe" and get(api, "transcribeButton", "enabled") is True, {})
+    names = api.eval("root.transcripts.languages.map(function(l){return l.name})")
+    check("languages: detect first, all with a name", len(names) == 101 and names[0] == "Detect automatically" and "Hungarian" in names and "C" not in names
+          and "" not in names and len(set(names)) == 101, {"names": names})
     snap("transcript_empty.png")
+
+    # --- what can go wrong
+    mode("silent")
+    press(api, "transcribeButton")
+    wait_until(lambda: get(api, "transcriptNote", "text") == "No speech was found.", 20, "the note")
+    check("no speech: said, no text is made", api.eval(LINES) is None and files() == [], {"files": files()})
+    mode("broken")
+    press(api, "transcribeButton")
+    wait_until(lambda: api.eval("Speech.running") == "", 20, "the crash")
+    settle()
+    t = api.eval(LINES)
+    check("the recogniser crashed: said, the ready lines stay", len(t["lines"]) == 3 and t["done"] is False
+          and "stopped unexpectedly" in get(api, "transcriptNoteBelow", "text"), {"note": get(api, "transcriptNoteBelow", "text")})
+    menu(api, "Delete Transcript")
+    mode("slow")
+    press(api, "transcribeButton")
+    wait_until(lambda: get(api, "transcriptList", "count") >= 3, 20, "three lines")
+    settle()
+    snap("transcript_working.png")
+    check("lines appear while it works", get(api, "transcriptCancel", "visible") is True, {})
+    press(api, "transcriptCancel")
+    check("Cancel: at once, the ready lines stay", api.eval("Speech.running") == "" and len(api.eval(LINES + ".lines")) == 3, {})
+    menu(api, "Delete Transcript")
+    mode("nogpu")
+    api.exec(f"root.transcripts.steps = new Map(); root.transcripts.transcribe({J(FILE)}); return true;")
+    wait_until(lambda: api.eval("Speech.running") == "", 20, "the end")
+    settle()
+    t, gpu = api.eval(LINES), api.eval("AiWorker.usesGpu")
+    check("the GPU failed: once more on the processor, nothing twice, said", t["done"] and [x["s"] for x in t["lines"]] == sorted({x["s"] for x in t["lines"]})
+          and get(api, "transcriptNoteBelow", "text") == ("Ran on the CPU: no memory" if gpu else ""), {"gpu": gpu, "note": get(api, "transcriptNoteBelow", "text")})
+    menu(api, "Delete Transcript")
+    check("deleted: its file is gone too", files() == [], {"files": files()})
+    api.exec("root.transcripts.steps = new Map(); root.transcripts.revision++; return true;")
+    mode("")
     press(api, "transcribeButton")
     wait_until(lambda: api.eval(f"!!{LINES} && {LINES}.done"), 20, "lines")
     settle()
@@ -89,6 +148,18 @@ def main():
     check("Shift+click: two lines, In / Out untouched", [get(api, "transcriptPanel", "from"), get(api, "transcriptPanel", "to")] == [2, 3] and marks(api, item) == [-1, -1], {})
     snap("transcript_lines.png")
     first, end = int(L[2]["s"] * 25 + 0.001), int(-(-(L[3]["e"] * 25 - 0.001) // 1))
+    press(api, "transcriptOut")
+    check("Set Out alone: the end of the last line", marks(api, item) == [-1, end - 1], {"marks": marks(api, item), "want": end - 1})
+    press(api, "transcriptIn")
+    check("Set In alone: the start of the first line, Out stays", marks(api, item) == [first, end - 1], {"marks": marks(api, item)})
+    press(api, "transcriptLine_0", 0.6); press(api, "transcriptIn")
+    check("an earlier In: a part over several texts", marks(api, item) == [int(L[0]["s"] * 25 + 0.001), end - 1], {"marks": marks(api, item)})
+    press(api, "transcriptLine_4", 0.6); press(api, "transcriptIn")
+    check("In after Out: Out goes, as with I and O", marks(api, item) == [int(L[4]["s"] * 25 + 0.001), -1], {"marks": marks(api, item)})
+    for _ in range(4):
+        api.exec(f"root.transcripts.undo({J(FILE)}); return true;")
+    check("each of them can be undone", marks(api, item) == [-1, -1], {"marks": marks(api, item)})
+    press(api, "transcriptLine_2", 0.6); press(api, "transcriptLine_3", 0.6, keys=("shift",))
     press(api, "transcriptMarks")
     check("Set In/Out: whole frames around the lines", marks(api, item) == [first, end - 1], {"marks": marks(api, item), "want": [first, end - 1]})
 
@@ -129,6 +200,26 @@ def main():
     gone = api.eval(LINES)
     press(api, "transcriptUndoButton")
     check("Delete, and Undo brings it back", gone is None and api.eval(LINES + ".lines") == L, {})
+
+    # --- the files
+    f = files()
+    saved = json.load(open(f[0])) if len(f) == 1 else {}
+    check("one file in the project's folder, not in .cache", len(f) == 1 and "/transcripts/000/talk_" in f[0] and ".cache" not in f[0] and saved["file"] == FILE
+          and [x["text"] for x in saved["lines"]] == [x["text"] for x in L], {"files": f})
+    api.exec(f"root.transcripts.setLine({J(FILE)}, 1, 'by hand'); root.transcripts.open(Backend.getSetting('project/location','')); return true;")
+    check("opened again: the text with its correction", api.eval(LINES + ".lines[1]")["text"] == "by hand" and api.eval(LINES + ".lines[1].edited") is True, {})
+    srt = os.path.join(R.WORK, "talk.srt")
+    api.exec(f"root.transcripts.saveSubtitles({J(FILE)}, {J(srt)}); return true;"); settle()
+    body = open(srt).read()
+    check("Save as .srt", body.startswith("1\n00:00:00,600 --> ") and "\nby hand\n" in body and get(api, "transcriptNoteBelow", "text") == "Saved: " + srt, {"srt": body[:200]})
+    open(srt, "w").write("1\n00:00:01,000 --> 00:00:04,000\nfrom a file\n\n2\n00:00:03,000 --> 00:00:06,000\n[laughs] second\n")
+    api.exec(f"root.transcripts.loadSubtitles({J(FILE)}, {J(srt)}); return true;"); settle()
+    check("Load Subtitles: overlapping lines meet", [[x["s"], x["e"], x["text"]] for x in api.eval(LINES + ".lines")] == [[1, 3, "from a file"], [3, 6, "[laughs] second"]], {})
+    api.exec(f"root.transcripts.loadSubtitles({J(FILE)}, {J(FILE)}); return true;"); settle()
+    check("not a subtitle file: said, the text stays", len(api.eval(LINES + ".lines")) == 2 and get(api, "transcriptNoteBelow", "text") != "", {"note": get(api, "transcriptNoteBelow", "text")})
+    menu(api, "Undo Load Subtitles")
+    check("Undo: the text from before", api.eval(LINES + ".lines[1].text") == "by hand", {})
+    api.exec(f"root.transcripts.setLine({J(FILE)}, 1, {J(L[1]['text'])}); return true;"); settle()
 
     # --- search
     press(api, "transcriptSearch")

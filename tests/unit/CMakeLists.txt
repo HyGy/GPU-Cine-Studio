@@ -91,3 +91,10 @@ target_include_directories(tst_autolutmath PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_autolutmath PRIVATE Qt6::Test Qt6::Gui)
 set_target_properties(tst_autolutmath PROPERTIES AUTOMOC ON)
 add_test(NAME tst_autolutmath COMMAND tst_autolutmath)
+
+# Transcripts: words to lines, subtitle files.
+add_executable(tst_speechlines tst_speechlines.cpp ${CMAKE_SOURCE_DIR}/src/core/speech/SpeechLines.cpp)
+target_include_directories(tst_speechlines PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_speechlines PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_speechlines PROPERTIES AUTOMOC ON)
+add_test(NAME tst_speechlines COMMAND tst_speechlines)

@@ -55,8 +55,9 @@ def main():
     api.exec("settingsWindow.showAiModelsPage(); return true;")
     api.wait_for("settingsWindow.visible", 10)
     settle()
-    check("built-in list: three models, not downloaded", api.eval("AiModels.models.map(function(m){return m.modelId + ' ' + m.state})")
-          == ["autolut-v4-small absent", "autolut-v4-base absent", "deeplpf absent"], {})
+    check("built-in list: six models, not downloaded", api.eval("AiModels.models.map(function(m){return m.modelId + ' ' + m.state})")
+          == ["autolut-v4-small absent", "autolut-v4-base absent", "deeplpf absent",
+              "whisper-large-v3 absent", "whisper-large-v3-turbo absent", "whisper-small absent"], {})
     check("says what uses them", "A button of the Primaries" in text(api, "aiModelsUse"), {})
     C.snap("ai_models_builtin.png")
     api.exec("AiModels.download('autolut-v4-small'); return true;")

@@ -22,6 +22,10 @@ struct AiEntry {
     // The network itself when the author's file only has its numbers: a file of
     // the program (:/ml/<graph>) that is put beside it and refers to it.
     QString graph;
+    // "" = ONNX Runtime (AiWorkerHost); "whisper" = whisper.cpp, which comes with
+    // the program (core/speech/Speech.h) and needs no runtime. wordTimes: the
+    // model's kind, for the times of the words.
+    QString engine, wordTimes;
     // runtimes: each file is an archive; `take` = what is unpacked from it
     QStringList take;
     QString library;

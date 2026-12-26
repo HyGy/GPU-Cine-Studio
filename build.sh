@@ -33,5 +33,8 @@ fi
 cmake -S . -B "$BUILD_DIR" "${CMAKE_ARGS[@]}"
 cmake --build "$BUILD_DIR" -j"$(nproc)"
 
+if [ ! -e external_libs/whisper/libwhisper.so.1 ] && [ -z "${GCS_WHISPER_DIR:-}" ]; then
+    echo "Note: without speech recognition (Transcript tab); scripts/build-whisper.sh builds it once."
+fi
 echo ""
 echo "Build complete! Run with: ./run_new_gstreamer.sh  (binary: $BUILD_DIR/gpu-cine-studio)"

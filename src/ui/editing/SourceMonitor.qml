@@ -257,6 +257,16 @@ Rectangle {
         root.transcripts.remember(transcriptFile, "Set In/Out", function() { Backend.setBinMarks(id, old[0], old[1]) })
         Backend.setBinMarks(id, f.first, f.end - 1)
     }
+    // One of them alone; the other one stays as long as the order is right.
+    function markOne(seconds, out) {
+        if (!canMark) return
+        var id = loadedItemId, old = [marks[0], marks[1]]
+        var f = out ? framePart(Math.max(0, seconds - 0.5 / sourceFps), seconds).end - 1 : framePart(seconds, seconds).first
+        if (old[out ? 1 : 0] === f) return
+        root.transcripts.remember(transcriptFile, out ? "Set Out" : "Set In", function() { Backend.setBinMarks(id, old[0], old[1]) })
+        if (out) setMarkOut(f)
+        else setMarkIn(f)
+    }
     function placePart(from, to, atEnd) {
         var f = framePart(from, to)
         insertAtPlayhead({ offset: f.first / sourceFps, duration: (f.end - f.first) / sourceFps }, atEnd)
@@ -1154,6 +1164,9 @@ Rectangle {
                     tc: sourceMonitor.tc
                     onSeekRequested: function(s) { seekBar.seekTo(s * 1000 + seekBar.frameMs / 2) }
                     onMarksRequested: function(a, b) { sourceMonitor.markPart(a, b) }
+                    onInRequested: function(s) { sourceMonitor.markOne(s, false) }
+                    onOutRequested: function(s) { sourceMonitor.markOne(s, true) }
+                    onModelsRequested: root.showAiModels("speech")
                     onPlaceRequested: function(a, b, atEnd) { sourceMonitor.placePart(a, b, atEnd) }
                 }
                 ScrollView {

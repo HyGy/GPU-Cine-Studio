@@ -141,6 +141,9 @@ set(SOURCES
     src/core/ml/AiWorkerHost.cpp
     src/core/ml/AutoColour.cpp
     src/core/ml/AutoLutMath.cpp
+    src/core/speech/Speech.cpp
+    src/core/speech/SpeechLines.cpp
+    src/core/speech/SpeechWorker.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -233,6 +236,9 @@ set(HEADERS
     src/core/ml/AiWorkerHost.h
     src/core/ml/AutoColour.h
     src/core/ml/AutoLutMath.h
+    src/core/speech/Speech.h
+    src/core/speech/SpeechLines.h
+    src/core/speech/SpeechWorker.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
@@ -306,6 +312,9 @@ endif()
 # Exposed to QML via BackendManager::appVersion() for the title bar.
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     APP_VERSION="${PROJECT_VERSION}"
+    # where scripts/build-whisper.sh puts whisper.cpp; an installed program has
+    # it in ../lib/gpu-cine-studio/whisper
+    GCS_WHISPER_DEV_DIR="${CMAKE_SOURCE_DIR}/external_libs/whisper"
 )
 
 # Include directories
@@ -363,6 +372,9 @@ endif()
 install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION bin
 )
+
+# whisper.cpp (scripts/build-whisper.sh), when it was built
+install(DIRECTORY external_libs/whisper/ DESTINATION lib/gpu-cine-studio/whisper USE_SOURCE_PERMISSIONS OPTIONAL)
 
 # Install desktop file (Linux)
 if(UNIX AND NOT APPLE)

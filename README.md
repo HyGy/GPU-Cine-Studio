@@ -52,6 +52,9 @@ codecs where available.
 - Notice about new releases: reads the public release list on GitHub at most
   once a day, sends nothing about you, downloads nothing; can be switched off
   in Settings > Updates
+- Transcripts: what is said in a clip as text under the Clip Monitor, made on
+  this computer; search, correct, set In/Out by the text, place it on the
+  timeline, load and save `.srt` (see [Transcripts](#transcripts))
 - Optional AI models that run on this computer (see [AI models](#ai-models))
 
 ## Colour tab
@@ -135,6 +138,25 @@ the GPU chosen in the top bar (Vulkan) or on the CPU; when the GPU cannot be
 used the CPU does the work and the result says why. In CPU mode nothing of the
 GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
+## Transcripts
+
+The Transcript tab under the Clip Monitor (Editing and Logging) writes down what
+is said in the clip. Choose the language and the model, then Transcribe. The
+speech models ([Whisper](https://github.com/openai/whisper), about 100 languages,
+190 MB to 1.1 GB) are downloaded once in Settings > AI Models. No sound leaves
+the computer.
+
+Click a line to go there, Shift+click or drag for several, double click to
+correct it. Set In, Set Out and Set In/Out mark the part, Insert and Append put
+it on the active track. The menu has Undo, `.srt` / `.vtt` loading (for example
+YouTube's captions) and `.srt` saving. The texts are in the project's
+`transcripts` folder. Noisy recordings and small languages give more mistakes:
+read the text before you use it as a subtitle.
+
+The work is done by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in a
+process of its own, on the GPU chosen in the top bar (Vulkan) or on the CPU.
+Tested on NVIDIA and Intel, not yet on AMD.
+
 ## Known limitations
 
 - No clip speed change, reverse playback or J/K/L shuttle.
@@ -195,7 +217,14 @@ GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
    scripts/build-gstreamer.sh --enable-patented  # also x264/x265/libav/fdk-aac/openh264
    ```
 
-3. The app, against that GStreamer:
+3. Optional, for the Transcript tab: whisper.cpp with GPU support, into
+   `./external_libs/whisper` (needs `glslc libvulkan-dev`; several minutes):
+
+   ```bash
+   scripts/build-whisper.sh
+   ```
+
+4. The app, against that GStreamer:
 
    ```bash
    ./build.sh
@@ -206,7 +235,7 @@ GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
    `pkg-config` finds.) The version is the build date (YYYYMMDD); pass
    `-DBUILD_VERSION=...` to CMake for a fixed one.
 
-4. Run it:
+5. Run it:
 
    ```bash
    ./run_new_gstreamer.sh

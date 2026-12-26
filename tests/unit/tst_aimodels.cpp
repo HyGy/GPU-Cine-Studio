@@ -41,7 +41,7 @@ private slots:
         QString error;
         const AiCatalogue c = AiCatalogue::parse(builtIn(), false, &error);
         QCOMPARE(error, QString());
-        QCOMPARE(c.models.size(), 3);
+        QCOMPARE(c.models.size(), 6);
         QCOMPARE(c.runtimes.size(), 2);
         const AiEntry *small = c.model(QStringLiteral("autolut-v4-small"));
         QVERIFY(small);
@@ -52,6 +52,11 @@ private slots:
                 QFile f(QStringLiteral(GCS_SOURCE_DIR "/src/core/ml/") + m.graph);
                 QVERIFY(f.open(QIODevice::ReadOnly));
                 QVERIFY(f.readAll().contains(m.files.first().name.toUtf8()));
+            }
+            if (m.engine == QLatin1String("whisper")) {     // comes with the program
+                QVERIFY(m.runtimes.isEmpty() && !m.wordTimes.isEmpty());
+                QCOMPARE(m.files.last().name, QStringLiteral("ggml-silero-v6.2.0.bin"));
+                continue;
             }
             // exactly one runtime for the CPU, one part for the GPU
             int cpu = 0, gpu = 0;

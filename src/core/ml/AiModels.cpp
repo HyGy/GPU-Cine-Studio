@@ -46,7 +46,9 @@ void AiModels::load(const QByteArray &json, bool localHttp, QString *error)
         it->m_info = {
             {QStringLiteral("name"), e.name}, {QStringLiteral("summary"), e.summary},
             {QStringLiteral("purpose"), e.task == QLatin1String("auto-balance")
-                 ? QStringLiteral("Automatic colour balance (Colour tab)") : e.task},
+                 ? QStringLiteral("Automatic colour balance (Colour tab)")
+                 : e.task == QLatin1String("speech") ? QStringLiteral("Transcripts of clips (Clip Monitor)") : e.task},
+            {QStringLiteral("task"), e.task}, {QStringLiteral("engine"), e.engine},
             {QStringLiteral("version"), e.version}, {QStringLiteral("author"), e.author},
             {QStringLiteral("homepage"), e.homepage}, {QStringLiteral("licence"), e.licenceName},
             {QStringLiteral("licenceUrl"), e.licenceUrl}, {QStringLiteral("attribution"), e.attribution},
