@@ -258,6 +258,9 @@ T("clip-monitor", "timeline", "Clip Monitor: playback bar, In / Out, to the time
 T("transcript", "timeline", "Transcript tab under the Clip Monitors (a stand-in for the recogniser)",
   "lines and silences, click, several lines, Set In, Set Out, Set In/Out, cancel, no speech, a crash, no GPU, the files, subtitles, Insert, Append, correcting, undo, search, Logging",
   [app("test_app_transcript.py")], modes=BOTH)
+T("saved-settings", "timeline", "Settings after a restart",
+  "read back in the type expected, the height of the Colour page's palettes",
+  [app("test_app_saved_settings.py")])
 T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
   "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
   [app("test_app_virtual_clips.py")])

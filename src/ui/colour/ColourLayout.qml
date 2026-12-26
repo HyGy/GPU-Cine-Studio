@@ -428,7 +428,8 @@ Item {
     Shortcut { sequence: "Alt+]"; enabled: root.active && root.lockedTrack === "" && keyframePanel.keyCount > 0; onActivated: keyframePanel.removeHere() }
 
     // ---- remembered splitter sizes ----
-    function saved(key) { return Backend.getSetting("colour/" + key, 0) }
+    // a number: after a restart the settings file gives text ("344" + 34 = "34434")
+    function saved(key) { return Number(Backend.getSetting("colour/" + key, 0)) || 0 }
     function remember(key, v) { if (v > 0) Backend.setSetting("colour/" + key, Math.round(v)) }
 
     SplitView {

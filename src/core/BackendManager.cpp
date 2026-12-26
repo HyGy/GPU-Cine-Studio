@@ -366,8 +366,18 @@ void BackendManager::setSetting(const QString &key, const QVariant &value)
 QVariant BackendManager::getSetting(const QString &key, const QVariant &defaultValue) const
 {
     if (ProjectSettings::isProjectKey(key)) return ProjectSettings::value(key, defaultValue);
-    QSettings settings;
-    return settings.value(key, defaultValue);
+    // After a restart the settings file gives every value as text: "false" would
+    // be true in QML and "344" + 34 "34434". Back to what the caller expects.
+    const QVariant v = QSettings().value(key, defaultValue);
+    if (v.typeId() != QMetaType::QString) return v;
+    const int want = defaultValue.typeId();
+    if (want == QMetaType::Bool) return v.toBool();
+    if (want == QMetaType::Int || want == QMetaType::Double) {
+        bool ok = false;
+        const double d = v.toDouble(&ok);
+        return ok ? QVariant(d) : defaultValue;
+    }
+    return v;
 }
 
 void BackendManager::setDebugLoggingEnabled(bool enabled)
