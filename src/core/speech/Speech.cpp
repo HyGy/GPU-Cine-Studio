@@ -181,6 +181,8 @@ void Speech::answer(const QJsonObject &o)
         stop();
         end();
         emit finished(file, true, note);
+    } else if (o.contains(QLatin1String("bits"))) {
+        if (m_testModel.isEmpty()) emit bits(m_file, o.value(QLatin1String("bits")).toInt());
     } else if (o.contains(QLatin1String("note"))) {
         m_note = m_note.isEmpty() ? str("note") : m_note + QLatin1Char(' ') + str("note");
     } else if (o.contains(QLatin1String("lines"))) {

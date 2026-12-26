@@ -265,6 +265,17 @@ def main():
     api.exec(f"root.transcripts.ask([{J(FILE)}], true); return true;")
     wait_until(lambda: api.eval("Speech.running") == "" and api.eval(f"{LINES}.done") is True, 20, "again")
     check("... one without corrections is replaced", len(names()) == 3, {"names": names()})
+    # Transcribe Again: this text's own model, whatever is chosen for new ones
+    end = lambda: wait_until(lambda: api.eval("Speech.running") == "" and api.eval(f"{LINES}.done") is True, 20, "again")  # noqa: E731
+    api.exec("root.transcripts.setModel('whisper-small'); return true;"); settle()
+    mode("bits8"); press(api, "transcriptAgain"); end(); settle()
+    check("Transcribe Again: the same model in the same place, 8-bit is said", names()[2] == "* BuzzASR Hungarian, 8-bit" and len(names()) == 3, {"names": names()})
+    mode("bits16"); menu(api, "Transcribe Again"); end(); settle()
+    check("... once more from the menu, now with the whole model", names()[2] == "* BuzzASR Hungarian, 16-bit" and len(names()) == 3, {"names": names()})
+    snap("transcript_again.png")
+    menu(api, "Undo Transcribe Again")
+    check("Undo: the text from before", names()[2] == "* BuzzASR Hungarian, 8-bit", {"names": names()})
+    menu(api, "Undo Transcribe Again")
     mode("silent")
     api.exec(f"root.transcripts.setModel('whisper-small'); root.transcripts.ask([{J(FILE)}], true); return true;")
     wait_until(lambda: api.eval("Speech.running") == "" and "No speech" in api.eval(f"root.transcripts.note({J(FILE)})"), 20, "no speech")

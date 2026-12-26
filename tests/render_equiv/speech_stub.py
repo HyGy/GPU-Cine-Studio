@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for `gpu-cine-studio --speech-worker` (src/core/speech/SpeechWorker.h)
 in test_app_transcript.py: known lines, no model. The mode is in the file
-speech_stub.mode beside the request's media: "" | "slow" | "silent" | "broken" | "nogpu"."""
+speech_stub.mode beside the request's media: "" | "slow" | "silent" | "broken" | "nogpu" | "bits8" | "bits16"."""
 import json
 import os
 import sys
@@ -22,6 +22,8 @@ f = os.path.join(os.path.dirname(rq["media"]), "speech_stub.mode")
 mode = open(f).read().strip() if os.path.exists(f) else ""
 say(stage="speech")
 say(language=rq["language"] or "en")
+if mode.startswith("bits"):
+    say(bits=int(mode[4:]))
 out, t, i = [], 0.6, 0
 while t < 38 and i < 400:
     s = SENTENCES[i % len(SENTENCES)]

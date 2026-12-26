@@ -67,6 +67,7 @@ signals:
     void changed();
     void lines(const QString &file, const QVariantList &lines);
     void language(const QString &file, const QString &code);
+    void bits(const QString &file, int bits);       // of the numbers the model works with
     void restarted(const QString &file);            // its lines so far do not count
     void finished(const QString &file, bool ok, const QString &note);   // note: why not, or what to know
 

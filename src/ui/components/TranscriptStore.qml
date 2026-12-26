@@ -4,7 +4,7 @@ import VideoEditor 1.0
 // The texts of the clips' speech, by file: one place for both Clip Monitors.
 // Speech (core/speech/Speech.h) recognises and has the files; here is what is
 // shown, corrected and undone. Every change is written at once.
-// text = { lang, model, name (of a subtitle file), made (ms), done, lines: [{ s, e (seconds), text, edited }] }
+// text = { lang, asked (the language chosen for it), bits (of the model's numbers, 16 = whole), model, name (of a subtitle file), made (ms), done, lines: [{ s, e (seconds), text, edited }] }
 // A file can have several, made with different models: the one in use has the
 // others in `others` (same fields).
 QtObject {
@@ -74,6 +74,7 @@ QtObject {
         var m = v.model ? AiModels.item(v.model) : null
         var s = !v.model ? v.name || "Subtitles" : m ? m.info.name : v.model
         if (v.model && !(m && m.info.family) && v.lang) s += ", " + languageName(v.lang)
+        if (v.bits) s += ", " + v.bits + "-bit"
         if (!v.done) s += " (part)"
         return v.lines.some(function(l) { return l.edited }) ? s + " \u270e" : s
     }
@@ -81,7 +82,7 @@ QtObject {
     // (copied without their own `others`; no `delete`: Qt 6.4 can crash on it)
     function using(v, rest) {
         v.others = rest.map(function(o) {
-            return { lang: o.lang || "", asked: o.asked || "", model: o.model || "", name: o.name || "", made: o.made || 0, done: o.done, lines: o.lines }
+            return { lang: o.lang || "", asked: o.asked || "", model: o.model || "", name: o.name || "", bits: o.bits || 0, made: o.made || 0, done: o.done, lines: o.lines }
         })
         return v
     }
@@ -129,7 +130,17 @@ QtObject {
     // Those without a text yet (another: also with one), with the chosen model,
     // one after the other. false = there is no model.
     function ask(files, another) {
-        var l = queue.slice(), id = modelItem ? modelItem.modelId : ""
+        return enqueue(files, another, modelItem ? modelItem.modelId : "", language, ready)
+    }
+    // The text in use once more, with its own model and language (another
+    // version of the model, more free video memory ...): it takes its place.
+    function canRepeat(file) { var t = of(file); return !!t && !!t.model && running !== file && !!AiModels.item(t.model) }
+    function repeat(file) {
+        var t = of(file), m = t && t.model ? AiModels.item(t.model) : null
+        return !!m && enqueue([file], true, t.model, t.asked !== undefined ? t.asked : t.lang, testing || m.state === "ready")
+    }
+    function enqueue(files, another, id, language, ready) {
+        var l = queue.slice()
         files.forEach(function(f) {
             if (f === "" || l.some(function(q) { return q.file === f && (!another || q.model === id && q.language === language) })) return
             if (another || f !== running && !of(f)) l.push({ file: f, model: id, language: language })
@@ -174,7 +185,8 @@ QtObject {
             store.put(file, t)
         }
         function onLanguage(file, code) { var t = store.of(file); if (t) t.lang = code }
-        function onRestarted(file) { var t = store.of(file); if (t) t.lines = []; store.revision++ }
+        function onBits(file, bits) { var t = store.of(file); if (t) t.bits = bits }
+        function onRestarted(file) { var t = store.of(file); if (t) { t.lines = []; t.bits = 0 } store.revision++ }
         // Stopped or failed: the lines that are ready stay; without any, it is as before.
         function onFinished(file, ok, note) {
             var t = store.of(file)

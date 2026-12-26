@@ -348,6 +348,11 @@ void recognise(const QJsonObject &rq)
                              : W(whisper_init_from_file_with_params)(QFile::encodeName(str("model")).constData(), cp);
         if (!ctx) throw Problem{gpu ? QStringLiteral("the model could not be loaded on the GPU (not enough free video memory?)")
                                     : QStringLiteral("the model cannot be loaded"), gpu};
+        const int kind = W(whisper_model_ftype)(ctx) % 1000;        // (the thousands: the version of the packing)
+        const int bits = kind == GGML_FTYPE_ALL_F32 ? 32 : kind == GGML_FTYPE_MOSTLY_F16 ? 16 : kind == GGML_FTYPE_MOSTLY_Q8_0 ? 8
+                         : kind == GGML_FTYPE_MOSTLY_Q5_0 || kind == GGML_FTYPE_MOSTLY_Q5_1 ? 5
+                         : kind == GGML_FTYPE_MOSTLY_Q4_0 || kind == GGML_FTYPE_MOSTLY_Q4_1 ? 4 : 0;
+        if (bits) say({{QStringLiteral("bits"), bits}});
         QElapsedTimer clock;
         clock.start();
         if (!test) stage("speech");

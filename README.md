@@ -160,7 +160,8 @@ memory; with less it is loaded with 8-bit numbers (about half).
 
 Transcribe is also in the menu of a timeline clip, of a file or folder in the
 Project Bin, and in the Timeline menu (Transcribe Selected Clips). A clip can be transcribed with several models (the + button): every text
-is kept, and the list beside the search field chooses the one in use. Several files
+is kept, and the list beside the search field chooses the one in use. ⟳ does the
+same model again. Several files
 are done one after the other; files with a text have a mark in the Project Bin.
 
 Click a line to go there, Shift+click or drag for several, double click to

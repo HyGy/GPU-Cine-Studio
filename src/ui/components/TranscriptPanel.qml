@@ -30,6 +30,12 @@ Item {
     readonly property var text: (store ? store.revision : 0, store && file !== "" ? store.of(file) : null)
     readonly property bool working: !!store && store.running !== "" && store.running === file
     readonly property bool queued: (store ? store.revision : 0, !!store && store.waiting(file))
+    readonly property bool canRepeat: (store ? store.revision : 0, !!store && file !== "" && !queued && !working && store.canRepeat(file))
+    readonly property bool edited: (store ? store.revision : 0, !!store && file !== "" && store.editedCount(file) > 0)
+    function again() {
+        if (!store.repeat(file)) { modelsRequested(); return }
+        first = last = -1
+    }
     readonly property string undoLabel: (store ? store.revision : 0, store && file !== "" ? store.undoLabel(file) : "")
     readonly property string note: (store ? store.revision : 0, store && file !== "" ? store.note(file) : "")
     readonly property int current: now()
@@ -258,6 +264,13 @@ Item {
                 ToolTip.text: displayText + "\nThe text in use. Each model's text of this clip is kept, choose the best one."
             }
             Small {
+                objectName: "transcriptAgain"; text: "\u27f3"
+                enabled: root.canRepeat
+                tip: "Transcribe again with the same model and language. The new text takes this one's place"
+                     + (root.edited ? "; as this one was corrected by hand, it stays beside it." : ".")
+                onClicked: root.again()
+            }
+            Small {
                 objectName: "transcriptAnother"; text: "+"
                 tip: "Transcribe with another model or language too; this text stays"
                 onClicked: root.another = true
@@ -271,7 +284,8 @@ Item {
                     MenuItem { objectName: "transcriptUndo"; text: root.undoLabel === "" ? "Undo" : "Undo " + root.undoLabel; enabled: root.undoLabel !== "" && !root.working
                                onTriggered: root.store.undo(root.file) }
                     MenuSeparator {}
-                    MenuItem { text: "Transcribe Again..."; onTriggered: root.another = true }
+                    MenuItem { text: "Transcribe Again"; enabled: root.canRepeat; onTriggered: root.again() }
+                    MenuItem { text: "Transcribe with Another Model..."; onTriggered: root.another = true }
                     MenuSeparator {}
                     MenuItem { text: "Load Subtitles..."; enabled: !root.working; onTriggered: loadDialog.open() }
                     MenuItem { text: "Save as .srt..."; onTriggered: root.saveAs() }
