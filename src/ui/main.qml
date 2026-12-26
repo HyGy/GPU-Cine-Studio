@@ -654,6 +654,10 @@ ApplicationWindow {
     readonly property var timelineEngineRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineEngine : null
 
+    // The clips' transcripts, for both Clip Monitors.
+    readonly property alias transcripts: transcriptStore
+    TranscriptStore { id: transcriptStore }
+
     // The multi-timeline store (TimelineStore.qml).
     readonly property var timelineStoreRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineStore : null

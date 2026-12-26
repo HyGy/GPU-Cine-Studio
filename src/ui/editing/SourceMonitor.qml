@@ -232,11 +232,34 @@ Rectangle {
                  itemPath: m.data(idx, ProjectBinModel.PathRole),
                  sourceOffset: part.offset, durationSeconds: part.duration }
     }
-    function insertAtPlayhead() {
+    function insertAtPlayhead(part, atEnd) {
         if (!canPlace || !timelinePanel) return
         var o = placeOptions()
+        if (part) { o.sourceOffset = part.offset; o.durationSeconds = part.duration }
         if (o.refusal) timelinePanel.showTimelineNotice("Cannot place it: " + o.refusal)
-        else timelinePanel.insertAtPlayhead(o)
+        else timelinePanel.insertAtPlayhead(o, atEnd === true)
+    }
+
+    // ---- the Transcript tab ----
+    property int infoPage: Number(Backend.getSetting("monitor/infoTab", 0)) === 1 ? 1 : 0       // 0 Clip Information, 1 Transcript
+    function showInfoTab(i) { infoPage = i; Backend.setSetting("monitor/infoTab", i) }
+    readonly property string transcriptFile: timelineId !== "" || isStill ? "" : clipVideoEngine.currentFile
+    // seconds -> whole frames of the source, inside what is shown
+    function framePart(from, to) {
+        var lo = range ? Math.round(range.off * sourceFps) : 0, hi = range ? Math.round((range.off + range.dur) * sourceFps) : sourceFrames
+        var a = Math.max(lo, Math.min(hi - 1, Math.floor(from * sourceFps + 0.001)))
+        return { first: a, end: Math.max(a + 1, Math.min(hi, Math.ceil(to * sourceFps - 0.001))) }
+    }
+    function markPart(from, to) {
+        if (!canMark) return
+        var f = framePart(from, to), id = loadedItemId, old = [marks[0], marks[1]]
+        if (old[0] === f.first && old[1] === f.end - 1) return
+        root.transcripts.remember(transcriptFile, "Set In/Out", function() { Backend.setBinMarks(id, old[0], old[1]) })
+        Backend.setBinMarks(id, f.first, f.end - 1)
+    }
+    function placePart(from, to, atEnd) {
+        var f = framePart(from, to)
+        insertAtPlayhead({ offset: f.first / sourceFps, duration: (f.end - f.first) / sourceFps }, atEnd)
     }
 
     // ------------------------------------------------------------------
@@ -262,13 +285,18 @@ Rectangle {
         var v = parseInt(Backend.getSetting("monitor/clipInfoHeight", 150))
         return v > 0 ? v : 150
     }
+    // the Transcript tab has a height of its own
+    property int transcriptHeight: {
+        var v = parseInt(Backend.getSetting("monitor/transcriptHeight", 240))
+        return v > 0 ? v : 240
+    }
     readonly property int barH: 8
     readonly property int infoMinH: 60
     readonly property int videoMinH: 110
     // Largest box height that leaves the video area its minimum
     // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
     readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + barH + videoMinH + 13))
-    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
+    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoPage === 1 ? transcriptHeight : infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
         Backend.setSetting("monitor/clipInfoCollapsed", c)
@@ -1005,11 +1033,13 @@ Rectangle {
                     var h = Math.round(Math.max(sourceMonitor.infoMinH,
                                 Math.min(sourceMonitor.infoMaxH, colBottom - (y - grabOff) - 5)))
                     if (sourceMonitor.infoCollapsed) sourceMonitor.infoCollapsed = false
-                    sourceMonitor.infoHeight = h
+                    if (sourceMonitor.infoPage === 1) sourceMonitor.transcriptHeight = h
+                    else sourceMonitor.infoHeight = h
                 }
                 onReleased: {
                     if (moved) {
                         Backend.setSetting("monitor/clipInfoHeight", sourceMonitor.infoHeight)
+                        Backend.setSetting("monitor/transcriptHeight", sourceMonitor.transcriptHeight)
                         Backend.setSetting("monitor/clipInfoCollapsed", sourceMonitor.infoCollapsed)
                     }
                 }
@@ -1056,13 +1086,13 @@ Rectangle {
                 spacing: 8
                 Text {
                     Layout.maximumWidth: sourceMonitor.width * 0.5
-                    text: sourceMonitor.infoTitle
+                    text: sourceMonitor.infoPage === 1 ? "Transcript" : sourceMonitor.infoTitle
                     color: "#4a9eff"; font.pixelSize: 11; font.bold: true
                     elide: Text.ElideRight
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: sourceMonitor.infoSummary
+                    text: sourceMonitor.infoPage === 1 ? sourceMonitor.transcriptFile.split("/").pop() : sourceMonitor.infoSummary
                     color: "#aaaaaa"; font.pixelSize: 10
                     elide: Text.ElideRight
                 }
@@ -1092,25 +1122,43 @@ Rectangle {
                     id: infoHeader
                     Layout.fillWidth: true
                     spacing: 6
-                    Text {
+                    InfoTabs {
+                        objectName: "clipInfoTabs"
                         Layout.fillWidth: true
-                        text: sourceMonitor.infoTitle
-                        color: "#4a9eff"
-                        font.pixelSize: 11
-                        font.bold: true
-                        elide: Text.ElideRight
+                        titles: [sourceMonitor.infoTitle, "Transcript"]
+                        current: sourceMonitor.infoPage
+                        onPicked: function(i) { sourceMonitor.showInfoTab(i) }
                     }
                     Text {
-                        visible: sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
+                        visible: sourceMonitor.infoPage === 0 && sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
                         text: "+" + sourceMonitor.extraSelected + " more selected"
                         color: "#f0b030"
                         font.pixelSize: 10
                     }
                 }
 
+                TranscriptPanel {
+                    objectName: "transcriptPanel"
+                    visible: sourceMonitor.infoPage === 1 && !sourceMonitor.infoCollapsed
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    store: root.transcripts
+                    engine: sourceMonitor.player
+                    file: sourceMonitor.transcriptFile
+                    why: sourceMonitor.timelineId !== "" ? "Timelines cannot be transcribed yet." : sourceMonitor.isStill ? "A picture has no sound." : "Load a clip into the Clip Monitor."
+                    seconds: sourceMonitor.player.duration / 1000
+                    rangeStart: sourceMonitor.range ? sourceMonitor.range.off : 0
+                    rangeEnd: sourceMonitor.range ? sourceMonitor.range.off + sourceMonitor.range.dur : -1
+                    placing: true
+                    canMark: sourceMonitor.canMark
+                    tc: sourceMonitor.tc
+                    onSeekRequested: function(s) { seekBar.seekTo(s * 1000 + seekBar.frameMs / 2) }
+                    onMarksRequested: function(a, b) { sourceMonitor.markPart(a, b) }
+                    onPlaceRequested: function(a, b, atEnd) { sourceMonitor.placePart(a, b, atEnd) }
+                }
                 ScrollView {
                     id: infoScroll
-                    visible: !sourceMonitor.infoCollapsed
+                    visible: sourceMonitor.infoPage === 0 && !sourceMonitor.infoCollapsed
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true

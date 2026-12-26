@@ -2643,8 +2643,8 @@ Rectangle {
 
     // "Insert at playhead" of the Clip Monitor: onto the active track, with
     // the linked audio as for a bin drop, by the paste rules (Push). o:
-    // placeBinClip options without tracks and start time. Returns false (with a notice) when refused.
-    function insertAtPlayhead(o) {
+    // placeBinClip options without tracks and start time. atEnd: at the end of the timeline instead. Returns false (with a notice) when refused.
+    function insertAtPlayhead(o, atEnd) {
         var track = activeTrackId
         var type = getTrackType(track)
         var hasVideo = o.ownStreams ? o.hasVideo : Backend.projectBinModel.itemHasVideo(o.sourceItemId)
@@ -2654,7 +2654,7 @@ Rectangle {
         }
         var audio = hasVideo && (o.ownStreams ? o.hasAudio : Backend.projectBinModel.itemHasAudio(o.sourceItemId))
                     ? (getCorrespondingAudioTrack(track) || "") : ""
-        var plan = clipClipboard.planAtPlayhead(audio !== "" ? [track, audio] : [track], o.durationSeconds)
+        var plan = clipClipboard.planAtPlayhead(audio !== "" ? [track, audio] : [track], o.durationSeconds, atEnd === true)
         if (!plan) return false
         o.videoTrackId = track
         o.audioTrackId = audio

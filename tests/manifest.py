@@ -254,6 +254,9 @@ T("clip-monitor", "timeline", "Clip Monitor: playback bar, In / Out, to the time
   "click and drag on the bar (Editing and Logging), mark keys and handles, placing the marked part",
   [app("test_app_clip_monitor.py")])
 
+T("transcript", "timeline", "Transcript tab under the Clip Monitors (sample lines)",
+  "lines and silences, click, several lines, Set In/Out, Insert, Append, correcting, undo, search, Logging",
+  [app("test_app_transcript.py")])
 T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
   "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
   [app("test_app_virtual_clips.py")])

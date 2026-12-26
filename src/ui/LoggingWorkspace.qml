@@ -26,6 +26,7 @@ Item {
     readonly property string timelineId: timelineView.timelineId
     readonly property var player: timelineId !== "" ? timelineView : videoEngine
     property var timelineRows: []           // its Clip Information
+    property int infoTab: Number(Backend.getSetting("logging/infoTab", 0)) === 1 ? 1 : 0        // 0 Clip Information, 1 Transcript
     function readTimelineRows() {
         if (timelineId === "" || !store) { timelineRows = []; return }
         store.captureActive()
@@ -2175,12 +2176,12 @@ Item {
                         Layout.preferredHeight: 30
                         color: "#3d3d3d"
                         
-                        Text {
-                            anchors.centerIn: parent
-                            text: "Clip Information"
-                            color: "white"
-                            font.pixelSize: 13
-                            font.bold: true
+                        InfoTabs {
+                            objectName: "loggingInfoTabs"
+                            anchors { left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            titles: ["Clip Information", "Transcript"]
+                            current: loggingWorkspace.infoTab
+                            onPicked: function(i) { loggingWorkspace.infoTab = i; Backend.setSetting("logging/infoTab", i) }
                         }
                     }
                     
@@ -2204,8 +2205,22 @@ Item {
                         Layout.fillHeight: true
                         color: palette.base
 
+                        TranscriptPanel {
+                            objectName: "loggingTranscriptPanel"
+                            visible: loggingWorkspace.infoTab === 1
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            store: root.transcripts
+                            engine: loggingWorkspace.player
+                            file: loggingWorkspace.timelineId !== "" || loggingWorkspace.isImageFile(videoEngine.currentFile) ? "" : videoEngine.currentFile
+                            why: loggingWorkspace.timelineId !== "" ? "Timelines cannot be transcribed yet." : "Load a clip with sound into the Clip Monitor."
+                            seconds: loggingWorkspace.player.duration / 1000
+                            tc: function(s) { return loggingWorkspace.formatTime(s * 1000) }
+                            onSeekRequested: function(s) { seekBarRef.seekTo(s * 1000) }
+                        }
                         ScrollView {
                             id: infoScroll
+                            visible: loggingWorkspace.infoTab === 0
                             anchors.fill: parent
                             anchors.margins: 10
                             clip: true

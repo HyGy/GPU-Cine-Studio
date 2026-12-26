@@ -31,6 +31,9 @@
         <file>ui/components/DateField.qml</file>
         <file>ui/components/FitControls.qml</file>
         <file>ui/components/WheelStep.qml</file>
+        <file>ui/components/InfoTabs.qml</file>
+        <file>ui/components/TranscriptPanel.qml</file>
+        <file>ui/components/TranscriptStore.qml</file>
         <file>ui/components/MonitorSeekBar.qml</file>
         <file>ui/components/TimelinePreview.qml</file>
         <file>ui/components/BinRowInfo.qml</file>

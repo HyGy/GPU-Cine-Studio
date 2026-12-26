@@ -449,13 +449,13 @@ QtObject {
 
     // The plan for a new clip of `length` seconds on `tracks` at the playhead,
     // plan.start = where it goes; null = refused (the notice is shown).
-    function planAtPlayhead(tracks, length) {
+    function planAtPlayhead(tracks, length, wantEnd) {
         for (var i = 0; i < tracks.length; i++)
             if (timeline.refuseLockedTrack(tracks[i])) return null
         function piecesAt(t) { return tracks.map(function(id) { return { trackId: id, start: t, end: t + length } }) }
-        var at = playheadSeconds()
+        var at = wantEnd ? timelineEnd() : playheadSeconds()
         var plan = planFor(piecesAt(at))
-        var end = plan.ok ? -1 : atEndInstead(at)
+        var end = plan.ok || wantEnd ? -1 : atEndInstead(at)
         if (end >= 0) {
             var atEnd = planFor(piecesAt(end))
             if (atEnd.ok) { plan = atEnd; at = end }
