@@ -8,7 +8,7 @@
     "properties": {
       "clipId": {
         "type": "string",
-        "description": "Clip id (clipId from list_clips / get_clip, e.g. \"clip_17\")."
+        "description": "Clip id (clipId from list_clips / get_clip, e.g. \"clip_17\"). \"@timeline\" = the grade of the whole timeline (the finished picture, under the subtitles; read it with get_timeline)."
       },
       "grade": {
         "type": [

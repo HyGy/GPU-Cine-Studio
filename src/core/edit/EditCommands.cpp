@@ -281,6 +281,7 @@ EditCommands::Snapshot EditCommands::snapshot() const
     const QJsonObject o = QJsonDocument::fromJson(s.raw.toUtf8()).object();
     s.tracks = o.value(QStringLiteral("tracks")).toArray();
     s.clips = o.value(QStringLiteral("clips")).toArray();
+    s.grade = o.value(QStringLiteral("timelineGrade")).toArray();
     return s;
 }
 
@@ -307,10 +308,21 @@ QJsonObject EditCommands::Snapshot::clip(const QString &clipId) const
     return {};
 }
 
+QJsonObject EditCommands::Snapshot::graded(const QString &clipId) const
+{
+    if (clipId != QLatin1String(ClipEffects::kTimelineGradeId)) return clip(clipId);
+    double end = 0;
+    for (const QJsonValue &v : clips)
+        end = qMax(end, v.toObject().value(QStringLiteral("startTime")).toDouble() + v.toObject().value(QStringLiteral("durationSeconds")).toDouble());
+    return {{QStringLiteral("clipId"), clipId}, {QStringLiteral("hasVideo"), true}, {QStringLiteral("startTime"), 0.0},
+            {QStringLiteral("durationSeconds"), end}, {QStringLiteral("sourceOffset"), 0.0},
+            {QStringLiteral("effects"), QString::fromUtf8(QJsonDocument(grade).toJson(QJsonDocument::Compact))}};
+}
+
 QJsonObject EditCommands::timelineState() const
 {
     const Snapshot s = snapshot();
-    return QJsonObject{{QStringLiteral("tracks"), s.tracks}, {QStringLiteral("clips"), s.clips}};
+    return QJsonObject{{QStringLiteral("tracks"), s.tracks}, {QStringLiteral("clips"), s.clips}, {QStringLiteral("timelineGrade"), s.grade}};
 }
 
 void EditCommands::setEffectCatalog(const QVariant &categories)
@@ -505,7 +517,7 @@ QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &
     QJsonObject g = guard();
     if (!g.isEmpty()) return g;
     const Snapshot before = snapshot();
-    const QJsonObject clip = before.clip(clipId);
+    const QJsonObject clip = before.graded(clipId);
     if (clip.isEmpty())
         return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
     if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
@@ -567,7 +579,7 @@ QJsonObject EditCommands::setClipsGrade(const QStringList &clipIds, const QJsonO
     if (!g.isEmpty()) return g;
     const Snapshot before = snapshot();
     for (const QString &id : clipIds) {
-        const QJsonObject clip = before.clip(id);
+        const QJsonObject clip = before.graded(id);
         if (clip.isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(id));
         if (clip.value(QStringLiteral("clipKind")).toString().isEmpty() && !clip.value(QStringLiteral("hasVideo")).toBool())
             return error(QStringLiteral("invalid_argument"), QStringLiteral("Clip %1 has no video; only video and title clips take a grade.").arg(id));
@@ -2248,7 +2260,7 @@ QString keyTimeText(const EditCommands::KeyTime &t, const ClipTime &ct)
 QJsonObject EditCommands::keyframeTarget(const Snapshot &s, const QString &clipId, const QString &effectId,
                                          const QString &param, QJsonObject *clip, QJsonObject *effect) const
 {
-    *clip = s.clip(clipId);
+    *clip = effectId == kGradeTarget ? s.graded(clipId) : s.clip(clipId);
     if (clip->isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
     *effect = effectOf(*clip, effectId);
     if (effect->isEmpty()) {

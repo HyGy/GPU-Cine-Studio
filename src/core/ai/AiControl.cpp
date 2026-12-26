@@ -691,7 +691,7 @@ QString AiControl::instructions() const
         "placement (effects / copyEffectsFromClipId, which copies the effect list only) and return the new effect ids. "
         "A clip's colour grade (Colour tab, a node graph: correctors, LUTs, parallel/layer mixers and links from src to out) "
         "is separate from its effect list: get_clip shows it as `grade`, "
-        "get_timeline as `grades`, set_clip_grade writes it; it always runs AFTER the effect list. To make shots look alike use the "
+        "get_timeline as `grades`, set_clip_grade writes it (clipId \"@timeline\": the grade of the whole timeline); it always runs AFTER the effect list. To make shots look alike use the "
         "Gallery: save_still keeps the picture and grade of a good shot, compare_still shows it beside another shot with the colour levels of both, "
         "adjust with set_clip_grade and compare again; numbers of a grade can change over the clip: set_keyframes / list_keyframes / "
         "remove_keyframes with effectId \"grade\" and param \"<node id>/<parameter>\", e.g. \"n1/windows[0].pan\"; apply_still copies a still's grade. remove_bin_items drops bin "
@@ -803,7 +803,7 @@ QJsonObject AiControl::getStatus() const
     if (ws == QLatin1String("Colour")) {
         QObject *ne = m_root ? m_root->findChild<QObject *>(QStringLiteral("nodeEditor")) : nullptr;
         colour = QJsonObject{
-            {QStringLiteral("clipId"), selection.value(QStringLiteral("clipId"))},
+            {QStringLiteral("clipId"), ne ? ne->property("clipId").toString() : QString()},     // "@timeline" = the whole timeline's grade
             {QStringLiteral("nodeId"), ne ? ne->property("selectedNodeId").toString() : QString()},
         };
     }

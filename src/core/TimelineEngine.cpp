@@ -13,6 +13,7 @@
 #include "GesTransitions.h"
 #include "TimeConv.h"
 #include "AssetLoader.h"
+#include "GlDisplay.h"
 #include "Qml6GLSink.h"
 #include "GlTimeline.h"
 #include "GstElementDiscovery.h"
@@ -237,6 +238,8 @@ static GstBusSyncReply bus_sync_handler(GstBus *bus, GstMessage *message, gpoint
         const guint32 seq = prerolledSeek(GST_MESSAGE_SRC(message));
         if (seq != GST_SEQNUM_INVALID) gst_message_set_seqnum(message, seq);
     }
+
+    if (GstContext *display = GlDisplay::fromSinkMessage(message)) engine->shareGlDisplay(display);
 
     if (gst_is_video_overlay_prepare_window_handle_message(message)) {
         GstVideoOverlay *overlay = GST_VIDEO_OVERLAY(GST_MESSAGE_SRC(message));
@@ -595,6 +598,14 @@ qulonglong TimelineEngine::windowId() const {
     return m_windowId;
 }
 
+void TimelineEngine::shareGlDisplay(GstContext *context) {
+    // The sink says this inside its own state change; the bins are walked later.
+    QMetaObject::invokeMethod(this, [this, context]() {
+        if (m_pipeline) gst_element_set_context(GST_ELEMENT(m_pipeline), context);
+        gst_context_unref(context);
+    }, Qt::QueuedConnection);
+}
+
 bool TimelineEngine::isGLVideoSink() const {
     return Qml6GLSink::enabled();
 }
@@ -770,6 +781,7 @@ void TimelineEngine::destroyPipeline()
         m_glSinkBin = nullptr;
     }
     m_glSinkElement = nullptr;
+    m_timelineGradeEl = nullptr;
     m_glSinkInstalled = false;
     m_timeline = nullptr;
     m_layers.clear();
@@ -3150,7 +3162,9 @@ bool TimelineEngine::installGLSink() {
     }
 
     GstElement *sinkElement = nullptr;
-    GstElement *sinkBin = Qml6GLSink::makeSinkBin(m_glVideoItem, &sinkElement, m_glMode ? Qml6GLSink::Upstream::GLMemory : Qml6GLSink::Upstream::SystemMemory);
+    GstElement *grade = ClipEffects::makeTimelineGrade(m_timelineGrade, m_projectDir, m_glMode);
+    GstElement *sinkBin = Qml6GLSink::makeSinkBin(m_glVideoItem, &sinkElement, m_glMode ? Qml6GLSink::Upstream::GLMemory : Qml6GLSink::Upstream::SystemMemory,
+                                                  false, grade);
     if (!sinkBin) {
         qWarning() << "installGLSink: Qml6GLSink::makeSinkBin() failed";
         return false;
@@ -3187,6 +3201,7 @@ bool TimelineEngine::installGLSink() {
 
     m_glSinkBin = sinkBin;
     m_glSinkElement = sinkElement;
+    m_timelineGradeEl = grade && GST_OBJECT_PARENT(grade) == GST_OBJECT(sinkBin) ? grade : nullptr;
     m_glSinkInstalled = true;
     return true;
 }
@@ -3229,6 +3244,7 @@ void TimelineEngine::clearGLVideoItem() {
     if (m_frameWatchProbe) setFrameWatch(false);   // the probe sits on this sink's pad
     m_glSinkInstalled = false;
     m_glSinkElement = nullptr;
+    m_timelineGradeEl = nullptr;
     // The pipeline is forced to NULL below behind play()/pause()'s back:
     // keep the UI state (playing flag, position timer, watchdog) in step,
     // or the playhead keeps dead-reckoning on a stopped pipeline and an
@@ -3833,7 +3849,58 @@ bool TimelineEngine::setClipEffectParam(const QString &clipId, const QString &ef
     return ok;
 }
 
+// True when the element got a new graph.
+static bool applyTimelineGraph(GstElement *el, const QString &gradeJson, const QString &projectDir) {
+    if (!el) return false;
+    const QByteArray graph = ClipEffects::timelineGraph(gradeJson, projectDir).toUtf8();
+    gchar *now = nullptr;
+    g_object_get(el, "graph", &now, nullptr);
+    const bool same = graph == QByteArray(now ? now : "");
+    g_free(now);
+    if (!same) g_object_set(el, "graph", graph.isEmpty() ? nullptr : graph.constData(), nullptr);
+    return !same;
+}
+
+void TimelineEngine::setTimelineGrade(const QString &gradeJson) {
+    if (gradeJson == m_timelineGrade) return;
+    m_timelineGrade = gradeJson;
+    if (applyTimelineGraph(m_timelineGradeEl, gradeJson, m_projectDir) && !m_playing && m_totalDuration > 0)
+        seekImpl(m_position, false, false);     // a paused pipeline renders nothing until asked
+}
+
+void TimelineEngine::refreshTimelineGradePaths() {      // the project's folder is another one
+    applyTimelineGraph(m_timelineGradeEl, m_timelineGrade, m_projectDir);
+}
+
+GstElement *TimelineEngine::gradeElement(const QString &clipId) const {
+    if (clipId == QLatin1String(ClipEffects::kTimelineGradeId)) return m_timelineGradeEl;
+    GESClip *clip = clipId.isEmpty() ? nullptr : m_clipObjects.value(clipId, nullptr);
+    return clip ? ClipEffects::gradeGraphElement(clip) : nullptr;
+}
+
+bool TimelineEngine::gradeProbe(const QString &clipId, const QString &node, int width) {
+    if (clipId != QLatin1String(ClipEffects::kTimelineGradeId))
+        return ClipEffects::setGradeProbe(m_clipObjects.value(clipId, nullptr), node, width);
+    if (!m_timelineGradeEl) return false;
+    g_object_set(m_timelineGradeEl, "probe-width", width, "probe-node", node.toUtf8().constData(), nullptr);
+    return true;
+}
+
+bool TimelineEngine::gradeThumbs(const QString &clipId, bool on, int width) {
+    if (clipId != QLatin1String(ClipEffects::kTimelineGradeId))
+        return ClipEffects::setGradeNodeThumbs(m_clipObjects.value(clipId, nullptr), on, width);
+    if (!m_timelineGradeEl) return false;
+    g_object_set(m_timelineGradeEl, "node-thumb-width", width, "node-thumbs", gboolean(on), nullptr);
+    return true;
+}
+
 bool TimelineEngine::setClipGradeLive(const QString &clipId, const QString &gradeJson) {
+    if (clipId == QLatin1String(ClipEffects::kTimelineGradeId)) {
+        const bool changed = applyTimelineGraph(m_timelineGradeEl, gradeJson, m_projectDir);
+        if (changed) m_timelineGrade = gradeJson;
+        if (m_timelineGradeEl) emit clipEffectParamSet();
+        return m_timelineGradeEl != nullptr;
+    }
     GESClip *clip = m_clipObjects.value(clipId, nullptr);
     if (!clip) {
         qWarning() << "setClipGradeLive: no live clip for" << clipId;
@@ -3856,13 +3923,13 @@ bool TimelineEngine::setClipGradeLive(const QString &clipId, const QString &grad
 bool TimelineEngine::setGradeNodeThumbs(const QString &clipId, bool on, int width) {
     const QString target = on ? clipId : QString();
     if (!m_nodeThumbClip.isEmpty() && m_nodeThumbClip != target) {
-        ClipEffects::setGradeNodeThumbs(m_clipObjects.value(m_nodeThumbClip, nullptr), false, m_nodeThumbWidth);
+        gradeThumbs(m_nodeThumbClip, false, m_nodeThumbWidth);
         NodeThumbs::clear(m_nodeThumbClip);
     }
     m_nodeThumbClip = target;
     m_nodeThumbWidth = qBound(8, width, 512);
     if (target.isEmpty()) return true;
-    const bool found = ClipEffects::setGradeNodeThumbs(m_clipObjects.value(target, nullptr), true, m_nodeThumbWidth);
+    const bool found = gradeThumbs(target, true, m_nodeThumbWidth);
     // A paused pipeline renders nothing until asked: refresh the frame once
     // so the first atlas arrives now.
     if (found && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
@@ -3871,7 +3938,7 @@ bool TimelineEngine::setGradeNodeThumbs(const QString &clipId, bool on, int widt
 
 void TimelineEngine::pauseGradeNodeThumbs(bool paused) {
     if (m_nodeThumbClip.isEmpty()) return;
-    const bool found = ClipEffects::setGradeNodeThumbs(m_clipObjects.value(m_nodeThumbClip, nullptr), !paused, m_nodeThumbWidth);
+    const bool found = gradeThumbs(m_nodeThumbClip, !paused, m_nodeThumbWidth);
     if (found && !paused && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
 }
 
@@ -3883,13 +3950,13 @@ bool TimelineEngine::setGradeProbe(const QString &clipId, const QString &nodeId,
     const QString target = nodeId.isEmpty() ? QString() : clipId;
     const QString node = target.isEmpty() ? QString() : nodeId;
     if (!m_probeClip.isEmpty() && m_probeClip != target)
-        ClipEffects::setGradeProbe(m_clipObjects.value(m_probeClip, nullptr), QString(), m_probeWidth);
+        gradeProbe(m_probeClip, QString(), m_probeWidth);
     const bool same = target == m_probeClip && node == m_probeNode;
     m_probeClip = target;
     m_probeNode = node;
     m_probeWidth = qBound(8, width, 2048);
     if (target.isEmpty()) { m_probeImage = m_probeKeyImage = QImage(); m_probeImageNode.clear(); return true; }
-    const bool found = ClipEffects::setGradeProbe(m_clipObjects.value(target, nullptr), node, m_probeWidth);
+    const bool found = gradeProbe(target, node, m_probeWidth);
     // A paused pipeline renders nothing until asked: refresh the frame once.
     if (found && !same && !m_playing && m_totalDuration > 0) seekImpl(m_position, false, false);
     return found;
@@ -4110,8 +4177,7 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             // Grade node input probe (gstgradegraphcommon.h): only from the
             // probed clip's current grade element.
             const QString cid = engine->m_probeClip;
-            GESClip *clip = cid.isEmpty() ? nullptr : engine->m_clipObjects.value(cid, nullptr);
-            GstElement *el = clip ? ClipEffects::gradeGraphElement(clip) : nullptr;
+            GstElement *el = engine->gradeElement(cid);
             if (!el || GST_MESSAGE_SRC(msg) != GST_OBJECT(el)) break;
             gint w = 0, h = 0;
             gboolean key = FALSE;           // the node's key follows the picture
@@ -4142,8 +4208,7 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             // they were switched on for; a stale element (rebuilt clip,
             // other clip) is ignored.
             const QString cid = engine->m_nodeThumbClip;
-            GESClip *clip = cid.isEmpty() ? nullptr : engine->m_clipObjects.value(cid, nullptr);
-            GstElement *el = clip ? ClipEffects::gradeGraphElement(clip) : nullptr;
+            GstElement *el = engine->gradeElement(cid);
             if (!el || GST_MESSAGE_SRC(msg) != GST_OBJECT(el)) break;
             NodeThumbs::Atlas a;
             gint count = 0, cols = 1, cw = 0, ch = 0;
@@ -5330,6 +5395,11 @@ bool TimelineEngine::tryApplyLiveEffectChanges(const QVariantList &clips)
 QVariantMap TimelineEngine::clipPlacement(const QString &clipId) const
 {
     QVariantMap out{{"ok", false}};
+    if (clipId == QLatin1String(ClipEffects::kTimelineGradeId)) {     // the finished picture is the canvas
+        const int w = canvasWidth(), h = canvasHeight();
+        return {{"ok", w > 0 && h > 0}, {"x", 0.0}, {"y", 0.0}, {"width", double(w)}, {"height", double(h)},
+                {"canvasWidth", w}, {"canvasHeight", h}};
+    }
     GESClip *clip = m_clipObjects.value(clipId, nullptr);
     if (!clip) return out;
     // The positioner's float properties are the authoritative placement

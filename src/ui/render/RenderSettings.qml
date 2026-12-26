@@ -124,6 +124,7 @@ Rectangle {
             // timeline mode), so the file matches what is on screen.
             "glTimeline": !!(te && te.glMode)
         }
+        if (store) settings.timelineGrade = store.timelineGradeJson(exportTimelineId)
         if (rangeOn) { settings.rangeStart = rangeFrom; settings.rangeEnd = rangeEnd }
         var subs = subtitleMode !== "none" ? subtitleTrack : null
         if (subs && subtitleMode === "burn")

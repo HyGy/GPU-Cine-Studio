@@ -99,6 +99,7 @@ struct TimelineQueries::Model {
     QHash<QString, QString> timelineNames;   // id -> name of every timeline; empty when no clip is one
     QJsonArray tracks;
     QJsonArray clips;
+    QJsonArray grade;                 // of the whole timeline: [entry] or []
     qint64 revision = 0;
     double fps = 30;
     QHash<QString, int> trackIndex;          // trackId -> row
@@ -184,6 +185,7 @@ TimelineQueries::Model TimelineQueries::model() const
     const QJsonObject st = m_edit->timelineState();
     m.tracks = st.value(QStringLiteral("tracks")).toArray();
     m.clips = st.value(QStringLiteral("clips")).toArray();
+    m.grade = st.value(QStringLiteral("timelineGrade")).toArray();
     m.revision = m_edit->revision();
     m.fps = projectFps();
     for (int i = 0; i < m.tracks.size(); ++i) m.trackIndex.insert(str(m.tracks[i].toObject(), "trackId"), i);
@@ -314,8 +316,10 @@ static QJsonValue gradeJson(const QJsonObject &c)
         QJsonArray links;
         for (const QJsonValue &lv : g.value(QStringLiteral("links")).toArray()) {
             const QJsonObject l = lv.toObject();
-            links.append(QJsonObject{{QStringLiteral("from"), str(l, "from")}, {QStringLiteral("to"), str(l, "to")},
-                                     {QStringLiteral("port"), l.value(QStringLiteral("port")).toInt(0)}});
+            QJsonObject x{{QStringLiteral("from"), str(l, "from")}, {QStringLiteral("to"), str(l, "to")},
+                          {QStringLiteral("port"), l.value(QStringLiteral("port")).toInt(0)}};
+            if (const int f = l.value(QStringLiteral("fromPort")).toInt(0)) x.insert(QStringLiteral("fromPort"), f);
+            links.append(x);
         }
         out.insert(QStringLiteral("links"), links);
     }
@@ -922,7 +926,9 @@ QJsonObject compactGrade(const QJsonObject &c, double fps, Unit unit, bool full)
         QJsonArray links;
         for (const QJsonValue &lv : g.value(QStringLiteral("links")).toArray()) {
             const QJsonObject l = lv.toObject();
-            links.append(QJsonArray{str(l, "from"), str(l, "to"), l.value(QStringLiteral("port")).toInt(0)});
+            QJsonArray row{str(l, "from"), str(l, "to"), l.value(QStringLiteral("port")).toInt(0)};
+            if (const int f = l.value(QStringLiteral("fromPort")).toInt(0)) row.append(f);
+            links.append(row);
         }
         out.insert(QStringLiteral("links"), links);
     }
@@ -1089,7 +1095,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
                                   QStringLiteral("height"), QStringLiteral("missing"), QStringLiteral("hasVideo"),
                                   QStringLiteral("hasAudio")});
     if (wantFx)
-        columns.insert(QStringLiteral("grades"), QStringLiteral("clipId -> {on, nodes: [[id, type, enabled, params]], links: [[from, to, port]] (graph only)}: the Colour tab grade, runs AFTER the effects list"));
+        columns.insert(QStringLiteral("grades"), QStringLiteral("clipId -> {on, nodes: [[id, type, enabled, params]], links: [[from, to, port, (fromPort of a splitter)]] (graph only)}: the Colour tab grade, runs AFTER the effects list"));
     columns.insert(QStringLiteral("flags"), QStringLiteral("V video, A audio, T title clip, M media missing"));
     QJsonObject project{
         {QStringLiteral("name"), ps("project/name").toString()},
@@ -1284,6 +1290,10 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
     };
     if (wantTrans) out.insert(QStringLiteral("transitions"), transitions);
     if (wantFx) { out.insert(QStringLiteral("effects"), effects); out.insert(QStringLiteral("grades"), grades); }
+    if (wantFx && !m.grade.isEmpty())           // that of the whole timeline, its time is the timeline's
+        out.insert(QStringLiteral("timelineGrade"),
+                   compactGrade(QJsonObject{{QStringLiteral("effects"), QString::fromUtf8(QJsonDocument(m.grade).toJson(QJsonDocument::Compact))}},
+                                m.fps, unit, wantKf));
     if (wantTitles) out.insert(QStringLiteral("titles"), titles);
     if (wantMedia) out.insert(QStringLiteral("media"), mediaRows);
     if (more)

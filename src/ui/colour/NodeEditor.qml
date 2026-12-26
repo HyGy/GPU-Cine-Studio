@@ -39,6 +39,9 @@ Rectangle {
     property bool active: false
     property string clipId: ""
     property string clipName: ""
+    property bool wholeTimeline: false      // the grade shown is that of the whole timeline
+    signal wholeTimelinePicked(bool on)
+    property alias modeMenu: modeMenu
     property string selectedNodeId: ""
     property string selectedLinkKey: ""
     property alias resetDialog: resetDialog
@@ -353,7 +356,7 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         standardButtons: Dialog.Yes | Dialog.No
         Text {
-            text: "Remove the whole grade of this clip (all nodes)?"
+            text: root.wholeTimeline ? "Remove the grade of the whole timeline (all nodes)?" : "Remove the whole grade of this clip (all nodes)?"
             color: palette.windowText
         }
         onAccepted: root.ops.resetGrade()
@@ -403,6 +406,24 @@ Rectangle {
                 onTriggered: {
                     root.ops.setNodeBlend(root.selectedNodeId, modelData)
                     checked = Qt.binding(function() { return GG.blendOf(root.selNode) === modelData })   // the click broke it
+                }
+            }
+        }
+    }
+
+    Menu {
+        id: modeMenu
+        objectName: "gradeModeMenu"
+        Repeater {
+            model: [["Clip", false], ["Timeline", true]]
+            delegate: MenuItem {
+                required property var modelData
+                text: modelData[0]
+                checkable: true
+                checked: root.wholeTimeline === modelData[1]
+                onTriggered: {
+                    root.wholeTimelinePicked(modelData[1])
+                    checked = Qt.binding(function() { return root.wholeTimeline === modelData[1] })   // the click broke it
                 }
             }
         }
@@ -670,14 +691,38 @@ Rectangle {
                        onClicked: root.addBranch("parallel") }
                 TBtn { objectName: "addLayerButton"; icon: "layer"; enabled: root.clipId !== ""; tip: "Add Layer node (Alt+L)"
                        onClicked: root.addBranch("layer") }
-                Text {
+                Item {                       // what is graded, a click opens the Clip / Timeline choice
+                    id: modeButton
+                    objectName: "gradeModeButton"
                     Layout.fillWidth: true
-                    text: root.clipName !== "" ? root.clipName : "Clip"
-                    color: "#d4d7db"
-                    font.pixelSize: 12
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
+                    Layout.minimumWidth: 24
+                    Layout.preferredHeight: 24
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width, modeRow.implicitWidth + 12); height: 22; radius: 4
+                        color: modeMa.containsMouse ? "#383c41" : "transparent"
+                        border.width: root.wholeTimeline ? 1 : 0
+                        border.color: "#e0a040"
+                        Row {
+                            id: modeRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Text {
+                                objectName: "gradeModeText"
+                                width: Math.min(implicitWidth, modeButton.width - 12 - modeArrow.width - 5)
+                                text: root.clipName !== "" ? root.clipName : "Clip"
+                                color: root.wholeTimeline ? "#f0b860" : "#d4d7db"
+                                font.pixelSize: 12
+                                font.bold: true
+                                elide: Text.ElideMiddle
+                            }
+                            Text { id: modeArrow; text: "\u25be"; color: "#a8acb2"; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                    }
+                    MouseArea { id: modeMa; anchors.fill: parent; hoverEnabled: true; onClicked: modeMenu.popup(modeButton, 0, modeButton.height) }
+                    ToolTip.visible: modeMa.containsMouse
+                    ToolTip.delay: 500
+                    ToolTip.text: "Grade the selected clip, or the finished picture of the whole timeline"
                 }
                 TBtn { objectName: "lockNodeButton"; icon: root.selLocked ? "lock" : "unlock"; enabled: !!root.selNode
                        checkedState: root.selLocked; tip: "Lock / unlock the node"; onClicked: root.toggleLockSelected() }

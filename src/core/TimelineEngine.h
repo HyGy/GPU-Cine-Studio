@@ -244,7 +244,7 @@ public:
     // Project directory, used to resolve relative LUT/overlay asset paths
     // stored in a clip's effects JSON (ClipEffects::resolveAssetPath()).
     // Must be set before any clip carrying such a path is applied.
-    Q_INVOKABLE void setProjectDir(const QString &dir) { m_projectDir = dir; }
+    Q_INVOKABLE void setProjectDir(const QString &dir) { m_projectDir = dir; refreshTimelineGradePaths(); }
     // Live parameter update for an already-applied effect on an
     // already-live GESClip - e.g. an inspector slider being dragged.
     // Resolves the clip via m_clipObjects (borrowed pointer, see its
@@ -272,6 +272,9 @@ public:
     // and are served as image://nodethumb/<clipId>/<nodeId>/<rev>
     // (NodeThumbs.h). Returns whether the clip's grade element was found
     // (the flag is remembered either way).
+    // The grade of the whole timeline ("" = none): behind the finished picture
+    // of the monitor (RenderEngine puts the same element into the export).
+    Q_INVOKABLE void setTimelineGrade(const QString &gradeJson);
     Q_INVOKABLE bool setGradeNodeThumbs(const QString &clipId, bool on, int width = 128);
     Q_INVOKABLE QString gradeNodeThumbsClip() const { return m_nodeThumbClip; }
     // Stop / resume producing atlases for the current clip without dropping the
@@ -421,6 +424,7 @@ public:
     qint64 totalDuration() const { return m_totalDuration; }
     bool inGap() const { return false; }
     bool isGLVideoSink() const;
+    void shareGlDisplay(GstContext *context);   // any thread; takes the reference (GlDisplay.h)
     bool isReloadingAssets() const { return m_reloadingAssets; }
 
     qulonglong windowId() const;
@@ -865,6 +869,13 @@ private:
     // See setProjectDir() - resolves relative effect-asset paths (LUT
     // files, overlay images) embedded in a clip's effects JSON.
     QString m_projectDir;
+    // For the grade calls above clipId may be ClipEffects::kTimelineGradeId.
+    GstElement *gradeElement(const QString &clipId) const;
+    void refreshTimelineGradePaths();
+    bool gradeProbe(const QString &clipId, const QString &node, int width);
+    bool gradeThumbs(const QString &clipId, bool on, int width);
+    QString m_timelineGrade;      // JSON, see setTimelineGrade()
+    GstElement *m_timelineGradeEl = nullptr;   // in m_glSinkBin (borrowed)
     QString m_nodeThumbClip;      // clip whose grade posts node thumbnails
     int m_nodeThumbWidth = 128;
     QString m_probeClip, m_probeNode;   // grade node input probe (setGradeProbe)

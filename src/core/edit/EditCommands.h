@@ -277,9 +277,13 @@ private:
         QString raw;
         QJsonArray tracks;
         QJsonArray clips;
+        QJsonArray grade;            // the grade of the whole timeline: [entry] or []
         int trackRow(const QString &trackId) const;
         QJsonObject track(const QString &trackId) const;
         QJsonObject clip(const QString &clipId) const;
+        // What the grade tools work on: a clip, or for "@timeline" the grade of
+        // the whole timeline as if it was a clip from its start to its end.
+        QJsonObject graded(const QString &clipId) const;
     };
 
     bool invoke(const char *fn, QVariant *ret, const QVariantList &args) const;

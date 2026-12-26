@@ -842,18 +842,46 @@ QString resolveGraphPaths(const QString &graphJson, const QString &projectDir)
     return QString::fromUtf8(QJsonDocument(g).toJson(QJsonDocument::Compact));
 }
 
-QJsonArray flatten(const QJsonArray &effects)
+static QJsonObject graphEffect(const QJsonObject &grade)
 {
-    QJsonArray out = listEffects(effects);
-    const QJsonObject grade = gradeOf(effects);
-    if (grade.isEmpty() || grade.value(QLatin1String("nodes")).toArray().isEmpty()) return out;
     QJsonObject e;
     e.insert(QStringLiteral("id"), grade.value(QLatin1String("id")).toString());
     e.insert(QStringLiteral("type"), QString::fromLatin1(kGradeGraphType));
     e.insert(QStringLiteral("enabled"), grade.value(QLatin1String("enabled")).toBool(true));
     e.insert(QStringLiteral("params"), QJsonObject{{QString::fromLatin1(kGradeGraphParam), gradeGraphJson(grade)}});
-    out.append(e);
+    return e;
+}
+
+QJsonArray flatten(const QJsonArray &effects)
+{
+    QJsonArray out = listEffects(effects);
+    for (int i = 0; i < out.size(); ++i) {
+        const QJsonObject o = out[i].toObject();
+        if (o.value(QLatin1String("type")).toString() == QLatin1String(kTimelineGradeType)) out[i] = graphEffect(o);
+    }
+    const QJsonObject grade = gradeOf(effects);
+    if (grade.isEmpty() || grade.value(QLatin1String("nodes")).toArray().isEmpty()) return out;
+    out.append(graphEffect(grade));
     return out;
+}
+
+QString timelineGraph(const QString &gradeJson, const QString &projectDir)
+{
+    const QJsonObject g = QJsonDocument::fromJson(gradeJson.toUtf8()).object();
+    if (g.value(QLatin1String("nodes")).toArray().isEmpty() || !g.value(QLatin1String("enabled")).toBool(true)) return QString();
+    return resolveGraphPaths(gradeGraphJson(g), projectDir);
+}
+
+GstElement *makeTimelineGrade(const QString &gradeJson, const QString &projectDir, bool glMode)
+{
+    GstElement *el = gst_element_factory_make(glMode ? "gccgradegraph" : "gcsgradegraph", "gcs-timeline-grade");
+    if (!el) {
+        qWarning() << "ClipEffects: no grade element for the timeline";
+        return nullptr;
+    }
+    const QByteArray graph = timelineGraph(gradeJson, projectDir).toUtf8();
+    g_object_set(el, "bypass-empty", TRUE, "graph", graph.isEmpty() ? nullptr : graph.constData(), nullptr);
+    return el;
 }
 
 namespace {
@@ -866,7 +894,8 @@ GESBaseEffect *gradeEffectOf(GESClip *clip)
     GESBaseEffect *found = nullptr;
     for (GList *l = effects; l && !found; l = l->next) {
         const gchar *type = ges_meta_container_get_string(GES_META_CONTAINER(l->data), kEffectTypeMetaKey);
-        if (type && qstrcmp(type, kGradeGraphType) == 0) found = GES_BASE_EFFECT(l->data);
+        const gchar *id = ges_meta_container_get_string(GES_META_CONTAINER(l->data), kEffectIdMetaKey);
+        if (type && qstrcmp(type, kGradeGraphType) == 0 && qstrcmp(id, kTimelineGradeId) != 0) found = GES_BASE_EFFECT(l->data);
     }
     g_list_free_full(effects, gst_object_unref);
     return found;
@@ -894,8 +923,15 @@ GstElement *gradeGraphElement(GESClip *clip)
 // place, before the first keyframe exists.
 void setGradeTimeOffset(GESClip *clip)
 {
-    if (GstElement *el = gradeGraphElement(clip))
-        g_object_set(el, "time-offset", (gint64)ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip)), NULL);
+    if (!clip) return;
+    const gint64 in = gint64(ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip)));
+    GList *effects = ges_clip_get_top_effects(clip);       // transfer full
+    for (GList *l = effects; l; l = l->next) {
+        const gchar *type = ges_meta_container_get_string(GES_META_CONTAINER(l->data), kEffectTypeMetaKey);
+        if (type && qstrcmp(type, kGradeGraphType) == 0)   // its own and that of the timeline inside
+            ges_timeline_element_set_child_properties(GES_TIMELINE_ELEMENT(l->data), "time-offset", in, NULL);
+    }
+    g_list_free_full(effects, gst_object_unref);
 }
 
 bool setGradeProbe(GESClip *clip, const QString &nodeId, int width)

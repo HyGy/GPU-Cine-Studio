@@ -209,6 +209,9 @@ for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, men
                ("ai", "set / list / remove_keyframes on the grade, refusals")):
     T("grade-keyframes-" + _p, "colour", "Keyframes in a grade: " + _p, _w,
       [app("test_app_grade_keyframes.py", env={"GKF_PART": _p, "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(170, 250)))})], modes=BOTH, needs=("numpy",))
+T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
+  "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",
+  [app("test_app_timeline_grade.py", env={"GCS_RENDER_TAP_FRAMES": "12,40,77,100,137,180,205"})], modes=BOTH, needs=("numpy",))
 T("timeline-monitor", "timeline", "A timeline in the clip monitors",
   "own and linked, Editing and Logging: picture, play, In/Out, Clip Information; Half inside a nested one; the switching mark",
   [app("test_app_timeline_monitor.py")], modes=BOTH, needs=("numpy",))

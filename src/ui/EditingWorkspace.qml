@@ -74,6 +74,7 @@ Item {
         // Klipek törlése
         timelinePanel.clipsModel.clear()
         timelinePanel.subtitles.setRecords([])
+        timelinePanel.setGradeRecords([])
 
         // Kijelölés törlése
         selectedClipId = ""
@@ -154,7 +155,7 @@ Item {
                 transitionType: clip.transitionType || "",
                 transitionBorder: clip.transitionBorder || 0,
                 transitionInvert: clip.transitionInvert || false,
-                effects: clip.effects || "",
+                effects: timelineStore.engineEffects(clip),
                 clipKind: clip.clipKind || "",
                 titleParams: clip.titleParams || "",
                 nestedClips: clip.clipKind === "timeline" ? timelineStore.nestedClipsOf(clip.timelineRef) : []
@@ -266,6 +267,7 @@ Item {
             rippleAllTracks: timelinePanel.rippleAllTracks
         }
         if (timelinePanel.subtitles.tracks.length > 0) timelineState.subtitles = timelinePanel.subtitles.records()
+        if (timelinePanel.timelineGrade) timelineState.timelineGrade = timelinePanel.gradeRecords()
 
         return JSON.stringify(timelineState, null, 2)
     }
@@ -382,6 +384,7 @@ Item {
             // later edit happened to trigger a rebuild.
             timelinePanel.checkAllClipNeighbors()
             timelinePanel.subtitles.setRecords(timelineData.subtitles)
+            timelinePanel.setGradeRecords(timelineData.timelineGrade)
 
             if (timelineData.pixelsPerSecond !== undefined) {
                 timelinePanel.pixelsPerSecond = timelineData.pixelsPerSecond

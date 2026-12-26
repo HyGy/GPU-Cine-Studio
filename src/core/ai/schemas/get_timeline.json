@@ -207,7 +207,12 @@
       "grades": {
         "type": "object",
         "additionalProperties": true,
-        "description": "clipId -> {on, nodes: [[id, type, enabled, params], ...], links: [[from, to, port], ...] (only for a graph; absent = serial chain)}: the clip's Colour-tab grade (only clips that have one; part `effects`). It runs AFTER the clip's effects row list and is not in `effects`. Params omitted = neutral; write it with set_clip_grade."
+        "description": "clipId -> {on, nodes: [[id, type, enabled, params], ...], links: [[from, to, port], ...] (a splitter's output 1 / 2 as a 4th number; only for a graph; absent = serial chain)}: the clip's Colour-tab grade (only clips that have one; part `effects`). It runs AFTER the clip's effects row list and is not in `effects`. Params omitted = neutral; write it with set_clip_grade."
+      },
+      "timelineGrade": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "The grade of the whole timeline, same form as one of `grades` (only when there is one; part `effects`). It works on the finished picture, after every clip and under the subtitles; write it with set_clip_grade, clipId \"@timeline\"."
       }
     }
   },

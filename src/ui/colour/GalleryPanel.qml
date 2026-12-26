@@ -35,7 +35,8 @@ Rectangle {
         return r
     }
     function apply(still) {
-        var ids = timelinePanel ? timelinePanel.selectedClipIds.filter(function(id) {
+        var whole = gradeOps && gradeOps.wholeTimeline      // a still goes where the node editor is
+        var ids = whole ? [gradeOps.clipId] : timelinePanel ? timelinePanel.selectedClipIds.filter(function(id) {
             var row = timelinePanel.findClipRowById(id)
             return row >= 0 && timelinePanel.clipsModel.get(row).hasVideo }) : []
         if (!still.hasGrade) { say("The clip had no grade when this still was taken."); return 0 }

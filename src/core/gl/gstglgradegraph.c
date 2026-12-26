@@ -53,6 +53,7 @@ enum
   PROP_NODE_THUMB_WIDTH,
   PROP_PROBE_NODE,
   PROP_PROBE_WIDTH,
+  PROP_BYPASS_EMPTY,
   PROP_TIME_OFFSET,
 };
 
@@ -68,6 +69,7 @@ struct _GstGLGradeGraph
 
   /* written on the app/streaming thread, read on the GL thread */
   GMutex lock;
+  gboolean bypass_empty;        /* no nodes: hand the buffers through */
   gint64 time_offset;           /* ns: media time of stream time 0 */
   gchar *graph_str;
   GgGraph *graph;
@@ -1647,6 +1649,11 @@ gst_gl_grade_graph_set_property (GObject * object, guint prop_id,
       self->probe_gen++;
       g_mutex_unlock (&self->lock);
       break;
+    case PROP_BYPASS_EMPTY:
+      g_mutex_lock (&self->lock);
+      self->bypass_empty = g_value_get_boolean (value);
+      g_mutex_unlock (&self->lock);
+      break;
     case PROP_TIME_OFFSET:
       g_mutex_lock (&self->lock);
       self->time_offset = g_value_get_int64 (value);
@@ -1677,6 +1684,9 @@ gst_gl_grade_graph_get_property (GObject * object, guint prop_id,
       break;
     case PROP_NODE_THUMBS:
       g_value_set_boolean (value, self->node_thumbs);
+      break;
+    case PROP_BYPASS_EMPTY:
+      g_value_set_boolean (value, self->bypass_empty);
       break;
     case PROP_TIME_OFFSET:
       g_mutex_lock (&self->lock);
@@ -1718,6 +1728,24 @@ gst_gl_grade_graph_finalize (GObject * object)
   G_OBJECT_CLASS (gst_gl_grade_graph_parent_class)->finalize (object);
 }
 
+/* Runs in the streaming thread before a buffer is taken: the only moment the
+ * mode can change (gstbasetransform.c reads it several times per buffer). The
+ * reconfigure makes it decide the output buffers anew. */
+static void
+gst_gl_grade_graph_before_transform (GstBaseTransform * trans, GstBuffer * buf)
+{
+  GstGLGradeGraph *self = GST_GL_GRADE_GRAPH (trans);
+  gboolean pass;
+
+  g_mutex_lock (&self->lock);
+  pass = self->bypass_empty && (!self->graph->valid || self->graph->n_nodes == 0);
+  g_mutex_unlock (&self->lock);
+  if (pass != gst_base_transform_is_passthrough (trans)) {
+    gst_base_transform_set_passthrough (trans, pass);
+    gst_base_transform_reconfigure_src (trans);
+  }
+}
+
 static void
 gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
 {
@@ -1734,6 +1762,11 @@ gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
           "(see gstgradegraphcommon.h). Empty = passthrough.", NULL,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
+  g_object_class_install_property (gobject_class, PROP_BYPASS_EMPTY,
+      g_param_spec_boolean ("bypass-empty", "Bypass when empty",
+          "Hand the buffers through untouched while the graph has no nodes "
+          "(the grade of the whole timeline: always in the pipeline, seldom "
+          "used)", FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
   g_object_class_install_property (gobject_class, PROP_TIME_OFFSET,
       g_param_spec_int64 ("time-offset", "Time offset",
           "Added to a frame's stream time (ns) to get the media time the "
@@ -1764,6 +1797,8 @@ gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
       "A colour grade: corrector and 3D LUT nodes connected by serial, "
       "parallel and layer mixer links, on the GPU", "GPU Cine Studio");
 
+  GST_BASE_TRANSFORM_CLASS (klass)->before_transform =
+      GST_DEBUG_FUNCPTR (gst_gl_grade_graph_before_transform);
   GST_GL_BASE_FILTER_CLASS (klass)->gl_stop = gst_gl_grade_graph_gl_stop;
   GST_GL_FILTER_CLASS (klass)->filter_texture =
       gst_gl_grade_graph_filter_texture;

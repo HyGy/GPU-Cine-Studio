@@ -13,6 +13,7 @@ QtObject {
 
     property var timelinePanel: null
     property string clipId: ""
+    readonly property bool wholeTimeline: !!timelinePanel && clipId === timelinePanel.timelineGradeId
     // Number of colour-control drags in progress (NodeInspector): while > 0 the
     // node boxes keep their thumbnails (Resolve: the picture stays fixed).
     property int gestureCount: 0

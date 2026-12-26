@@ -88,6 +88,7 @@ set(SOURCES
     src/core/MetadataExtractor.cpp
     src/core/BackendManager.cpp
     src/core/RenderEngine.cpp
+    src/core/GlDisplay.cpp
     src/core/CacheManager.cpp
     src/core/LinkedProxies.cpp
     src/core/HangWatchdog.cpp

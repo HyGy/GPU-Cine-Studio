@@ -16,7 +16,7 @@
         "items": {
           "type": "string"
         },
-        "description": "Clip ids (list_clips)."
+        "description": "Clip ids (list_clips), or only \"@timeline\": the still's grade becomes the grade of the whole timeline."
       },
       "label": {
         "type": "string",

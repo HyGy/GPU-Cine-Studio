@@ -352,6 +352,7 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
         }
     }
     if (videos.isEmpty()) videos.append(QVector<Placed>());
+    if (!state.value("timelineGrade").toArray().isEmpty()) note(QStringLiteral("The grade of the whole timeline is left out."));
     if (std::fabs(state.value("masterVolume").toDouble(1.0) - 1.0) > 1e-6) note(QStringLiteral("The master volume is left out."));
 
     // --- a picture and its linked sound, cut alike on tracks of the same number, become one element;

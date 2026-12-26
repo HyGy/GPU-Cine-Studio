@@ -9,6 +9,7 @@
 #include "GlWorkload.h"
 #include "FrameRate.h"
 #include "ClipEffects.h"
+#include "GlDisplay.h"
 #include "GlTimeline.h"
 #include "TimeConv.h"
 #include "GstElementDiscovery.h"
@@ -550,15 +551,29 @@ namespace {
 // Name of the filter bin inside the render pipeline (test tap, logs).
 const char *const kRenderFilterName = "gcs-render-filter";
 
-// `subtitles` (may be nullptr, taken) goes in front of the conversion.
-bool putInFront(GstElement *bin, GstElement *first, GstElement *subtitles)
+// What works on the finished RGBA picture before the conversion, in this order:
+// the grade of the whole timeline, the burnt-in subtitles (each may be nullptr).
+using Front = QList<GstElement *>;
+
+// Takes them into `bin` in front of `next`; returns the first element of the chain.
+GstElement *putInFront(GstElement *bin, GstElement *next, const Front &front)
 {
-    if (!subtitles) return true;
-    gst_bin_add(GST_BIN(bin), subtitles);
-    return gst_element_link(subtitles, first);
+    for (int i = front.size() - 1; i >= 0; --i) {
+        if (!front[i]) continue;
+        gst_bin_add(GST_BIN(bin), front[i]);
+        if (next && !gst_element_link(front[i], next)) return nullptr;
+        next = front[i];
+    }
+    return next;
 }
 
-GstElement *makeGlRenderFilter(const QString &format, GstElement *subtitles, QString *error)
+void dropFront(const Front &front)
+{
+    for (GstElement *e : front)
+        if (e) { gst_object_ref_sink(e); gst_object_unref(e); }
+}
+
+GstElement *makeGlRenderFilter(const QString &format, const Front &front, QString *error)
 {
     // glcolorconvert ! GLMemory,<format>,bt709 ! gldownload ! <format>,bt709
     // (built by hand: the gst_parse_bin_from_description() form of this,
@@ -570,7 +585,7 @@ GstElement *makeGlRenderFilter(const QString &format, GstElement *subtitles, QSt
     if (!conv || !glCaps || !download || !sysCaps) {
         for (GstElement *e : { conv, glCaps, download, sysCaps })
             if (e) { gst_object_ref_sink(e); gst_object_unref(e); }
-        if (subtitles) { gst_object_ref_sink(subtitles); gst_object_unref(subtitles); }
+        dropFront(front);
         if (error) *error = QStringLiteral("glcolorconvert/gldownload/capsfilter missing");
         return nullptr;
     }
@@ -586,13 +601,14 @@ GstElement *makeGlRenderFilter(const QString &format, GstElement *subtitles, QSt
 
     GstElement *bin = gst_bin_new(kRenderFilterName);
     gst_bin_add_many(GST_BIN(bin), conv, glCaps, download, sysCaps, nullptr);
-    if (!gst_element_link_many(conv, glCaps, download, sysCaps, nullptr) || !putInFront(bin, conv, subtitles)) {
+    GstElement *first = putInFront(bin, conv, front);
+    if (!gst_element_link_many(conv, glCaps, download, sysCaps, nullptr) || !first) {
         gst_object_ref_sink(bin);
         gst_object_unref(bin);
         if (error) *error = QStringLiteral("cannot link the GL output converter");
         return nullptr;
     }
-    GstPad *pad = gst_element_get_static_pad(subtitles ? subtitles : conv, "sink");
+    GstPad *pad = gst_element_get_static_pad(first, "sink");
     gst_element_add_pad(bin, gst_ghost_pad_new("sink", pad));
     gst_object_unref(pad);
     pad = gst_element_get_static_pad(sysCaps, "src");
@@ -605,7 +621,7 @@ GstElement *makeGlRenderFilter(const QString &format, GstElement *subtitles, QSt
 // (encodebin's) would do the same step with a bias of up to 3 levels, see
 // cpu/gstcsrgbtoyuv.c. nullptr = not possible for this format, encodebin's
 // videoconvert does it.
-GstElement *makeCpuRenderFilter(const QString &format, GstElement *subtitles)
+GstElement *makeCpuRenderFilter(const QString &format, const Front &front)
 {
     static const QStringList formats{ "I420", "NV12", "Y444", "I420_10LE", "P010_10LE" };
     GstElement *conv = formats.contains(format) ? gst_element_factory_make("gcsrgbtoyuv", nullptr) : nullptr;
@@ -613,7 +629,16 @@ GstElement *makeCpuRenderFilter(const QString &format, GstElement *subtitles)
     if (!conv || !capsf) {
         for (GstElement *e : { conv, capsf })
             if (e) { gst_object_ref_sink(e); gst_object_unref(e); }
-        return subtitles;       // encodebin converts behind them
+        GstElement *last = nullptr;             // encodebin converts behind them
+        for (GstElement *e : front) if (e) last = e;
+        if (!last) return nullptr;
+        GstElement *bin = gst_bin_new(kRenderFilterName);
+        GstPad *in = gst_element_get_static_pad(putInFront(bin, nullptr, front), "sink"), *out = gst_element_get_static_pad(last, "src");
+        gst_element_add_pad(bin, gst_ghost_pad_new("sink", in));
+        gst_element_add_pad(bin, gst_ghost_pad_new("src", out));
+        gst_object_unref(in);
+        gst_object_unref(out);
+        return bin;
     }
     GstCaps *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, format.toUtf8().constData(),
                                         "colorimetry", G_TYPE_STRING, "bt709", nullptr);
@@ -622,8 +647,7 @@ GstElement *makeCpuRenderFilter(const QString &format, GstElement *subtitles)
     GstElement *bin = gst_bin_new(kRenderFilterName);
     gst_bin_add_many(GST_BIN(bin), conv, capsf, nullptr);
     gst_element_link(conv, capsf);
-    putInFront(bin, conv, subtitles);
-    GstPad *pad = gst_element_get_static_pad(subtitles ? subtitles : conv, "sink");
+    GstPad *pad = gst_element_get_static_pad(putInFront(bin, conv, front), "sink");
     gst_element_add_pad(bin, gst_ghost_pad_new("sink", pad));
     gst_object_unref(pad);
     pad = gst_element_get_static_pad(capsf, "src");
@@ -692,7 +716,10 @@ void installRenderTap(GstElement *filter, int fpsN, int fpsD)
     for (const QString &s : qEnvironmentVariable("GCS_RENDER_TAP_FRAMES").split(',', Qt::SkipEmptyParts))
         tap->frames.insert(s.trimmed().toLongLong());
     QDir().mkpath(dir);
-    GstPad *pad = gst_element_get_static_pad(filter, "sink");
+    // behind the grade of the whole timeline, as the monitor shows it
+    GstElement *grade = GST_IS_BIN(filter) ? gst_bin_get_by_name(GST_BIN(filter), "gcs-timeline-grade") : nullptr;
+    GstPad *pad = grade ? gst_element_get_static_pad(grade, "src") : gst_element_get_static_pad(filter, "sink");
+    if (grade) gst_object_unref(grade);
     if (!pad) { delete tap; return; }
     gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, renderTapProbe, tap,
                       [](gpointer d) { delete static_cast<RenderTap *>(d); });
@@ -1174,15 +1201,27 @@ bool RenderJob::start()
         }
         qDebug() << "Render job" << m_id << "burns in" << lines.size() << "subtitles";
     }
+    Front front{nullptr, subtitles};
+    if (const QString tg = m_settings.value("timelineGrade").toString(); !ClipEffects::timelineGraph(tg, m_projectDir).isEmpty()) {
+        front[0] = ClipEffects::makeTimelineGrade(tg, m_projectDir, glRender);
+        if (!front[0]) {
+            dropFront(front);
+            gst_object_unref(timeline);
+            complete(false, QStringLiteral("The grade of the timeline cannot be rendered: its element is missing."));
+            return false;
+        }
+        qDebug() << "Render job" << m_id << "has a grade on the whole timeline";
+    }
     m_pipeline = (GstElement*)ges_pipeline_new();
     ++GlWorkload::renderPipelines();
     if (glRender) {
+        GlDisplay::giveOwn(m_pipeline);
         // Must be in place before the tracks get linked (set_timeline /
         // set_mode below); the pipeline keeps its own ref.
         if (!g_object_class_find_property(G_OBJECT_GET_CLASS(m_pipeline), "render-video-filter")) {
             destroyPipeline();
             gst_object_unref(timeline);
-            if (subtitles) { gst_object_ref_sink(subtitles); gst_object_unref(subtitles); }
+            dropFront(front);
             complete(false, QStringLiteral("GL render: the loaded GES lacks the render-video-filter patch "
                                            "(patches/ges-gl-mode.patch)"));
             return false;
@@ -1192,7 +1231,7 @@ bool RenderJob::start()
         const QString glFormat = (pixelFormat == QLatin1String("I420") || pixelFormat == QLatin1String("NV12")
                                   || pixelFormat == QLatin1String("Y444")) ? pixelFormat : QStringLiteral("NV12");
         QString filterError;
-        GstElement *filter = makeGlRenderFilter(glFormat, subtitles, &filterError);
+        GstElement *filter = makeGlRenderFilter(glFormat, front, &filterError);
         if (!filter) {
             destroyPipeline();
             gst_object_unref(timeline);
@@ -1203,7 +1242,7 @@ bool RenderJob::start()
         g_object_set(m_pipeline, "render-video-filter", filter, nullptr);   // sinks the floating ref
         qDebug() << "Render job" << m_id << "GL output conversion: RGBA ->" << glFormat << "bt709";
     } else if (g_object_class_find_property(G_OBJECT_GET_CLASS(m_pipeline), "render-video-filter")) {
-        if (GstElement *filter = makeCpuRenderFilter(pixelFormat, subtitles)) {
+        if (GstElement *filter = makeCpuRenderFilter(pixelFormat, front)) {
             installRenderTap(filter, fpsNum, fpsDen);
             g_object_set(m_pipeline, "render-video-filter", filter, nullptr);   // sinks the floating ref
             qDebug() << "Render job" << m_id << "CPU output conversion: RGBA ->" << pixelFormat << "bt709";

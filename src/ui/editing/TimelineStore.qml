@@ -106,6 +106,13 @@ QtObject {
     // The inner clips of a "timeline" clip on timeline `outerId` (default: the
     // active one) as the engine takes them. An inner timeline is never the
     // active one, so the stored states are current.
+    // A clip's effects for the engine: that of a timeline has the grade of the inner one in front.
+    function engineEffects(c) { return Nested.isNested(c) ? Nested.engineEffects(items, c) : c.effects || "" }
+    // The grade of a timeline as JSON, "" = none.
+    function timelineGradeJson(id) {
+        var g = !id || id === activeId ? timelinePanel().timelineGrade : Nested.gradeOf(items.get(id))
+        return g ? JSON.stringify(g) : ""
+    }
     function nestedClipsOf(ref, outerId) { return Nested.engineClips(items, ref, [outerId || activeId]) }
     // Its source files that are not on disk, of the part [from, to) in seconds.
     function nestedMissing(ref, from, to) {
@@ -213,7 +220,7 @@ QtObject {
         var inner = nestedClipsOf(id, "monitor"), len = it ? Nested.lengthOf(it) : 0, clips = []
         ;[[Nested.hasPicture(it), "V1"], [Nested.hasSound(it), "A1"]].forEach(function(x) {
             if (!x[0] || len <= 0) return
-            clips.push({ clipId: "monitor" + x[1], trackId: x[1], clipKind: "timeline", nestedClips: inner, itemPath: "", effects: "",
+            clips.push({ clipId: "monitor" + x[1], trackId: x[1], clipKind: "timeline", nestedClips: inner, itemPath: "", effects: x[1] === "V1" ? Nested.withInnerGrade("", Nested.gradeOf(it)) : "",
                          startTime: 0, durationSeconds: len, sourceOffset: 0, hasVideo: x[1] === "V1", hasAudio: x[1] === "A1" })
         })
         var st = it ? normalizeSettings(it.settings) : null
@@ -647,7 +654,8 @@ QtObject {
                 o.waveformPath = Backend.cacheManager.getWaveformPath(o.sourceItemId) || o.waveformPath
             return o
         })
-        return p.stateText(((state && state.tracks) || []).map(p.trackRecord), clips, p.subtitles.records((state && state.subtitles) || []))
+        return p.stateText(((state && state.tracks) || []).map(p.trackRecord), clips, p.subtitles.records((state && state.subtitles) || []),
+                           (state && state.timelineGrade) || [])
     }
     // Undo / redo of such a step (TimelinePanel.restoreTimelineState()).
     function restoreActiveSettings(st) {

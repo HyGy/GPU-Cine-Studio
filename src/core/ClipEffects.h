@@ -71,6 +71,18 @@ QString gradeGraphJson(const QJsonObject &grade);
 // The graph JSON with every lut3d node's "lut-file" resolved against the
 // project dir (unparsable JSON comes back unchanged).
 QString resolveGraphPaths(const QString &graphJson, const QString &projectDir);
+// The grade of a whole timeline (Colour tab, Timeline mode). On the timeline
+// itself it is one element behind the finished picture (makeTimelineGrade());
+// a clip that IS a timeline gets it as a "timelinegrade" entry in front of its
+// own effects (NestedTimelines.js withInnerGrade(), only in the list for the
+// engine, never stored).
+constexpr const char *kTimelineGradeId = "@timeline";
+constexpr const char *kTimelineGradeType = "timelinegrade";
+// The element for it ("" / no nodes / switched off = hands the picture
+// through), floating; nullptr when it is missing. The canvas is RGBA.
+GstElement *makeTimelineGrade(const QString &gradeJson, const QString &projectDir, bool glMode);
+// The "graph" of that element for a stored grade ("" = none).
+QString timelineGraph(const QString &gradeJson, const QString &projectDir);
 // What applyToClip()/planLiveUpdate() work on: the list entries in order,
 // then the grade as ONE entry
 //   {id: <gradeId>, type: "gradegraph", enabled: grade.enabled,

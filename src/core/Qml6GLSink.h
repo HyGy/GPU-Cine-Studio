@@ -159,13 +159,17 @@ inline bool fellBackToNative()
 // Writes the real qml6glsink element to *outSinkElement - callers need
 // this distinct from the returned bin for the "widget" property, since
 // once wrapped, the bin itself has no such property.
+// grade: the grade of the whole timeline (floating, taken; RGBA in and out; for
+// SystemMemory a CPU element, else a GL one).
 // premultiply: the source may have alpha (a PNG in the Clip Monitor).
-inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Upstream upstream, bool premultiply = false)
+inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Upstream upstream, bool premultiply = false,
+                               GstElement *grade = nullptr)
 {
     GstElement *sink = gst_element_factory_make("qml6glsink", nullptr);
     if (!sink) {
         qWarning() << "Qml6GLSink: qml6glsink element not available";
         if (outSinkElement) *outSinkElement = nullptr;
+        if (grade) { gst_object_ref_sink(grade); gst_object_unref(grade); }
         return nullptr;
     }
     if (item) {
@@ -213,6 +217,7 @@ inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Up
         if (glConv) gst_object_unref(glConv);
         if (glCapsFilter) gst_object_unref(glCapsFilter);
         if (glPremul) gst_object_unref(glPremul);
+        if (grade) { gst_object_ref_sink(grade); gst_object_unref(grade); }
         if (caps) gst_caps_unref(caps);
         return sink;
     }
@@ -230,7 +235,8 @@ inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Up
     // in the order of the stream; a chain leaves out what it does not have
     bool linked = true;
     GstElement *last = nullptr;
-    for (GstElement *e : {cudaUp, conv1, capsFilter, conv2, glUp, glConv, glPremul, glCapsFilter, sink}) {
+    GstElement *cpuGrade = upstream == Upstream::SystemMemory ? grade : nullptr, *glGrade = cpuGrade ? nullptr : grade;
+    for (GstElement *e : {cudaUp, conv1, capsFilter, conv2, cpuGrade, glUp, glConv, glGrade, glPremul, glCapsFilter, sink}) {
         if (!e) continue;
         gst_bin_add(GST_BIN(sinkBin), e);
         if (last) linked = linked && gst_element_link(last, e);

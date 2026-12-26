@@ -349,8 +349,9 @@ QJsonObject readTimeline(Reader &r, const QJsonObject &tl, const QJsonObject &ou
         total = std::max(total, c.start + c.dur);
         arr << c.o;
     }
-    const QJsonObject state{{"tracks", tracks}, {"clips", arr}, {"pixelsPerSecond", 50}, {"totalSeconds", std::max(120.0, total)},
-                            {"masterVolume", mine.value("masterVolume").toDouble(1.0)}, {"rippleAllTracks", false}};
+    QJsonObject state{{"tracks", tracks}, {"clips", arr}, {"pixelsPerSecond", 50}, {"totalSeconds", std::max(120.0, total)},
+                      {"masterVolume", mine.value("masterVolume").toDouble(1.0)}, {"rippleAllTracks", false}};
+    if (const QJsonArray g = mine.value("timelineGrade").toArray(); !g.isEmpty()) state["timelineGrade"] = g;
     return {{"name", tl.value("name").toString()}, {"comment", mine.value("comment").toString()},
             {"settings", settings}, {"state", state}};
 }
@@ -452,8 +453,11 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
     QHash<QString, QJsonObject> byId;
     for (const QJsonValue &tv : timelines) byId.insert(tv.toObject().value("id").toString(), tv.toObject());
     const auto timelineMeta = [](const QJsonObject &t) {
-        return QJsonObject{{"id", t.value("id").toString()}, {"settings", t.value("settings")}, {"comment", t.value("comment").toString()},
-                           {"masterVolume", t.value("state").toObject().value("masterVolume").toDouble(1.0)}};
+        const QJsonObject state = t.value("state").toObject();
+        QJsonObject m{{"id", t.value("id").toString()}, {"settings", t.value("settings")}, {"comment", t.value("comment").toString()},
+                      {"masterVolume", state.value("masterVolume").toDouble(1.0)}};
+        if (const QJsonArray g = state.value("timelineGrade").toArray(); !g.isEmpty()) m["timelineGrade"] = g;
+        return m;
     };
     QString error;
     // The tracks of a timeline. within: the timelines this one is inside of, itself included.
@@ -461,6 +465,8 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
     stackOf = [&](const QJsonObject &t, double fps, const QStringList &within) -> QJsonObject {
         const QJsonObject state = t.value("state").toObject();
         const auto fr = [fps](double s) { return qint64(std::llround(s * fps)); };
+        if (!state.value("timelineGrade").toArray().isEmpty())
+            note(QStringLiteral("The grade of the whole timeline: other programs show the picture without it."));
 
         QHash<QString, QVector<Placed>> byTrack;
         for (const QJsonValue &cv : state.value("clips").toArray()) {

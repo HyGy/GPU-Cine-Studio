@@ -2031,8 +2031,25 @@ Rectangle {
         return clipEffectsRaw(clipId).filter(function(e) { return !isGradeEntry(e) })
     }
 
+    // The grade of the whole timeline (Colour tab, Timeline mode): it runs on the
+    // finished picture, under the subtitles. The grade functions below take
+    // timelineGradeId as the id of a "clip" for it. null = none.
+    readonly property string timelineGradeId: "@timeline"
+    property var timelineGrade: null
+    function gradeRecords() { return timelineGrade ? [timelineGrade] : [] }
+    function setGradeRecords(list) {
+        var g = list && list.length > 0 ? list[0] : null
+        if (JSON.stringify(g) === JSON.stringify(timelineGrade)) return
+        timelineGrade = g
+        effectsRevision++
+    }
+    function pushTimelineGrade() { if (timelineEngine) timelineEngine.setTimelineGrade(timelineGrade ? JSON.stringify(timelineGrade) : "") }
+    onTimelineGradeChanged: pushTimelineGrade()
+    onTimelineEngineChanged: pushTimelineGrade()
+
     // The clip's grade entry, or null.
     function clipGrade(clipId) {
+        if (clipId === timelineGradeId) return timelineGrade ? JSON.parse(JSON.stringify(timelineGrade)) : null    // the caller may change it
         var all = clipEffectsRaw(clipId)
         for (var i = 0; i < all.length; i++) if (isGradeEntry(all[i])) return all[i]
         return null
@@ -2060,6 +2077,13 @@ Rectangle {
     }
 
     function setClipGrade(clipId, gradeObj, label) {
+        if (clipId === timelineGradeId) {
+            var tg = normalizedGrade(gradeObj)
+            beginUndoableEdit()
+            setGradeRecords(tg && tg.nodes.length ? [tg] : [])
+            commitUndoableEdit(label || (tg ? "Edit timeline grade" : "Remove timeline grade"))
+            return true
+        }
         var row = findClipRowById(clipId)
         if (row < 0 || refuseLockedClip(clipId)) return false
         var g = normalizedGrade(gradeObj)
@@ -2078,6 +2102,7 @@ Rectangle {
     // that clip's media time. The same media: they stay on the same pictures. Other
     // media: they keep their distance from the start of the clip.
     function clipMedia(clipId) {
+        if (clipId === timelineGradeId) return { itemPath: "", sourceOffset: 0 }
         var row = findClipRowById(clipId)
         return row < 0 ? null : { itemPath: clipsModel.get(row).itemPath || "", sourceOffset: clipsModel.get(row).sourceOffset || 0 }
     }
@@ -2090,6 +2115,8 @@ Rectangle {
     function setClipsGrade(clipIds, gradeObj, label) { return setClipsGradeFrom(clipIds, gradeObj, label, null) }
     function setClipsGradeFrom(clipIds, gradeObj, label, from) {
         var rows = []
+        if (clipIds.length === 1 && clipIds[0] === timelineGradeId)
+            return setClipGrade(timelineGradeId, gradeOnClip(gradeObj, timelineGradeId, from), label) ? 1 : 0
         clipIds = unlockedClipIds(clipIds)
         for (var i = 0; i < clipIds.length; i++) {
             var r = findClipRowById(clipIds[i])
@@ -2114,6 +2141,7 @@ Rectangle {
     // if the clip no longer exists (e.g. deleted while its inspector
     // row was still open).
     function clipTiming(clipId) {
+        if (clipId === timelineGradeId) return { startTime: 0, durationSeconds: contentEndSeconds, sourceOffset: 0 }
         var row = findClipRowById(clipId)
         if (row < 0) return null
         var c = clipsModel.get(row)
@@ -2931,12 +2959,13 @@ Rectangle {
     }
 
     function serializeTimelineState() {
-        return stateText(tracksArray(), clipsArray(), subtitles.tracks)
+        return stateText(tracksArray(), clipsArray(), subtitles.tracks, gradeRecords())
     }
-    // (subtitles: only when there are any, as in the file)
-    function stateText(tracks, clips, subs) {
+    // (subtitles, grade of the timeline: only when there are any, as in the file)
+    function stateText(tracks, clips, subs, grades) {
         var o = { tracks: tracks, clips: clips }
         if (subs.length > 0) o.subtitles = subs
+        if (grades.length > 0) o.timelineGrade = grades
         return JSON.stringify(o)
     }
 
@@ -3317,7 +3346,8 @@ Rectangle {
         try {
             if (settingsJson) workspace.timelineStore.restoreActiveSettings(JSON.parse(settingsJson))
             subtitleStore.setRecords(data.subtitles)
-            // only the subtitles differ: the picture and the clips stay as they are
+            setGradeRecords(data.timelineGrade)
+            // only the subtitles or the grade of the timeline differ: the picture and the clips stay as they are
             if (!settingsJson && JSON.stringify(tracksArray()) === JSON.stringify(data.tracks.map(trackRecord))
                     && JSON.stringify(clipsArray()) === JSON.stringify(data.clips.map(clipRecord))) return true
 

@@ -41,12 +41,16 @@ Item {
     property alias paletteBar: paletteBar
     property var timelineStore: null
 
-    readonly property string clipId: timelinePanel ? timelinePanel.selectedClipId : ""
+    // What the tab grades: the selected clip, or the finished picture of the whole
+    // timeline (Resolve's Clip / Timeline switch at the top of the node editor)
+    property bool wholeTimeline: false
+    readonly property string clipId: !timelinePanel ? "" : wholeTimeline ? timelinePanel.timelineGradeId : timelinePanel.selectedClipId
     // a clip on a locked track can be looked at, not graded
     readonly property string lockedTrack: timelinePanel && timelinePanel.lockedClipIds.has(clipId)
                                           ? timelinePanel.lockedTrackOfClip(clipId) : ""
     readonly property string clipName: {
         if (!timelinePanel || clipId === "") return ""
+        if (wholeTimeline) return "Timeline"
         var row = timelinePanel.findClipRowById(clipId)
         return row < 0 ? "" : timelinePanel.clipsModel.get(row).itemName
     }
@@ -235,7 +239,7 @@ Item {
         var sec = timelineEngine ? timelineEngine.position / 1000 : 0
         var t = clipId !== "" ? timelinePanel.clipTiming(clipId) : null
         var id = t && sec >= t.startTime - 0.001 && sec < t.startTime + t.durationSeconds ? clipId : ""
-        if (id === "") {
+        if (id === "" && !wholeTimeline) {
             var i = clipList.indexAt(sec)
             id = i >= 0 ? clipList.model.get(i).clipId : ""
         }
@@ -244,7 +248,7 @@ Item {
         // a keyframed grade: the still keeps what the picture shows (Resolve's default too)
         var g = id !== "" ? timelinePanel.clipGrade(id) : null
         if (g && GK.has(g)) { var ct = timelinePanel.clipTiming(id); g = GK.resolveGrade(g, ct.sourceOffset + sec - ct.startTime) }
-        return { clipName: row >= 0 ? timelinePanel.clipsModel.get(row).itemName : "", timeline: it ? it.name : "",
+        return { clipName: row >= 0 ? timelinePanel.clipsModel.get(row).itemName : wholeTimeline ? "Timeline" : "", timeline: it ? it.name : "",
                  timecode: formatTimecode ? formatTimecode(sec * 1000) : "", grade: g }
     }
 
@@ -498,6 +502,8 @@ Item {
                 ops: ops
                 clipId: root.clipId
                 clipName: root.clipName
+                wholeTimeline: root.wholeTimeline
+                onWholeTimelinePicked: function(on) { staticStore.flush(); root.wholeTimeline = on }
                 store: staticStore
                 enabled: root.lockedTrack === ""
 

@@ -205,6 +205,7 @@ function linkedItems(linkId, link, read, above, dir) {
             if (c.effects) o.effects = absoluteAssets(c.effects, p.dir)
             return o
         }) })
+        if (state.timelineGrade) state.timelineGrade = absoluteAssets(state.timelineGrade, p.dir)
         out.push({ id: name(t.id), name: t.name, comment: t.comment || "", settings: t.settings, view: t.view, state: state, linked: linkId })
     }
     return problem !== "" ? no(problem) : { items: out, reason: "" }
@@ -223,13 +224,30 @@ function isLinked(item) { return !!(item && item.linked) }
 function linkedState(list) {
     return JSON.stringify(list.map(function(t) {
         var s = t.settings || {}, st = t.state || {}
-        return [t.id, s.width, s.height, s.fps, st.tracks || [], st.masterVolume, clipsOf(t).map(function(c) {
+        return [t.id, s.width, s.height, s.fps, st.tracks || [], st.masterVolume, st.timelineGrade || [], clipsOf(t).map(function(c) {
             return Object.assign({}, c, { xPos: 0 })
         })]
     }))
 }
 
 // ---- the engine's clip list -------------------------------------------------
+
+// The grade of a whole timeline (TimelinePanel.timelineGrade), or null.
+function gradeOf(item) {
+    var l = item && item.state && item.state.timelineGrade
+    return l && l.length > 0 ? l[0] : null
+}
+// The effects of a clip that is that timeline: its grade in front, as the entry
+// ClipEffects::flatten() knows. Only for the engine, never stored.
+function withInnerGrade(effects, grade) {
+    if (!grade || !grade.nodes || !grade.nodes.length) return effects || ""
+    var list = []
+    try { list = effects ? JSON.parse(effects) : [] } catch (e) {}
+    return JSON.stringify([Object.assign({}, grade, { type: "timelinegrade", id: "@timeline" })].concat(list))
+}
+function engineEffects(items, c) {
+    return c.hasVideo ? withInnerGrade(c.effects, gradeOf(items.get(c.timelineRef))) : c.effects || ""
+}
 
 // Which tracks are heard and seen, by the rules of the live timeline:
 // Map trackId -> {silenced, volume, pan}.
@@ -267,7 +285,7 @@ function engineClips(items, id, above) {
             hasTransition: c.hasTransition || false, transitionDuration: c.transitionDuration || 0,
             transitionType: c.transitionType || "", transitionBorder: c.transitionBorder || 0,
             transitionInvert: c.transitionInvert || false,
-            effects: c.effects || "", clipKind: c.clipKind || "", titleParams: c.titleParams || ""
+            effects: isNested(c) ? engineEffects(items, c) : c.effects || "", clipKind: c.clipKind || "", titleParams: c.titleParams || ""
         }
         if (isNested(c)) o.nestedClips = engineClips(items, c.timelineRef, path)
         out.push(o)

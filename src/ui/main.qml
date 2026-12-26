@@ -504,7 +504,7 @@ ApplicationWindow {
                 transitionType: clip.transitionType || "",
                 transitionBorder: clip.transitionBorder || 0,
                 transitionInvert: clip.transitionInvert || false,
-                effects: clip.effects || "",
+                effects: store.engineEffects(clip),
                 // Title clips have no itemPath at all, so without these
                 // two the export path can't tell them apart from a
                 // file-backed row with a missing file and drops them
