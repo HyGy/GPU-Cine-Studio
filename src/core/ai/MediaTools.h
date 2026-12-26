@@ -47,6 +47,8 @@ private:
     ProjectBinModel *bin() const;
     QJsonObject addClip(const QJsonObject &args, const CallContext &ctx);
     QJsonObject addClips(const QJsonObject &args, const CallContext &ctx);
+    QJsonObject createBinFolder(const QJsonObject &args, const CallContext &ctx);
+    QJsonObject moveBinItems(const QJsonObject &args, const CallContext &ctx);
     QJsonObject removeBinItems(const QJsonObject &args, const CallContext &ctx);
     void importMedia(const QJsonObject &args, const CallContext &ctx, std::function<void(const QJsonObject &)> done);
 

@@ -153,6 +153,19 @@ void collectSubtree(ProjectBinModel *bin, const QModelIndex &ix, QList<QPersiste
     for (int r = 0; r < bin->rowCount(ix); ++r) collectSubtree(bin, bin->index(r, 0, ix), out);
 }
 
+// A folder argument ("" = the top level of Files): the error, empty when it is good.
+QJsonObject folderError(const ProjectBinModel *b, const QString &arg, const QString &id)
+{
+    if (id.isEmpty()) return {};
+    const QModelIndex ix = b->indexFromItemId(id);
+    if (!ix.isValid() || b->data(ix, ProjectBinModel::SyntheticRole).toBool())
+        return err(S("not_found"), S("No bin folder %1 (list_bin_items shows the ids).").arg(id));
+    if (!b->data(ix, ProjectBinModel::IsFolderRole).toBool()) return invalidArg(S("%1 %2 is not a folder.").arg(arg, id));
+    if (b->sectionOf(id) != QLatin1String("files"))
+        return invalidArg(S("%1 %2 is inside the Virtual group, which takes no files; use a folder under Filesystem (or omit %1).").arg(arg, id));
+    return {};
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- setup
@@ -195,6 +208,14 @@ void MediaTools::registerTools(ToolRegistry *registry)
                                         importMedia(a, c, std::move(done));
                                     },
                                     90000);
+    const QJsonObject folderSpec = ToolRegistry::loadSpec(S("create_bin_folder"));
+    if (!folderSpec.isEmpty())
+        registry->registerTool(folderSpec, ToolRegistry::Mode::Exclusive,
+                               [this](const QJsonObject &a, const CallContext &c) { return createBinFolder(a, c); });
+    const QJsonObject moveSpec = ToolRegistry::loadSpec(S("move_bin_items"));
+    if (!moveSpec.isEmpty())
+        registry->registerTool(moveSpec, ToolRegistry::Mode::Exclusive,
+                               [this](const QJsonObject &a, const CallContext &c) { return moveBinItems(a, c); });
     const QJsonObject removeSpec = ToolRegistry::loadSpec(S("remove_bin_items"));
     if (!removeSpec.isEmpty())
         registry->registerTool(removeSpec, ToolRegistry::Mode::Exclusive,
@@ -554,24 +575,9 @@ void MediaTools::importMedia(const QJsonObject &a, const CallContext &c, std::fu
     const double waitS = a.contains(S("waitForMetadata_s")) ? a.value(S("waitForMetadata_s")).toDouble() : 10.0;
 
     // ---- target folder
-    QString folderId = a.value(S("folderId")).toString();
-    if (!folderId.isEmpty()) {
-        const QModelIndex fx = b->indexFromItemId(folderId);
-        if (!fx.isValid() || b->data(fx, ProjectBinModel::SyntheticRole).toBool()) { done(err(S("not_found"), S("No bin folder %1 (list_bin_items shows the ids).").arg(folderId))); return; }
-        if (!b->data(fx, ProjectBinModel::IsFolderRole).toBool()) {
-            done(invalidArg(S("folderId %1 is not a folder.").arg(folderId)));
-            return;
-        }
-        // "Virtual" (titles) takes no files.
-        for (QModelIndex p = fx; p.isValid(); p = p.parent()) {
-            if (b->data(p, ProjectBinModel::PseudoRole).toBool()
-                && b->data(p, ProjectBinModel::NameRole).toString() == QLatin1String("Virtual")) {
-                done(invalidArg(S("folderId %1 is inside the Virtual group, which only holds titles; use a folder "
-                                  "under Filesystem (or omit folderId).").arg(folderId)));
-                return;
-            }
-        }
-    }
+    const QString folderId = a.value(S("folderId")).toString();
+    const QJsonObject badFolder = folderError(b, S("folderId"), folderId);
+    if (!badFolder.isEmpty()) { done(badFolder); return; }
 
     // ---- validate EVERYTHING first; any problem fails the whole call
     struct Entry { QString given, local; bool isDir = false; QStringList files; };
@@ -750,6 +756,76 @@ void MediaTools::importMedia(const QJsonObject &a, const CallContext &c, std::fu
     timer->setSingleShot(true);
     connect(timer, &QTimer::timeout, ctx, [finish]() { finish(); });
     timer->start(int(std::min(waitS, 60.0) * 1000));
+}
+
+// ---------------------------------------------------------------- create_bin_folder / move_bin_items
+
+QJsonObject MediaTools::createBinFolder(const QJsonObject &a, const CallContext &c)
+{
+    if (!m_edit) return err(S("no_project"), S("Tools are not available."));
+    const QJsonObject g = m_edit->readyError();
+    if (!g.isEmpty()) return g;
+    ProjectBinModel *b = bin();
+    BackendManager *be = backend();
+    if (!b || !be) return err(S("engine_error"), S("Project bin not available."));
+    const QString name = a.value(S("name")).toString().trimmed(), parentId = a.value(S("parentId")).toString();
+    if (name.isEmpty() || name.size() > 200) return invalidArg(S("name is empty or longer than 200 characters."));
+    const QJsonObject bad = folderError(b, S("parentId"), parentId);
+    if (!bad.isEmpty()) return bad;
+    const QModelIndex under = b->indexFromItemId(parentId.isEmpty() ? S("__filesystem__") : parentId);
+    for (int i = 0; i < b->rowCount(under); ++i) {
+        const QModelIndex ix = b->index(i, 0, under);
+        if (b->data(ix, ProjectBinModel::IsFolderRole).toBool() && b->data(ix, ProjectBinModel::NameRole).toString() == name)
+            return err(S("conflict"), S("There is a folder \"%1\" at that place already (details.itemId); nothing was created.").arg(name),
+                       QJsonObject{{S("reason"), S("exists")}, {S("itemId"), b->data(ix, ProjectBinModel::IdRole).toString()}});
+    }
+    const QString id = b->addFolder(name, parentId);
+    be->logOperationAlways(S("mcp_create_bin_folder"), QVariantMap{{S("source"), c.source}, {S("client"), c.clientName},
+                                                                   {S("item"), id + QLatin1Char('=') + name}, {S("parentId"), parentId}});
+    return QJsonObject{{S("ok"), true}, {S("applied"), true}, {S("undoable"), false}, {S("revision"), double(m_edit->revision())},
+                       {S("itemId"), id}, {S("name"), name}, {S("parentId"), strOrNull(b->parentFolderId(id))}};
+}
+
+QJsonObject MediaTools::moveBinItems(const QJsonObject &a, const CallContext &c)
+{
+    if (!m_edit) return err(S("no_project"), S("Tools are not available."));
+    const QJsonObject g = m_edit->readyError();
+    if (!g.isEmpty()) return g;
+    ProjectBinModel *b = bin();
+    BackendManager *be = backend();
+    if (!b || !be) return err(S("engine_error"), S("Project bin not available."));
+    const QString folderId = a.value(S("folderId")).toString();
+    const QJsonObject bad = folderError(b, S("folderId"), folderId);
+    if (!bad.isEmpty()) return bad;
+    const QStringList into = folderId.isEmpty() ? QStringList() : b->ancestorIds(folderId) << folderId;
+    QStringList ids;
+    for (const QJsonValue &v : a.value(S("itemIds")).toArray()) {
+        const QString id = v.toString();
+        const QModelIndex ix = b->indexFromItemId(id);
+        if (!ix.isValid())
+            return err(S("not_found"), S("No bin item %1 (list_bin_items shows the ids); nothing was moved.").arg(id), QJsonObject{{S("itemId"), id}});
+        if (b->data(ix, ProjectBinModel::PseudoRole).toBool() || b->sectionOf(id) != QLatin1String("files"))
+            return invalidArg(S("Bin item %1 is a group or in the Virtual / Timelines part: only files and folders under Filesystem can be moved; "
+                                "nothing was moved.").arg(id));
+        if (into.contains(id))
+            return invalidArg(S("Folder %1 cannot be moved into itself or into a folder inside it; nothing was moved.").arg(id));
+        ids << id;
+    }
+    QHash<QString, QString> from;
+    for (const QString &id : std::as_const(ids)) from.insert(id, b->parentFolderId(id));
+    const QStringList moved = b->moveItems(ids, folderId);
+    QJsonArray items;
+    QStringList logItems;
+    for (const QString &id : moved) {
+        const QString name = b->data(b->indexFromItemId(id), ProjectBinModel::NameRole).toString();
+        items.append(QJsonObject{{S("itemId"), id}, {S("name"), name}, {S("fromFolderId"), strOrNull(from.value(id))}});
+        logItems << id + QLatin1Char('=') + name + S(" from ") + (from.value(id).isEmpty() ? S("top") : from.value(id));
+    }
+    if (!moved.isEmpty())
+        be->logOperationAlways(S("mcp_move_bin_items"), QVariantMap{{S("source"), c.source}, {S("client"), c.clientName},
+                                                                    {S("folderId"), folderId}, {S("items"), logItems.join(S(" ; "))}});
+    return QJsonObject{{S("ok"), true}, {S("applied"), !moved.isEmpty()}, {S("undoable"), false}, {S("revision"), double(m_edit->revision())},
+                       {S("folderId"), strOrNull(folderId)}, {S("moved"), int(moved.size())}, {S("items"), items}};
 }
 
 // ---------------------------------------------------------------- remove_bin_items

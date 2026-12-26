@@ -28,6 +28,8 @@
         <file>schemas/preview_frame.json</file>
         <file>schemas/redo.json</file>
         <file>schemas/remove_bin_items.json</file>
+        <file>schemas/create_bin_folder.json</file>
+        <file>schemas/move_bin_items.json</file>
         <file>schemas/remove_effect.json</file>
         <file>schemas/remove_keyframes.json</file>
         <file>schemas/set_clip_effects.json</file>

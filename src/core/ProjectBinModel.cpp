@@ -103,6 +103,13 @@ void ProjectBinItem::insertChild(int row, ProjectBinItem *child)
     m_childItems.insert(row, child);
 }
 
+void ProjectBinItem::moveTo(ProjectBinItem *parent)
+{
+    m_parentItem->m_childItems.removeOne(this);
+    m_parentItem = parent;
+    parent->m_childItems.append(this);
+}
+
 void ProjectBinItem::removeChild(ProjectBinItem *child)
 {
     m_childItems.removeOne(child);
@@ -810,6 +817,42 @@ QString ProjectBinModel::parentFolderId(const QString &itemId) const
     ProjectBinItem *parent = item->parentItem();
     if (!parent || parent == m_rootItem || parent->isPseudo()) return QString();
     return parent->id();
+}
+
+QStringList ProjectBinModel::moveItems(const QStringList &itemIds, const QString &folderId)
+{
+    ProjectBinItem *target = folderId.isEmpty() ? m_fsRoot : m_rootItem->findItemById(folderId);
+    if (!target || !target->isFolder() || target == m_rootItem || isUnderVirtual(target)) return {};
+    QList<ProjectBinItem *> items;
+    for (const QString &id : itemIds) {
+        ProjectBinItem *item = m_rootItem->findItemById(id);
+        if (!item || item == m_rootItem || item->isPseudo() || isUnderVirtual(item)) return {};
+        for (ProjectBinItem *p = target; p; p = p->parentItem())
+            if (p == item) return {};
+        if (!items.contains(item)) items << item;
+    }
+    QStringList moved;
+    for (ProjectBinItem *item : std::as_const(items)) {
+        bool along = false;
+        for (ProjectBinItem *p = item->parentItem(); p; p = p->parentItem()) along = along || items.contains(p);
+        ProjectBinItem *from = item->parentItem();
+        if (along || from == target) continue;
+        // Out and in again, the same signals as a removal and an addition, which every view of the bin handles.
+        const QModelIndex fromIndex = indexFromItem(from);
+        beginRemoveRows(fromIndex, item->row(), item->row());
+        item->moveTo(&m_limbo);
+        endRemoveRows();
+        if (from->childCount() == 0 && fromIndex.isValid()) emit dataChanged(fromIndex, fromIndex);
+        const QModelIndex targetIndex = indexFromItem(target);
+        const int row = target->childCount();
+        beginInsertRows(targetIndex, row, row);
+        item->moveTo(target);
+        endInsertRows();
+        if (row == 0 && targetIndex.isValid()) emit dataChanged(targetIndex, targetIndex);
+        moved << item->id();
+    }
+    if (!moved.isEmpty()) scheduleVirtualSync();
+    return moved;
 }
 
 void ProjectBinModel::removeItem(const QString &itemId)

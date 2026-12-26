@@ -23,6 +23,7 @@ public:
     // Tree structure
     void appendChild(ProjectBinItem *child);
     void insertChild(int row, ProjectBinItem *child);
+    void moveTo(ProjectBinItem *parent);   // as its last child; nothing is deleted
     void removeChild(ProjectBinItem *child);
     ProjectBinItem *child(int row);
     int childCount() const;
@@ -263,6 +264,13 @@ public:
     // Project Bin's drag-and-drop: a drop landing on a FILE row imports
     // into that file's own folder.
     Q_INVOKABLE QString parentFolderId(const QString &itemId) const;
+    // Moves files / folders (with what is inside) to the end of a folder,
+    // "" = the top level of Files. The items keep their ids, so clips, proxies
+    // and transcripts stay theirs. Returns the ids that moved: not what is in
+    // that folder already, nor what goes along with its own folder. Nothing at
+    // all moves when an id is unknown or not in Files, or when a folder would
+    // land in itself.
+    Q_INVOKABLE QStringList moveItems(const QStringList &itemIds, const QString &folderId);
     Q_INVOKABLE void removeItem(const QString &itemId);
     Q_INVOKABLE void renameItem(const QString &itemId, const QString &newName);
     Q_INVOKABLE void toggleExpanded(const QString &itemId);
@@ -407,6 +415,7 @@ private:
     // "Virtual": parent of every generator item (titles today).
     ProjectBinItem *m_virtualRoot = nullptr;
     ProjectBinItem *m_timelinesRoot = nullptr;
+    ProjectBinItem m_limbo{QString(), QString(), true};   // holds an item on its way (moveItems())
     // Appended to generateId()'s timestamp component to guarantee
     // uniqueness - the millisecond timestamp alone collides for any two
     // items created in the same millisecond, trivially reachable by a

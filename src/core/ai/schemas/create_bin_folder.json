@@ -1,0 +1,71 @@
+{
+  "name": "create_bin_folder",
+  "title": "Create a project bin folder",
+  "description": "Creates an empty folder in the PROJECT BIN (nothing is created on disk). A folder of the same name at the same place already: error `conflict`, details.reason \"exists\" and its details.itemId - use that one. NOT undoable (remove_bin_items removes it). Fill it with move_bin_items or import_media (folderId).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Name of the folder, 1 to 200 characters."
+      },
+      "parentId": {
+        "type": "string",
+        "description": "Bin folder to create it in (list_bin_items); default: the bin's top level (Filesystem). Not the Virtual group."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoable": {
+        "type": "boolean",
+        "description": "Always false: the bin has no undo."
+      },
+      "itemId": {
+        "type": "string",
+        "description": "Id of the new folder."
+      },
+      "name": {
+        "type": "string"
+      },
+      "parentId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its folder, null at the top level."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

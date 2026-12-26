@@ -350,6 +350,7 @@ for _id, _script, _title, _desc, _kw in (
         ("mcp-audio", "audio", "AI measures sound", "loudness, clipping, silences and beats of files, clips and the mix; against ffmpeg and the export", {}),
         ("mcp-transitions", "transitions", "AI adds, changes and removes transitions", "the UI's rules: slide, ripple, linked sound, locks, refusals; one undo step", {}),
         ("mcp-subtitles", "subtitles", "AI: transcripts and subtitle tracks", "transcribe, read, search; create, edit, update, delete; refusals, one undo step", {}),
+        ("mcp-bin-folders", "bin_folders", "AI tidies the bin", "empty folders, moving files and folders; ids, clips and the saved file stay; refusals change nothing", {}),
         ("mcp-bin-frames", "bin_frames", "AI looks at files in the bin", "contact sheet and separate pictures: right moment, rotation, folder pages, refusals",
          {"modes": BOTH}),
         ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",

@@ -64,7 +64,7 @@ READ_TOOLS = {"get_status", "get_project", "list_tracks", "list_clips", "get_cli
               "get_transcript", "search_transcripts", "get_subtitles"}
 EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
-              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items",
+              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items", "create_bin_folder", "move_bin_items",
               "switch_timeline", "create_timeline", "rename_timeline", "delete_timeline", "set_timeline_settings",
               "save_still", "apply_still", "delete_still",
               "add_transition", "set_transition", "remove_transition",

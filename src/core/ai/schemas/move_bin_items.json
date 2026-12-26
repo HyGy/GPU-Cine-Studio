@@ -1,0 +1,80 @@
+{
+  "name": "move_bin_items",
+  "title": "Move items in the project bin",
+  "description": "Moves files and/or folders (with everything inside) into another folder of the PROJECT BIN, to its end. Only the order in the bin changes: ids stay, so timeline clips, proxies and transcripts keep working, and files on disk are not touched. ATOMIC: an unknown id (not_found), an item of the Virtual / Timelines part or a folder moved into itself (invalid_argument) moves nothing. Items that are there already are left as they are; an item given together with a folder it is in goes along with that folder. NOT undoable: `items` tells where each one was (fromFolderId).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "itemIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 500,
+        "description": "Bin item ids (list_bin_items) of the files and / or folders to move."
+      },
+      "folderId": {
+        "type": "string",
+        "description": "Bin folder to move them to (list_bin_items, create_bin_folder); default: the bin's top level (Filesystem)."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "itemIds"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoable": {
+        "type": "boolean",
+        "description": "Always false: the bin has no undo."
+      },
+      "moved": {
+        "type": "integer",
+        "description": "How many items moved."
+      },
+      "folderId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "description": "itemId, name and fromFolderId (null = the top level) of what moved."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}
