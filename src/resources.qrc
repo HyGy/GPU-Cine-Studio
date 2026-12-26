@@ -23,6 +23,7 @@
         <file>ui/SaveAsDialog.qml</file>
         <file>ui/SettingsDialog.qml</file>
         <file>ui/AiModelsPage.qml</file>
+        <file>ui/components/CacheView.qml</file>
         <file>ui/ImportKdenliveDialog.qml</file>
         <file>ui/HistoryWindow.qml</file>
         <file>ui/components/HistoryList.qml</file>

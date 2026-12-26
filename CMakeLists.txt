@@ -142,6 +142,7 @@ set(SOURCES
     src/core/ml/AutoColour.cpp
     src/core/ml/AutoLutMath.cpp
     src/core/speech/SafetensorsModel.cpp
+    src/core/SharedStorage.cpp
     src/core/speech/Speech.cpp
     src/core/speech/SpeechLines.cpp
     src/core/speech/SpeechWorker.cpp
@@ -238,6 +239,7 @@ set(HEADERS
     src/core/ml/AutoColour.h
     src/core/ml/AutoLutMath.h
     src/core/speech/SafetensorsModel.h
+    src/core/SharedStorage.h
     src/core/speech/Speech.h
     src/core/speech/SpeechLines.h
     src/core/speech/SpeechWorker.h

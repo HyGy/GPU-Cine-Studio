@@ -44,6 +44,7 @@
 #include "core/ml/AiModels.h"
 #include "core/ml/AiWorker.h"
 #include "core/ml/AiWorkerHost.h"
+#include "core/SharedStorage.h"
 #include "core/speech/Speech.h"
 #include "core/speech/SpeechWorker.h"
 #include "core/HangWatchdog.h"
@@ -606,6 +607,8 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<AiWorkerHost>("VideoEditor", 1, 0, "AiWorker", &aiWorker);
     Speech speech(&aiModels);
     qmlRegisterSingletonInstance<Speech>("VideoEditor", 1, 0, "Speech", &speech);
+    SharedStorage sharedStorage(&aiModels);
+    qmlRegisterSingletonInstance<SharedStorage>("VideoEditor", 1, 0, "SharedStorage", &sharedStorage);
 
     // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
     // history per TimelinePanel, edits as QML singleton "Edit".

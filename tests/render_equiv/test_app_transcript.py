@@ -235,6 +235,47 @@ def main():
     check("Undo: the text from before", api.eval(LINES + ".lines[1].text") == "by hand", {})
     api.exec(f"root.transcripts.setLine({J(FILE)}, 1, {J(L[1]['text'])}); return true;"); settle()
 
+    # --- the same clip with other models: every text stays, one is in use
+    names = lambda: api.eval(f"root.transcripts.versions({J(FILE)}).map(function(v){{return (v.on ? '* ' : '') + v.name}})")  # noqa: E731
+    was = names()
+    check("one text: its model and language in the list", len(was) == 1 and was[0].startswith("* Whisper large v3, "), {"names": was})
+    press(api, "transcriptAnother")
+    check("+: choosing how, with a way back", get(api, "transcriptBack", "visible") is True and get(api, "transcribeButton", "visible") is True
+          and get(api, "transcriptList", "visible") is False, {})
+    snap("transcript_another.png")
+    press(api, "transcriptBack")
+    check("Back: the text again", get(api, "transcriptList", "visible") is True, {})
+    press(api, "transcriptAnother")
+    api.exec("root.transcripts.setModel('buzzasr'); root.transcripts.setLanguage('hu'); return true;"); settle()
+    press(api, "transcribeButton")
+    wait_until(lambda: api.eval("Speech.running") == "" and api.eval(f"{LINES}.done") is True, 20, "the second text")
+    settle()
+    check("a second text beside the first one, the new one in use", names() == [was[0][2:], "* BuzzASR Hungarian"]
+          and get(api, "transcriptVersion", "currentIndex") == 1 and get(api, "transcriptVersion", "displayText") == "BuzzASR Hungarian", {"names": names()})
+    api.exec(f"root.transcripts.setLine({J(FILE)}, 0, 'only here'); return true;"); settle()
+    snap("transcript_versions.png")
+    press(api, "transcriptVersion"); xd("key", "Up"); xd("key", "Return"); settle()
+    check("the first one chosen: its own lines, the other one stays", names() == ["* " + was[0][2:], "BuzzASR Hungarian \u270e"]
+          and api.eval(LINES + ".lines[0].text") == L[0]["text"] and get(api, "transcriptLine_0", "body") == L[0]["text"], {"names": names()})
+    api.exec("root.transcripts.open(Backend.getSetting('project/location','')); return true;"); settle()
+    check("after opening the project again: both, the same one in use; one file", names() == ["* " + was[0][2:], "BuzzASR Hungarian \u270e"] and len(files()) == 1, {"names": names()})
+    api.exec(f"root.transcripts.ask([{J(FILE)}], true); return true;")
+    wait_until(lambda: api.eval("Speech.running") == "" and api.eval(f"{LINES}.done") is True, 20, "again")
+    check("again with the same model: the corrected one is not lost", names() == [was[0][2:], "BuzzASR Hungarian \u270e", "* BuzzASR Hungarian"], {"names": names()})
+    api.exec(f"root.transcripts.ask([{J(FILE)}], true); return true;")
+    wait_until(lambda: api.eval("Speech.running") == "" and api.eval(f"{LINES}.done") is True, 20, "again")
+    check("... one without corrections is replaced", len(names()) == 3, {"names": names()})
+    mode("silent")
+    api.exec(f"root.transcripts.setModel('whisper-small'); root.transcripts.ask([{J(FILE)}], true); return true;")
+    wait_until(lambda: api.eval("Speech.running") == "" and "No speech" in api.eval(f"root.transcripts.note({J(FILE)})"), 20, "no speech")
+    settle()
+    check("a run that found nothing: the texts are as before", len(names()) == 3 and names()[2] == "* BuzzASR Hungarian", {"names": names()})
+    mode("")
+    menu(api, "Delete Transcript")
+    check("Delete: only the one in use, the newest of the others comes", names() == [was[0][2:], "* BuzzASR Hungarian \u270e"], {"names": names()})
+    api.exec(f"root.transcripts.remove({J(FILE)}); root.transcripts.setModel('whisper-large-v3'); return true;"); settle()
+    check("one left", names() == was and api.eval(LINES + ".lines[0].text") == L[0]["text"], {"names": names()})
+
     # --- search
     press(api, "transcriptSearch")
     xd("type", "--delay", 20, "the"); settle()
@@ -268,7 +309,7 @@ def main():
     api.exec(f"{SM}.setInfoCollapsed(true); {W}.transcribe({W}.filesOfFolder({J(folder)})); return true;"); settle()
     check("Transcribe Folder: one runs, the other waits, the tab is open", api.eval("Speech.running") in more and len(api.eval("root.transcripts.queue")) == 1
           and api.eval(f"{SM}.infoCollapsed") is False, {"queue": api.eval("root.transcripts.queue")})
-    waits = api.eval("root.transcripts.queue[0]")
+    waits = api.eval("root.transcripts.queue[0].file")
     api.exec(f"{SM}.openPath(Backend.projectBinModel.itemIdForPath({J(waits)}), {J(waits)}, false); return true;")
     wait_until(lambda: get(api, "transcriptLeaveQueue", "visible") is True, 20, "the waiting clip says so")
     check("a waiting clip: said, can be taken out", "Waiting" in get(api, "transcriptHint", "text"), {"hint": get(api, "transcriptHint", "text")})

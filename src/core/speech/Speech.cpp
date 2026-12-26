@@ -297,6 +297,29 @@ bool Speech::has(const QString &file)
     return m_byPath.contains(file) || (!m_byName.isEmpty() && m_byName.contains(nameKey(file, QFileInfo(file).size())));
 }
 
+QStringList Speech::files()
+{
+    scan();
+    return m_byPath.keys();
+}
+
+QVariantMap Speech::usage()
+{
+    scan();
+    QVariantList kids;
+    double all = 0;
+    QStringList names = m_byPath.keys();
+    std::sort(names.begin(), names.end(), [](const QString &a, const QString &b) { return QFileInfo(a).fileName().compare(QFileInfo(b).fileName(), Qt::CaseInsensitive) < 0; });
+    for (const QString &f : std::as_const(names)) {
+        const double bytes = double(QFileInfo(m_byPath.value(f)).size());
+        all += bytes;
+        kids << QVariantMap{{QStringLiteral("key"), f}, {QStringLiteral("label"), QFileInfo(f).fileName()}, {QStringLiteral("detail"), QString()},
+                            {QStringLiteral("bytes"), bytes}, {QStringLiteral("files"), 1.0}, {QStringLiteral("busy"), f == m_file}};
+    }
+    return {{QStringLiteral("kind"), QStringLiteral("transcripts")}, {QStringLiteral("label"), QStringLiteral("Transcripts")}, {QStringLiteral("path"), m_dir + QStringLiteral("/transcripts")}, {QStringLiteral("bytes"), all},
+            {QStringLiteral("files"), double(names.size())}, {QStringLiteral("deletable"), true}, {QStringLiteral("busy"), !m_file.isEmpty()}, {QStringLiteral("children"), kids}};
+}
+
 QVariantMap Speech::load(const QString &file)
 {
     scan();

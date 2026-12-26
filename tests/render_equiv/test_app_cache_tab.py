@@ -191,6 +191,41 @@ def main():
     check("Empty thumbnails: files gone, tab shows 0 B, Empty now disabled",
           r == "ok" and not os.listdir(th) and click(api, "cacheKindEmpty_thumbs") == "disabled", {"left": os.listdir(th)})
 
+    # everything beside the cache too, with its place
+    for sub, n in (("stills/000", 700), ("luts/000", 900)):
+        os.makedirs(os.path.join(d, sub), exist_ok=True)
+        open(os.path.join(d, sub, "a.bin"), "wb").write(b"x" * n)
+    click(api, "cacheRefresh")
+    settle()
+    us = {e["kind"]: e for e in api.eval("(function(){" + FIND + f" return F({D}.contentItem,'cacheTab').usage}})()")}
+    check("stills, LUTs and project files are listed, every entry says where it is", us["stills"]["bytes"] == 700 and us["luts"]["bytes"] == 900
+          and "ct.gpucs" in [c["key"] for c in us["project"]["children"]] and all(os.path.exists(e["path"]) for e in us.values() if e["files"] > 0)
+          and not any(us[k]["deletable"] for k in ("stills", "luts", "project")), {"paths": {k: e.get("path") for k, e in us.items()}})
+
+    # 4b. the transcripts: beside the cache, in the same list
+    clip = json.dumps(os.path.join(MEDIA, "pic_a.mp4"))
+    other = json.dumps(os.path.join(MEDIA, "bars.mp4"))
+    for c in (clip, other):
+        api.exec(f"root.transcripts.put({c}, {{lang:'en', model:'whisper-small', done:true, lines:[{{s:0,e:1,text:'hello',edited:true}}]}}); return true;")
+    api.exec("root.transcripts.revision++; return true;")
+    click(api, "cacheRefresh")
+    settle()
+    tr = os.path.join(d, "transcripts")
+    e = api.eval("(function(){" + FIND + f" return F({D}.contentItem,'cacheTab').usage.filter(function(u){{return u.kind==='transcripts'}})[0]}})()")
+    check("transcripts are listed, one row for each file", (e["bytes"], e["files"]) == du(tr) and [c["label"] for c in e["children"]] == ["bars.mp4", "pic_a.mp4"], {"entry": e})
+    api.exec("(function(){" + FIND + f" F({D}.contentItem,'cacheTab').expanded = {{transcripts: true}}}})(); return true;")
+    settle()
+    snap("cache_tab_transcripts.png")
+    click(api, "cacheSubEmpty_transcripts_" + json.loads(clip))
+    settle()
+    asks = api.eval("(function(){" + FIND + f" var o=F({D}.contentItem,'cacheTab'); return o.consequence('transcripts','',false)}})()")
+    confirm(api)
+    check("one file's text emptied, the other stays; the question says that corrections are lost", "corrected by hand" in asks
+          and api.eval(f"root.transcripts.of({clip})") is None and api.eval(f"!!root.transcripts.of({other})") is True and du(tr)[1] == 1, {"disk": du(tr)})
+    click(api, "cacheKindEmpty_transcripts")
+    confirm(api)
+    check("all of them", du(tr)[1] == 0 and api.eval(f"root.transcripts.of({other})") is None, {"disk": du(tr)})
+
     # 5. escapes
     os.makedirs(os.path.join(d, "x"), exist_ok=True)
     open(os.path.join(d, "x", "keep.txt"), "w").write("k")

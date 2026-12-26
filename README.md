@@ -139,6 +139,11 @@ the top for all of them (at first: the GPU chosen in the top bar). When the GPU 
 used the CPU does the work and the result says why. In CPU mode nothing of the
 GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
+Project Settings > Cache lists everything the program makes in the project's folder,
+with its size and place: cache files, transcripts, stills, LUTs, project files with their
+copies. Settings > Cache does the same for what all projects share: models, prepared
+files, log, reports, settings. What can be made again can be emptied there.
+
 ## Transcripts
 
 The Transcript tab under the Clip Monitor (Editing and Logging) writes down what
@@ -154,7 +159,8 @@ better one. The makers' file is used as it is. It needs 4.8 GB of free video
 memory; with less it is loaded with 8-bit numbers (about half).
 
 Transcribe is also in the menu of a timeline clip, of a file or folder in the
-Project Bin, and in the Timeline menu (Transcribe Selected Clips). Several files
+Project Bin, and in the Timeline menu (Transcribe Selected Clips). A clip can be transcribed with several models (the + button): every text
+is kept, and the list beside the search field chooses the one in use. Several files
 are done one after the other; files with a text have a mark in the Project Bin.
 
 Click a line to go there, Shift+click or drag for several, double click to

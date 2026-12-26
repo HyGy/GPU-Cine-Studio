@@ -7,6 +7,7 @@ Row {
     property var titles: []
     property int current: 0
     property int fontSize: 11
+    property string prefix: "infoTab_"      // the tabs' object names
     signal picked(int index)
     spacing: 14
     clip: true
@@ -17,7 +18,7 @@ Row {
             id: tab
             required property int index
             readonly property bool on: index === root.current
-            objectName: "infoTab_" + index
+            objectName: root.prefix + index
             readonly property real others: { var w = 0; for (var i = 1; i < tabs.count; i++) if (tabs.itemAt(i)) w += tabs.itemAt(i).width + root.spacing; return w }
             width: index === 0 ? Math.min(label.implicitWidth, Math.max(40, root.width - others)) : label.implicitWidth
             height: label.implicitHeight + 4

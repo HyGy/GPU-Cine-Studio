@@ -190,7 +190,7 @@ Rectangle {
         if (pointTool === "auto" || pointTool === "ai") { pointTool = ""; return }
         if (!autoMethod) { pointTool = "auto"; return }
         if (autoMethod.ready) { autoNotice = ""; pointTool = "ai" }
-        else { sayAuto(autoMethod.name + " is not downloaded yet."); ApplicationWindow.window.showAiModels() }
+        else { sayAuto(autoMethod.name + " is not downloaded yet."); ApplicationWindow.window.showAiModels("auto-balance") }
     }
     // what the palette needs without scrolling (the bottom row starts with it)
     readonly property real naturalHeight: 10 + 26 + 4 + topStrip.implicitHeight + wheelRow.implicitHeight + 16 + bottomStrip.implicitHeight
@@ -468,7 +468,7 @@ Rectangle {
                                     checked: modelData.ready && root.autoMode === modelData.id
                                     onTriggered: {
                                         root.setAutoMode(modelData.id)
-                                        if (!modelData.ready) { ApplicationWindow.window.showAiModels(); return }
+                                        if (!modelData.ready) { ApplicationWindow.window.showAiModels("auto-balance"); return }
                                         checked = Qt.binding(function() { return modelData.ready && root.autoMode === modelData.id })
                                     }
                                 }

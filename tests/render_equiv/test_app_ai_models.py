@@ -17,6 +17,8 @@ import test_app_render as R  # noqa: E402
 import test_app_clip_monitor as C  # noqa: E402
 from gcs_api import GcsApi, settle  # noqa: E402
 
+wait_until = R.wait_until
+
 check, item, wait_state, click, text = R.check, F.item, F.wait_state, F.click, F.text
 
 
@@ -52,7 +54,7 @@ def main():
     models, runtimes = os.path.join(F.DATA, "models"), os.path.join(F.DATA, "runtimes")
 
     # -- the built-in list ----------------------------------------------------
-    api.exec("settingsWindow.showAiModelsPage(); return true;")
+    api.exec("settingsWindow.showAiModelsPage('auto-balance'); return true;")
     api.wait_for("settingsWindow.visible", 10)
     settle()
     check("built-in list: six models, not downloaded", api.eval("AiModels.models.filter(function(m){return m.info.family===''}).map(function(m){return m.modelId + ' ' + m.state})")
@@ -62,10 +64,10 @@ def main():
     C.snap("ai_models_builtin.png")
 
     # -- the window: order of the pages, AI with two tabs, the language
-    tabs = ["General", "Editing", "Playback", "Proxy", "Codecs", "Autosave", "Keyboard", "Ai", "Updates", "Debug"]
+    tabs = ["General", "Editing", "Playback", "Proxy", "Codecs", "Cache", "Autosave", "Keyboard", "Ai", "Updates", "Debug"]
     y = [C.rect(api, "settingsWindow.contentItem", f"settings{t}Tab")[1] for t in tabs]
     check("Settings: the pages in their order", y == sorted(set(y)), {"y": y})
-    look = lambda name: C.rect(api, "settingsWindow.contentItem", name)[4]  # noqa: E731
+    look = lambda name: bool((C.rect(api, "settingsWindow.contentItem", name) or [0] * 5)[4])  # noqa: E731
     click(api, "infoTab_0")
     a = (look("aiSettingsPage"), look("aiModelsPage"))
     click(api, "infoTab_1")
@@ -82,7 +84,7 @@ def main():
     check("BuzzASR: 102 languages in the list, no card before one is asked for", len(buzz) == 102 == len(set(buzz)) and "hu" in buzz
           and api.eval("AiModels.item('buzzasr-hu').info.engine") == "whisper", {"n": len(buzz)})
     api.exec("settingsWindow.showAiModelsPage('buzzasr-hu'); return true;")
-    C.wait_until(lambda: look("aiModel_buzzasr-hu"), 10, "the card of the Hungarian one")
+    wait_until(lambda: look("aiModel_buzzasr-hu"), 10, "the card of the Hungarian one")
     settle(timeout=0.5)
     C.snap("ai_models_buzzasr.png")
 
@@ -93,6 +95,11 @@ def main():
     api.exec("AiModels.setDevice('deeplpf', 'cpu'); AiModels.setDevice('buzzasr-hu', 'cpu'); return true;")
     check("one model on the CPU, the languages of a family together", dev() == ["gpu", "gpu", "cpu", "gpu", "gpu", "gpu", "cpu"]
           and api.eval("AiModels.item('buzzasr-de').device") == "cpu", {"now": dev()})
+    cards = lambda: [look("aiModel_" + m) for m in ("deeplpf", "whisper-small")]  # noqa: E731
+    in_speech = cards(), look("aiMoreLanguages")
+    click(api, "aiGroup_1")
+    check("groups: Transcript and Colour, each with its own models", in_speech == ([False, True], True) and cards() == [True, False] and not look("aiMoreLanguages")
+          and C.find(api, "settingsWindow.contentItem", "aiGroups", "o.titles") == ["Transcript", "Colour"], {"speech": in_speech, "colour": cards()})
     C.find(api, "settingsWindow.contentItem", "aiModelsScroll", "(o.contentItem.contentY = 0)")
     click(api, "aiDeviceForAll")
     C.xd("key", "End"); C.xd("key", "Return")
@@ -258,6 +265,33 @@ def main():
     srv.server.server_close()
     F.set_list(api, [rt, gpu], [a])
     check("no network", download("one") == "failed" and "internet connection" in item(api, "one", "error"), {"error": item(api, "one", "error")})
+
+    # -- Settings > Cache: what all projects share ------------------------------
+    config = os.path.join(os.environ["XDG_CONFIG_HOME"], "gpu-cine-studio")
+    if os.path.realpath(config) == os.path.realpath(os.path.expanduser("~/.config/gpu-cine-studio")):
+        raise RuntimeError("the test must not use the real settings")
+    os.makedirs(os.path.join(models, "left-over", "1"))
+    for f, n in ((os.path.join(models, "left-over", "1", "x.onnx"), 5000), (os.path.join(config, "hang-20260101-000000.txt"), 300)):
+        with open(f, "wb") as o:
+            o.write(b"x" * n)
+    click(api, "settingsCacheTab")
+    part = lambda k: [u for u in api.eval("SharedStorage.usage") if u["kind"] == k][0]  # noqa: E731
+    wait_until(lambda: api.eval("!SharedStorage.busy && SharedStorage.usage.length > 0") is True, 10, "counted")
+    settle()
+    C.snap("settings_cache.png")
+    check("Settings > Cache: models, what runs them, the program's own files, log, reports", [u["kind"] for u in api.eval("SharedStorage.usage")]
+          [:9] == ["models", "runtimes", "qml", "plugins", "log", "reports", "settings", "locks", "running"]
+          and all(u["path"].startswith("/") for u in api.eval("SharedStorage.usage")) and look("sharedCachePage")
+          and "left-over" in [c["label"] for c in part("models")["children"]] and part("reports")["files"] >= 1, {"usage": api.eval("SharedStorage.usage")})
+    check("wrong names are refused", [api.eval(f"SharedStorage.empty({a!r}, {b!r})") for a, b in (("models", "../runtimes"), ("models", ".."), ("runtimes", ""), ("plugins", ""), ("x", ""))]
+          == [False] * 5 and os.path.isdir(os.path.join(models, "left-over")), {})
+    click(api, "cacheSubEmpty_models_left-over")
+    check("asks first", os.path.isdir(os.path.join(models, "left-over")) and look("cacheConfirmOk"), {})
+    click(api, "cacheConfirmOk")
+    api.eval("SharedStorage.empty('reports', '')")
+    wait_until(lambda: api.eval("SharedStorage.busy") is False, 10, "counted")
+    check("a model that is no longer in the list, the reports: gone, the settings stay", not os.path.exists(os.path.join(models, "left-over"))
+          and part("reports")["files"] == 0 and any(f.endswith(".conf") for f in os.listdir(config)), {"config": os.listdir(config)})
     api.exec("settingsWindow.close(); return true;")
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1

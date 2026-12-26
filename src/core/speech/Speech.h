@@ -52,6 +52,9 @@ public:
     Q_INVOKABLE void open(const QString &projectDir);
     Q_INVOKABLE bool copyTo(const QString &newProjectDir);
     Q_INVOKABLE bool has(const QString &file);                  // without reading it
+    Q_INVOKABLE QStringList files();                            // those with a text
+    // As an entry of CacheManager::cacheUsage, one child for each file.
+    Q_INVOKABLE QVariantMap usage();
     Q_INVOKABLE QVariantMap load(const QString &file);          // {} = none
     Q_INVOKABLE bool save(const QString &file, const QVariantMap &text);    // {} deletes it
     Q_INVOKABLE QVariantMap readSubtitles(const QString &path) const;       // {ok, message | lines}

@@ -4,7 +4,9 @@ import VideoEditor 1.0
 // The texts of the clips' speech, by file: one place for both Clip Monitors.
 // Speech (core/speech/Speech.h) recognises and has the files; here is what is
 // shown, corrected and undone. Every change is written at once.
-// text = { lang, model, done, lines: [{ s, e (seconds), text, edited }] }
+// text = { lang, model, name (of a subtitle file), made (ms), done, lines: [{ s, e (seconds), text, edited }] }
+// A file can have several, made with different models: the one in use has the
+// others in `others` (same fields).
 QtObject {
     id: store
     property int revision: 0                // the text of a file changed, came or went
@@ -41,7 +43,7 @@ QtObject {
         Backend.setSetting(single ? "transcript/oneLanguage" : "transcript/language", code)
     }
     function setModel(id) { model = id; Backend.setSetting("transcript/model", id) }
-    function languageName(code) { var l = languages.filter(function(x) { return x.code === code })[0]; return l && code !== "" ? l.name : code }
+    function languageName(code) { var l = Speech.languages.filter(function(x) { return x.code === code })[0]; return l && code !== "" ? l.name : code }
 
     // Another project, or the same one from its file.
     function open(dir) {
@@ -60,6 +62,40 @@ QtObject {
     function put(file, text) {
         texts.set(file, text)
         if (!Speech.save(file, text || {})) notes.set(file, "The transcript could not be written into the project's folder.")
+    }
+    // All of a file's texts, the oldest first; on = the one in use.
+    function versions(file) {
+        var t = of(file)
+        if (!t) return []
+        return [t].concat(t.others || []).map(function(v) { return { v: v, on: v === t, name: label(v) } })
+                  .sort(function(a, b) { return (a.v.made || 0) - (b.v.made || 0) })
+    }
+    function label(v) {
+        var m = v.model ? AiModels.item(v.model) : null
+        var s = !v.model ? v.name || "Subtitles" : m ? m.info.name : v.model
+        if (v.model && !(m && m.info.family) && v.lang) s += ", " + languageName(v.lang)
+        if (!v.done) s += " (part)"
+        return v.lines.some(function(l) { return l.edited }) ? s + " \u270e" : s
+    }
+    // `v` is used from now on, `rest` are kept beside it.
+    // (copied without their own `others`; no `delete`: Qt 6.4 can crash on it)
+    function using(v, rest) {
+        v.others = rest.map(function(o) {
+            return { lang: o.lang || "", asked: o.asked || "", model: o.model || "", name: o.name || "", made: o.made || 0, done: o.done, lines: o.lines }
+        })
+        return v
+    }
+    function use(file, v) {
+        var t = of(file)
+        if (!t || v === t || running === file) return
+        rememberText(file, "Choose Transcript")
+        put(file, using(v, [t].concat(t.others).filter(function(o) { return o !== v })))
+        revision++
+    }
+    // What stays beside a new text: all but the one it repeats, unless that was corrected by hand.
+    function beside(file, same) {
+        var t = of(file)
+        return t ? [t].concat(t.others || []).filter(function(o) { return !same(o) || o.lines.some(function(l) { return l.edited }) }) : []
     }
     function note(file) { return notes.get(file) || "" }
     function editedCount(file) { var t = of(file); return t ? t.lines.filter(function(l) { return l.edited }).length : 0 }
@@ -87,13 +123,17 @@ QtObject {
         remember(file, label, function() { put(file, JSON.parse(old)) })
     }
 
-    // Files that wait for the running one, in order.
+    // What waits for the running one, in order: [{file, model, language}]
     property var queue: []
-    function waiting(file) { return queue.indexOf(file) >= 0 }
-    // Those without a text yet, one after the other. false = there is no model.
-    function ask(files) {
-        var l = queue.slice()
-        files.forEach(function(f) { if (f !== "" && f !== running && l.indexOf(f) < 0 && !of(f)) l.push(f) })
+    function waiting(file) { return queue.some(function(q) { return q.file === file }) }
+    // Those without a text yet (another: also with one), with the chosen model,
+    // one after the other. false = there is no model.
+    function ask(files, another) {
+        var l = queue.slice(), id = modelItem ? modelItem.modelId : ""
+        files.forEach(function(f) {
+            if (f === "" || l.some(function(q) { return q.file === f && (!another || q.model === id && q.language === language) })) return
+            if (another || f !== running && !of(f)) l.push({ file: f, model: id, language: language })
+        })
         if (l.length === queue.length) return true
         if (!ready) return false
         queue = l
@@ -103,22 +143,24 @@ QtObject {
     }
     function next() {
         if (running !== "" || queue.length === 0) return
-        var f = queue[0]
+        var q = queue[0]
         queue = queue.slice(1)
-        transcribe(f)
+        transcribe(q.file, q.model, q.language)
         if (running === "") Qt.callLater(next)      // it could not be started, its note says why
     }
-    function leaveQueue(file) { queue = queue.filter(function(f) { return f !== file }); revision++ }
+    function leaveQueue(file) { queue = queue.filter(function(f) { return f.file !== file }); revision++ }
 
     property bool stepped: false            // this run began with a step that can be undone
-    function transcribe(file) {
+    function transcribe(file, id, lang) {
         if (running !== "" || file === "") return
-        var why = Speech.start(file, modelItem ? modelItem.modelId : "", language)
+        if (id === undefined) { id = modelItem ? modelItem.modelId : ""; lang = language }
+        var why = Speech.start(file, id, lang)
         notes.set(file, why)
         if (why === "") {
             stepped = !!of(file)
             if (stepped) rememberText(file, "Transcribe Again")
-            texts.set(file, { lang: language, model: modelItem ? modelItem.modelId : "", done: false, lines: [] })
+            texts.set(file, using({ lang: lang, asked: lang, model: id, made: Date.now(), done: false, lines: [] },
+                                  beside(file, function(o) { return o.model === id && (o.asked === lang || o.lang === lang) })))
         }
         revision++
     }
@@ -157,13 +199,38 @@ QtObject {
         put(file, t)
         revision++
     }
-    function remove(file) { if (running === file || !of(file)) return; rememberText(file, "Delete Transcript"); put(file, null); revision++ }
+    // The one in use.
+    function remove(file) {
+        if (running === file || !of(file)) return
+        rememberText(file, "Delete Transcript")
+        var rest = beside(file, function() { return false }).slice(1)       // the newest of the others comes in its place
+        var v = rest.slice().sort(function(a, b) { return (b.made || 0) - (a.made || 0) })[0]
+        put(file, v ? using(v, rest.filter(function(o) { return o !== v })) : null)
+        revision++
+    }
+
+    // Project Settings > Cache: the files are deleted, "" = all of them; no way back.
+    function forget(file) {
+        if (running !== "" && (file === "" || file === running)) cancel()
+        ;(file === "" ? Speech.files() : [file]).forEach(function(f) {
+            leaveQueue(f)
+            Speech.save(f, {})
+            texts.set(f, null)
+            notes.set(f, "")
+            steps.set(f, [])
+        })
+        revision++
+    }
 
     function loadSubtitles(file, path) {
         if (running === file) return
         var r = Speech.readSubtitles(path)
         notes.set(file, r.ok ? "" : r.message)
-        if (r.ok) { rememberText(file, "Load Subtitles"); put(file, { lang: "", model: "", done: true, lines: r.lines }) }
+        if (r.ok) {
+            rememberText(file, "Load Subtitles")
+            var name = path.slice(path.lastIndexOf("/") + 1)
+            put(file, using({ lang: "", model: "", name: name, made: Date.now(), done: true, lines: r.lines }, beside(file, function(o) { return !o.model && o.name === name })))
+        }
         revision++
     }
     function saveSubtitles(file, path) {

@@ -225,6 +225,7 @@ Window {
                 SidebarButton { objectName: "settingsPlaybackTab"; width: 140; text: "Playback"; current: sidebar.currentIndex === 4; onClicked: sidebar.currentIndex = 4 }
                 SidebarButton { objectName: "settingsProxyTab"; width: 140; text: "Proxy"; current: sidebar.currentIndex === 1; onClicked: sidebar.currentIndex = 1 }
                 SidebarButton { objectName: "settingsCodecsTab"; width: 140; text: "Codecs"; current: sidebar.currentIndex === 6; onClicked: sidebar.currentIndex = 6 }
+                SidebarButton { objectName: "settingsCacheTab"; width: 140; text: "Cache"; current: sidebar.currentIndex === 11; onClicked: sidebar.currentIndex = 11 }
                 SidebarButton { objectName: "settingsAutosaveTab"; width: 140; text: "Autosave"; current: sidebar.currentIndex === 2; onClicked: sidebar.currentIndex = 2 }
                 SidebarButton { objectName: "settingsKeyboardTab"; width: 140; text: "Keyboard"; current: sidebar.currentIndex === 3; onClicked: sidebar.currentIndex = 3 }
                 SidebarButton { objectName: "settingsAiTab"; width: 140; text: "AI"; current: aiTabs.visible; onClicked: if (!aiTabs.visible) sidebar.currentIndex = 7 }
@@ -1352,6 +1353,32 @@ Window {
                             onActivated: Backend.setSetting("general/language", codes[currentIndex])
                         }
                         Item { Layout.fillWidth: true }
+                    }
+                }
+
+                // --- Cache: what all projects share (a project's own: Project Settings > Cache) ---
+                CacheView {
+                    id: sharedCache
+                    objectName: "sharedCachePage"
+                    readonly property bool shown: settingsWindow.visible && sidebar.currentIndex === 11
+                    heading: "Shared by all projects"
+                    expanded: ({ "models": true })
+                    usage: SharedStorage.usage
+                    scanning: SharedStorage.busy
+                    freeBytes: SharedStorage.freeBytes
+                    folder: SharedStorage.folder
+                    colorBackground: settingsWindow.colorBackground
+                    colorText: settingsWindow.colorText
+                    colorBorder: settingsWindow.colorBorder
+                    onShownChanged: if (shown) SharedStorage.refresh()
+                    onRefreshRequested: SharedStorage.refresh()
+                    onEmptyRequested: function(kind, key) { SharedStorage.empty(kind, key) }
+                    kindColor: function(kind) {
+                        return { models: "#9a7bd6", runtimes: "#d65f8a", qml: "#3fb97a", plugins: "#7a7c7f", log: "#e0a030", reports: "#da4453" }[kind] || "#7a7c7f"
+                    }
+                    consequence: function(kind, key, active) {
+                        return kind === "models" ? "they can be downloaded again in AI > Models." : kind === "qml" || kind === "old" ? "the program makes them again, its next start takes longer."
+                             : kind === "reports" ? "do not delete them while a problem is being looked into." : "the log starts again from here."
                     }
                 }
             }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
+import "components"
 
 // Settings > AI > Models: see, download, check, test and delete the AI models.
 // Pure view of the AiModels and AiWorker singletons (src/core/ml/).
@@ -167,13 +168,25 @@ Item {
         Dim { text: "Its files are removed from this computer. What runs it is removed too, unless another model needs it. You can download it again at any time." }
     }
 
-    // The cards: every model, but of a family with one for each language only
+    // The groups: what the models are for. A new kind gets its own line here.
+    readonly property var kinds: [
+        { name: "Transcript", tasks: ["speech"], use: "Used by the Transcript tab under the Clip Monitor (Editing and Logging)." },
+        { name: "Colour", tasks: ["auto-balance"], use: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model." },
+        { name: "Other", tasks: [], use: "" }
+    ]
+    function kindOf(m) { for (var i = 0; i < kinds.length - 1; i++) if (kinds[i].tasks.indexOf(m.info.task) >= 0) return i; return kinds.length - 1 }
+    readonly property var groups: kinds.map(function(k, i) { return i }).filter(function(i) { return AiModels.models.some(function(m) { return kindOf(m) === i }) })
+    property int picked: 0
+    readonly property int group: groups.indexOf(picked) >= 0 ? picked : groups.length > 0 ? groups[0] : 0
+    onGroupChanged: { refresh(); scroll.contentItem.contentY = 0 }
+
+    // The cards: every model of the group, but of a family with one for each language only
     // those that are here, or were asked for.
     property var asked: []
     property var shown: []
     readonly property var languages: AiModels.models.filter(function(m) { return m.info.family === "buzzasr" })
     function refresh() {
-        var l = AiModels.models.filter(function(m) { return m.info.family === "" || m.state !== "absent" || m.partial || asked.indexOf(m.modelId) >= 0 })
+        var l = AiModels.models.filter(function(m) { return kindOf(m) === group && (m.info.family === "" || m.state !== "absent" || m.partial || asked.indexOf(m.modelId) >= 0) })
         if (l.length !== shown.length || l.some(function(m, i) { return m !== shown[i] })) shown = l
     }
     function ask(id) { if (asked.indexOf(id) < 0) asked = asked.concat([id]); refresh() }
@@ -185,6 +198,8 @@ Item {
     property string wanted: ""
     function show(what) {
         if (AiModels.item(what)) ask(what)
+        var m = AiModels.models.filter(function(m) { return m.modelId === what || m.info.task === what })[0]
+        if (m) picked = kindOf(m)
         wanted = what
         toWanted.restart()
     }
@@ -209,10 +224,21 @@ Item {
         onActivated: function(i) { where.chosen(AiModels.devices[i].id) }
     }
 
+    InfoTabs {
+        id: groupTabs
+        objectName: "aiGroups"
+        prefix: "aiGroup_"
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        fontSize: 12
+        titles: page.groups.map(function(i) { return page.kinds[i].name })
+        current: page.groups.indexOf(page.group)
+        onPicked: function(i) { page.picked = page.groups[i] }
+    }
+
     ScrollView {
         id: scroll
         objectName: "aiModelsScroll"
-        anchors.fill: parent
+        anchors { left: parent.left; right: parent.right; top: groupTabs.bottom; topMargin: 10; bottom: parent.bottom }
         contentWidth: availableWidth
         clip: true
         ScrollBar.vertical.policy: ScrollBar.AsNeeded
@@ -227,12 +253,13 @@ Item {
                 wrapMode: Text.WordWrap
                 color: page.colorText
                 font.pixelSize: 12
-                text: "Used by the A button of the Primaries on the Colour tab (the arrow beside it chooses the model) and by the Transcript tab under the Clip Monitor."
+                visible: text !== ""
+                text: page.kinds[page.group].use
             }
             Dim { text: "They run on this computer, no picture or sound is sent anywhere. Downloads start only when you click." }
             RowLayout {
                 spacing: 6
-                Label { text: "Run them on:"; color: page.colorText; font.pixelSize: 12 }
+                Label { text: "Run the models on:"; color: page.colorText; font.pixelSize: 12 }
                 Where {
                     id: forAll
                     objectName: "aiDeviceForAll"
@@ -446,7 +473,7 @@ Item {
             Rectangle {
                 id: more
                 objectName: "aiMoreLanguages"
-                visible: page.languages.length > 0
+                visible: page.languages.length > 0 && page.kinds[page.group].tasks.indexOf("speech") >= 0
                 Layout.fillWidth: true
                 implicitHeight: moreCol.implicitHeight + 20
                 color: page.colorPanel
