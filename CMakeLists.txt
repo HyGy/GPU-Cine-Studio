@@ -146,6 +146,7 @@ set(SOURCES
     src/core/speech/SafetensorsModel.cpp
     src/core/SharedStorage.cpp
     src/core/speech/Speech.cpp
+    src/core/MemoryTrim.cpp
     src/core/speech/SpeechLines.cpp
     src/core/speech/SpeechWorker.cpp
     src/core/Theme.cpp

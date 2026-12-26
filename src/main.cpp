@@ -19,6 +19,7 @@
 #include "core/Qml6GLSink.h"
 #include "core/TimelineEngine.h"
 #include "core/ClipThumbnailer.h"
+#include "core/MemoryTrim.h"
 #include "core/ScopeEngine.h"
 #include "core/StillGallery.h"
 #include "core/SubtitlePainter.h"
@@ -734,6 +735,7 @@ int main(int argc, char *argv[]) {
     // GCS_HANG_WATCHDOG=0 disables it).
     HangWatchdog::start();
 
+    MemoryTrim memoryTrim;
     int result = app.exec();
     HangWatchdog::stop();
     // Closes the AI clients' sessions and removes <pid>.sock / <pid>.json
