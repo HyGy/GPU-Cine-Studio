@@ -87,6 +87,8 @@ def main():
     wait_until(lambda: look("aiModel_buzzasr-hu"), 10, "the card of the Hungarian one")
     settle(timeout=0.5)
     C.snap("ai_models_buzzasr.png")
+    card, view = (C.rect(api, "settingsWindow.contentItem", n) for n in ("aiModel_buzzasr-hu", "aiModelsScroll"))
+    check("the cards fit into the page", card[0] + card[2] <= view[0] + view[2], {"card": card, "page": view})
 
     # -- where they run
     dev = lambda: api.eval("AiModels.models.filter(function(m){return m.info.family===''||m.info.language==='hu'}).map(function(m){return m.device})")  # noqa: E731

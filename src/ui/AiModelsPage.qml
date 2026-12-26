@@ -259,11 +259,11 @@ Item {
             Dim { text: "They run on this computer, no picture or sound is sent anywhere. Downloads start only when you click." }
             RowLayout {
                 spacing: 6
-                Label { text: "Run the models on:"; color: page.colorText; font.pixelSize: 12 }
+                Label { text: "Run on:"; color: page.colorText; font.pixelSize: 12 }
                 Where {
                     id: forAll
                     objectName: "aiDeviceForAll"
-                    Layout.preferredWidth: 330
+                    Layout.preferredWidth: 330; Layout.fillWidth: true; Layout.minimumWidth: 100; Layout.maximumWidth: 330
                     onChosen: function(d) { device = d }
                 }
                 PageButton { objectName: "aiDeviceApply"; text: "Apply to All Models"; onClicked: AiModels.setDeviceForAll(AiModels.devices[forAll.currentIndex].id) }
