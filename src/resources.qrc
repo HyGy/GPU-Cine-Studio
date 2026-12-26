@@ -102,6 +102,7 @@
         <file>ui/colour/AutoColourTask.qml</file>
         <file>ui/colour/QualifierBar.qml</file>
         <file>ui/colour/QualifierPanel.qml</file>
+        <file>ui/colour/Qualifier3D.qml</file>
         <file>ui/colour/WindowPanel.qml</file>
         <file>ui/colour/WindowOverlay.qml</file>
         <file>ui/colour/KeyPanel.qml</file>

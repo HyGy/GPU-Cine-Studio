@@ -207,6 +207,7 @@ Rectangle {
     readonly property bool middle: page > 0
     // Qualifier / Window / Key values (ColourStaticStore: in the clip's grade)
     property var store: null
+    property alias qualifierPanel: qualifier
     readonly property var qualifierModeNames: ({ hsl: "HSL", rgb: "RGB", lum: "Luminance", "3d": "3D" })
 
     FileDialog {
@@ -358,9 +359,10 @@ Rectangle {
                     iconSize: 14
                     model: [ { kind: "modeHsl", tip: "HSL", current: qualifier.mode === "hsl" },
                              { kind: "modeRgb", tip: "RGB", current: qualifier.mode === "rgb" },
-                             { kind: "modeLum", tip: "Luminance", current: qualifier.mode === "lum" } ]
+                             { kind: "modeLum", tip: "Luminance", current: qualifier.mode === "lum" },
+                             { kind: "mode3d", tip: "3D", current: qualifier.mode === "3d" } ]
                     onActivated: function(kind) {
-                        root.store.setQualifier(root.clipId, root.nodeId, "mode", ({ modeHsl: "hsl", modeRgb: "rgb", modeLum: "lum" })[kind])
+                        root.store.setQualifier(root.clipId, root.nodeId, "mode", ({ modeHsl: "hsl", modeRgb: "rgb", modeLum: "lum", mode3d: "3d" })[kind])
                     }
                 }
                 Button {

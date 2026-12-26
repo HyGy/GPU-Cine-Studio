@@ -129,6 +129,7 @@ Item {
 
     // ---- Qualifier picker on the monitor + Highlight view (src/core/ColourMatte.h) ----
     property alias pickOverlay: pickOverlay
+    property alias qualifierPaths: pathCanvas
     property alias highlightImage: highlightImage
     property string highlightMode: ""            // "" | "colour" | "bw"
     readonly property string matteNode: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
@@ -191,28 +192,81 @@ Item {
         cursorShape: Qt.CrossCursor
         property var stroke: []
         property int picks: 0
+        // 3D: the key is followed while the line is drawn; Alt / Ctrl takes colours out
+        property var before: null                    // the qualifier without this line
+        property bool minus: false
+        property string modeBefore: ""
+        readonly property bool in3d: visible && staticStore.qualifier(root.clipId, root.matteNode).mode === "3d"
         function norm(m) { return [Math.max(0, Math.min(1, m.x / width)), Math.max(0, Math.min(1, m.y / height))] }
-        onPressed: function(m) { stroke = [norm(m)]; strokeCanvas.requestPaint() }
-        onPositionChanged: function(m) { if (pressed) { var s = stroke; s.push(norm(m)); stroke = s; strokeCanvas.requestPaint() } }
-        onReleased: {
-            var q = staticStore.qualifier(root.clipId, root.matteNode)
-            var r = Matte.pick(q, stroke, q.tool)
-            staticStore.applyQualifier(root.clipId, root.matteNode, r)
+        function apply(live) {
+            var q = before
+            var t = q.mode === "3d" && minus ? "pickerMinus" : q.tool
+            staticStore.applyQualifier(root.clipId, root.matteNode, Matte.pick(q, stroke, t), live)
+        }
+        Timer { id: followTimer; interval: 60; onTriggered: if (pickOverlay.pressed && pickOverlay.before) pickOverlay.apply(true) }
+        function done() {
+            followTimer.stop()
+            staticStore.held = false
+            if (before && before.mode === "3d" && nodeInspectorQualifier.autoBw) root.highlightMode = modeBefore
+            before = null
             stroke = []; strokeCanvas.requestPaint()
+        }
+        onPressed: function(m) {
+            staticStore.flush()
+            before = staticStore.qualifier(root.clipId, root.matteNode)
+            minus = (m.modifiers & (Qt.AltModifier | Qt.ControlModifier)) !== 0 || before.tool === "pickerMinus"
+            stroke = [norm(m)]; strokeCanvas.requestPaint()
+            if (before.mode !== "3d") return
+            staticStore.held = true
+            modeBefore = root.highlightMode
+            if (nodeInspectorQualifier.autoBw) root.highlightMode = "bw"
+            followTimer.start()
+        }
+        onPositionChanged: function(m) {
+            if (!pressed) return
+            var s = stroke; s.push(norm(m)); stroke = s; strokeCanvas.requestPaint()
+            if (before && before.mode === "3d" && !followTimer.running) followTimer.start()
+        }
+        onReleased: {
+            if (before) apply(false)
+            done()
             picks++
         }
+        onCanceled: { if (before && before.mode === "3d") staticStore.cancel(); done() }
         Canvas {                                   // the stroke while dragging
             id: strokeCanvas
             anchors.fill: parent
             onPaint: {
                 var c = getContext("2d"); c.reset()
-                var s = pickOverlay.stroke
-                if (s.length < 2) return
-                c.strokeStyle = "rgba(255,255,255,0.85)"; c.lineWidth = 1.5
-                c.beginPath(); c.moveTo(s[0][0] * width, s[0][1] * height)
-                for (var i = 1; i < s.length; i++) c.lineTo(s[i][0] * width, s[i][1] * height)
-                c.stroke()
+                root.drawPath(c, pickOverlay.stroke, width, height,
+                              !pickOverlay.before || pickOverlay.before.mode !== "3d" ? "rgba(255,255,255,0.85)" : pickOverlay.minus ? "#ff4a3d" : "#3da0ff")
             }
+        }
+    }
+    function drawPath(c, s, w, h, colour) {
+        if (!s || s.length < 1) return
+        c.strokeStyle = colour; c.fillStyle = colour; c.lineWidth = 1.5
+        c.beginPath(); c.moveTo(s[0][0] * w, s[0][1] * h)
+        for (var i = 1; i < s.length; i++) c.lineTo(s[i][0] * w, s[i][1] * h)
+        c.stroke()
+        if (s.length === 1) { c.beginPath(); c.arc(s[0][0] * w, s[0][1] * h, 3, 0, 2 * Math.PI); c.fill() }
+    }
+    // 3D qualifier, Show Paths: the lines in the strokes list, blue = added, red = taken out
+    readonly property var nodeInspectorQualifier: curvesInspector.qualifierPanel
+    Canvas {
+        id: pathCanvas
+        objectName: "qualifierPaths"
+        parent: pictureClip
+        x: pickOverlay.x; y: pickOverlay.y; width: pickOverlay.width; height: pickOverlay.height
+        readonly property var q: root.active && root.middleShown === "qualifier" && root.matteNode !== "" ? staticStore.qualifier(root.clipId, root.matteNode) : null
+        readonly property var lines: q && q.mode === "3d" ? q.d3.strokes : []
+        visible: lines.length > 0 && nodeInspectorQualifier.showPaths && root.highlightMode === ""
+        onLinesChanged: requestPaint()
+        onVisibleChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d"); c.reset()
+            lines.forEach(function(s) { if (s.on !== false) root.drawPath(c, s.points, width, height, s.sub ? "#ff4a3d" : "#3da0ff") })
         }
     }
 

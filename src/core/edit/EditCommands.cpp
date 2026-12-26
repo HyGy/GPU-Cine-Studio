@@ -1110,7 +1110,7 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
         const QJsonObject q = v.toObject();
         static const QStringList kTop{QStringLiteral("mode"), QStringLiteral("invert"), QStringLiteral("hue"),
                                       QStringLiteral("sat"), QStringLiteral("lum"), QStringLiteral("red"),
-                                      QStringLiteral("green"), QStringLiteral("blue"), QStringLiteral("finesse")};
+                                      QStringLiteral("green"), QStringLiteral("blue"), QStringLiteral("finesse"), QStringLiteral("d3")};
         if (!(e = known(q, QStringLiteral("qualifier"), kTop)).isEmpty()) return e;
         static const QStringList kModes{QStringLiteral("hsl"), QStringLiteral("rgb"), QStringLiteral("lum"), QStringLiteral("3d")};
         if (q.contains(QStringLiteral("mode")) && !kModes.contains(q.value(QStringLiteral("mode")).toString()))
@@ -1129,6 +1129,51 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
             if (!(e = boolean(o, where, QStringLiteral("on"))).isEmpty()) return e;
             for (int i = 1; i < keys.size(); ++i)
                 if (!(e = num(o, where, keys[i], keys[i] == QLatin1String("sym") ? -100 : 0, 100)).isEmpty()) return e;
+        }
+        if (q.contains(QStringLiteral("d3"))) {             // gstgradeq3.h
+            if (!q.value(QStringLiteral("d3")).isObject()) return QStringLiteral("node %1: qualifier.d3 must be an object.").arg(id);
+            const QJsonObject d = q.value(QStringLiteral("d3")).toObject();
+            const QString where = QStringLiteral("qualifier.d3");
+            const struct { const char *k; double lo, hi; } ranges[] = {
+                {"tol", 0, 100}, {"soft", 0, 100}, {"x", -100, 100}, {"y", -100, 100}, {"angle", -180, 180},
+                {"low", 0, 100}, {"high", 0, 100}, {"lsoft", 0, 100}, {"hsoft", 0, 100}};
+            QStringList names{QStringLiteral("kind"), QStringLiteral("adaptive"), QStringLiteral("strokes")};
+            for (const auto &r : ranges) {
+                names << QLatin1String(r.k);
+                if (!(e = num(d, where, QLatin1String(r.k), r.lo, r.hi)).isEmpty()) return e;
+            }
+            if (!(e = known(d, where, names)).isEmpty()) return e;
+            if (!(e = boolean(d, where, QStringLiteral("adaptive"))).isEmpty()) return e;
+            static const QStringList kKinds{QStringLiteral("flat"), QStringLiteral("soft"), QStringLiteral("tight"), QStringLiteral("luma")};
+            if (d.contains(QStringLiteral("kind")) && !kKinds.contains(d.value(QStringLiteral("kind")).toString()))
+                return QStringLiteral("node %1: qualifier.d3.kind must be one of %2.").arg(id, kKinds.join(QStringLiteral(", ")));
+            if (d.contains(QStringLiteral("strokes")) && !d.value(QStringLiteral("strokes")).isArray())
+                return QStringLiteral("node %1: qualifier.d3.strokes must be an array.").arg(id);
+            const auto unit = [](const QJsonValue &x, int n) {
+                const QJsonArray a = x.toArray();
+                bool ok = a.size() == n;
+                for (const QJsonValue &c : a) ok = ok && c.isDouble() && c.toDouble() >= 0 && c.toDouble() <= 1;
+                return ok;
+            };
+            int colours = 0;
+            const QJsonArray strokes = d.value(QStringLiteral("strokes")).toArray();
+            for (int i = 0; i < strokes.size(); ++i) {
+                const QString at = QStringLiteral("qualifier.d3.strokes[%1]").arg(i);
+                if (!strokes[i].isObject()) return QStringLiteral("node %1: %2 must be an object.").arg(id, at);
+                const QJsonObject s = strokes[i].toObject();
+                if (!(e = known(s, at, {QStringLiteral("on"), QStringLiteral("sub"), QStringLiteral("colors"), QStringLiteral("points")})).isEmpty()) return e;
+                for (const char *b : {"on", "sub"})
+                    if (!(e = boolean(s, at, QLatin1String(b))).isEmpty()) return e;
+                const QJsonArray cs = s.value(QStringLiteral("colors")).toArray();
+                if (cs.isEmpty()) return QStringLiteral("node %1: %2.colors needs at least one colour [r, g, b], each 0..1.").arg(id, at);
+                for (const QJsonValue &c : cs)
+                    if (!unit(c, 3)) return QStringLiteral("node %1: %2.colors: every colour is [r, g, b], each 0..1.").arg(id, at);
+                for (const QJsonValue &p : s.value(QStringLiteral("points")).toArray())
+                    if (!unit(p, 2)) return QStringLiteral("node %1: %2.points: every point is [x, y], each 0..1.").arg(id, at);
+                colours += int(cs.size());
+            }
+            constexpr int kMaxColours = 128;            // GCC_Q3_MAX
+            if (colours > kMaxColours) return QStringLiteral("node %1: qualifier.d3 has more than %2 colours.").arg(id).arg(kMaxColours);
         }
         if (q.contains(QStringLiteral("finesse"))) {
             if (!q.value(QStringLiteral("finesse")).isObject())

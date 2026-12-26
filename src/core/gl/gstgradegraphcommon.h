@@ -524,10 +524,15 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
  * same float operations in C (gg_matte_at) and GLSL (gstglgradegraph.c).
  *
  * Params (corrector "params", all optional, the UI's 0..100 scales):
- *   "qualifier": {"mode":"hsl"|"rgb"|"lum", "invert":bool,
+ *   "qualifier": {"mode":"hsl"|"rgb"|"lum"|"3d", "invert":bool,
  *                 "hue":{"on","center","width","soft","sym"},
  *                 "sat"/"lum"/"red"/"green"/"blue":{"on","low","high","lsoft","hsoft"},
  *                 "finesse":{"blackClip","whiteClip"}}
+ *                 "d3":{"kind":"flat"|"soft"|"tight"|"luma","tol","soft",
+ *                       "adaptive":bool,"x","y","angle","low","high",
+ *                       "lsoft","hsoft","strokes":[{"on","sub",
+ *                       "colors":[[r,g,b],...]},...]}
+ *     3d: gstgradeq3.h; colours 0..1, at most GCC_Q3_MAX of them.
  *     hue scale: bar % -> degrees = (bar * 3.6 + 280) mod 360.
  *     sym -100..100 (0 = the same on both sides): below 0 the fall-off to the
  *     right (higher bar %) gets steeper, above 0 the one to the left.
@@ -549,6 +554,8 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
  * GG_MAX_WINDOW_POINTS per window after a curve is flattened (10 points
  * per curve segment). More is ignored with a warning.
  * ------------------------------------------------------------------------ */
+
+#include "gstgradeq3.h"
 
 #define GG_MAX_WINDOWS 16
 #define GG_MAX_WINDOW_POINTS 256
@@ -576,13 +583,15 @@ typedef struct
 
 typedef struct
 {
-  gint qual;                    /* 0 none, 1 hsl (also "lum"), 2 rgb */
+  gint qual;                    /* 0 none, 1 hsl (also "lum"), 2 rgb, 3 3d */
   gboolean invert;
   GgQRow row[3];                /* hsl: hue, sat, lum; rgb: red, green, blue */
   gfloat clip_lo, clip_k;       /* finesse black clip, 1 / (white - black) */
   gint n_win;
   GgWin *win;
-  gint win_row;                 /* GPU: first row in the window texture */
+  gint win_row;                 /* GPU: first row in the window texture; the 3d
+                                 * qualifier's samples are the row after them */
+  GccQ3 q3;
 } GgMatte;
 
 G_GNUC_UNUSED static gboolean
@@ -631,6 +640,46 @@ gg_qrow (GgQRow * r, const GjVal * o, gboolean hue)
   }
 }
 
+/* -> the qualifier selects something */
+static gboolean
+gg_q3_parse (GccQ3 * o, const GjVal * d, const gchar * node_id,
+    GPtrArray * warn)
+{
+  const GjVal *kv = gj_get (d, "kind"), *st = gj_get (d, "strokes");
+  const GjVal *av = gj_get (d, "adaptive");
+  const gchar *ks = kv && kv->k == GJ_STR ? kv->str : "flat";
+  const gboolean adaptive = !av || av->k == GJ_TRUE;
+  gboolean full = FALSE;
+
+  gcc_q3_begin (o, strcmp (ks, "soft") == 0 ? 1 : strcmp (ks, "tight") == 0 ? 2
+      : strcmp (ks, "luma") == 0 ? 3 : 0, gg_num (d, "tol", 20),
+      gg_num (d, "low", 20), gg_num (d, "high", 20), gg_num (d, "lsoft", 20),
+      gg_num (d, "hsoft", 20));
+  for (guint i = 0; st && st->k == GJ_ARR && i < st->n; i++) {
+    const GjVal *s = st->items[i], *on = gj_get (s, "on");
+    const GjVal *cs = gj_get (s, "colors");
+    if (on && on->k == GJ_FALSE)
+      continue;
+    for (guint j = 0; cs && cs->k == GJ_ARR && j < cs->n; j++) {
+      const GjVal *c = cs->items[j];
+      gdouble rgb[3];
+      if (c->k != GJ_ARR || c->n < 3 || c->items[0]->k != GJ_NUM
+          || c->items[1]->k != GJ_NUM || c->items[2]->k != GJ_NUM)
+        continue;
+      for (gint k = 0; k < 3; k++)
+        rgb[k] = c->items[k]->num;
+      if (!gcc_q3_add (o, rgb, gg_bool (s, "sub"), gg_num (d, "soft", 20),
+              adaptive, gg_num (d, "x", 0), gg_num (d, "y", 0), gg_num (d,
+                  "angle", 0)))
+        full = TRUE;
+    }
+  }
+  if (full)
+    g_ptr_array_add (warn, g_strdup_printf ("node %s: more than %d colours in "
+            "the 3D qualifier, the rest is ignored", node_id, GCC_Q3_MAX));
+  return o->added > 0;
+}
+
 /* Parses a corrector's qualifier / windows; warnings go to `warn`. */
 static void
 gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
@@ -658,11 +707,13 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
       gg_qrow (&m->row[0], gj_get (q, "hue"), TRUE);
       gg_qrow (&m->row[1], gj_get (q, "sat"), FALSE);
       gg_qrow (&m->row[2], gj_get (q, "lum"), FALSE);
+    } else if (strcmp (ms, "3d") == 0) {
+      m->qual = gg_q3_parse (&m->q3, gj_get (q, "d3"), node_id, warn) ? 3 : 0;
     } else {
       g_ptr_array_add (warn, g_strdup_printf ("node %s: qualifier mode '%s' "
               "is not supported yet, ignored", node_id, ms));
     }
-    if (!m->row[0].on && !m->row[1].on && !m->row[2].on)
+    if (m->qual != 3 && !m->row[0].on && !m->row[1].on && !m->row[2].on)
       m->qual = 0;
     m->invert = gg_bool (q, "invert");
     lo = gg_num (f, "blackClip", 0) / 100.0;
@@ -816,6 +867,8 @@ static gfloat
 gg_mqual (const GgMatte * m, const gfloat * c)
 {
   gfloat w = 1.0f;
+  if (m->qual == 3)
+    return gcc_q3_at (&m->q3, c);
   if (m->qual == 1) {
     gfloat mx = MAX (MAX (c[0], c[1]), c[2]), mn = MIN (MIN (c[0], c[1]), c[2]);
     gfloat ch = mx - mn, hd = 0.0f, h, L, s, l;
@@ -1165,7 +1218,7 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
       gg_matte_parse (&n->matte, params, n->id, g->warnings);
       gg_key_parse (&n->key, params);
       n->matte.win_row = g->n_win_rows;
-      g->n_win_rows += n->matte.n_win;
+      g->n_win_rows += n->matte.n_win + (n->matte.qual == 3 ? 1 : 0);
       n->use_curves =
           !gcc_grade_build_curve_table (&p, n->curve_table);
       gcc_grade_derive (&p, n->curve_table, &n->k);

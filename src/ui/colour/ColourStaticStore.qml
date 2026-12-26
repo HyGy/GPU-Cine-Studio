@@ -48,6 +48,9 @@ QtObject {
         red: { on: false, low: 0, high: 100, lsoft: 0, hsoft: 0 },
         green: { on: false, low: 0, high: 100, lsoft: 0, hsoft: 0 },
         blue: { on: false, low: 0, high: 100, lsoft: 0, hsoft: 0 },
+        // 3D: the colours picked by lines on the picture (src/core/gl/gstgradeq3.h);
+        // strokes: [{on, sub, colors: [[r, g, b], ...] 0..1, points: [[x, y], ...]}]
+        d3: { kind: "flat", tol: 20, soft: 20, adaptive: true, x: 0, y: 0, angle: 0, low: 20, high: 20, lsoft: 20, hsoft: 20, strokes: [] },
         finessePage: 1,
         finesse: { preFilter: 0, cleanBlack: 0, cleanWhite: 0, blackClip: 0, whiteClip: 100, blurRadius: 0,
                    inOutRatio: 0, denoise: 0, morph: "shrink", radius: 0, iterations: 1,
@@ -89,7 +92,8 @@ QtObject {
 
     // ---- staged edits (one node at a time) ----
     property var pending: null     // {clipId, nodeId, key, qualifier, windows, nodeKey, label}
-    property Timer commitTimer: Timer { interval: 450; onTriggered: store.flush() }
+    property Timer commitTimer: Timer { interval: 450; onTriggered: { if (store.held) restart(); else store.flush() } }
+    property bool held: false      // a line is being drawn: it is one step, however long it takes
     property LiveRefresh refresher: LiveRefresh { engine: store.timelineEngine }
     function stage(clipId, nodeId, changes, label, now) {
         if (!gradeNode(clipId, nodeId)) return false
@@ -151,10 +155,20 @@ QtObject {
         bump()
         refresher.flush()
     }
+    // Drops the staged edit: the picture goes back to what is stored.
+    function cancel() {
+        commitTimer.stop()
+        if (!pending) return
+        var id = pending.clipId
+        pending = null
+        timelineEngine.setClipGradeLive(id, JSON.stringify(timelinePanel.clipGrade(id)))
+        bump()
+        refresher.flush()
+    }
     // the qualifier as saved: no palette-only fields
     function forGrade(q) {
         var o = {}
-        for (var k in q) if (uiOnly.indexOf(k) < 0) o[k] = copy(q[k])
+        for (var k in q) if (uiOnly.indexOf(k) < 0 && (k !== "d3" || q.mode === "3d" || q.d3.strokes.length)) o[k] = copy(q[k])
         return o
     }
 
@@ -169,6 +183,7 @@ QtObject {
             if (saved.mode) q.mode = saved.mode
             q.invert = saved.invert === true
             rows.forEach(function(r) { if (saved[r]) for (var f in saved[r]) q[r][f] = saved[r][f] })
+            if (saved.d3) for (var d in saved.d3) q.d3[d] = saved.d3[d]
             if (saved.finesse) for (var f in saved.finesse) q.finesse[f] = saved.finesse[f]
         }
         var e = entry(clipId, nodeId)
@@ -189,10 +204,20 @@ QtObject {
         stage(clipId, nodeId, { qualifier: q }, "Adjust qualifier", discrete)
     }
     // the picker's result (ColourMatte.pick): the ranges it returns replace the node's
-    function applyQualifier(clipId, nodeId, q) {
+    function applyQualifier(clipId, nodeId, q, live) {
         var cur = qualifier(clipId, nodeId)
         rows.forEach(function(k) { if (q[k]) cur[k] = copy(q[k]) })
-        stage(clipId, nodeId, { qualifier: cur }, "Qualifier picker", true)
+        if (q.d3) cur.d3 = copy(q.d3)
+        stage(clipId, nodeId, { qualifier: cur }, "Qualifier picker", !live)
+    }
+    // 3D: one line of the list: patch {on} or null = removed
+    function setStroke(clipId, nodeId, index, patch) {
+        var q = qualifier(clipId, nodeId)
+        if (index < 0 || index >= q.d3.strokes.length) return
+        q.d3.strokes = copy(q.d3.strokes)
+        if (patch) for (var k in patch) q.d3.strokes[index][k] = patch[k]
+        else q.d3.strokes.splice(index, 1)
+        stage(clipId, nodeId, { qualifier: q }, patch ? "Switch a picked colour" : "Remove a picked colour", true)
     }
     function resetQualifierRow(clipId, nodeId, row) {
         var q = qualifier(clipId, nodeId)
@@ -210,6 +235,7 @@ QtObject {
     function qualifierActive(clipId, nodeId) {
         revision
         var q = qualifier(clipId, nodeId)
+        if (q.mode === "3d") return q.d3.strokes.some(function(s) { return s.on !== false && !s.sub })
         return q.hue.on || q.sat.on || q.lum.on || q.red.on || q.green.on || q.blue.on
     }
 

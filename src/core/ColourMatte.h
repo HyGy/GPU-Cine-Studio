@@ -63,7 +63,8 @@ public:
     Q_INVOKABLE QVariantMap levels();
     // The picker tools: q is the node's qualifier map, points [[nx, ny], ...]
     // the stroke on the picture, tool picker | pickerPlus | pickerMinus |
-    // featherPlus | featherMinus. Returns the new qualifier map (ranges of the
+    // featherPlus | featherMinus. In 3D mode the stroke is added to
+    // d3.strokes (pickerMinus: a subtracting one). Returns the new qualifier map (ranges of the
     // current mode switched on), q unchanged when nothing could be sampled.
     Q_INVOKABLE QVariantMap pick(const QVariantMap &q, const QVariantList &points, const QString &tool);
     // Highlight view: mode "" (off) | "colour" | "bw"; q / windows as in the

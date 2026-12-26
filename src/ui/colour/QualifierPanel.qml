@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import "../components"
 import QtQuick.Layouts
+import VideoEditor 1.0
 
-// Qualifier palette (Resolve: Qualifier - HSL / RGB / Luminance): the node's
+// Qualifier palette (Resolve: Qualifier - HSL / RGB / Luminance / 3D): the node's
 // qualifier, in the clip's grade (ColourStaticStore). Left: the picker tools and
 // the range rows; right: Matte Finesse (pages 1 and 2).
 Item {
@@ -16,6 +17,9 @@ Item {
     readonly property string mode: q ? q.mode : "hsl"
 
     function set(path, value) { if (store && nodeId !== "") store.setQualifier(clipId, nodeId, path, value) }
+    // 3D: the monitor's side of it is in ColourLayout
+    property bool showPaths: String(Backend.getSetting("colour/qualifierPaths", true)) === "true"
+    property bool autoBw: String(Backend.getSetting("colour/qualifierAutoBw", false)) === "true"
     // Matte Finesse always sits beside the ranges (Resolve), never under them
     readonly property bool narrow: false
 
@@ -164,8 +168,11 @@ Item {
                     anchors.left: parent.left; anchors.leftMargin: 6
                     spacing: 4
                     Repeater {
-                        model: [["picker", "Picker"], ["pickerMinus", "Picker Subtract"], ["pickerPlus", "Picker Add"],
-                                ["featherMinus", "Feather Subtract"], ["featherPlus", "Feather Add"]]
+                        model: root.mode === "3d"
+                               ? [["picker", "Picker: a line over the colours to select; with Alt or Ctrl it takes them out"],
+                                  ["pickerMinus", "Picker Subtract"], ["pickerPlus", "Picker Add"]]
+                               : [["picker", "Picker"], ["pickerMinus", "Picker Subtract"], ["pickerPlus", "Picker Add"],
+                                  ["featherMinus", "Feather Subtract"], ["featherPlus", "Feather Add"]]
                         delegate: Rectangle {
                             required property var modelData
                             objectName: "qualTool_" + modelData[0]
@@ -188,6 +195,24 @@ Item {
                         ToolTip.visible: ima.containsMouse; ToolTip.delay: 500; ToolTip.text: "Invert"
                     }
                 }
+                Row {
+                    visible: root.mode === "3d"
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right; anchors.rightMargin: 6
+                    spacing: 2
+                    CheckBox {
+                        objectName: "qual3dShowPaths"
+                        text: "Paths"; font.pixelSize: 11; implicitHeight: 24; checked: root.showPaths
+                        onToggled: { root.showPaths = checked; Backend.setSetting("colour/qualifierPaths", checked) }
+                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Show Paths: the lines drawn, on the monitor (they do not change the key)"
+                    }
+                    CheckBox {
+                        objectName: "qual3dAutoBw"
+                        text: "Auto B/W"; font.pixelSize: 11; implicitHeight: 24; checked: root.autoBw
+                        onToggled: { root.autoBw = checked; Backend.setSetting("colour/qualifierAutoBw", checked) }
+                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Auto-B/W Highlight: the monitor shows the matte while a line is drawn"
+                    }
+                }
             }
 
             Flickable {
@@ -208,6 +233,15 @@ Item {
                     RangeRow { visible: root.mode === "rgb"; row: "red"; title: "Red" }
                     RangeRow { visible: root.mode === "rgb"; row: "green"; title: "Green" }
                     RangeRow { visible: root.mode === "rgb"; row: "blue"; title: "Blue" }
+                    Qualifier3D {
+                        objectName: "qualifier3d"
+                        visible: root.mode === "3d"
+                        Layout.fillWidth: true
+                        d: root.q ? root.q.d3 : null
+                        defaults: root.store ? root.store.qualifierDefaults.d3 : ({})
+                        onEdited: function(name, value) { root.set("d3." + name, value) }
+                        onStroke: function(index, patch) { root.store.setStroke(root.clipId, root.nodeId, index, patch) }
+                    }
                 }
             }
         }

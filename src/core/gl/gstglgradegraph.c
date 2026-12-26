@@ -166,9 +166,56 @@ static const gchar *graph_matte_glsl =
     "  if (d <= hw) return 1.0;\n"
     "  return s > 0.0 ? max (0.0, 1.0 - (d - hw) / s) : 0.0;\n"
     "}\n"
+    "#ifdef HAVE_MATTE\n"
+    "vec4 gg_wt (float row, float i)\n"
+    "{\n"
+    "  return TEX2D (mwin, vec2 ((i + 0.5) / GG_WIN_TEXW, (row + 0.5) / m_texh));\n"
+    "}\n"
+    /* gcc_q3_at (); m_r0: tolerance, below, above, their first softness;
+     * m_r1: the other one, mode, samples, row */
+    "float gg_mq3 (vec3 c)\n"
+    "{\n"
+    "  float y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;\n"
+    "  float u = (c.b - y) / 1.8556, v = (c.r - y) / 1.5748;\n"
+    "  float ka = 0.0, ks = 0.0, da = 1e9, ds = 1e9;\n"
+    "  int n = int (m_r1.z + 0.5);\n"
+    "  for (int i = 0; i < GG_Q3_MAX; i++) {\n"
+    "    if (i >= n) break;\n"
+    "    vec4 s = gg_wt (m_r1.w, float (i));\n"
+    "    float dy = y - s.x;\n"
+    "    float over = dy < 0.0 ? -dy - m_r0.y : dy - m_r0.z;\n"
+    "    float ysoft = dy < 0.0 ? m_r0.w : m_r1.x;\n"
+    "    float w = over <= 0.0 ? 1.0 : ysoft > 0.0 ? 1.0 - over / ysoft : 0.0;\n"
+    "    if (w <= 0.0) continue;\n"
+    "    float dc = 0.0;\n"
+    "    if (m_r1.y < 2.5) {\n"
+    "      float soft = s.w > 1.5 ? s.w - 2.0 : s.w, k;\n"
+    "      float du = u - s.y, dv = v - s.z;\n"
+    "      dc = sqrt (du * du + dv * dv);\n"
+    "      if (m_r1.y > 0.5 && m_r1.y < 1.5) {\n"
+    "        k = 1.0 - dc / (m_r0.x + soft + 1e-6);\n"
+    "        k = k <= 0.0 ? 0.0 : k * k * (3.0 - 2.0 * k);\n"
+    "      } else {\n"
+    "        k = dc <= m_r0.x ? 1.0 : soft > 1e-6 ? 1.0 - (dc - m_r0.x) / soft : 0.0;\n"
+    "      }\n"
+    "      if (k <= 0.0) continue;\n"
+    "      w *= k;\n"
+    "    }\n"
+    "    float d = sqrt (dc * dc + 0.25 * dy * dy);\n"
+    "    if (s.w > 1.5) { ks = max (ks, w); ds = min (ds, d); }\n"
+    "    else { ka = max (ka, w); da = min (da, d); }\n"
+    "  }\n"
+    "  if (ka > 0.0 && ks > 0.0)\n"
+    "    ka *= 1.0 - ks * clamp ((da / (da + ds + 1e-6) - 0.25) / 0.25, 0.0, 1.0);\n"
+    "  return ka;\n"
+    "}\n"
+    "#endif\n"
     "float gg_mqual (vec3 c)\n"
     "{\n"
     "  float w = 1.0;\n"
+    "#ifdef HAVE_MATTE\n"
+    "  if (m_qual > 2.5) return gg_mq3 (c);\n"
+    "#endif\n"
     "  if (m_qual < 1.5) {\n"
     "    float mx = max (max (c.r, c.g), c.b);\n"
     "    float mn = min (min (c.r, c.g), c.b);\n"
@@ -196,10 +243,6 @@ static const gchar *graph_matte_glsl =
     "  return w;\n"
     "}\n"
     "#ifdef HAVE_MATTE\n"
-    "vec4 gg_wt (float row, float i)\n"
-    "{\n"
-    "  return TEX2D (mwin, vec2 ((i + 0.5) / GG_WIN_TEXW, (row + 0.5) / m_texh));\n"
-    "}\n"
     "float gg_mseg (vec2 p, vec2 a, vec2 b)\n"
     "{\n"
     "  float dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;\n"
@@ -687,8 +730,10 @@ gst_gl_grade_graph_build_shader (GstGLContext * context, const gchar * body,
       || gst_gl_context_check_gl_version (context, GST_GL_API_GLES2, 3, 0);
   matte_define = *have_matte ? g_strdup_printf ("#define HAVE_MATTE 1\n"
       "#define GG_WIN_TEXW %d.0\n#define GG_WIN_HEAD %d\n"
-      "#define GG_MAX_WINDOWS %d\n#define GG_MAX_WINDOW_POINTS %d\n",
-      GG_WIN_TEXW, GG_WIN_HEAD, GG_MAX_WINDOWS, GG_MAX_WINDOW_POINTS)
+      "#define GG_MAX_WINDOWS %d\n#define GG_MAX_WINDOW_POINTS %d\n"
+      "#define GG_Q3_MAX %d\n",
+      GG_WIN_TEXW, GG_WIN_HEAD, GG_MAX_WINDOWS, GG_MAX_WINDOW_POINTS,
+      GCC_Q3_MAX)
       : g_strdup ("");
 
   vert = g_strconcat (version_line, vert_src, NULL);
@@ -778,6 +823,9 @@ gst_gl_grade_graph_upload (GstGLGradeGraph * self, GstGLContext * context,
       for (gint w = 0; w < m->n_win; w++)
         memcpy (data + (gsize) 4 * GG_WIN_TEXW * (m->win_row + w),
             m->win[w].t, sizeof (m->win[w].t));
+      if (m->qual == 3)
+        memcpy (data + (gsize) 4 * GG_WIN_TEXW * (m->win_row + m->n_win),
+            m->q3.s, sizeof (gfloat) * 4 * m->q3.n);
     }
     if (!self->matte_tex)
       gl->GenTextures (1, &self->matte_tex);
@@ -797,7 +845,7 @@ gst_gl_grade_graph_upload (GstGLGradeGraph * self, GstGLContext * context,
   } else if (g->n_win_rows > 0 && !self->matte_unsupported_logged) {
     self->matte_unsupported_logged = TRUE;
     g_warning ("gccgradegraph: no float textures in this GL context (GL/GLES "
-        "below 3.0); the grade's windows are ignored");
+        "below 3.0); the grade's windows and 3D qualifiers are ignored");
   }
 
   gst_gl_grade_graph_free_luts (self, gl, g);
@@ -893,6 +941,13 @@ gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self,
   return TRUE;
 }
 
+/* m_qual: the 3d qualifier's samples are in the window texture */
+static gint
+gst_gl_grade_graph_qual (GstGLGradeGraph * self, const GgMatte * m)
+{
+  return m->qual == 3 && self->matte_rows <= 0 ? 0 : m->qual;
+}
+
 static void
 gst_gl_grade_graph_set_matte_uniforms (GstGLGradeGraph * self,
     const GstGLFuncs * gl, GstGLShader * sh, const GgNode * n)
@@ -900,10 +955,18 @@ gst_gl_grade_graph_set_matte_uniforms (GstGLGradeGraph * self,
   const GgMatte *m = &n->matte;
   const gboolean win = m->n_win > 0 && self->matte_rows > 0;
   const GstVideoInfo *oi = &GST_GL_FILTER (self)->out_info;
-  gst_gl_shader_set_uniform_1f (sh, "m_qual", (gfloat) m->qual);
+  const gint qual = gst_gl_grade_graph_qual (self, m);
+  gst_gl_shader_set_uniform_1f (sh, "m_qual", (gfloat) qual);
   gst_gl_shader_set_uniform_1f (sh, "m_inv", m->invert ? 1.0f : 0.0f);
-  gst_gl_shader_set_uniform_4fv (sh, "m_r0", 1, m->row[0].r);
-  gst_gl_shader_set_uniform_4fv (sh, "m_r1", 1, m->row[1].r);
+  if (qual == 3) {
+    const GccQ3 *q = &m->q3;
+    gst_gl_shader_set_uniform_4f (sh, "m_r0", q->tol, q->lo, q->hi, q->ls);
+    gst_gl_shader_set_uniform_4f (sh, "m_r1", q->hs, (gfloat) q->mode,
+        (gfloat) q->n, (gfloat) (m->win_row + m->n_win));
+  } else {
+    gst_gl_shader_set_uniform_4fv (sh, "m_r0", 1, m->row[0].r);
+    gst_gl_shader_set_uniform_4fv (sh, "m_r1", 1, m->row[1].r);
+  }
   gst_gl_shader_set_uniform_4fv (sh, "m_r2", 1, m->row[2].r);
   gst_gl_shader_set_uniform_3f (sh, "m_rowon",
       m->row[0].on ? 1.0f : 0.0f, m->row[1].on ? 1.0f : 0.0f,
@@ -917,7 +980,7 @@ gst_gl_grade_graph_set_matte_uniforms (GstGLGradeGraph * self,
   gst_gl_shader_set_uniform_1f (sh, "m_ar",
       (gfloat) GST_VIDEO_INFO_WIDTH (oi) /
       (gfloat) MAX (GST_VIDEO_INFO_HEIGHT (oi), 1));
-  if (win) {
+  if (win || qual == 3) {
     gl->ActiveTexture (GL_TEXTURE8);
     gl->BindTexture (GL_TEXTURE_2D, self->matte_tex);
     gst_gl_shader_set_uniform_1i (sh, "mwin", 8);
@@ -934,7 +997,7 @@ gst_gl_grade_graph_set_finish_uniforms (GstGLGradeGraph * self,
   const gboolean win = n->matte.n_win > 0 && self->matte_rows > 0;
   gst_gl_shader_set_uniform_1f (sh, "m_ext", on && key ? 1.0f : 0.0f);
   gst_gl_shader_set_uniform_1f (sh, "m_on", on && !key
-      && (n->matte.qual > 0 || win) ? 1.0f : 0.0f);
+      && (gst_gl_grade_graph_qual (self, &n->matte) > 0 || win) ? 1.0f : 0.0f);
   gst_gl_grade_graph_set_matte_uniforms (self, gl, sh, n);
   gst_gl_shader_set_uniform_1f (sh, "mode", on ? (gfloat) n->mode : 0.0f);
   gst_gl_shader_set_uniform_1f (sh, "opacity", 1.0f);

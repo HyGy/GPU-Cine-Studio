@@ -2097,6 +2097,64 @@ def check_picker_highlight(api, t, NE):
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 
 
+def check_qualifier_3d(api, t, NE):
+    """The 3D mode: lines on the monitor become the strokes list (one undo step each), a subtracting one
+    takes its colour out, a patch switches one off, the trash can removes it; the values reach the grade."""
+    G.set_grade(api, "c1", serial1(), "3d"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    st, ci, po = f"{CL}.staticStore", f"{CL}.curvesInspector", f"{CL}.pickOverlay"
+    tab = t.rect("paletteTab_qualifier", f"{CL}.paletteBar")
+    t.click(tab[0] + tab[2] / 2, tab[1] + tab[3] / 2); settle()
+    m3 = t.rect("paletteTab_mode3d", ci)
+    t.click(m3[0] + m3[2] / 2, m3[1] + m3[3] / 2); settle()
+    api.eval(f"{st}.setQualifier('c1','n1','tool','picker')")
+    for _ in range(60):
+        pi = api.eval(f"{CL}.timelineEngine.gradeProbeInfo()")
+        if pi and pi.get("node") == "n1" and pi.get("width", 0) > 0:
+            break
+        settle()
+    qs, ws = f"{st}.qualifier('c1','n1')", f"{st}.windows('c1','n1')"
+    qual = lambda: json.loads(api.eval(f"JSON.stringify({qs})"))
+    stored = lambda: (next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1").get("params") or {}).get("qualifier") or {}
+    at = lambda x: api.eval(f"Matte.matteAt({x}, 0.92, {qs}, {ws})")
+    line = lambda x: api.eval(f"(function(){{var o={po}; var a=o.mapToGlobal(o.width*{x}, o.height*0.92); var b=o.mapToGlobal(o.width*{x + 0.02}, o.height*0.95); return [a.x,a.y,b.x,b.y]}})()")
+    check("3D mode: its icon switches the palette, nothing is selected yet (the node works on everything)",
+          qual()["mode"] == "3d" and api.eval(f"{st}.qualifierActive('c1','n1')") is False, {"mode": qual()["mode"]})
+    t.drag(*line(0.42), steps=5); settle()
+    s = stored().get("d3", {}).get("strokes", [])
+    c = s[0]["colors"][0] if s else [0, 0, 0]
+    check("3D: a line over the yellow bar is one entry of the list, with its colour and its path; yellow is selected, blue and red are not",
+          len(s) == 1 and not s[0].get("sub") and c[0] > 0.6 and c[1] > 0.6 and c[2] < 0.3 and len(s[0]["points"]) > 1
+          and at(0.42) > 0.9 and at(0.58) < 0.05 and at(0.08) < 0.05, {"strokes": s, "m": [at(0.42), at(0.58), at(0.08)]})
+    check("3D: Show Paths draws the line on the monitor", api.eval(f"{CL}.qualifierPaths.visible") is True, {})
+    t.drag(*line(0.25), steps=5); settle()
+    g1 = at(0.25)
+    p = line(0.25)
+    xd("keydown", "ctrl"); t.drag(*p, steps=5); xd("keyup", "ctrl"); settle()
+    s = stored()["d3"]["strokes"]
+    check("3D: a second line adds green, with Ctrl it takes green out again; yellow stays",
+          len(s) == 3 and s[2]["sub"] is True and g1 > 0.9 and at(0.25) < 0.5 and at(0.42) > 0.9, {"n": len(s), "green": [g1, at(0.25)], "yellow": at(0.42)})
+    r = t.rect("q3Patch_2", ci)
+    t.click(r[0] + r[2] / 2, r[1] + r[3] / 2); settle()
+    check("3D: a click on a colour patch leaves that line out", stored()["d3"]["strokes"][2]["on"] is False and at(0.25) > 0.9, {"green": at(0.25)})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_qualifier3d.png"))
+    r = t.rect("q3Delete_1", ci)
+    t.click(r[0] + r[2] / 2, r[1] + r[3] / 2); settle()
+    n1 = len(stored()["d3"]["strokes"])
+    api.exec(f"{P}.undo(); return true;"); t.idle()
+    n2 = len(stored()["d3"]["strokes"])
+    check("3D: the trash can removes a line, undo brings it back", (n1, n2) == (2, 3), {"after": n1, "undone": n2})
+    r = t.rect("q3Kind_luma", ci)
+    t.click(r[0] + r[2] / 2, r[1] + r[3] / 2); settle()
+    api.eval(f"{st}.setQualifier('c1','n1','d3.tol',33)"); api.eval(f"{st}.flush()")
+    d = stored()["d3"]
+    check("3D: Luma and the tolerance are in the grade", d["kind"] == "luma" and d["tol"] == 33, {"kind": d["kind"], "tol": d["tol"]})
+    api.eval(f"{st}.resetQualifier('c1','n1')"); api.eval(f"{st}.setQualifier('c1','n1','mode','hsl')")
+    cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
+    t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
+
+
 def check_live_curve(api, t, NE):
     """A curve point dragged with the real mouse on a PAUSED monitor: the monitor follows the drag
     before release (the dragged point is part of the live value), and the release stores one undo step."""
@@ -3059,6 +3117,7 @@ def part_qualifier(api, t, path):
     check_window_points(api, t, NE)
     check_key_ui(api, t, NE)
     check_picker_highlight(api, t, NE)
+    check_qualifier_3d(api, t, NE)
 
 
 def part_leave(api, t, path):

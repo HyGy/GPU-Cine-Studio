@@ -8,7 +8,7 @@
 // Keyframes are worked with per TRACK, like in Resolve: "color" (the node's own
 // numbers), "qualifier", "window:<index>" and "key". A track's keyframe at t is
 // the keyframe of every number in it that changes. Switches, modes, curve
-// points and window points are constant over the clip.
+// points, window points and the 3D qualifier's strokes are constant over the clip.
 
 function isKf(v) { return !!v && typeof v === "object" && Array.isArray(v.kf) }
 
@@ -75,7 +75,7 @@ function eachNumber(params, track, fn) {
     function walk(o, path) {
         for (var k in o) {
             var p = path.concat([Array.isArray(o) ? parseInt(k) : k])
-            if (k === "points" || isSwitch(k)) continue
+            if (k === "points" || k === "strokes" || isSwitch(k)) continue
             if (p.length > 1 || (k !== "windows" && k !== "qualifier" && k !== "key"))
                 if ((typeof o[k] === "number" || isKf(o[k]))) {
                     if (!track || trackOf(p) === track) fn(o, k, p)
@@ -192,7 +192,7 @@ function write(params, changes, when, known) {
         return put(old, tr.t, x, i >= 0 ? sorted(old)[i].hold : false, when.eps)
     }
     function fold(old, x, path, def) {
-        if (path[path.length - 1] === "points") return x
+        if (["points", "strokes"].indexOf(path[path.length - 1]) >= 0) return x
         if (typeof x === "number" && !isSwitch(path[0])) return number(old, x, path, def)
         if (isKf(x) || !x || typeof x !== "object") return x
         var r = Array.isArray(x) ? [] : {}

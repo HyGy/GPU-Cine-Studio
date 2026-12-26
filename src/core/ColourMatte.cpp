@@ -1,5 +1,6 @@
 #include "ColourMatte.h"
 #include "NodeThumbs.h"
+#include "gl/gstgradeq3.h"
 
 #include <QCoreApplication>
 #include <QThreadPool>
@@ -25,7 +26,9 @@ struct Params {
     Row hue, sat, lum, red, green, blue;
     double blackClip = 0, whiteClip = 100, blur = 0;
     std::vector<Win> wins;
+    GccQ3 q3{};
     bool qualActive() const {
+        if (mode == 3) return q3.added > 0;
         if (mode == 0) return hue.on || sat.on || lum.on;
         if (mode == 1) return red.on || green.on || blue.on;
         if (mode == 2) return lum.on;
@@ -50,12 +53,31 @@ Row rangeRow(const QVariantMap &m)
     return r;
 }
 
+void parse3d(GccQ3 *o, const QVariantMap &d)
+{
+    const QString kind = d.value("kind").toString();
+    gcc_q3_begin(o, kind == "soft" ? 1 : kind == "tight" ? 2 : kind == "luma" ? 3 : 0, num(d.value("tol"), 20),
+                 num(d.value("low"), 20), num(d.value("high"), 20), num(d.value("lsoft"), 20), num(d.value("hsoft"), 20));
+    for (const QVariant &sv : d.value("strokes").toList()) {
+        const QVariantMap s = sv.toMap();
+        if (!s.value("on", true).toBool()) continue;
+        for (const QVariant &cv : s.value("colors").toList()) {
+            const QVariantList c = cv.toList();
+            if (c.size() < 3) continue;
+            const double rgb[3] = {c[0].toDouble(), c[1].toDouble(), c[2].toDouble()};
+            gcc_q3_add(o, rgb, s.value("sub").toBool(), num(d.value("soft"), 20), d.value("adaptive", true).toBool(),
+                       num(d.value("x"), 0), num(d.value("y"), 0), num(d.value("angle"), 0));
+        }
+    }
+}
+
 Params parse(const QVariantMap &q, const QVariantList &windows)
 {
     Params p;
     const QString mode = q.value("mode").toString();
     p.mode = mode == "rgb" ? 1 : mode == "lum" ? 2 : mode == "3d" ? 3 : 0;
     p.invert = q.value("invert").toBool();
+    if (p.mode == 3) parse3d(&p.q3, q.value("d3").toMap());
     p.hue = hueRow(q.value("hue").toMap());
     p.sat = rangeRow(q.value("sat").toMap());
     p.lum = rangeRow(q.value("lum").toMap());
@@ -140,6 +162,7 @@ double hueW(const Row &r, double h)
 
 double qualW(const Params &p, double r, double g, double b)
 {
+    if (p.mode == 3) { const float c[3] = {float(r), float(g), float(b)}; return gcc_q3_at(&p.q3, c); }
     double h, s, l;
     hsl(r, g, b, &h, &s, &l);
     double w = 1;
@@ -493,6 +516,53 @@ QVariantMap pickMinus(const QVariantMap &q, QVariantMap out, const std::vector<S
 }
 }
 
+namespace {
+// 3D: the line becomes one entry of the strokes list, with the few colours that
+// span what it went over (each the farthest from those already taken).
+QVariantMap pick3d(QVariantMap q, const std::vector<Sample> &S, const QVariantList &points, bool sub)
+{
+    constexpr int kColours = 8, kPoints = 24;
+    struct C { double r, g, b, y, u, v; };
+    std::vector<C> cs;
+    C mean{};
+    for (const Sample &s : S) {
+        C c{s.r / 100, s.g / 100, s.b / 100, 0, 0, 0};
+        c.y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        c.u = (c.b - c.y) / 1.8556; c.v = (c.r - c.y) / 1.5748;
+        cs.push_back(c);
+        for (double C::*f : {&C::y, &C::u, &C::v}) mean.*f += c.*f / double(S.size());
+    }
+    auto dist = [](const C &a, const C &b) { return std::hypot(a.u - b.u, a.v - b.v, 0.5 * (a.y - b.y)); };
+    std::vector<double> d;
+    for (const C &c : cs) d.push_back(dist(c, mean));
+    size_t at = size_t(std::min_element(d.begin(), d.end()) - d.begin());       // first the one nearest to the average
+    std::fill(d.begin(), d.end(), 1e9);
+    QVariantList colours;
+    const auto r3 = [](double v) { return std::round(v * 1000) / 1000; };
+    while (true) {
+        colours.append(QVariant(QVariantList{r3(cs[at].r), r3(cs[at].g), r3(cs[at].b)}));
+        for (size_t i = 0; i < cs.size(); ++i) d[i] = std::min(d[i], dist(cs[i], cs[at]));
+        at = size_t(std::max_element(d.begin(), d.end()) - d.begin());
+        if (d[at] < 0.012 || colours.size() == kColours) break;
+    }
+    QVariantMap d3 = q.value("d3").toMap();
+    QVariantList strokes = d3.value("strokes").toList();
+    int used = int(colours.size());
+    for (const QVariant &s : std::as_const(strokes)) used += int(s.toMap().value("colors").toList().size());
+    if (used > GCC_Q3_MAX) return q;
+    QVariantList line;
+    const int n = int(points.size()), keep = std::min(n, kPoints);
+    for (int i = 0; i < keep; ++i) {
+        const QVariantList p = points[keep > 1 ? i * (n - 1) / (keep - 1) : 0].toList();
+        if (p.size() >= 2) line.append(QVariant(QVariantList{r3(p[0].toDouble()), r3(p[1].toDouble())}));
+    }
+    strokes.append(QVariantMap{{"on", true}, {"sub", sub}, {"colors", colours}, {"points", line}});
+    d3["strokes"] = strokes;
+    q["d3"] = d3;
+    return q;
+}
+}
+
 QVariantMap ColourMatte::pick(const QVariantMap &q, const QVariantList &points, const QString &tool)
 {
     // samples: every stroke point plus points every ~4 px between them, 5x5 averages
@@ -519,6 +589,7 @@ QVariantMap ColourMatte::pick(const QVariantMap &q, const QVariantList &points, 
 
     QVariantMap out = q;
     const QString mode = q.value("mode").toString();
+    if (mode == "3d") return pick3d(q, S, points, tool == "pickerMinus");
     auto span = [&](double Sample::*f, double *lo, double *hi) {
         *lo = 1e9; *hi = -1e9;
         for (auto &s : S) { *lo = std::min(*lo, s.*f); *hi = std::max(*hi, s.*f); }
@@ -537,7 +608,6 @@ QVariantMap ColourMatte::pick(const QVariantMap &q, const QVariantList &points, 
     std::vector<Ax> axes;
     if (mode == "rgb") axes = {{"red", &Sample::r, 3, 6}, {"green", &Sample::g, 3, 6}, {"blue", &Sample::b, 3, 6}};
     else if (mode == "lum") axes = {{"lum", &Sample::l, 3, 6}};
-    else if (mode == "3d") return q;
     else axes = {{"sat", &Sample::s, 3, 6}, {"lum", &Sample::l, 3, 6}};
 
     const bool fresh = tool == "picker";
