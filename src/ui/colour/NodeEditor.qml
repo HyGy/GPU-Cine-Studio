@@ -22,7 +22,7 @@ import "GradeKeys.js" as GK
 //   - click a link = select it, Delete removes it (or the selected node)
 //   - pan: middle/right drag or drag on empty space (touch too), zoom: wheel
 //     or pinch, "Fit"
-//   - Alt+S serial / Alt+P parallel / Alt+L layer node, Ctrl+D enable,
+//   - Alt+S serial / Alt+P parallel / Alt+L layer node, Alt+Y Splitter/Combiner, Ctrl+D enable,
 //     Shift+Backspace delete (the registry's "colour" scope, run through
 //     runShortcut()); right-click menus (node, mixer, link, empty canvas)
 //   - toolbar like Resolve's: bypass all grades | pointer / hand mode |
@@ -93,10 +93,11 @@ Rectangle {
             var ls = GG.links(grade)
             for (var i = 0; i < grade.nodes.length; i++) {
                 var n = grade.nodes[i]
-                if (GG.isMixer(n)) continue
+                if (GG.isSmall(n)) continue
                 if (!store.qualifierActive(clipId, n.id) && !store.windowsActive(clipId, n.id)) continue
                 var input = "src"
-                for (var j = 0; j < ls.length; j++) if (ls[j].to === n.id && (ls[j].port || 0) === 0) input = ls[j].from
+                for (var j = 0; j < ls.length; j++) if (ls[j].to === n.id && (ls[j].port || 0) === 0)
+                    input = GG.isSplitter(GG.nodeById(grade, ls[j].from)) ? ls[j].from + "~" + "rgb".charAt(ls[j].fromPort || 0) : ls[j].from
                 keys.push({ node: n.id, input: input, q: store.qualifier(clipId, n.id), windows: store.windows(clipId, n.id) })
             }
         }
@@ -251,7 +252,7 @@ Rectangle {
     function nodeScreenCenter(id) { var b = lay.nodes[id]; return b ? toGlobal(b.x, b.y) : null }
     function portScreen(id, out, port) {
         var p = id === "src" ? lay.src.out : id === "out" ? lay.out.ins[0]
-              : (lay.nodes[id] ? (out ? lay.nodes[id].out : lay.nodes[id].ins[port || 0]) : null)
+              : (lay.nodes[id] ? (out ? lay.nodes[id].outs[port || 0] : lay.nodes[id].ins[port || 0]) : null)
         return p ? toGlobal(p.x, p.y) : null
     }
     function keyPortScreen(id, out, port) {
@@ -281,6 +282,12 @@ Rectangle {
         var id = ops.addBranch(mixType, selectedNodeId)
         if (id !== "") select(id)
     }
+    function addSplitter() {
+        if (clipId === "") return
+        var id = ops.addSplitter(selectedNodeId)
+        if (id !== "") select(id)
+        else if (GG.isSplitter(selNode)) flash("Select the node the Splitter should follow")
+    }
     function toggleSelected() { if (selectedNodeId !== "") ops.toggleNode(selectedNodeId) }
     function flash(msg) { statusText = msg; statusTimer.restart() }
     function deleteSelected() {
@@ -295,12 +302,13 @@ Rectangle {
         selectedNodeId = next
         ensureSelection()
     }
-    // the registry's "colour" scope actions (Alt+S / Alt+P / Alt+L / Ctrl+D)
+    // the registry's "colour" scope actions (Alt+S / Alt+P / Alt+L / Alt+Y / Ctrl+D)
     function runShortcut(id) {
         if (!active || clipId === "") return
         if (id === "colour_add_serial") addSerial("corrector")
         else if (id === "colour_add_parallel") addBranch("parallel")
         else if (id === "colour_add_layer") addBranch("layer")
+        else if (id === "colour_add_splitter") addSplitter()
         else if (id === "colour_toggle_node") toggleSelected()
         else if (id === "colour_delete_node") deleteSelected()
     }
@@ -377,6 +385,7 @@ Rectangle {
         MenuItem { text: "Serial (Alt+S)"; onTriggered: root.addSerial("corrector") }
         MenuItem { text: "Parallel (Alt+P)"; onTriggered: root.addBranch("parallel") }
         MenuItem { text: "Layer (Alt+L)"; onTriggered: root.addBranch("layer") }
+        MenuItem { text: "Splitter/Combiner (Alt+Y)"; enabled: !GG.isSplitter(root.selNode); onTriggered: root.addSplitter() }
     }
 
     // "Composite Mode >" of a corrector or a layer mixer; the current one is ticked
@@ -460,7 +469,7 @@ Rectangle {
         MenuItem { text: root.selLocked ? "Unlock Node" : "Lock Node"; enabled: !!mixerMenu.sel; onTriggered: root.toggleLockSelected() }
         MenuItem { text: "Delete Node (Shift+Backspace)"; enabled: !!mixerMenu.sel && !root.selLocked; onTriggered: root.deleteSelected() }
         MenuSeparator {}
-        MenuItem { text: "Add One Input"; enabled: !!mixerMenu.sel && !root.selLocked; onTriggered: root.ops.addMixerInput(root.selectedNodeId) }
+        MenuItem { text: "Add One Input"; enabled: GG.isMixer(mixerMenu.sel) && !root.selLocked; onTriggered: root.ops.addMixerInput(root.selectedNodeId) }
         MenuItem { text: "Remove One Input"; enabled: !!mixerMenu.sel && !root.selLocked && GG.canRemoveInput(root.grade, root.selectedNodeId)
                    onTriggered: root.ops.removeMixerInput(root.selectedNodeId) }
         CompositeMenu {
@@ -489,6 +498,8 @@ Rectangle {
             MenuItem { text: "Corrector"; onTriggered: root.addFreeAt("corrector") }
             MenuItem { text: "Parallel Mixer"; onTriggered: root.addFreeAt("parallel") }
             MenuItem { text: "Layer Mixer"; onTriggered: root.addFreeAt("layer") }
+            MenuItem { text: "Splitter"; onTriggered: root.addFreeAt("splitter") }
+            MenuItem { text: "Combiner"; onTriggered: root.addFreeAt("combiner") }
             MenuItem {
                 objectName: "addKeyMixerItem"
                 text: "Key Mixer"; enabled: root.nodes.length > 0
@@ -781,9 +792,9 @@ Rectangle {
                     if (root.linkInto) {
                         var it = root.linkInto.id === "out" ? root.lay.out : root.lay.nodes[root.linkInto.id]
                         var ip = it ? it.ins[root.linkInto.port] : null
-                        var sn = root.linkSource === "src" ? root.lay.src : root.lay.nodes[root.linkSource]
+                        var sn = root.linkSource === "" ? null : GG.outPoint(root.lay, root.linkSource)
                         if (ip) {
-                            var sp = sn ? sn.out : root.linkEnd
+                            var sp = sn ? sn : root.linkEnd
                             ctx.strokeStyle = root.linkRefused ? "#e5484d" : "#b9e08a"
                             ctx.lineWidth = 2.5
                             ctx.setLineDash(root.linkRefused ? [5, 4] : [])
@@ -793,7 +804,7 @@ Rectangle {
                         }
                     }
                     if (root.linkFrom !== "") {
-                        var a = root.linkFrom === "src" ? root.lay.src.out : (root.lay.nodes[root.linkFrom] ? root.lay.nodes[root.linkFrom].out : null)
+                        var a = GG.outPoint(root.lay, root.linkFrom)
                         if (a) {
                             var ex = root.linkEnd.x, ey = root.linkEnd.y
                             var t = root.linkTarget
@@ -884,6 +895,8 @@ Rectangle {
                         readonly property var b: root.lay.nodes[nid]
                         readonly property var nd: root.nodeMap[nid]
                         readonly property bool mixer: !!b && b.mixer
+                        readonly property string type: nd ? nd.type : ""
+                        readonly property var channelColors: ["#e5322d", "#27c93f", "#5b68f0"]
                         readonly property bool selected: nid === root.selectedNodeId
                         readonly property bool onPath: !!root.lay.onPath[nid]
                         readonly property bool on: !!nd && nd.enabled
@@ -990,6 +1003,13 @@ Rectangle {
                                 c.strokeStyle = "#cfd3d8"; c.lineWidth = 1.6
                                 if (kind === "layer") {
                                     c.strokeRect(2, 2, 11, 11); c.strokeRect(7, 7, 11, 11)
+                                } else if (kind === "splitter" || kind === "combiner") {      // one line and the three channels
+                                    var f = kind === "splitter" ? 1 : -1, x0 = 10 - 8 * f, x1 = 10 + 8 * f
+                                    c.beginPath(); c.moveTo(x0, 10); c.lineTo(10 - 2 * f, 10); c.stroke()
+                                    ;["#e5322d", "#27c93f", "#5b68f0"].forEach(function(col, i) {
+                                        c.strokeStyle = col
+                                        c.beginPath(); c.moveTo(10 - 2 * f, 10); c.lineTo(x1, 3 + 7 * i); c.stroke()
+                                    })
                                 } else {
                                     c.beginPath(); c.moveTo(2, 4); c.lineTo(10, 4); c.moveTo(2, 10); c.lineTo(10, 10); c.moveTo(2, 16); c.lineTo(10, 16)
                                     c.moveTo(10, 4); c.lineTo(10, 16); c.moveTo(10, 10); c.lineTo(18, 10); c.stroke()
@@ -1005,14 +1025,20 @@ Rectangle {
                                 y: modelData.y - nb.b.top - height / 2
                                 text: "▶"
                                 font.pixelSize: 12
-                                color: modelData.used || !nb.mixer ? "#8cc63f" : "#4f6b2a"
+                                color: nb.type === "combiner" ? nb.channelColors[modelData.port] : modelData.used || !nb.mixer ? "#8cc63f" : "#4f6b2a"
+                                opacity: nb.type === "combiner" && !modelData.used ? 0.5 : 1
                             }
                         }
-                        // output square
-                        Rectangle {
-                            x: parent.width - 3; y: (nb.b ? nb.b.out.y - nb.b.top : 0) - 4
-                            width: 8; height: 8
-                            color: "#8cc63f"
+                        // output square (a splitter: one per channel)
+                        Repeater {
+                            model: nb.b ? nb.b.outs : []
+                            delegate: Rectangle {
+                                required property var modelData
+                                required property int index
+                                x: nb.width - 3; y: modelData.y - (nb.b ? nb.b.top : 0) - 4
+                                width: 8; height: 8
+                                color: nb.type === "splitter" ? nb.channelColors[index] : "#8cc63f"
+                            }
                         }
                     }
                 }
@@ -1154,7 +1180,7 @@ Rectangle {
                         if (!g.links) g.links = GG.links(g)
                         if (mode === "relink") GG.removeLink(g, root.hiddenLinkKey)
                         var direct = root.linkFrom === "src" && t.id === "out"
-                        refused = t.id === root.linkFrom || direct || GG.wouldCycle(g, root.linkFrom, t.id)
+                        refused = t.id === GG.outId(root.linkFrom) || direct || GG.wouldCycle(g, root.linkFrom, t.id)
                         if (t.id === "src") t = null
                         if (refused) root.statusText = direct ? "Source cannot be linked straight to Output" : "A link may not create a cycle"
                     } else if (t && !root.grade) {
@@ -1168,7 +1194,7 @@ Rectangle {
                 function updateSource(wp) {
                     root.linkEnd = wp
                     var into = root.linkInto.id, from = GG.outputAt(root.lay, wp.x, wp.y, portR)
-                    if (from === into) from = ""
+                    if (GG.outId(from) === into) from = ""
                     var direct = from === "src" && into === "out"
                     root.linkRefused = from !== "" && (direct || GG.wouldCycle(root.grade || { nodes: [] }, from, into))
                     if (root.linkRefused) root.statusText = direct ? "Source cannot be linked straight to Output" : "A link may not create a cycle"
@@ -1203,14 +1229,14 @@ Rectangle {
                     var h = GG.hit(root.lay, pressWorld.x, pressWorld.y, portR, root.selectedNodeId)
                     pressHit = h
                     if (h.kind === "out") {
-                        mode = "link"; root.linkFrom = h.id; root.linkEnd = pressWorld; root.linkTarget = null
+                        mode = "link"; root.linkFrom = h.ref; root.linkEnd = pressWorld; root.linkTarget = null
                     } else if (h.kind === "emptyin") {
                         mode = "rlink"; root.linkEnd = pressWorld; root.linkSource = ""; root.linkInto = { id: h.id, port: h.port }
                         if (h.id !== "out") root.select(h.id)
                     } else if (h.kind === "inport") {
                         mode = "relink"
                         var from = ""
-                        root.lay.links.forEach(function(l) { if (l.key === h.key) from = l.from })
+                        root.lay.links.forEach(function(l) { if (l.key === h.key) from = l.ref })
                         root.hiddenLinkKey = h.key; root.linkFrom = from; root.linkEnd = pressWorld; root.linkTarget = null
                     } else if (h.kind === "node") {
                         var locked = root.nodeMap[h.id] && root.nodeMap[h.id].locked
@@ -1314,7 +1340,7 @@ Rectangle {
                         } else if (h.kind === "node") {
                             root.select(h.id)
                             var nn = root.nodeMap[h.id]
-                            if (nn && (nn.type === "parallel" || nn.type === "layer")) mixerMenu.popup(); else ctxMenu.popup()
+                            if (GG.isSmall(nn)) mixerMenu.popup(); else ctxMenu.popup()
                         } else if (h.kind === "link") {
                             root.selectedLinkKey = h.key; root.menuLinkKey = h.key
                             linkMenu.popup()

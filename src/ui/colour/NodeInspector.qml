@@ -318,7 +318,8 @@ Rectangle {
                           : root.paletteKind === "mixer" ? "RGB Mixer"
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - " + (root.logMode ? "Log Wheels" : root.primariesMode === "bars" ? "Color Bars" : "Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
-                            + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
+                            + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : root.nodeType === "splitter" ? "Splitter"
+                               : root.nodeType === "combiner" ? "Combiner" : "Parallel mixer")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
@@ -813,12 +814,14 @@ Rectangle {
         // ---- Parallel mixer ----
         Text {
             Layout.fillWidth: true
-            visible: root.nodeType === "parallel" && root.paletteKind === "primaries"
+            visible: ["parallel", "splitter", "combiner"].indexOf(root.nodeType) >= 0 && root.paletteKind === "primaries"
             objectName: "parallelMixerText"
-            text: "Parallel mixer: averages all connected inputs equally. It has no parameters."
+            text: root.nodeType === "splitter" ? "Splitter: its three outputs are the red, the green and the blue channel, each as a grey picture. It has no parameters."
+                  : root.nodeType === "combiner" ? "Combiner: takes the red channel of its first input, the green of the second and the blue of the third. It has no parameters."
+                  : "Parallel mixer: averages all connected inputs equally. It has no parameters."
             color: "#aaaaaa"; font.pixelSize: 12; wrapMode: Text.WordWrap
         }
-        Item { Layout.fillHeight: true; visible: root.nodeType === "parallel" && root.paletteKind === "primaries" }
+        Item { Layout.fillHeight: true; visible: ["parallel", "splitter", "combiner"].indexOf(root.nodeType) >= 0 && root.paletteKind === "primaries" }
 
         Text {
             Layout.fillWidth: true

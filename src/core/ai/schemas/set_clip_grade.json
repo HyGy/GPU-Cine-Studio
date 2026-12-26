@@ -42,9 +42,11 @@
                     "corrector",
                     "lut3d",
                     "parallel",
-                    "layer"
+                    "layer",
+                    "splitter",
+                    "combiner"
                   ],
-                  "description": "corrector = primaries (lift/gamma/gain/offset), contrast, saturation, temperature/tint, hue, lum mix, color boost, shadows/highlights, curves; lut3d = a .cube LUT; parallel = mixer, equal-weight average of its inputs; layer = mixer, port 0 is the bottom layer, higher ports are composited on top. Mixers take any number of input ports (0, 1, 2, ...)."
+                  "description": "splitter = its three outputs (a link's fromPort 0 / 1 / 2) are the red / green / blue channel, each as a grey picture; combiner = takes red from its input port 0, green from 1, blue from 2, a missing one is black (Resolve's Splitter/Combiner: src -> splitter -> a corrector for each channel -> combiner -> out; both have no params); corrector = primaries (lift/gamma/gain/offset), contrast, saturation, temperature/tint, hue, lum mix, color boost, shadows/highlights, curves; lut3d = a .cube LUT; parallel = mixer, equal-weight average of its inputs; layer = mixer, port 0 is the bottom layer, higher ports are composited on top. Mixers take any number of input ports (0, 1, 2, ...)."
                 },
                 "enabled": {
                   "type": "boolean",
@@ -106,7 +108,13 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 255,
-                  "description": "Input port of `to` (default 0). Mixers: 0, 1, 2, ... (layer: 0 = bottom)."
+                  "description": "Input port of `to` (default 0). Mixers: 0, 1, 2, ... (layer: 0 = bottom). Combiner: 0 = red, 1 = green, 2 = blue."
+                },
+                "fromPort": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "description": "Only when `from` is a splitter: 0 = red (default), 1 = green, 2 = blue."
                 }
               }
             }

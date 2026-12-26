@@ -255,7 +255,7 @@
                     },
                     "type": {
                       "type": "string",
-                      "description": "corrector | lut3d | parallel | layer"
+                      "description": "corrector | lut3d | parallel | layer | splitter | combiner"
                     },
                     "enabled": {
                       "type": "boolean"
@@ -291,6 +291,10 @@
                     },
                     "port": {
                       "type": "integer"
+                    },
+                    "fromPort": {
+                      "type": "integer",
+                      "description": "Output of a splitter: 0 red, 1 green, 2 blue; absent = 0."
                     }
                   }
                 },

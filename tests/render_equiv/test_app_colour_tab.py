@@ -1016,6 +1016,41 @@ def check_graph_edit(api, t, NE):
     check("Alt+P again: the existing parallel mixer gets another input, no second mixer",
           len([n for n in gr["nodes"] if n["type"] == "parallel"]) == 1 and (new2, mid_, 2) in lset(gr) and ("src", new2, 0) in lset(gr)
           and t.undo_count() == u0 + 1, {"links": sorted(lset(gr))})
+    # Alt+Y: Splitter -> a corrector per channel -> Combiner
+    base(); G.set_grade(api, "c1", serial_grade({"saturation": 1.0}), "split base"); t.idle(True)
+    s0_ = G.grab(api, fr, "split_a.rgba")
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    u0 = t.undo_count()
+    xd("key", "alt+y"); t.idle(True)
+    gr = t.grade("c1")
+    of = lambda ty: next((n["id"] for n in gr["nodes"] if n["type"] == ty), "?")  # noqa: E731
+    sp, co = of("splitter"), of("combiner")
+    chan = {n.get("label"): n["id"] for n in gr["nodes"] if n.get("label")}
+    want = {("n1", sp, 0, 0), (co, "n2", 0, 0), ("src", "n1", 0, 0), ("n2", "out", 0, 0)}
+    for i_, c_ in enumerate(("Red", "Green", "Blue")):
+        want |= {(sp, chan.get(c_), 0, i_), (chan.get(c_), co, i_, 0)}
+    full = lambda g_: {(l["from"], l["to"], l.get("port", 0), l.get("fromPort", 0)) for l in g_["links"]}  # noqa: E731
+    s1_ = G.grab(api, fr, "split_b.rgba")
+    check("Alt+Y: Splitter, a corrector per channel, Combiner; the picture is the same (one undo step)",
+          full(gr) == want and t.undo_count() == u0 + 1 and api.eval(f"{NE}.selectedNodeId") == chan.get("Red")
+          and abs(s1_.astype(int) - s0_.astype(int)).max() <= 1, {"links": sorted(map(str, full(gr))), "max": int(abs(s1_.astype(int) - s0_.astype(int)).max())})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_splitter.png"))
+    api.eval(f"{CL}.gradeOps.setNodeParam({json.dumps(chan['Red'])}, 'gain-master', 0, 'no red')"); t.idle(True)
+    s2_ = G.grab(api, fr, "split_c.rgba").astype(int)
+    check("the red channel's node changes red only", s2_[..., 0].max() <= 1 and abs(s2_[..., 1:3] - s1_.astype(int)[..., 1:3]).max() <= 1,
+          {"red max": int(s2_[..., 0].max())})
+    # a link dragged from the splitter's blue output onto the combiner's red input
+    fit_view(api, t, NE)
+    p_, q_ = t.pt(f"{NE}.portScreen({json.dumps(sp)}, true, 2)"), t.pt(f"{NE}.portScreen({json.dumps(co)}, false, 0)")
+    t.drag(*p_, *q_, steps=8); t.idle(True)
+    s3_ = G.grab(api, fr, "split_d.rgba").astype(int)
+    check("a drag from the blue output onto the red input: blue is in red", (sp, co, 0, 2) in full(t.grade("c1"))
+          and abs(s3_[..., 0] - s1_.astype(int)[..., 2]).max() <= 1, {"links": sorted(map(str, full(t.grade("c1"))))})
+    t.click(*t.pt(f"{NE}.nodeScreenCenter({json.dumps(chan['Green'])})")); t.idle()
+    xd("key", "Delete"); t.idle()
+    check("Delete on the green channel's node bridges the splitter's green output to the combiner",
+          (sp, co, 1, 1) in full(t.grade("c1")), {"links": sorted(map(str, full(t.grade("c1"))))})
     # Alt+L on a clean serial graph: layer mixer, preview check
     base(); t.idle()
     G.set_grade(api, "c1", {**serial_grade({"saturation": 0.0, "lift-b": 0.12}), }, "layer base"); t.idle()

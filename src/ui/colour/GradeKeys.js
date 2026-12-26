@@ -89,7 +89,7 @@ function eachNumber(params, track, fn) {
 
 function tracks(node) {
     if (!node) return []
-    if (node.type === "parallel") return []
+    if (["parallel", "splitter", "combiner"].indexOf(node.type) >= 0) return []
     if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : "LUT" }]
     // Resolve's order: the windows, Color Corrector, Qualifier, Key
     var out = ((node.params || {}).windows || []).map(function(w, i) { return { id: "window:" + i, name: w.name || "Window " + (i + 1) } })

@@ -119,10 +119,22 @@ QtObject {
         return id
     }
 
+    // Alt+Y: Splitter -> three correctors -> Combiner. Returns the red channel's corrector.
+    function addSplitter(selId) {
+        var id = ""
+        edit("Add Splitter/Combiner nodes", function(g) {
+            var n = GG.addSplitter(g, selId || "")
+            id = n ? n.id : ""
+            return !!n
+        })
+        return id
+    }
+
     // Right-click "Add Node": a node at the world point (x, y), linked to nothing.
     function addFree(type, x, y) {
         var id = ""
-        edit(type === "layer" ? "Add layer node" : type === "parallel" ? "Add parallel node" : "Add corrector node", function(g) {
+        edit(type === "layer" ? "Add layer node" : type === "parallel" ? "Add parallel node"
+             : type === "splitter" ? "Add splitter node" : type === "combiner" ? "Add combiner node" : "Add corrector node", function(g) {
             var n = GG.addFree(g, type, x, y)
             id = n ? n.id : ""
             return !!n
@@ -254,7 +266,7 @@ QtObject {
             var old = null
             GG.links(g).forEach(function(l) { if (GG.linkKey(l) === key) old = l })
             if (!old) return false
-            var from = old.from
+            var from = GG.outRef(old)
             GG.removeLink(g, key)
             if (to === "") return true
             var r = GG.connect(g, from, to, port)
@@ -293,7 +305,7 @@ QtObject {
     function toggleNode(nodeId) {
         var g = grade()
         var i = nodeIndex(g, nodeId)
-        if (i < 0) return
+        if (i < 0 || GG.isSplitter(g.nodes[i]) || GG.isCombiner(g.nodes[i])) return      // no picture of their own to turn off
         g.nodes[i].enabled = !g.nodes[i].enabled
         write(g, g.nodes[i].enabled ? "Turn node on" : "Turn node off")
     }

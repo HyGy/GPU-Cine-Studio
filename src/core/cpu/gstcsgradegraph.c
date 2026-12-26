@@ -370,6 +370,10 @@ op_mix (const GgOp * op, const GgNode * n, gfloat ** in, gfloat * out, gint w)
       for (gint k = 1; k < op->n_in; k++)
         for (int c = 0; c < 3; c++)
           y[c] = y[c] + in[k][o + c] * op->w[k];
+    } else if (op->kind == GG_OP_CHANNELS) {
+      for (int c = 0; c < 3; c++)
+        y[c] = op->w[0] > 2.5f ? in[c][o + c] * op->w[c + 1]
+            : in[0][o + (int) op->w[0]];
     } else {
       for (int c = 0; c < 3; c++)
         y[c] = in[0][o + c];

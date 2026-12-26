@@ -705,13 +705,13 @@ QString gradeGraphJson(const QJsonObject &grade)
     const QJsonArray nodesIn = grade.value(QLatin1String("nodes")).toArray();
     const QJsonValue lv = grade.value(QLatin1String("links"));
     const bool hasLinks = lv.isArray();
-    struct Link { QString from, to; int port; };
+    struct Link { QString from, to; int port; int fromPort = 0; };
     QVector<Link> links;
     if (hasLinks) {
         for (const QJsonValue &v : lv.toArray()) {
             const QJsonObject l = v.toObject();
             links.append({l.value(QLatin1String("from")).toString(), l.value(QLatin1String("to")).toString(),
-                          l.value(QLatin1String("port")).toInt(0)});
+                          l.value(QLatin1String("port")).toInt(0), l.value(QLatin1String("fromPort")).toInt(0)});
         }
     }
 
@@ -768,12 +768,36 @@ QString gradeGraphJson(const QJsonObject &grade)
             if (!nodesIn.isEmpty()) links.append({prev, QStringLiteral("out"), 0});
         }
         QJsonArray out;
+        // An output of a splitter is a generated node "<id>~r" / "~g" / "~b" (type "channel")
+        QHash<QString, bool> splitters;     // id -> enabled
+        for (const QJsonValue &nv : nodesIn) {
+            const QJsonObject n = nv.toObject();
+            if (n.value(QLatin1String("type")).toString() == QLatin1String("splitter"))
+                splitters.insert(n.value(QLatin1String("id")).toString(), n.value(QLatin1String("enabled")).toBool(true));
+        }
+        QHash<QString, QString> channelOf;  // "<splitter>#<output>" -> generated id
+        const auto channelNode = [&](const QString &splitter, int c) {
+            const QString key = splitter + QLatin1Char('#') + QString::number(c);
+            const auto it = channelOf.constFind(key);
+            if (it != channelOf.constEnd()) return *it;
+            QString cid = splitter + QLatin1Char('~') + QLatin1Char("rgb"[c]);
+            while (used.contains(cid)) cid += QLatin1Char('_');
+            used.insert(cid);
+            channelOf.insert(key, cid);
+            nodes.append(QJsonObject{{QStringLiteral("id"), cid}, {QStringLiteral("type"), QStringLiteral("channel")},
+                                     {QStringLiteral("enabled"), splitters.value(splitter)},
+                                     {QStringLiteral("params"), QJsonObject{{QStringLiteral("channel"), c}}}});
+            out.append(QJsonObject{{QStringLiteral("from"), splitter}, {QStringLiteral("to"), cid}, {QStringLiteral("port"), 0}});
+            return cid;
+        };
         for (const Link &l : std::as_const(links)) {
-            const QString from = lutOf.value(l.from, l.from);     // the LUT sits behind its corrector
+            const QString from = splitters.contains(l.from) ? channelNode(l.from, qBound(0, l.fromPort, 2))
+                                                            : lutOf.value(l.from, l.from);     // the LUT sits behind its corrector
             out.append(QJsonObject{{QStringLiteral("from"), from}, {QStringLiteral("to"), l.to}, {QStringLiteral("port"), l.port}});
         }
         for (auto it = lutOf.constBegin(); it != lutOf.constEnd(); ++it)
             out.append(QJsonObject{{QStringLiteral("from"), it.key()}, {QStringLiteral("to"), it.value()}, {QStringLiteral("port"), 0}});
+        g.insert(QStringLiteral("nodes"), nodes);
         g.insert(QStringLiteral("links"), out);
     }
     // The key side: a key comes from and goes to the corrector itself, never

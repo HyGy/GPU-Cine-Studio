@@ -128,6 +128,7 @@ G_DEFINE_TYPE (GstGLGradeGraph, gst_gl_grade_graph, GST_TYPE_GL_FILTER)
 #define OPV_MD_BLUR 6.0f
 #define OPV_COMPOSITE 7.0f
 #define OPV_KEYMIX 8.0f
+#define OPV_CHANNELS 9.0f
 
 static const gchar *graph_matte_glsl =
     /* corrector matte (qualifier / windows): the C twin is gg_matte_at ()
@@ -470,6 +471,11 @@ static const gchar *graph_frag_body =
     "    if (nin > 3.5) y = gg_layer (y, TEX2D (in3, v_texcoord).rgb);\n"
     "    if (nin > 4.5) y = gg_layer (y, TEX2D (in4, v_texcoord).rgb);\n"
     "    if (nin > 5.5) y = gg_layer (y, TEX2D (in5, v_texcoord).rgb);\n"
+    "  } else if (op > 8.5) {\n"                                 /* CHANNELS */
+    "    if (w[0] > 2.5)\n"
+    "      y = vec3 (c0.r * w[1], TEX2D (in1, v_texcoord).g * w[2],\n"
+    "                TEX2D (in2, v_texcoord).b * w[3]);\n"
+    "    else y = vec3 (w[0] < 0.5 ? c0.r : w[0] < 1.5 ? c0.g : c0.b);\n"
     "  } else if (op > 7.5) {\n"
     "    float k = w[0] > 3.5 ? 1.0 - c0.r : c0.r;\n"
     "    if (nin > 1.5) k = gg_kmix (k, TEX2D (in1, v_texcoord).r, w[1]);\n"
@@ -1002,6 +1008,9 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       gst_gl_shader_set_uniform_1f (sh, "mode", (gfloat) n->mode);
       gst_gl_shader_set_uniform_1f (sh, "opacity", n->opacity);
       break;
+    case GG_OP_CHANNELS:
+      gst_gl_shader_set_uniform_1fv (sh, "w", GG_MAX_IN, op->w);
+      break;
     case GG_OP_KEYMIX:
       for (gint i = 0; i < op->n_in; i++)
         w[i] = op->w[i];
@@ -1434,6 +1443,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       case GG_OP_CORRECTOR: opv = OPV_CORRECTOR; break;
       case GG_OP_LUT3D: opv = OPV_LUT; break;
       case GG_OP_SUM: opv = OPV_SUM; break;
+      case GG_OP_CHANNELS: opv = OPV_CHANNELS; break;
       case GG_OP_COMPOSITE: opv = OPV_COMPOSITE; break;
       case GG_OP_KEYMIX: opv = OPV_KEYMIX; break;
       case GG_OP_MD_DOWN: opv = OPV_MD_DOWN; break;

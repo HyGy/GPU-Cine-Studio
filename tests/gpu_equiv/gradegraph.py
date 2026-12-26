@@ -187,6 +187,17 @@ def graphs(cube):
               "links": [L("src", "n1"), L("n1", "n2"), L("n1", "n3"), L("n2", "m1", 0), L("n3", "m1", 1),
                         L("src", "m2", 0), L("m1", "m2", 1), L("m2", "out")]}
     g.append(("nested: parallel into layer over src", nested, False))
+    # Splitter / Combiner: the "channel" nodes are what ClipEffects::gradeGraphJson () makes of a splitter's outputs
+    def split(correctors, ports=(0, 1, 2), on=True):
+        ch = [{"id": f"s~{c}", "type": "channel", "enabled": on, "params": {"channel": i}} for i, c in enumerate("rgb")]
+        return {"nodes": [{"id": "s", "type": "splitter", "params": {}}] + ch + correctors + [{"id": "c", "type": "combiner", "params": {}}],
+                "links": [L("src", "s")] + [L("s", n["id"]) for n in ch] + [L("s~" + "rgb"[i], n["id"]) for i, n in enumerate(correctors)]
+                + [L(n["id"], "c", ports[i]) for i, n in enumerate(correctors)] + [L("c", "out")]}
+    g.append(("splitter, combiner: nothing changed", split([corr("n1", {}), corr("n2", {}), corr("n3", {})]), True))
+    g.append(("splitter, a corrector per channel, combiner", split([corr("n1", {"gain-master": 1.3}), corr("n2", C2), corr("n3", {"gamma-master": 0.4})]), False))
+    g.append(("combiner with one input (the others are black)", split([corr("n1", {})], (1,)), False))
+    g.append(("splitter off", split([corr("n1", {}), corr("n2", C1), corr("n3", {})], on=False), False))
+    g.append(("invalid: port 3 of a combiner", split([corr("n1", C1), corr("n2", C1), corr("n3", C1)], (0, 1, 3)), True))
     for i, p in enumerate(PS):
         g.append((f"primaries P{i + 1}", {"nodes": [corr("n1", p)]}, False))
     g.append(("primaries in branches + layer", {

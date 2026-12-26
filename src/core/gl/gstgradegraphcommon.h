@@ -25,6 +25,14 @@
  *  - Node types: corrector, lut3d (one input, port 0), parallel, layer (any
  *    number of input ports 0..GG_MAX_PORTS-1). An unknown type is kept as a
  *    passthrough of its port 0 (forward compatible).
+ *  - Splitter / Combiner (Resolve): "splitter" is a passthrough here; for
+ *    every link that leaves one of its three outputs (the stored link's
+ *    "fromPort" 0 / 1 / 2 = red / green / blue) ClipEffects::
+ *    gradeGraphJson () puts a generated one-input node "channel" with the
+ *    param "channel" on the way:  y = (x_c, x_c, x_c).  "combiner" has the
+ *    input ports 0..2:  y = (in0.r, in1.g, in2.b); an input without a value
+ *    is black. A disabled channel node passes the whole picture on, a
+ *    disabled combiner its lowest input.
  *  - No "links" member (the Colour tab's first, serial format): the nodes
  *    are chained in array order, src -> nodes[0] -> ... -> out.
  *  - One link per input port; an output may feed any number of inputs.
@@ -490,6 +498,7 @@ gj_anim_collect (GjVal * v, GArray * out)
 typedef enum
 {
   GG_NODE_CORRECTOR, GG_NODE_LUT3D, GG_NODE_PARALLEL, GG_NODE_LAYER,
+  GG_NODE_CHANNEL, GG_NODE_COMBINER,
   GG_NODE_KEYMIX,               /* from "keyMixers"; from[] are key inputs */
   GG_NODE_UNKNOWN
 } GgNodeType;
@@ -981,6 +990,8 @@ typedef struct
 
   gint composite_of;            /* the corrector this LUT belongs to, or -1 */
 
+  gint channel;                 /* channel: 0..2 */
+
   /* layer; corrector: composite mode over its own input */
   GgBlend mode;
   gfloat opacity;
@@ -999,6 +1010,9 @@ typedef struct
 typedef enum
 {
   GG_OP_CORRECTOR, GG_OP_LUT3D, GG_OP_SUM, GG_OP_LAYER,
+  /* channel: w[0] = the channel; combiner: w[0] = 3, w[1..3] = 1 for an
+   * input with a value, else 0 */
+  GG_OP_CHANNELS,
   GG_OP_COMPOSITE,              /* in[0] = the node's input, in[1] = result */
   /* keys: one channel (GPU: r = g = b) */
   GG_OP_KEY,                    /* in[0] = the node's input, in[1] = key input */
@@ -1089,7 +1103,7 @@ gg_graph_unref (GgGraph * g)
 static gboolean
 gg_is_mixer (GgNodeType t)
 {
-  return t == GG_NODE_PARALLEL || t == GG_NODE_LAYER;
+  return t == GG_NODE_PARALLEL || t == GG_NODE_LAYER || t == GG_NODE_COMBINER;
 }
 
 static gint
@@ -1193,6 +1207,9 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
         n->opacity = (gfloat) CLAMP (o->num, 0.0, 1.0);
       break;
     }
+    case GG_NODE_CHANNEL:
+      n->channel = CLAMP ((gint) gg_num (params, "channel", 0), 0, 2);
+      break;
     default:
       break;
   }
@@ -1362,6 +1379,14 @@ gg_emit_node (GgBuild * b, gint i)
     }
     if (pass)
       return s;
+    if (n->type == GG_NODE_CHANNEL) {
+      const gint ci = gg_new_op (b, GG_OP_CHANNELS, i);
+      GgOp *c = &g_array_index (b->ops, GgOp, ci);
+      c->n_in = 1;
+      c->in[0] = s;
+      c->w[0] = (gfloat) n->channel;
+      return c->out;
+    }
     gint blur = -1;
     if (n->type == GG_NODE_CORRECTOR && n->md != 0.0f) {
       blur = s;
@@ -1384,6 +1409,22 @@ gg_emit_node (GgBuild * b, gint i)
     if (blur >= 0)
       op->in[op->n_in++] = blur;
     return op->out;
+  }
+
+  if (n->type == GG_NODE_COMBINER && n->enabled) {
+    gint in[3];
+    for (gint p = 0; p < 3; p++)
+      in[p] = p < n->n_ports && gg_defined (b, n->from[p]) ?
+          gg_emit (b, n->from[p]) : -1;
+    const gint ci = gg_new_op (b, GG_OP_CHANNELS, i);
+    GgOp *c = &g_array_index (b->ops, GgOp, ci);
+    c->n_in = 3;
+    c->w[0] = 3.0f;
+    for (gint p = 0; p < 3; p++) {
+      c->in[p] = MAX (in[p], 0);
+      c->w[p + 1] = in[p] >= 0 ? 1.0f : 0.0f;
+    }
+    return c->out;
   }
 
   /* mixer: the inputs that have a value, in port order */
@@ -1566,6 +1607,8 @@ gg_graph_build (const GjVal * root, const gchar * probe)
       else if (strcmp (type->str, "lut3d") == 0) n->type = GG_NODE_LUT3D;
       else if (strcmp (type->str, "parallel") == 0) n->type = GG_NODE_PARALLEL;
       else if (strcmp (type->str, "layer") == 0) n->type = GG_NODE_LAYER;
+      else if (strcmp (type->str, "channel") == 0) n->type = GG_NODE_CHANNEL;
+      else if (strcmp (type->str, "combiner") == 0) n->type = GG_NODE_COMBINER;
     }
     n->enabled = !(en && en->k == GJ_FALSE);
   }
@@ -1620,6 +1663,11 @@ gg_graph_build (const GjVal * root, const gchar * probe)
       if (!gg_is_mixer (tn->type) && p != 0) {
         gg_fail (g, g_strdup_printf ("link %u: node '%s' has one input", li,
                 tn->id));
+        break;
+      }
+      if (tn->type == GG_NODE_COMBINER && p > 2) {
+        gg_fail (g, g_strdup_printf ("link %u: combiner '%s' has three inputs",
+                li, tn->id));
         break;
       }
       if (p < tn->n_ports && tn->from[p] != GG_FROM_NONE) {

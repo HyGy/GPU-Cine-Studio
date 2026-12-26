@@ -1267,7 +1267,7 @@ QString checkGradeKeys(const QJsonObject &g, QHash<QString, QString> &nodeType, 
     return {};
 }
 
-// A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer
+// A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer|splitter|combiner
 // (a corrector may carry params.lut / lutIntensity; nodes may carry locked / color)
 // with unique non-empty ids (not "src"/"out"), params of the right types, and
 // optional links forming a valid graph (endpoints exist or src/out, one link
@@ -1299,8 +1299,9 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         if (nodeType.contains(id)) return bad(QStringLiteral("duplicate node id %1.").arg(id));
         const QString type = n.value(QStringLiteral("type")).toString();
         const bool mixer = type == QLatin1String("parallel") || type == QLatin1String("layer");
-        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer)
-            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel or layer.").arg(id));
+        const bool channels = type == QLatin1String("splitter") || type == QLatin1String("combiner");
+        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer && !channels)
+            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel, layer, splitter or combiner.").arg(id));
         nodeType.insert(id, type);
         if (n.contains(QStringLiteral("enabled")) && !n.value(QStringLiteral("enabled")).isBool())
             return bad(QStringLiteral("node %1: enabled must be true or false.").arg(id));
@@ -1317,6 +1318,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         if (!pv.isUndefined() && !pv.isObject()) return bad(QStringLiteral("node %1: params must be an object.").arg(id));
         const QJsonObject params = pv.toObject();
         for (auto it = params.begin(); it != params.end(); ++it) {
+            if (channels)
+                return bad(QStringLiteral("node %1: a %2 has no parameters (%3).").arg(id, type, it.key()));
             if (type == QLatin1String("parallel"))
                 return bad(QStringLiteral("node %1: a parallel mixer has no parameters (%2).").arg(id, it.key()));
             if (type == QLatin1String("layer")) {
@@ -1428,7 +1431,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         if (!v.isObject()) return bad(QStringLiteral("link %1 must be an object.").arg(li));
         const QJsonObject l = v.toObject();
         for (auto it = l.begin(); it != l.end(); ++it)
-            if (it.key() != QLatin1String("from") && it.key() != QLatin1String("to") && it.key() != QLatin1String("port"))
+            if (it.key() != QLatin1String("from") && it.key() != QLatin1String("to") && it.key() != QLatin1String("port")
+                && it.key() != QLatin1String("fromPort"))
                 return bad(QStringLiteral("link %1: unknown field %2.").arg(li).arg(it.key()));
         const QString from = l.value(QStringLiteral("from")).toString();
         const QString to = l.value(QStringLiteral("to")).toString();
@@ -1450,7 +1454,18 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         if (to != QLatin1String("out") && !nodeType.contains(to))
             return bad(QStringLiteral("link %1: unknown node %2.").arg(li).arg(to));
         const QString toType = to == QLatin1String("out") ? QString() : nodeType.value(to);
-        const bool toMixer = toType == QLatin1String("parallel") || toType == QLatin1String("layer");
+        if (l.contains(QStringLiteral("fromPort"))) {
+            const QJsonValue fv = l.value(QStringLiteral("fromPort"));
+            const double d = fv.toDouble(-1);
+            if (nodeType.value(from) != QLatin1String("splitter"))
+                return bad(QStringLiteral("link %1: only a splitter has more than one output (fromPort).").arg(li));
+            if (!fv.isDouble() || (d != 0 && d != 1 && d != 2))
+                return bad(QStringLiteral("link %1: fromPort must be 0 (red), 1 (green) or 2 (blue).").arg(li));
+        }
+        if (toType == QLatin1String("combiner") && port > 2)
+            return bad(QStringLiteral("link %1: a combiner has the inputs 0 (red), 1 (green) and 2 (blue).").arg(li));
+        const bool toMixer = toType == QLatin1String("parallel") || toType == QLatin1String("layer")
+                             || toType == QLatin1String("combiner");
         if (!toMixer && port != 0)
             return bad(QStringLiteral("link %1: %2 has one input (port 0).").arg(li).arg(to));
         const QString key = to + QLatin1Char('#') + QString::number(port);

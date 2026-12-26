@@ -112,6 +112,7 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("colour_add_serial",   "Add serial node",             "Colour",     "colour",  false, {"Alt+S"});
     add("colour_add_parallel", "Add parallel node",           "Colour",     "colour",  false, {"Alt+P"});
     add("colour_add_layer",    "Add layer node",              "Colour",     "colour",  false, {"Alt+L"});
+    add("colour_add_splitter", "Add Splitter/Combiner nodes", "Colour",     "colour",  false, {"Alt+Y"});
     add("colour_toggle_node",  "Enable / disable node",       "Colour",     "colour",  false, {"Ctrl+D"});
     add("colour_delete_node",  "Delete node",                 "Colour",     "colour",  false, {"Shift+Backspace"});
 

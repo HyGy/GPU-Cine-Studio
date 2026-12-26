@@ -2,7 +2,9 @@
 
 // Pure helpers of the Colour tab's node graph (no QML): the grade entry
 // {id,type:"grade",enabled,nodes:[{id,type,enabled,label,x,y,params}],
-//  links:[{from,to,port}]} with the pseudo nodes "src" / "out".
+//  links:[{from,to,port[,fromPort]}]} with the pseudo nodes "src" / "out".
+// fromPort: which output of a splitter (0 red, 1 green, 2 blue). Where one string
+// stands for an output it is the node's id, for a splitter "<id>@<fromPort>".
 // Every edit function takes a grade object (a private copy), changes it and
 // returns true, or returns false / a reason string and leaves it unusable
 // (the caller drops it). valid() re-checks the engine's rules
@@ -13,6 +15,27 @@ var NODE_W = 104, NODE_H = 82, THUMB_H = 54, MIX_W = 44, TAB_W = 30, TAB_H = 28
 var COL = 150, ROW = 112
 
 function isMixer(n) { return !!n && (n.type === "parallel" || n.type === "layer") }
+
+function isCombiner(n) { return !!n && n.type === "combiner" }
+function isSplitter(n) { return !!n && n.type === "splitter" }
+function isSmall(n) { return isMixer(n) || isCombiner(n) || isSplitter(n) }     // the narrow boxes with an icon
+function ports(n) { return isMixer(n) || isCombiner(n) }                       // more than one input
+
+function outRef(l) { return l.fromPort ? l.from + "@" + l.fromPort : l.from }
+function outId(ref) { return String(ref).split("@")[0] }
+function outPort(ref) { return parseInt(String(ref).split("@")[1]) || 0 }
+function makeLink(ref, to, port) {
+    var l = { from: outId(ref), to: to, port: port }
+    if (outPort(ref)) l.fromPort = outPort(ref)
+    return l
+}
+function setFrom(l, ref) { l.from = outId(ref); if (outPort(ref)) l.fromPort = outPort(ref); else delete l.fromPort }
+// the output's place in the layout, or null
+function outPoint(lay, ref) {
+    if (ref === "src") return lay.src.out
+    var b = lay.nodes[outId(ref)]
+    return b ? b.outs[outPort(ref)] || null : null
+}
 
 function nodeById(g, id) {
     if (!g) return null
@@ -74,10 +97,12 @@ function layout(g, drag, view) {
     g.nodes.forEach(function(n) {
         var ins = 0
         ls.forEach(function(l) { if (l.to === n.id) ins++ })
-        var mixer = isMixer(n)
-        var nin = mixer ? Math.max(ins + 1, n.inputs || 0) : 1      // + the empty extra input (n.inputs: "Add One Input")
+        var mixer = isSmall(n), three = isCombiner(n) || isSplitter(n)
+        var nin = isCombiner(n) ? 3 : isMixer(n) ? Math.max(ins + 1, n.inputs || 0) : 1      // + the empty extra input (n.inputs: "Add One Input")
         var w = mixer ? MIX_W : NODE_W
-        var h = mixer ? Math.max(44, nin * 16 + 12) : NODE_H
+        var h = three ? 70 : mixer ? Math.max(44, nin * 16 + 12) : NODE_H
+        var taken = {}
+        ls.forEach(function(l) { if (l.to === n.id) taken[l.port || 0] = true })
         var cx, cy
         if (typeof n.x === "number" && typeof n.y === "number") { cx = n.x; cy = n.y }
         else {
@@ -89,10 +114,12 @@ function layout(g, drag, view) {
         var top = cy - h / 2, left = cx - w / 2
         var ports = []
         for (var p = 0; p < nin; p++) {
-            ports.push({ x: left, y: mixer ? cy + (p - (nin - 1) / 2) * 16 : top + 4 + THUMB_H / 2, port: p, used: p < ins })
+            ports.push({ x: left, y: mixer ? cy + (p - (nin - 1) / 2) * (three ? 20 : 16) : top + 4 + THUMB_H / 2, port: p, used: !!taken[p] })
         }
+        var outs = isSplitter(n) ? [-20, 0, 20].map(function(d) { return { x: left + w, y: cy + d } })
+                                 : [{ x: left + w, y: mixer ? cy : top + 4 + THUMB_H / 2 }]
         res.nodes[n.id] = { id: n.id, x: cx, y: cy, w: w, h: h, left: left, top: top, mixer: mixer, type: n.type,
-                            ins: ports, out: { x: left + w, y: mixer ? cy : top + 4 + THUMB_H / 2 } }
+                            ins: ports, outs: outs, out: outs[0] }
         res.order.push(n.id)
     })
     // src / out tabs: fixed fences left and right of the graph. They depend on the graph's structure
@@ -125,12 +152,12 @@ function layout(g, drag, view) {
     res.out.id = "out"; res.src.id = "src"
     // links
     ls.forEach(function(l) {
-        var a = l.from === "src" ? res.src.out : (res.nodes[l.from] ? res.nodes[l.from].out : null)
+        var a = outPoint(res, outRef(l))
         var tgt = l.to === "out" ? res.out : res.nodes[l.to]
         if (!a || !tgt) return
         var pin = tgt.ins[l.port || 0]
         if (!pin) return
-        res.links.push({ from: l.from, to: l.to, port: l.port || 0, key: linkKey(l), x1: a.x, y1: a.y, x2: pin.x, y2: pin.y })
+        res.links.push({ from: l.from, ref: outRef(l), to: l.to, port: l.port || 0, key: linkKey(l), x1: a.x, y1: a.y, x2: pin.x, y2: pin.y })
     })
     // on the src -> out path: reachable from src and reaching out
     var fwd = {}, bwd = {}
@@ -160,15 +187,18 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 }
 
 // What is under the world point? r = port radius in world units.
-// {kind: "out"|"inport"|"node"|"link"|"none", id, port, key}
+// {kind: "out"|"inport"|"node"|"link"|"none", id, port, key}; "out" has ref, the output itself
 // "inport": an input port WITH a link (its end can be grabbed); empty input
 // ports are drop targets only (see inputAt()).
 function hit(lay, wx, wy, r, selectedId) {
     var id, o
-    if (Math.hypot(wx - lay.src.out.x, wy - lay.src.out.y) <= r) return { kind: "out", id: "src" }
+    if (Math.hypot(wx - lay.src.out.x, wy - lay.src.out.y) <= r) return { kind: "out", id: "src", ref: "src" }
     for (var i = lay.order.length - 1; i >= 0; i--) {
-        id = lay.order[i]; o = lay.nodes[id].out
-        if (Math.hypot(wx - o.x, wy - o.y) <= r) return { kind: "out", id: id }
+        id = lay.order[i]
+        for (var u = 0; u < lay.nodes[id].outs.length; u++) {
+            o = lay.nodes[id].outs[u]
+            if (Math.hypot(wx - o.x, wy - o.y) <= r) return { kind: "out", id: id, ref: u ? id + "@" + u : id }
+        }
     }
     for (var j = 0; j < lay.links.length; j++) {
         var l = lay.links[j]
@@ -189,7 +219,7 @@ function hit(lay, wx, wy, r, selectedId) {
         if (wx >= b.left && wx <= b.left + b.w && wy >= b.top && wy <= b.top + b.h) return { kind: "node", id: b.id }
     }
     // the whole Source / Output tab acts as its port
-    if (inTab(lay.src, wx, wy)) return { kind: "out", id: "src" }
+    if (inTab(lay.src, wx, wy)) return { kind: "out", id: "src", ref: "src" }
     // (dropping a link dragged from Output on a node's output replaces the link Output has)
     if (inTab(lay.out, wx, wy)) return { kind: "emptyin", id: "out", port: 0 }
     for (var m = 0; m < lay.links.length; m++) {
@@ -201,12 +231,14 @@ function hit(lay, wx, wy, r, selectedId) {
 
 function inTab(t, wx, wy) { return Math.abs(wx - t.x) <= t.w / 2 && Math.abs(wy - t.y) <= t.h / 2 }
 
-// The output near the world point (node id or "src"), or "". Boxes count too.
+// The output near the world point (its string, see the top), or "". Boxes count too.
 function outputAt(lay, wx, wy, r) {
     var best = "", bd = r * 1.6
     lay.order.concat("src").forEach(function(id) {
-        var o = (id === "src" ? lay.src : lay.nodes[id]).out, d = Math.hypot(wx - o.x, wy - o.y)
-        if (d <= bd) { bd = d; best = id }
+        (id === "src" ? [lay.src.out] : lay.nodes[id].outs).forEach(function(o, u) {
+            var d = Math.hypot(wx - o.x, wy - o.y)
+            if (d <= bd) { bd = d; best = u ? id + "@" + u : id }
+        })
     })
     if (best !== "") return best
     for (var i = lay.order.length - 1; i >= 0; i--) {
@@ -230,7 +262,11 @@ function inputAt(lay, wx, wy, r) {
     for (var i = lay.order.length - 1; i >= 0; i--) {
         var b = lay.nodes[lay.order[i]]
         if (wx >= b.left && wx <= b.left + b.w && wy >= b.top && wy <= b.top + b.h) {
-            if (b.mixer) return { id: b.id, port: b.ins.length - 1 }       // the empty extra input
+            if (b.type === "combiner") {                                   // the first empty input
+                var e = b.ins.filter(function(p) { return !p.used })[0]
+                return e ? { id: b.id, port: e.port } : null
+            }
+            if (b.type !== "splitter" && b.mixer) return { id: b.id, port: b.ins.length - 1 }       // the empty extra input
             return { id: b.id, port: 0 }
         }
     }
@@ -266,6 +302,7 @@ function descendants(g, id) {
 }
 
 function wouldCycle(g, from, to) {
+    from = outId(from)
     if (from === "src" || to === "out") return false
     return reaches(g, to, from)         // from is downstream of to (or the same node)
 }
@@ -273,7 +310,7 @@ function wouldCycle(g, from, to) {
 // Explicit links and positions for every node (first edit of an old grade).
 function materialize(g) {
     var lay = layout(g, null)
-    if (!g.links) g.links = links(g).map(function(l) { return { from: l.from, to: l.to, port: l.port || 0 } })
+    if (!g.links) g.links = links(g).map(function(l) { return makeLink(outRef(l), l.to, l.port || 0) })
     g.nodes.forEach(function(n) {
         if (typeof n.x !== "number" || typeof n.y !== "number") {
             var b = lay.nodes[n.id]
@@ -299,21 +336,22 @@ function connect(g, from, to, port) {
     if (from === "out") return "nothing comes out of Output"
     if (to === "src") return "nothing goes into Source"
     if (from === "src" && to === "out") return "Source cannot be linked straight to Output"
-    if (from !== "src" && !nodeById(g, from)) return "unknown node " + from
+    if (from !== "src" && !nodeById(g, outId(from))) return "unknown node " + from
     var tn = to === "out" ? null : nodeById(g, to)
     if (to !== "out" && !tn) return "unknown node " + to
     if (wouldCycle(g, from, to)) return "cycle"
     var mixer = isMixer(tn)
-    if (!mixer) port = 0
+    if (isCombiner(tn)) port = Math.max(0, Math.min(port || 0, 2))
+    else if (!mixer) port = 0
     var used = g.links.filter(function(l) { return l.to === to }).length
-    port = Math.max(0, Math.min(port || 0, mixer ? used : 0))
+    if (mixer) port = Math.max(0, Math.min(port || 0, used))
     var cur = null
     g.links.forEach(function(l) { if (l.to === to && (l.port || 0) === port) cur = l })
-    if (cur && cur.from === from) return "same"
+    if (cur && outRef(cur) === from) return "same"
     if (cur) removeLinksOf(g, function(l) { return l === cur })
     // inserting into a mixer's middle: shift the ports at/after it up
     if (mixer && !cur) g.links.forEach(function(l) { if (l.to === to && (l.port || 0) >= port) l.port = (l.port || 0) + 1 })
-    g.links.push({ from: from, to: to, port: port })
+    g.links.push(makeLink(from, to, port))
     if (mixer) compact(g, to)
     return true
 }
@@ -333,9 +371,9 @@ function removeNode(g, id) {
     if (n.locked) return "the node is locked"
     var ins = g.links.filter(function(l) { return l.to === id })
     var outs = g.links.filter(function(l) { return l.from === id })
-    var bridge = !isMixer(n) && ins.length === 1 && outs.length === 1
+    var bridge = !isSmall(n) && ins.length === 1 && outs.length === 1
     if (bridge && ins[0].from === "src" && outs[0].to === "out") bridge = false     // Source -> Output is not allowed
-    var src = bridge ? ins[0].from : null, tgt = bridge ? outs[0].to : null, tport = bridge ? (outs[0].port || 0) : 0
+    var src = bridge ? outRef(ins[0]) : null, tgt = bridge ? outs[0].to : null, tport = bridge ? (outs[0].port || 0) : 0
     removeLinksOf(g, function(l) { return l.from === id || l.to === id })
     if (g.keyLinks) {
         g.keyLinks = g.keyLinks.filter(function(l) { return l.from !== id && l.to !== id })
@@ -345,7 +383,7 @@ function removeNode(g, id) {
     if (bridge) {
         var tnode = tgt === "out" ? null : nodeById(g, tgt)
         if (isMixer(tnode)) g.links.forEach(function(l) { if (l.to === tgt && (l.port || 0) >= tport) l.port = (l.port || 0) + 1 })
-        g.links.push({ from: src, to: tgt, port: tport })
+        g.links.push(makeLink(src, tgt, tport))
     }
     outs.forEach(function(l) { var t = l.to === "out" ? null : nodeById(g, l.to); if (isMixer(t)) compact(g, l.to) })
     return true
@@ -442,8 +480,9 @@ function addSerial(g, sel, type) {
     materialize(g)
     if (!sel || (sel !== "src" && !nodeById(g, sel))) sel = lastBeforeOut(g)
     if (!sel) sel = g.nodes.length ? g.nodes[g.nodes.length - 1].id : "src"
-    var n = makeNode(g, type)
     var s = sel === "src" ? null : nodeById(g, sel)
+    if (isSplitter(s)) return null                  // which of its three outputs?
+    var n = makeNode(g, type)
     var lay = layout(g, null)
     var sb = s ? lay.nodes[sel] : null
     var outs = g.links.filter(function(l) { return l.from === sel })
@@ -459,6 +498,28 @@ function addSerial(g, sel, type) {
     return n
 }
 
+// Alt+Y: Splitter, a corrector for each channel, Combiner, after `sel` like a serial
+// node. Returns the red channel's corrector or null.
+function addSplitter(g, sel) {
+    var S = addSerial(g, sel, "splitter")
+    if (!S) return null
+    var after = g.links.filter(function(l) { return l.from === S.id })
+    shift(g, descendants(g, S.id), COL + 60)
+    S.x -= (NODE_W - MIX_W) / 2
+    var C = makeNode(g, "combiner"), first = null
+    g.nodes.push(C)
+    after.forEach(function(l) { l.from = C.id })
+    ;["Red", "Green", "Blue"].forEach(function(name, i) {
+        var n = makeNode(g, "corrector")
+        n.label = name; n.x = S.x + MIX_W / 2 + 46 + NODE_W / 2; n.y = S.y + (i - 1) * ROW
+        g.nodes.push(n)
+        g.links.push(makeLink(i ? S.id + "@" + i : S.id, n.id, 0), makeLink(n.id, C.id, i))
+        if (!i) first = n
+    })
+    C.x = first.x + NODE_W / 2 + 46 + MIX_W / 2; C.y = S.y
+    return first
+}
+
 // Alt+P / Alt+L: a new corrector branch beside `sel`, merged by a mixer of
 // `mixType` (an existing one after sel is extended, else one is created).
 // Returns {node, mixer} or null.
@@ -470,6 +531,7 @@ function addBranch(g, sel, mixType) {
     }
     var s = sel ? nodeById(g, sel) : null
     if (!s) return { node: addSerial(g, "", "corrector"), mixer: null }
+    if (isSplitter(s)) return null
     var lay = layout(g, null)
     var sb = lay.nodes[sel]
     var inLink = null
@@ -480,9 +542,9 @@ function addBranch(g, sel, mixType) {
         var b0 = inLink ? inLink.from : null
         var b0in = null
         if (b0 && b0 !== "src") g.links.forEach(function(l) { if (l.to === b0 && (l.port || 0) === 0) b0in = l })
-        srcId = b0in ? b0in.from : (b0 === "src" ? "src" : null)
+        srcId = b0in ? outRef(b0in) : (b0 === "src" ? "src" : null)
     } else {
-        srcId = isMixer(s) ? null : (inLink ? inLink.from : null)
+        srcId = ports(s) ? null : (inLink ? outRef(inLink) : null)
         g.links.forEach(function(l) { if (l.from === sel) { var t = nodeById(g, l.to); if (t && t.type === mixType) M = t } })
     }
     var n = makeNode(g, "corrector")
@@ -502,7 +564,7 @@ function addBranch(g, sel, mixType) {
         var anchor = (M === s) ? (inLink && lay.nodes[inLink.from] ? lay.nodes[inLink.from] : null) : sb
         n.x = Math.round(anchor ? anchor.x : mb.x - COL); n.y = Math.round(maxY + ROW)
         g.nodes.push(n)
-        if (srcId) g.links.push({ from: srcId, to: n.id, port: 0 })
+        if (srcId) g.links.push(makeLink(srcId, n.id, 0))
         g.links.push({ from: n.id, to: M.id, port: g.links.filter(function(l) { return l.to === M.id }).length })
         return { node: n, mixer: M }
     }
@@ -516,7 +578,7 @@ function addBranch(g, sel, mixType) {
     outs.forEach(function(l) { l.from = m.id })
     g.nodes.push(m)
     g.links.push({ from: sel, to: m.id, port: 0 })
-    if (srcId) g.links.push({ from: srcId, to: n.id, port: 0 })
+    if (srcId) g.links.push(makeLink(srcId, n.id, 0))
     g.links.push({ from: n.id, to: m.id, port: 1 })
     return { node: n, mixer: m }
 }
@@ -548,8 +610,8 @@ function valid(g) {
         if (!n.id || n.id === "src" || n.id === "out" || n.id.indexOf("/") >= 0) return "bad node id " + n.id
         if (ids[n.id]) return "duplicate id " + n.id
         ids[n.id] = n
-        if (["corrector", "lut3d", "parallel", "layer"].indexOf(n.type) < 0) return "bad type"
-        if (n.type === "parallel" && n.params && Object.keys(n.params).length) return "parallel has no params"
+        if (["corrector", "lut3d", "parallel", "layer", "splitter", "combiner"].indexOf(n.type) < 0) return "bad type"
+        if (["parallel", "splitter", "combiner"].indexOf(n.type) >= 0 && n.params && Object.keys(n.params).length) return n.type + " has no params"
         if (n.locked !== undefined && typeof n.locked !== "boolean") return "bad locked"
     }
     var kids = {}, ktaken = {}, km = g.keyMixers || [], kl = g.keyLinks || []
@@ -574,7 +636,9 @@ function valid(g) {
         if (l.from !== "src" && !ids[l.from]) return "unknown from " + l.from
         if (l.to !== "out" && !ids[l.to]) return "unknown to " + l.to
         if (port < 0 || port >= 256 || port !== Math.floor(port)) return "bad port"
-        if (!(l.to !== "out" && isMixer(ids[l.to])) && port !== 0) return "port on a one-input node"
+        if (!(l.to !== "out" && ports(ids[l.to])) && port !== 0) return "port on a one-input node"
+        if (isCombiner(ids[l.to]) && port > 2) return "bad port"
+        if (l.fromPort !== undefined && (!isSplitter(ids[l.from]) || [0, 1, 2].indexOf(l.fromPort) < 0)) return "bad output"
         var k = l.to + "#" + port
         if (taken[k]) return "port taken " + k
         taken[k] = true
