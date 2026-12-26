@@ -34,6 +34,9 @@
         <file>ui/components/WheelStep.qml</file>
         <file>ui/components/InfoTabs.qml</file>
         <file>ui/components/TranscriptPanel.qml</file>
+        <file>ui/components/TranscriptOverlay.qml</file>
+        <file>ui/components/TranscriptSwitch.qml</file>
+        <file>ui/editing/TimelineTranscript.qml</file>
         <file>ui/components/TranscriptStore.qml</file>
         <file>ui/components/MonitorSeekBar.qml</file>
         <file>ui/components/TimelinePreview.qml</file>

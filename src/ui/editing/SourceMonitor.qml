@@ -753,6 +753,18 @@ Rectangle {
                 z: 1
             }
 
+            // What is said now (Transcript tab: Show on Monitors), on the picture
+            TranscriptOverlay {
+                objectName: "clipMonitorTranscript"
+                readonly property var size: /(\d+)\D+(\d+)/.exec(clipVideoEngine.resolution)
+                readonly property real shape: size && size[2] > 0 ? size[1] / size[2] : parent.width / Math.max(1, parent.height)
+                anchors.centerIn: parent
+                width: Math.min(parent.width, parent.height * shape)
+                height: Math.min(parent.height, parent.width / shape)
+                z: 1
+                look: root.transcripts.look
+                text: root.transcripts.onMonitors && sourceMonitor.transcriptFile !== "" ? (root.transcripts.revision, root.transcripts.textAt(clipVideoEngine.currentFile, clipVideoEngine.position / 1000 + 0.001)) : ""
+            }
             // Dragging the picture drags the In-Out part onto a track, with
             // the same payload and drop code as a bin item.
             MouseArea {
@@ -1139,6 +1151,7 @@ Rectangle {
                         current: sourceMonitor.infoPage
                         onPicked: function(i) { sourceMonitor.showInfoTab(i) }
                     }
+                    TranscriptSwitch { visible: sourceMonitor.infoPage === 1; store: root.transcripts }
                     Text {
                         visible: sourceMonitor.infoPage === 0 && sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
                         text: "+" + sourceMonitor.extraSelected + " more selected"

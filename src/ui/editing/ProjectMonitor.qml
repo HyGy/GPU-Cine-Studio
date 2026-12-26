@@ -442,6 +442,23 @@ Rectangle {
                 z: 20
             }
 
+            // What is said at the playhead (Transcript tab: Show on Monitors)
+            TimelineTranscript {
+                id: said
+                active: root.transcripts.onMonitors
+                store: root.transcripts
+                panel: projectMonitor.workspace ? projectMonitor.workspace.timelinePanel : null
+                seconds: active && projectMonitor.timelineEngine ? projectMonitor.timelineEngine.position / 1000 : 0
+            }
+            TranscriptOverlay {
+                objectName: "projectMonitorTranscript"
+                x: projectMonitor.pictureRect.x; y: projectMonitor.pictureRect.y
+                width: projectMonitor.pictureRect.width; height: projectMonitor.pictureRect.height
+                z: 12
+                look: root.transcripts.look
+                text: said.active ? said.text : ""
+            }
+
             // Canvas outline: 1 px just outside the letterboxed picture, dashed in the
             // timeline's two clip colours (video blue / audio green) so it shows on any
             // picture: a solid blue path under a green dashed one.

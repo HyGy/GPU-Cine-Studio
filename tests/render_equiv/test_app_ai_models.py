@@ -64,7 +64,7 @@ def main():
     C.snap("ai_models_builtin.png")
 
     # -- the window: order of the pages, AI with two tabs, the language
-    tabs = ["General", "Editing", "Playback", "Proxy", "Codecs", "Cache", "Autosave", "Keyboard", "Ai", "Updates", "Debug"]
+    tabs = ["General", "Editing", "Playback", "Transcript", "Proxy", "Codecs", "Cache", "Autosave", "Keyboard", "Ai", "Updates", "Debug"]
     y = [C.rect(api, "settingsWindow.contentItem", f"settings{t}Tab")[1] for t in tabs]
     check("Settings: the pages in their order", y == sorted(set(y)), {"y": y})
     look = lambda name: bool((C.rect(api, "settingsWindow.contentItem", name) or [0] * 5)[4])  # noqa: E731

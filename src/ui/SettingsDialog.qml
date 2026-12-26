@@ -223,6 +223,7 @@ Window {
                 SidebarButton { objectName: "settingsGeneralTab"; width: 140; text: "General"; current: sidebar.currentIndex === 10; onClicked: sidebar.currentIndex = 10 }
                 SidebarButton { objectName: "settingsEditingTab"; width: 140; text: "Editing"; current: sidebar.currentIndex === 5; onClicked: sidebar.currentIndex = 5 }
                 SidebarButton { objectName: "settingsPlaybackTab"; width: 140; text: "Playback"; current: sidebar.currentIndex === 4; onClicked: sidebar.currentIndex = 4 }
+                SidebarButton { objectName: "settingsTranscriptTab"; width: 140; text: "Transcript"; current: sidebar.currentIndex === 12; onClicked: sidebar.currentIndex = 12 }
                 SidebarButton { objectName: "settingsProxyTab"; width: 140; text: "Proxy"; current: sidebar.currentIndex === 1; onClicked: sidebar.currentIndex = 1 }
                 SidebarButton { objectName: "settingsCodecsTab"; width: 140; text: "Codecs"; current: sidebar.currentIndex === 6; onClicked: sidebar.currentIndex = 6 }
                 SidebarButton { objectName: "settingsCacheTab"; width: 140; text: "Cache"; current: sidebar.currentIndex === 11; onClicked: sidebar.currentIndex = 11 }
@@ -1379,6 +1380,109 @@ Window {
                     consequence: function(kind, key, active) {
                         return kind === "models" ? "they can be downloaded again in AI > Models." : kind === "qml" || kind === "old" ? "the program makes them again, its next start takes longer."
                              : kind === "reports" ? "do not delete them while a problem is being looked into." : "the log starts again from here."
+                    }
+                }
+
+                // --- Transcript: its look over the monitors' pictures ---
+                Item {
+                    objectName: "transcriptSettingsPage"
+                    id: transcriptPage
+                    readonly property var store: root.transcripts
+                    readonly property var look: store.look
+                    component Name: Label { color: settingsWindow.colorText; font.pixelSize: 12 }
+                    component Percent: RowLayout {
+                        id: percent
+                        property string what: ""
+                        property alias from: slider.from
+                        property alias to: slider.to
+                        property alias stepSize: slider.stepSize
+                        spacing: 8
+                        Slider {
+                            id: slider
+                            objectName: "transcriptLook_" + percent.what
+                            Layout.preferredWidth: 220
+                            snapMode: Slider.SnapAlways
+                            value: transcriptPage.look[percent.what]
+                            onMoved: { var c = {}; c[percent.what] = Math.round(value * 10) / 10; transcriptPage.store.setLook(c) }
+                        }
+                        Label { text: transcriptPage.look[percent.what] + " %"; color: settingsWindow.colorSubText; font.pixelSize: 12 }
+                    }
+                    ColumnLayout {
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                        spacing: 12
+                        CheckBox {
+                            id: onMonitors
+                            objectName: "settingsTranscriptOn"
+                            text: "Show the transcript on the monitors"
+                            checked: transcriptPage.store.onMonitors
+                            onToggled: transcriptPage.store.setOnMonitors(checked)
+                            contentItem: Label { text: onMonitors.text; color: settingsWindow.colorText; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
+                                                 leftPadding: onMonitors.indicator.width + onMonitors.spacing }
+                        }
+                        // a sample
+                        Rectangle {
+                            Layout.preferredWidth: 400; Layout.preferredHeight: 225
+                            gradient: Gradient { GradientStop { position: 0; color: "#5b7f9c" } GradientStop { position: 1; color: "#6d6a52" } }
+                            TranscriptOverlay { objectName: "transcriptSample"; anchors.fill: parent; look: transcriptPage.look; text: "This is how the text looks on the picture." }
+                        }
+                        GridLayout {
+                            columns: 2
+                            columnSpacing: 14; rowSpacing: 8
+                            Name { text: "Position" }
+                            ComboBox {
+                                objectName: "transcriptLook_place"
+                                readonly property var keys: ["top", "middle", "bottom"]
+                                Layout.preferredWidth: 220
+                                model: ["Top", "Middle", "Bottom"]
+                                currentIndex: keys.indexOf(transcriptPage.look.place)
+                                onActivated: transcriptPage.store.setLook({ place: keys[currentIndex] })
+                            }
+                            Name { text: "Distance from the edge"; opacity: transcriptPage.look.place === "middle" ? 0.5 : 1 }
+                            Percent { what: "distance"; from: 0; to: 40; stepSize: 1; enabled: transcriptPage.look.place !== "middle" }
+                            Name { text: "Font" }
+                            RowLayout {
+                                spacing: 10
+                                ComboBox {
+                                    id: fontBox
+                                    objectName: "transcriptLook_font"
+                                    readonly property var names: ["The program's font"].concat(Qt.fontFamilies())
+                                    Layout.preferredWidth: 220
+                                    popup.height: 300
+                                    model: names
+                                    currentIndex: Math.max(0, names.indexOf(transcriptPage.look.font))
+                                    onActivated: transcriptPage.store.setLook({ font: currentIndex === 0 ? "" : names[currentIndex] })
+                                }
+                                CheckBox {
+                                    id: boldBox
+                                    objectName: "transcriptLook_bold"
+                                    text: "Bold"
+                                    checked: transcriptPage.look.bold
+                                    onToggled: transcriptPage.store.setLook({ bold: checked })
+                                    contentItem: Label { text: boldBox.text; color: settingsWindow.colorText; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
+                                                         leftPadding: boldBox.indicator.width + boldBox.spacing }
+                                }
+                            }
+                            Name { text: "Size (of the picture's height)" }
+                            Percent { what: "size"; from: 2; to: 15; stepSize: 0.5 }
+                            Name { text: "Colour" }
+                            ComboBox {
+                                objectName: "transcriptLook_colour"
+                                readonly property var keys: ["#ffffff", "#ffe14a", "#7fe7ff", "#8dff8d"]
+                                Layout.preferredWidth: 220
+                                model: ["White", "Yellow", "Light blue", "Green"]
+                                currentIndex: Math.max(0, keys.indexOf(transcriptPage.look.colour))
+                                onActivated: transcriptPage.store.setLook({ colour: keys[currentIndex] })
+                            }
+                            Name { text: "Dark background" }
+                            Percent { what: "background"; from: 0; to: 100; stepSize: 5 }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                            text: "The text is only shown on the Clip Monitor and the Project Monitor. It is not in the rendered video."
+                        }
                     }
                 }
             }

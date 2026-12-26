@@ -1931,6 +1931,18 @@ Item {
                             otherEngine: root.timelineEngineRef
                         }
 
+                        // What is said now (Transcript tab: Show on Monitors), on the picture
+                        TranscriptOverlay {
+                            objectName: "loggingMonitorTranscript"
+                            readonly property var size: /(\d+)\D+(\d+)/.exec(videoEngine.resolution)
+                            readonly property real shape: size && size[2] > 0 ? size[1] / size[2] : parent.width / Math.max(1, parent.height)
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width, parent.height * shape)
+                            height: Math.min(parent.height, parent.width / shape)
+                            z: 1
+                            look: root.transcripts.look
+                            text: root.transcripts.onMonitors && loggingWorkspace.timelineId === "" && !loggingWorkspace.isImageFile(videoEngine.currentFile) ? (root.transcripts.revision, root.transcripts.textAt(videoEngine.currentFile, videoEngine.position / 1000 + 0.001)) : ""
+                        }
                         // Native-window path: only exists on Qt's xcb platform.
                         Loader {
                             id: videoOutputLoader
@@ -2178,10 +2190,16 @@ Item {
                         
                         InfoTabs {
                             objectName: "loggingInfoTabs"
-                            anchors { left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            anchors { left: parent.left; right: loggingSwitch.visible ? loggingSwitch.left : parent.right; leftMargin: 8; rightMargin: 8; verticalCenter: parent.verticalCenter }
                             titles: ["Clip Information", "Transcript"]
                             current: loggingWorkspace.infoTab
                             onPicked: function(i) { loggingWorkspace.infoTab = i; Backend.setSetting("logging/infoTab", i) }
+                        }
+                        TranscriptSwitch {
+                            id: loggingSwitch
+                            visible: loggingWorkspace.infoTab === 1
+                            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            store: root.transcripts
                         }
                     }
                     

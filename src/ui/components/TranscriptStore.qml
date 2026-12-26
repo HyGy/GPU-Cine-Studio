@@ -38,6 +38,29 @@ QtObject {
     property bool testing: false            // automated tests: no real model
     readonly property bool ready: testing || (!!modelItem && modelItem.state === "ready")
     function known(list, value, other) { return list.indexOf(value) >= 0 ? value : other }
+    // ---- over the monitors' pictures (TranscriptOverlay.qml), app-wide ----
+    property bool onMonitors: { var v = Backend.getSetting("transcript/onMonitors", false); return v === true || String(v) === "true" }
+    function setOnMonitors(on) { onMonitors = on; Backend.setSetting("transcript/onMonitors", on) }
+    // place: top | middle | bottom; distance (from that edge) and size: percent of the
+    // picture's height; font "" = the program's; background: percent
+    readonly property var defaultLook: ({ place: "bottom", distance: 6, font: "", size: 5, bold: false, colour: "#ffffff", background: 55 })
+    property var look: {
+        var saved = {}
+        try { saved = JSON.parse(Backend.getSetting("transcript/look", "{}")) } catch (e) {}
+        return Object.assign({}, defaultLook, saved)
+    }
+    function setLook(change) {
+        look = Object.assign({}, look, change)
+        Backend.setSetting("transcript/look", JSON.stringify(look))
+    }
+    // The line that is said at this second of the file, "" = none.
+    function textAt(file, seconds) {
+        var t = of(file), lo = 0
+        if (!t) return ""
+        for (var hi = t.lines.length; lo < hi;) { var mid = (lo + hi) >> 1; if (t.lines[mid].s <= seconds) lo = mid + 1; else hi = mid }
+        return lo > 0 && seconds < t.lines[lo - 1].e ? t.lines[lo - 1].text : ""
+    }
+
     function setLanguage(code) {
         if (single) oneLanguage = code; else anyLanguage = code
         Backend.setSetting(single ? "transcript/oneLanguage" : "transcript/language", code)

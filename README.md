@@ -171,6 +171,11 @@ YouTube's captions) and `.srt` saving. The texts are in the project's
 `transcripts` folder. Noisy recordings and small languages give more mistakes:
 read the text before you use it as a subtitle.
 
+**Show on Monitors** puts the text over the picture of the Clip Monitor and the
+Project Monitor (there: of the clips that are heard at the playhead). Place, font,
+size, colour and background: Settings > Transcript. It is only for reading along,
+the rendered video does not have it.
+
 The work is done by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in a
 process of its own, on the GPU (Vulkan) or on the CPU.
 Tested on NVIDIA and Intel, not yet on AMD.
