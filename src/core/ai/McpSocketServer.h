@@ -3,6 +3,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QVariantList>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
@@ -34,8 +35,15 @@ public:
 
     // Names of initialized, approved sessions, connection order.
     QStringList clientNames() const;
+    // One map per approved session, connection order: id, name, since /
+    // lastAt (ms since the epoch), lastTool, pid and folder of the program
+    // that started the connection (not of the `--mcp` relay between them).
+    QVariantList connections() const;
+    // Ends one connection for good: the relay is told not to come back to
+    // this window (a dropped socket alone is reconnected in 2 s).
+    void disconnectClient(const QString &id);
     int sessionCount() const { return int(m_sessions.size()); }
-    void disconnectAll();
+    void disconnectAll();   // for good, as disconnectClient
     void notifyToolsChanged();
 
 signals:
@@ -56,6 +64,8 @@ private:
         McpSession *session = nullptr;
         Mcp::LineReader reader;
         quint64 seq = 0;
+        qint64 since = 0, lastAt = 0, pid = 0;
+        QString lastTool, folder;
     };
 
     ToolBackend *m_backend;

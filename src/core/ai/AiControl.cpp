@@ -239,6 +239,16 @@ QStringList AiControl::clients() const
     return m_server ? m_server->clientNames() : QStringList();
 }
 
+QVariantList AiControl::connections() const
+{
+    return m_server ? m_server->connections() : QVariantList();
+}
+
+void AiControl::disconnectClient(const QString &id)
+{
+    if (m_server) m_server->disconnectClient(id);
+}
+
 void AiControl::disconnectClients()
 {
     if (m_server) m_server->disconnectAll();

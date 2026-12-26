@@ -1240,7 +1240,6 @@ Window {
                                     objectName: "aiClientsText"
                                     Layout.fillWidth: true
                                     text: AiControl.clientCount + " of 4 connected"
-                                          + (AiControl.clientCount > 0 ? ": " + AiControl.clients.join(", ") : "")
                                     color: settingsWindow.colorText
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -1254,6 +1253,61 @@ Window {
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
                                 }
+                            }
+                            // the connections one by one; the times are read again every 10 s while shown
+                            Repeater {
+                                id: aiConnections
+                                property int turn: 0
+                                model: { var _ = turn + AiControl.clientCount; return AiControl.connections() }
+                                function ago(ms) {
+                                    var m = Math.floor((Date.now() - ms) / 60000)
+                                    return m < 1 ? "less than a minute" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"
+                                }
+                                Rectangle {
+                                    id: aiConn
+                                    required property var modelData
+                                    required property int index
+                                    objectName: "aiConnection" + index
+                                    Layout.fillWidth: true
+                                    implicitHeight: aiConnRow.implicitHeight + 12
+                                    radius: 4
+                                    color: "transparent"
+                                    border.color: Qt.rgba(settingsWindow.colorSubText.r, settingsWindow.colorSubText.g, settingsWindow.colorSubText.b, 0.4)
+                                    RowLayout {
+                                        id: aiConnRow
+                                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 8 }
+                                        spacing: 10
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+                                            Label { text: aiConn.modelData.name; color: settingsWindow.colorText; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Label {
+                                                objectName: "aiConnectionText" + aiConn.index
+                                                Layout.fillWidth: true
+                                                text: "Connected since " + Qt.formatDateTime(new Date(aiConn.modelData.since), "yyyy-MM-dd HH:mm") + " (" + aiConnections.ago(aiConn.modelData.since) + ")"
+                                                      + "\nLast request: " + (aiConn.modelData.lastAt > 0 ? aiConn.modelData.lastTool + ", " + aiConnections.ago(aiConn.modelData.lastAt) + " ago" : "none yet")
+                                                      + "\nProcess " + aiConn.modelData.pid + (aiConn.modelData.folder !== "" ? " in " + aiConn.modelData.folder : "")
+                                                color: settingsWindow.colorSubText
+                                                font.pixelSize: 11
+                                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                            }
+                                        }
+                                        Button {
+                                            objectName: "aiDisconnect" + aiConn.index
+                                            text: "Disconnect"
+                                            onClicked: AiControl.disconnectClient(aiConn.modelData.id)
+                                        }
+                                    }
+                                }
+                            }
+                            Timer { interval: 10000; repeat: true; running: aiPageRoot.visible && settingsWindow.visible && AiControl.clientCount > 0; triggeredOnStart: true; onTriggered: aiConnections.turn++ }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: AiControl.clientCount > 0
+                                text: "Every conversation of an AI program makes a connection of its own. A disconnected one stays away from this window until it is started again (in Claude Code: /mcp, Reconnect)."
+                                color: settingsWindow.colorSubText
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
                             }
                             RowLayout {
                                 spacing: 10

@@ -2558,6 +2558,7 @@ ApplicationWindow {
             // GPU load readout).
             AiStatusIndicator {
                 id: aiStatusIndicator
+                onClicked: settingsWindow.showAiPage()
                 anchors.right: gpuLoadLabel.left
                 anchors.rightMargin: gpuLoadLabel.visible ? 12 : 0
                 anchors.verticalCenter: parent.verticalCenter

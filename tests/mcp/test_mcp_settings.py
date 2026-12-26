@@ -196,20 +196,37 @@ def main():
         n_all = len(c1.list_tools())
         wait_until(lambda: A.eval("AiControl.clientCount") == 1, 10, "client connected")
         txt = item(A, "aiClientsText", "it.text")
-        check(txt == "1 of 4 connected: settings-client", f"clients text lists the client ({txt!r})")
+        check(txt == "1 of 4 connected", f"clients text ({txt!r})")
+        A.eval("aiStatusIndicator.clicked()")
+        check(A.eval("settingsWindow.visible") is True, "the AI pill opens the page")
+        c2 = relay(A, "second-client")
+        wait_until(lambda: A.eval("AiControl.approvalPending") is True, 10, "approval prompt of the second")
+        A.exec("AiControl.allowPending(); return true;")
+        wait_until(lambda: A.eval("AiControl.clientCount") == 2, 10, "two clients")
+        c2.call_tool("get_status")
+        con = A.eval("AiControl.connections()")
+        now = time.time() * 1000
+        check([c["name"] for c in con] == ["settings-client", "second-client"] and all(0 <= now - c["since"] < 60000 for c in con)
+              and all(c["pid"] == os.getpid() and c["folder"] == os.getcwd() for c in con)
+              and con[1]["lastTool"] == "get_status" and con[1]["lastAt"] >= con[1]["since"], f"each connection: who, since when, last request ({con})")
+        A.settle()
+        check("Connected since" in item(A, "aiConnectionText1", "it.text"), "... listed on the page")
+        shot("connections")
+        click(A, "aiDisconnect1")
+        wait_until(lambda: A.eval("AiControl.clients.join()") == "settings-client", 5, "only the second is gone")
+        time.sleep(3)   # the relay looks for a window every 2 s
+        d, err, _ = c2.call_tool("get_timeline")
+        check(A.eval("AiControl.clients.join()") == "settings-client" and err and "connection_denied" in json.dumps(d),
+              f"it stays away and is told why, the other one stays ({d})")
+        check(c1.call_tool("get_status")[1] is False, "the first one still works")
         check(item(A, "aiDisconnectAll", "it.enabled") is True, "Disconnect all enabled")
         shot("client")
         click(A, "aiDisconnectAll")
-        # the relay reconnects within ~2 s; the count must drop first
-        seen_zero = False
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < 1.8:
-            if A.eval("AiControl.clientCount") == 0:
-                seen_zero = True
-                break
-            time.sleep(0.03)
-        check(seen_zero, "Disconnect all drops the client")
-        wait_until(lambda: A.eval("AiControl.clientCount") == 1, 15, "relay reconnected")
+        wait_until(lambda: A.eval("AiControl.clientCount") == 0, 5, "Disconnect all drops the client")
+        time.sleep(3)
+        check(A.eval("AiControl.clientCount") == 0, "... and it stays away")
+        c1 = relay(A, "settings-client")   # started again; allowed before in this run
+        wait_until(lambda: A.eval("AiControl.clientCount") == 1, 15, "a client started again connects")
 
         # ---- d
         log("== d: read-only")

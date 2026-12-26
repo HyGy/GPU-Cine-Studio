@@ -11,6 +11,7 @@ import VideoEditor 1.0
 // takes keyboard focus, no popups, no continuous animation.
 Row {
     id: ind
+    signal clicked()   // on the pill: Settings > AI, where the connections are listed
     objectName: "aiStatusIndicator"
     spacing: 4
     // User rule (2026-12-11): with AI control disabled in Settings (the
@@ -49,7 +50,7 @@ Row {
         border.color: ind.paused ? "#f0b040" : (ind.clients > 0 ? "#4f8a5c" : "#5a6066")
         opacity: ind.off && !ind.paused ? 0.6 : 1.0
 
-        Accessible.role: Accessible.StaticText
+        Accessible.role: Accessible.Button
         Accessible.name: ind.label
 
         Text {
@@ -65,12 +66,13 @@ Row {
             id: pillMouse
             anchors.fill: parent
             hoverEnabled: true
-            acceptedButtons: Qt.NoButton
+            cursorShape: Qt.PointingHandCursor
+            onClicked: ind.clicked()
         }
         ToolTip.visible: pillMouse.containsMouse
         ToolTip.delay: 400
         ToolTip.text: (ind.paused ? "AI control is PAUSED by you: AI clients get a 'paused' error until you resume.\n" : "")
-                      + AiControl.statusText
+                      + AiControl.statusText + "\nClick: the connections, in Settings > AI"
     }
 
     Button {

@@ -1,7 +1,9 @@
 #include "McpSocketServer.h"
 #include "McpSession.h"
 
+#include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLoggingCategory>
@@ -12,6 +14,27 @@
 #include <unistd.h>
 
 Q_LOGGING_CATEGORY(lcMcpServer, "gcs.mcp")
+
+static QString disconnectedText()
+{
+    return QStringLiteral("The user disconnected this client in Settings > AI. It stays disconnected from this window until the "
+                          "client is started again. Do not try to connect again unless the user asks.");
+}
+
+// The program behind a connection: a `gpu-cine-studio --mcp` relay stands for the one that started it.
+static qint64 programOf(qint64 pid)
+{
+    QFile cmd(QStringLiteral("/proc/%1/cmdline").arg(pid));
+    if (!cmd.open(QIODevice::ReadOnly) || !cmd.readAll().split('\0').contains("--mcp")) return pid;
+    QFile st(QStringLiteral("/proc/%1/status").arg(pid));
+    if (!st.open(QIODevice::ReadOnly)) return pid;
+    for (const QByteArray &line : st.readAll().split('\n')) {
+        if (!line.startsWith("PPid:")) continue;
+        const qint64 parent = line.mid(5).trimmed().toLongLong();
+        return parent > 1 ? parent : pid;
+    }
+    return pid;
+}
 
 McpSocketServer::McpSocketServer(ToolBackend *backend, QObject *parent)
     : QObject(parent), m_backend(backend)
@@ -104,6 +127,9 @@ void McpSocketServer::onNewConnection()
         }
         auto *c = new Conn;
         c->seq = m_nextSeq++;
+        c->since = QDateTime::currentMSecsSinceEpoch();
+        c->pid = programOf(cred.pid);
+        c->folder = QFileInfo(QStringLiteral("/proc/%1/cwd").arg(c->pid)).symLinkTarget();
         c->session = new McpSession(m_backend, QStringLiteral("s%1").arg(c->seq), this);
         m_sessions.insert(sock, c);
         connect(c->session, &McpSession::send, sock, [this, sock](const QJsonObject &msg) {
@@ -128,6 +154,12 @@ void McpSocketServer::onNewConnection()
             }, Qt::QueuedConnection);
         });
         connect(c->session, &McpSession::toolCalled, this, &McpSocketServer::toolCalled);
+        connect(c->session, &McpSession::toolCalled, this, [this, sock](const QString &, const QString &tool) {
+            if (Conn *k = m_sessions.value(sock)) {
+                k->lastTool = tool;
+                k->lastAt = QDateTime::currentMSecsSinceEpoch();
+            }
+        });
         connect(sock, &QLocalSocket::readyRead, this, [this, sock] { onReadyRead(sock); });
         connect(sock, &QLocalSocket::disconnected, this, [this, sock] {
             if (m_sessions.contains(sock)) {
@@ -207,10 +239,29 @@ QStringList McpSocketServer::clientNames() const
 
 void McpSocketServer::disconnectAll()
 {
-    const bool had = !m_sessions.isEmpty();
-    const auto socks = m_sessions.keys();
-    for (QLocalSocket *s : socks) dropSession(s);
-    if (had) emit clientsChanged();
+    const auto conns = m_sessions.values();
+    for (Conn *c : conns) c->session->deny(disconnectedText());
+}
+
+QVariantList McpSocketServer::connections() const
+{
+    QList<Conn *> conns = m_sessions.values();
+    std::sort(conns.begin(), conns.end(), [](Conn *a, Conn *b) { return a->seq < b->seq; });
+    QVariantList out;
+    for (Conn *c : conns) {
+        if (!c->session->isApproved()) continue;
+        out << QVariantMap{{QStringLiteral("id"), c->session->sessionId()}, {QStringLiteral("name"), c->session->clientName()},
+                           {QStringLiteral("since"), c->since}, {QStringLiteral("lastAt"), c->lastAt}, {QStringLiteral("lastTool"), c->lastTool},
+                           {QStringLiteral("pid"), c->pid}, {QStringLiteral("folder"), c->folder}};
+    }
+    return out;
+}
+
+void McpSocketServer::disconnectClient(const QString &id)
+{
+    const auto conns = m_sessions.values();
+    for (Conn *c : conns)
+        if (c->session->sessionId() == id) c->session->deny(disconnectedText());
 }
 
 void McpSocketServer::notifyToolsChanged()

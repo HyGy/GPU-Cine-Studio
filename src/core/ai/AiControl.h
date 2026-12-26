@@ -114,6 +114,9 @@ public:
     Q_INVOKABLE void forgetApprovals();
 
     Q_INVOKABLE void disconnectClients();
+    // Settings > AI: the connected clients one by one (McpSocketServer::connections()).
+    Q_INVOKABLE QVariantList connections() const;
+    Q_INVOKABLE void disconnectClient(const QString &id);
 
     bool paused() const { return m_paused; }
     void setPaused(bool on);
