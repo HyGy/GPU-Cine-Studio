@@ -259,6 +259,7 @@ op_corrector (GgNode * n, const gfloat * src, const gfloat * in,
   const gfloat sat = n->k.saturation;
   const gboolean mid = gcc_grade_has_mid (&n->k);
   const gboolean boost = n->k.use_boost > 0.5f;
+  const gboolean mix = n->k.use_mix > 0.5f;
   const gboolean clip = n->k.use_clip > 0.5f;
   const gfloat *rt = n->k.use_lummix > 0.5f ? ref_table (n) : NULL;
   for (gint x = 0; x < w; x++, src += 4, in += 4, out += 4) {
@@ -287,6 +288,13 @@ op_corrector (GgNode * n, const gfloat * src, const gfloat * in,
     if (boost) {
       gfloat y[3] = { r, g, b };
       gcc_grade_boost (&n->k, y);
+      r = y[0];
+      g = y[1];
+      b = y[2];
+    }
+    if (mix) {
+      gfloat y[3] = { r, g, b };
+      gcc_grade_mix (&n->k, y);
       r = y[0];
       g = y[1];
       b = y[2];

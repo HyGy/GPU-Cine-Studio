@@ -81,6 +81,9 @@ for _w in ("shadow", "midtone", "highlight"):
 NEW_DEFAULTS.update({"log-low-range": 0.333, "log-high-range": 0.55, "lift-y": 0, "gamma-y": 0, "gain-y": 1})
 for _c in "rgb":
     NEW_DEFAULTS.update({"clip-low-" + _c: 50, "clip-high-" + _c: 50, "clip-low-soft-" + _c: 0, "clip-high-soft-" + _c: 0})
+for _o in "rgb":
+    NEW_DEFAULTS.update({f"mix-{_o}-{_i}": int(_o == _i) for _i in "rgb"})
+NEW_DEFAULTS.update({"mix-lum": 1, "mix-mono": 0, "mono-r": 0.2126, "mono-g": 0.7152, "mono-b": 0.0722})
 # a corrector param that makes lum-mix (default 100) do something
 PER_CHANNEL = ("lift-r", "lift-g", "lift-b", "gamma-r", "gamma-g", "gamma-b", "gain-r", "gain-g",
                "gain-b", "offset-r", "offset-g", "offset-b", "temperature", "tint")
@@ -110,7 +113,10 @@ P13 = {"log-shadow-r": 1.5, "log-shadow-b": -0.5, "log-midtone-master": 0.8, "lo
 P14 = {"lift-y": 0.1, "gamma-y": 0.3, "gain-y": 1.3, "gain-r": 1.2, "offset-b": 0.1}
 P15 = {"lum-mix": 60, "gain-y": 0.8, "clip-high-soft-g": 40,
        "curve-points": "m:0,0;0.4,0.5;1,0.95|r:0,0.1;0.5,0.3;1,1|b:0,0;0.5,0.8;1,0.9|y:0,0.05;0.5,0.6;1,1"}
-PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15]
+# the RGB mixer (step 11b)
+P16 = {"mix-r-g": 0.4, "mix-g-g": 0.7, "mix-b-r": -0.3, "gain-r": 1.2, "curve-points": "m:0,0;0.4,0.5;1,1"}
+P17 = {"mix-mono": 1, "mono-r": 0.7, "mono-b": -0.2, "contrast": 1.2, "saturation": 1.3}
+PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15, P16, P17]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -808,6 +814,12 @@ def direction_cases():
         lift = float((luma(o) - luma(i))[m].mean() * 255)
         return spread <= 1.01 and lift > 10, f"mean dY {lift:+.1f}/255, channels move apart by max {spread:.1f}/255 on {m.sum()} px"
 
+    def luma_only_mix(i, o):
+        m = (o.max(1) < 0.99) & (o.min(1) > 0.01)
+        dy = float(np.abs((luma(o) - luma(i))[m]).max() * 255)
+        moved = float(np.abs((o - i)[m]).max() * 255)
+        return dy <= 1.01 and moved > 5, f"luma moves by max {dy:.2f}/255, a channel by max {moved:.1f}/255 on {m.sum()} px"
+
     def detail(sign):
         def f(i, o):
             # the pattern is 640 x 360 noise: its own detail around mid grey grows / shrinks, colour stays
@@ -914,6 +926,13 @@ def direction_cases():
         ("hue sym -100: hard on the right", HUE(-100), hue_sides(.5, 0)),
         ("hue sym 0: both the same", HUE(0), hue_sides(.5, .5)),
         ("hue sym 100: hard on the left", HUE(100), hue_sides(0, .5)),
+        ("mixer: red and blue swapped", {"mix-lum": 0, "mix-r-r": 0, "mix-r-b": 1, "mix-b-b": 0, "mix-b-r": 1},
+         lambda i, o: (float(np.abs(o - i[:, ::-1]).max()) < 1.01 / 255, f"off by max {np.abs(o - i[:, ::-1]).max() * 255:.2f}/255")),
+        ("mixer, Preserve Luminance", {"mix-r-g": 0.1, "mix-g-g": 0.85, "mix-b-r": 0.05}, luma_only_mix),
+        ("mixer, Monochrome = saturation 0", {"mix-mono": 1, "mix-r-g": 0.7}, ("vs", {"saturation": 0},
+         lambda i, o, o0: (float(np.abs(o - o0).max()) < 1.01 / 255, f"apart by max {np.abs(o - o0).max() * 255:.2f}/255"))),
+        ("mixer, Monochrome of blue only", {"mix-mono": 1, "mono-r": 0, "mono-g": 0, "mono-b": 1},
+         lambda i, o: (float(np.abs(o - i[:, 2:3]).max()) < 1.01 / 255, f"off by max {np.abs(o - i[:, 2:3]).max() * 255:.2f}/255")),
         ("hue +30", {"hue": 30}, hue_check(30)),
         ("hue -90", {"hue": -90}, hue_check(-90)),
         ("hue 180", {"hue": 180}, hue_check(180)),

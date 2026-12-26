@@ -203,8 +203,8 @@ Rectangle {
     // "log" (Shadow / Midtone / Highlights)
     property string primariesMode: "wheels"
     readonly property bool logMode: primariesMode === "log"
-    readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : paletteKind === "lut" ? 5 : 0
-    readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window" || paletteKind === "key" || paletteKind === "lut"
+    readonly property int page: ["primaries", "curves", "qualifier", "window", "key", "lut", "mixer"].indexOf(paletteKind)
+    readonly property bool middle: page > 0
     // Qualifier / Window / Key values (ColourStaticStore: in the clip's grade)
     property var store: null
     readonly property var qualifierModeNames: ({ hsl: "HSL", rgb: "RGB", lum: "Luminance", "3d": "3D" })
@@ -315,6 +315,7 @@ Rectangle {
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "key" ? "Key"
                           : root.paletteKind === "lut" ? "LUT"
+                          : root.paletteKind === "mixer" ? "RGB Mixer"
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - " + (root.logMode ? "Log Wheels" : root.primariesMode === "bars" ? "Color Bars" : "Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : "Parallel mixer")
@@ -369,6 +370,13 @@ Rectangle {
                     font.pixelSize: 11
                     onClicked: root.store.resetQualifier(root.clipId, root.nodeId)
                 }
+                IconTool {
+                    objectName: "resetMixerButton"
+                    visible: root.paletteKind === "mixer" && root.nodeType === "corrector"
+                    kind: "resetAll"
+                    tip: "Reset the RGB Mixer"
+                    onClicked: { root.ops.resetMixer(root.nodeId); root.rev++; liveRefresh.flush() }
+                }
                 Rectangle { visible: root.paletteKind === "primaries"; width: 1; Layout.fillHeight: true; color: "#26282c" }
                 IconTool {
                     objectName: "resetNodeButton"
@@ -391,7 +399,8 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.middle && !!root.nodeData && root.nodeType !== "corrector" && !(root.page === 5 && root.nodeType === "lut3d")
             text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply"
-                   : root.paletteKind === "key" ? "Key settings apply" : root.paletteKind === "lut" ? "LUTs apply" : "Windows apply")
+                   : root.paletteKind === "key" ? "Key settings apply" : root.paletteKind === "lut" ? "LUTs apply"
+                   : root.paletteKind === "mixer" ? "The RGB Mixer applies" : "Windows apply")
                   + " to corrector nodes."
             color: "#888888"
             font.pixelSize: 11
@@ -829,6 +838,14 @@ Rectangle {
             visible: root.page === 5 && (root.nodeType === "corrector" || root.nodeType === "lut3d")
             ctl: root
             onBrowse: lutDialog.open()
+        }
+
+        RgbMixerPanel {
+            objectName: "rgbMixerPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 6
+            ctl: root
         }
 
         // ---- Qualifier / Window ----

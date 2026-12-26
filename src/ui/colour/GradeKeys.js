@@ -68,12 +68,14 @@ function trackOf(path) {
     return path[0] === "qualifier" ? "qualifier" : path[0] === "windows" ? "window:" + path[1] : path[0] === "key" ? "key" : "color"
 }
 
+function isSwitch(name) { return name === "mix-mono" || name === "mix-lum" }
+
 // fn(holder, name, path) for every number of the track (the holder's member may be replaced)
 function eachNumber(params, track, fn) {
     function walk(o, path) {
         for (var k in o) {
             var p = path.concat([Array.isArray(o) ? parseInt(k) : k])
-            if (k === "points") continue
+            if (k === "points" || isSwitch(k)) continue
             if (p.length > 1 || (k !== "windows" && k !== "qualifier" && k !== "key"))
                 if ((typeof o[k] === "number" || isKf(o[k]))) {
                     if (!track || trackOf(p) === track) fn(o, k, p)
@@ -139,6 +141,8 @@ function put(v, t, x, hold, eps) {
 // The number a param of the node has when it is not stored.
 function neutral(name) {
     if (/^gain-/.test(name) || ["contrast", "saturation", "opacity", "intensity", "lutIntensity"].indexOf(name) >= 0) return 1
+    if (/^mix-(r-r|g-g|b-b|lum)$/.test(name)) return 1
+    if (/^mono-/.test(name)) return { r: 0.2126, g: 0.7152, b: 0.0722 }[name.charAt(5)]
     if (name === "lum-mix" || name.indexOf("curve-intensity-") === 0) return 100
     if (/^clip-(low|high)-[rgb]$/.test(name)) return 50
     if (name === "pivot") return 0.435
@@ -189,7 +193,7 @@ function write(params, changes, when, known) {
     }
     function fold(old, x, path, def) {
         if (path[path.length - 1] === "points") return x
-        if (typeof x === "number") return number(old, x, path, def)
+        if (typeof x === "number" && !isSwitch(path[0])) return number(old, x, path, def)
         if (isKf(x) || !x || typeof x !== "object") return x
         var r = Array.isArray(x) ? [] : {}
         var o = old && typeof old === "object" && !isKf(old) ? old : {}

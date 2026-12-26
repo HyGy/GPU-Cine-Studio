@@ -77,6 +77,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
       ref[i] = gcc_grade_ref (&k, (gfloat) i / 255.0f);
   const gboolean mid = gcc_grade_has_mid (&k);
   const gboolean boost = k.use_boost > 0.5f;
+  const gboolean mix = k.use_mix > 0.5f;
   const gboolean clip = k.use_clip > 0.5f;
 
   const gint w = GST_VIDEO_FRAME_WIDTH (frame);
@@ -104,6 +105,13 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
       if (boost) {
         gfloat y[3] = { r, g, b };
         gcc_grade_boost (&k, y);
+        r = y[0];
+        g = y[1];
+        b = y[2];
+      }
+      if (mix) {
+        gfloat y[3] = { r, g, b };
+        gcc_grade_mix (&k, y);
         r = y[0];
         g = y[1];
         b = y[2];

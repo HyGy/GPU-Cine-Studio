@@ -2260,6 +2260,57 @@ def check_point_pickers(api, t, NE):
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
 
 
+def check_rgb_mixer(api, t, NE):
+    """RGB Mixer palette: sliders, Auto Normalize, swap, Monochrome, Preserve Luminance, reset, on the picture too."""
+    ci, bar = f"{CL}.curvesInspector", f"{CL}.paletteBar"
+    par = lambda: t.grade("c1")["nodes"][0].get("params", {})  # noqa: E731
+
+    def press(name, root=ci):
+        r = t.rect(name, root)
+        t.click(r[0] + r[2] / 2, r[1] + r[3] / 2); t.idle()
+
+    def up(name, d):
+        b = t.rect(name, ci)
+        x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
+        t.drag(x, y, x, y - d, steps=5); t.idle()
+    G.set_grade(api, "c1", serial1(), "mixer"); t.idle()
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle(True)
+    f0 = canvas_frame(api, "mix_0.rgba")[..., :3].astype(int)
+    press("paletteTab_mixer", bar)
+    check("the palette opens", t.js(f"return F({ci},'rgbMixerPanel').visible") is True
+          and t.js(f"return F({ci},'paletteTitle').text") == "RGB Mixer", {})
+    fits = t.js(f"var p=F({ci},'rgbMixerPanel'), s=F({ci},'mixSwap_rb'), q=s.mapToItem(p,0,0), m=F({ci},'mix_b_b'), r=m.mapToItem(p,0,0);"
+                "return [p.width, p.height, q.x+s.width, q.y+s.height, r.x+m.width, F(p,'mixBar_r_r').height]")
+    check("everything fits into the panel", fits[2] <= fits[0] and fits[3] <= fits[1] and fits[4] <= fits[0] and fits[5] >= 30, {"sizes": fits})
+    u0 = t.undo_count()
+    up("mixBar_r_g", 15)
+    p = par()
+    check("a slider up: only its own value, one undo step", set(p) == {"mix-r-g"} and p["mix-r-g"] > 0.1 and t.undo_count() == u0 + 1, {"params": p})
+    press("mixNormalize_g")
+    up("mixBar_g_g", -12)
+    p = par()
+    check("Auto Normalize: the sum of the group stays", p["mix-g-g"] < 0.95 and abs(p["mix-g-r"] + p["mix-g-g"] + p["mix-g-b"] - 1) < 1e-6
+          and t.undo_count() == u0 + 2, {"params": p})
+    if SHOT:
+        api.screenshot(SHOT.replace(".png", "_mixer.png"))
+    dot = t.js(f"return F({bar},'paletteDot_mixer').visible")
+    press("resetMixerButton")
+    check("reset; the dot of the palette", par() == {} and dot is True and t.js(f"return F({bar},'paletteDot_mixer').visible") is False, {"params": par(), "dot": dot})
+    press("mixLum"); press("mixSwap_rb"); t.idle(True)
+    f1 = canvas_frame(api, "mix_1.rgba")[..., :3].astype(int)
+    off = float(abs(f1 - f0[..., ::-1]).mean())
+    check("swap red and blue, without Preserve Luminance", off < 1.5 and abs(f1 - f0).mean() > 5, {"mean difference": off, "params": par()})
+    press("mixMono"); t.idle(True)
+    f2 = canvas_frame(api, "mix_2.rgba")[..., :3].astype(int)
+    grey = float((f2.max(-1) - f2.min(-1)).mean())
+    shut = t.js(f"return [F({ci},'mix_r_g').parent.enabled, F({ci},'mix_g_g').parent.enabled, F({ci},'mix_g_g').field.text]")
+    check("Monochrome: grey, one slider in each group at Rec.709's weights", grey < 1 and shut == [False, True, "0.72"], {"grey": grey, "fields": shut})
+    api.eval(f"{CL}.timelinePanel.undo()"); t.idle()
+    check("Monochrome undone: the mixer is as it was", "mix-mono" not in par() and par().get("mix-r-b") == 1, {"params": par()})
+    G.set_grade(api, "c1", serial1(), "mixer off"); t.idle()
+    press("paletteTab_curves", bar)
+
+
 def check_primaries_pages(api, t, NE):
     """Color Wheels / Color Bars / Log Wheels: the wheels keep their places, the bars, white balance, auto balance,
     the colour under the pointer, reset all, and the height the bottom row starts with."""
@@ -2959,6 +3010,7 @@ def part_controls(api, t, path):
 def part_primaries(api, t, path):
     NE = begin_nodes(api, t)
     check_primaries_pages(api, t, NE)
+    check_rgb_mixer(api, t, NE)
     check_point_pickers(api, t, NE)
     check_new_primaries(api, t, NE)
     check_log_wheels(api, t, NE)

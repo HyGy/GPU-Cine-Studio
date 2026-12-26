@@ -24,6 +24,12 @@ Canvas {
             c.beginPath(); c.arc(5.5, 5, 4.4, Math.PI * 0.62, Math.PI * 2.08); c.stroke()
             c.beginPath(); c.arc(5.5, 5, 1.2, 0, Math.PI * 2); c.fill()
             c.font = "bold 4.6px sans-serif"; c.textAlign = "right"; c.fillText("LOG", 12, 11.6)
+        } else if (kind === "mixer") {                          // three upright sliders at different heights
+            c.lineWidth = 1.1
+            ;[[2, 7.5], [6, 3], [10, 5.5]].forEach(function(s) {
+                c.beginPath(); c.moveTo(s[0], 1); c.lineTo(s[0], 11); c.stroke()
+                c.fillRect(s[0] - 1.6, s[1], 3.2, 2)
+            })
         } else if (kind === "curves") {                         // a grid with an S curve
             c.lineWidth = 0.8; c.globalAlpha = 0.6
             c.strokeRect(1, 1, 10, 10); c.beginPath(); c.moveTo(6, 1); c.lineTo(6, 11); c.moveTo(1, 6); c.lineTo(11, 6); c.stroke()

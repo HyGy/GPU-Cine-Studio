@@ -954,6 +954,7 @@ Rectangle {
                             x: 30; y: 63
                             spacing: 4
                             ToolGlyph { visible: nb.tools.wheels; kind: "primaries" }
+                            ToolGlyph { visible: nb.tools.mixer; kind: "mixer" }
                             ToolGlyph { visible: nb.tools.curves; kind: "curves" }
                             ToolGlyph { visible: nb.tools.lut; kind: "lut" }
                             ToolGlyph { objectName: "nodeQualIcon_" + nb.nid; kind: "qualifier"

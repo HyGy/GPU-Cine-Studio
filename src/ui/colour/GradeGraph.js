@@ -618,7 +618,7 @@ function setBlend(g, id, mode) {
 }
 
 function tools(n) {
-    var t = { wheels: false, curves: false, lut: false }
+    var t = { wheels: false, curves: false, lut: false, mixer: false }
     if (!n) return t
     if (n.type === "lut3d") { t.lut = true; return t }
     if (n.type !== "corrector" || !n.params) return t
@@ -626,7 +626,7 @@ function tools(n) {
         var v = n.params[k]
         if (v && v.kf) {                                         // keyframed: used when any keyframe differs
             var one = n.params[k].kf.some(function(e) { var p = {}; p[k] = e.v; var u = tools({ type: n.type, params: p }); return u.wheels || u.curves })
-            if (one) { if (k.indexOf("clip-") === 0) t.curves = true; else t.wheels = true }
+            if (one) { if (k.indexOf("clip-") === 0) t.curves = true; else if (k.indexOf("mix-") !== 0 && k.indexOf("mono-") !== 0) t.wheels = true }
             continue
         }
         if (k === "lut") { if (typeof v === "string" && v !== "") t.lut = true; continue }
@@ -636,6 +636,11 @@ function tools(n) {
             continue
         }
         if (typeof v !== "number" || k === "pivot") continue
+        if (k.indexOf("mono-") === 0 || k === "mix-lum") continue       // say nothing by themselves
+        if (k.indexOf("mix-") === 0) {
+            if (Math.abs(v - (/^mix-(r-r|g-g|b-b)$/.test(k) ? 1 : 0)) > 1e-6) t.mixer = true
+            continue
+        }
         if (k.indexOf("curve-intensity-") === 0) continue        // says nothing without a curve
         if (k.indexOf("clip-") === 0) {                          // Soft Clip: part of the Curves palette
             if (Math.abs(v - (k.indexOf("-soft-") > 0 ? 0 : 50)) > 1e-6) t.curves = true

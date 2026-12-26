@@ -571,7 +571,7 @@ Item {
             dots: {
                 staticStore.revision
                 var n = ops.node(nodeEditor.selectedNodeId), t = GG.tools(n), id = nodeEditor.selectedNodeId
-                return { primaries: t.wheels, lut: t.lut || (!!n && n.type === "lut3d"), curves: t.curves,
+                return { primaries: t.wheels, lut: t.lut || (!!n && n.type === "lut3d"), curves: t.curves, mixer: t.mixer,
                          qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
@@ -609,8 +609,8 @@ Item {
                 objectName: "curvesInspector"
                 visible: !root.wideRight || root.wideShowsMiddle
                 enabled: root.lockedTrack === ""
-                // Curves / Qualifier / Window / Key / LUT, the last one shown is remembered
-                paletteKind: ["curves", "qualifier", "window", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
+                // RGB Mixer / Curves / Qualifier / Window / Key / LUT, the last one shown is remembered
+                paletteKind: ["mixer", "curves", "qualifier", "window", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
                 keys: gradeKeyframes

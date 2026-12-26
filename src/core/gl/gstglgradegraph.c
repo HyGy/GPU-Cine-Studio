@@ -329,6 +329,7 @@ static const gchar *graph_frag_body =
     "  float l = dot (y, vec3 (0.2126, 0.7152, 0.0722));\n"
     "  y = vec3 (l) + (y - vec3 (l)) * saturation;\n"
     "  if (gp_useboost > 0.5) y = gcc_grade_boost (y);\n"
+    "  if (gp_usemix > 0.5) y = gcc_grade_mix (y);\n"
     "  vec3 yc = y;\n"
     "  y = clamp (y, 0.0, 1.0);\n"
     "  if (usecurves > 0.5) {\n"
