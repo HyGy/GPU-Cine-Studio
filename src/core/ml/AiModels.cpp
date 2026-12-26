@@ -1,6 +1,10 @@
 #include "AiModels.h"
 #include "core/AppPaths.h"
 
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QSettings>
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QDir>
@@ -21,7 +25,16 @@ AiModels::AiModels(QObject *parent) : QObject(parent)
 {
     QFile f(QStringLiteral(":/ml/models.json"));
     QString error;
-    load(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(), false, &error);
+    QByteArray json = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    QFile languages(QStringLiteral(":/ml/buzzasr.json"));      // (made by scripts/make-buzzasr-list.py)
+    if (languages.open(QIODevice::ReadOnly)) {
+        QJsonObject all = QJsonDocument::fromJson(json).object();
+        QJsonArray models = all.value(QLatin1String("models")).toArray();
+        for (const QJsonValue &m : QJsonDocument::fromJson(languages.readAll()).object().value(QLatin1String("models")).toArray()) models.append(m);
+        all[QStringLiteral("models")] = models;
+        json = QJsonDocument(all).toJson(QJsonDocument::Compact);
+    }
+    load(json, false, &error);
     if (!error.isEmpty()) qWarning().noquote() << "AiModels: the built-in list is broken:" << error;
 }
 
@@ -48,6 +61,8 @@ void AiModels::load(const QByteArray &json, bool localHttp, QString *error)
             {QStringLiteral("purpose"), e.task == QLatin1String("auto-balance")
                  ? QStringLiteral("Automatic colour balance (Colour tab)")
                  : e.task == QLatin1String("speech") ? QStringLiteral("Transcripts of clips (Clip Monitor)") : e.task},
+            {QStringLiteral("family"), e.family}, {QStringLiteral("language"), e.language}, {QStringLiteral("languageName"), e.languageName},
+            {QStringLiteral("errors"), e.errors}, {QStringLiteral("errorsPlain"), e.errorsPlain},
             {QStringLiteral("task"), e.task}, {QStringLiteral("engine"), e.engine},
             {QStringLiteral("version"), e.version}, {QStringLiteral("author"), e.author},
             {QStringLiteral("homepage"), e.homepage}, {QStringLiteral("licence"), e.licenceName},
@@ -55,6 +70,7 @@ void AiModels::load(const QByteArray &json, bool localHttp, QString *error)
             {QStringLiteral("trainingData"), e.trainingData}, {QStringLiteral("files"), files},
             {QStringLiteral("size"), AiStore::sizeText(e.downloadSize())}, {QStringLiteral("devices"), e.devices},
             {QStringLiteral("folder"), AiStore::folder(e, false)}};
+        readDevice(it);
         m_items << it;
     }
     scanAll();
@@ -184,6 +200,74 @@ void AiModels::setTest(const QString &id, const QString &state, const QString &t
     it->m_testState = state;
     it->m_testText = text;
     emit it->changed();
+}
+
+// ---- where they run ---------------------------------------------------------
+
+namespace {
+const QString kDeviceForAll = QStringLiteral("ai/deviceForAll"), kDevices = QStringLiteral("ai/device");
+}
+
+QString AiModels::deviceKey(const AiEntry &e) { return kDevices + QLatin1Char('/') + (e.family.isEmpty() ? e.id : e.family); }
+
+void AiModels::readDevice(AiModelItem *it)
+{
+    const QSettings s;
+    it->m_device = s.value(deviceKey(it->m_entry), s.value(kDeviceForAll, QStringLiteral("gpu"))).toString();
+}
+
+QVariantList AiModels::devices() const
+{
+    const auto one = [](const QString &id, const QString &name) { return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}}; };
+    QVariantList l{one(QStringLiteral("gpu"), QStringLiteral("As in the top bar (%1)").arg(m_top.isEmpty() ? QStringLiteral("CPU") : m_top.value(QStringLiteral("name")).toString()))};
+    for (const QVariant &g : m_gpus) l << one(g.toMap().value(QStringLiteral("id")).toString(), g.toMap().value(QStringLiteral("name")).toString());
+    return l << one(QStringLiteral("cpu"), QStringLiteral("CPU"));
+}
+
+void AiModels::setDevice(const QString &id, const QString &device)
+{
+    AiModelItem *it = find(id);
+    if (!it || it->m_device == device) return;
+    QSettings().setValue(deviceKey(it->m_entry), device);
+    for (AiModelItem *o : std::as_const(m_items))
+        if (deviceKey(o->m_entry) == deviceKey(it->m_entry)) { readDevice(o); emit o->changed(); }
+    emit devicesChanged();
+}
+
+void AiModels::setDeviceForAll(const QString &device)
+{
+    QSettings s;
+    s.remove(kDevices);
+    s.setValue(kDeviceForAll, device);
+    s.sync();
+    for (AiModelItem *it : std::as_const(m_items)) { readDevice(it); emit it->changed(); }
+    emit devicesChanged();
+}
+
+bool AiModels::narrow() const { return QSettings().value(QStringLiteral("ai/narrow"), false).toBool(); }
+
+void AiModels::setNarrow(bool on)
+{
+    if (on == narrow()) return;
+    QSettings().setValue(QStringLiteral("ai/narrow"), on);
+    emit devicesChanged();
+}
+
+void AiModels::setGpus(const QVariantMap &top, const QVariantList &all)
+{
+    if (top == m_top && all == m_gpus) return;
+    m_top = top;
+    m_gpus = all;
+    emit devicesChanged();
+}
+
+QVariantMap AiModels::deviceFor(const QString &id) const
+{
+    const AiModelItem *it = find(id);
+    if (!it || cpuMode() || it->m_device == QLatin1String("cpu")) return {};
+    for (const QVariant &g : m_gpus)
+        if (g.toMap().value(QStringLiteral("id")).toString() == it->m_device) return g.toMap();
+    return m_top;           // also when the chosen one is no longer in the computer
 }
 
 // ---- download --------------------------------------------------------------

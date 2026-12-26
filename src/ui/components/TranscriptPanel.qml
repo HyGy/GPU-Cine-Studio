@@ -29,6 +29,7 @@ Item {
     readonly property real silence: 1       // seconds; a shorter one is not listed
     readonly property var text: (store ? store.revision : 0, store && file !== "" ? store.of(file) : null)
     readonly property bool working: !!store && store.running !== "" && store.running === file
+    readonly property bool queued: (store ? store.revision : 0, !!store && store.waiting(file))
     readonly property string undoLabel: (store ? store.revision : 0, store && file !== "" ? store.undoLabel(file) : "")
     readonly property string note: (store ? store.revision : 0, store && file !== "" ? store.note(file) : "")
     readonly property int current: now()
@@ -134,16 +135,16 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: root.file === "" ? root.why : root.store && root.store.running !== "" ? "Another clip is being transcribed." : "This clip has no transcript yet."
+            text: root.file === "" ? root.why : root.queued ? "Waiting for the clip that is being transcribed." : "This clip has no transcript yet."
             color: "#9aa0a6"; font.pixelSize: 11
         }
         Text {
             objectName: "transcriptNote"
             Layout.fillWidth: true
-            visible: root.note !== ""
+            visible: text !== ""
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: root.note
+            text: root.note !== "" ? root.note : root.file !== "" && root.store ? root.store.advice : ""
             color: "#f0c070"; font.pixelSize: 11
         }
         RowLayout {
@@ -162,17 +163,19 @@ Item {
             Choice {
                 objectName: "transcriptModel"
                 Layout.preferredWidth: 160; Layout.fillWidth: true; Layout.minimumWidth: 60
-                model: root.store ? root.store.models.map(function(m) { return m.info.name }) : []
-                currentIndex: root.store ? root.store.models.indexOf(root.store.modelItem) : -1
-                onActivated: function(i) { root.store.setModel(root.store.models[i].modelId) }
+                model: root.store ? root.store.models : []
+                textRole: "name"
+                currentIndex: root.store ? root.store.models.findIndex(function(m) { return m.id === root.store.model }) : -1
+                onActivated: function(i) { root.store.setModel(root.store.models[i].id) }
             }
             Small {
                 objectName: "transcribeButton"
                 implicitHeight: 24
                 text: !root.store || root.store.ready ? "Transcribe" : "Get the Model..."
-                tip: !root.store || root.store.ready ? "" : "Settings > AI Models: it is downloaded once"
-                enabled: !!root.store && root.store.running === "" && root.seconds > 0
-                onClicked: root.store.ready ? root.store.transcribe(root.file) : root.modelsRequested()
+                tip: !root.store || root.store.ready ? "" : "Settings > AI > Models: it is downloaded once"
+                visible: !root.queued
+                enabled: !!root.store && root.seconds > 0
+                onClicked: if (!root.store.ask([root.file])) root.modelsRequested()
             }
         }
         RowLayout {
@@ -185,6 +188,7 @@ Item {
                 tip: "A .srt or .vtt file, for example the captions made by YouTube"
                 onClicked: loadDialog.open()
             }
+            Small { objectName: "transcriptLeaveQueue"; visible: root.queued; text: "Cancel"; onClicked: root.store.leaveQueue(root.file) }
             Small {
                 objectName: "transcriptUndoButton"
                 visible: root.undoLabel !== ""
@@ -322,7 +326,7 @@ Item {
                 readonly property bool on: line >= 0 && line >= root.from && line <= root.to && root.from >= 0
                 readonly property bool playing: line >= 0 && line === root.current
                 objectName: line >= 0 ? "transcriptLine_" + line : "transcriptSilence_" + index
-                width: list.width - (bar.visible && list.contentHeight > list.height ? 12 : 0)
+                width: list.width - 12           // (the scroll bar's place, also without one: the rows' height depends on it)
                 height: line < 0 ? 16 : Math.max(20, body_.implicitHeight + 6)
                 color: on ? "#2f4a68" : playing ? "#33373d" : "transparent"
                 Rectangle { visible: row.playing; width: 3; height: parent.height; color: "#4a9eff" }

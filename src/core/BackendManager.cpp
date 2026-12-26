@@ -1159,11 +1159,12 @@ QString BackendManager::thumbnailDecodeEffective() const
     return QStringLiteral("cpu");                    // chosen device is gone
 }
 
-QVariantMap BackendManager::aiDevice() const
+QVariantList BackendManager::aiDevices() const
 {
-    if (cpuMode()) return {};
+    QVariantList all;
+    if (cpuMode()) return all;
     for (const GPUDevice &d : m_gpuDevices) {
-        if (!d.id.startsWith(m_preferredDecoder + QLatin1Char('-'))) continue;
+        if (d.type != QLatin1String("GPU")) continue;
         int deviceId = 0;
         QFile f(QStringLiteral("/sys/class/drm/%1/device/device").arg(QFileInfo(d.devicePath).fileName()));
         if (d.devicePath.startsWith(QLatin1String("/dev/")) && f.open(QIODevice::ReadOnly))
@@ -1172,8 +1173,16 @@ QVariantMap BackendManager::aiDevice() const
         if (d.vendor.contains(QLatin1String("NVIDIA"))) vendors << 0x10de;
         if (d.vendor.contains(QLatin1String("Intel"))) vendors << 0x8086;
         if (d.vendor.contains(QLatin1String("AMD"))) vendors << 0x1002;
-        return {{QStringLiteral("vendors"), vendors}, {QStringLiteral("deviceId"), deviceId}, {QStringLiteral("name"), d.name}};
+        all << QVariantMap{{QStringLiteral("id"), d.id}, {QStringLiteral("vendors"), vendors}, {QStringLiteral("deviceId"), deviceId}, {QStringLiteral("name"), d.name}};
     }
+    return all;
+}
+
+QVariantMap BackendManager::aiDevice() const
+{
+    const QVariantList all = aiDevices();
+    for (const QVariant &d : all)
+        if (d.toMap().value(QStringLiteral("id")).toString().startsWith(m_preferredDecoder + QLatin1Char('-'))) return d.toMap();
     return {};
 }
 

@@ -72,7 +72,7 @@ def main():
     check("the modes, with Download...", texts[0] == "Auto balance" and all(t.endswith("Download...") for t in texts[1:]), {"texts": texts})
     snap("auto_menu_download.png")
     click(api, menu_item("autoModeMenu", "autoMode_autolut"))
-    check("a mode without its model opens Settings > AI Models", api.eval("settingsWindow.visible") is True, {})
+    check("a mode without its model opens Settings > AI > Models", api.eval("settingsWindow.visible") is True, {})
     api.exec("settingsWindow.close(); AiModels.download('autolut-v4-base'); AiModels.download('deeplpf'); return true;")
     for id in ("autolut-v4-base", "deeplpf"):
         F.wait_state(api, id, "ready", "failed")

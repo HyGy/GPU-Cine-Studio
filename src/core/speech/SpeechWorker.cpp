@@ -1,4 +1,5 @@
 #include "SpeechWorker.h"
+#include "SafetensorsModel.h"
 #include "SpeechLines.h"
 #include "core/ml/AiWorker.h"
 
@@ -7,6 +8,7 @@
 
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QUrl>
@@ -141,7 +143,8 @@ struct Lib {
 
 void quiet(ggml_log_level level, const char *text, void *)
 {
-    if (level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN) fputs(text, stderr);
+    static const bool all = getenv("GCS_SPEECH_DEBUG");
+    if (all || level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN) fputs(text, stderr);
 }
 
 void loadLibraries(const QString &dir, bool gpu)
@@ -176,6 +179,66 @@ int gpuIndex(const QJsonObject &want, QString *name)
         ++n;
     }
     throw Problem{QStringLiteral("whisper.cpp does not offer %1").arg(wanted), true};
+}
+
+// What the video memory allows. Beside the model the work needs about 1.7 GB
+// when five ways of going on are followed at once, 1.3 GB with one (measured).
+constexpr qint64 kWork = 1750000000, kWorkSmall = 1300000000;
+struct Room { bool narrow = false, beams = true; };
+
+Room roomFor(const QJsonObject &rq, const whisper_context_params &cp, const QString &device)
+{
+    Room r;
+    const bool published = rq.contains(QLatin1String("vocabulary"));
+    r.narrow = published && rq.value(QLatin1String("narrow")).toBool();
+    if (!cp.use_gpu) return r;
+    const qint64 whole = QFileInfo(rq.value(QLatin1String("model")).toString()).size(), small = whole * 17 / 32;    // 8-bit numbers with their scales
+    for (size_t i = 0, n = 0; i < W(ggml_backend_dev_count)(); ++i) {
+        ggml_backend_dev_t d = W(ggml_backend_dev_get)(i);
+        const auto type = W(ggml_backend_dev_type)(d);
+        if (type != GGML_BACKEND_DEVICE_TYPE_GPU && type != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
+        if (int(n++) != cp.gpu_device) continue;
+        size_t free = 0, total = 0;
+        W(ggml_backend_dev_memory)(d, &free, &total);
+        const qint64 have = qint64(free);
+        if (total == 0) return r;
+        if (!r.narrow && published && have < whole + kWork) {
+            r.narrow = true;
+            say({{QStringLiteral("note"), QStringLiteral("Loaded with 8-bit numbers: %1 has %2 GB of free memory, the whole model needs %3 GB.")
+                  .arg(device, QString::number(double(free) / 1e9, 'f', 1), QString::number(double(whole + kWork) / 1e9, 'f', 1))}});
+        }
+        const qint64 size = r.narrow ? small : whole;
+        r.beams = have >= size + kWork;
+        fprintf(stderr, "Speech: %.1f GB free on the GPU, the model %.1f GB, %s\n", double(have) / 1e9, double(size) / 1e9, r.beams ? "five ways" : "one way");
+        if (have < size + kWorkSmall)
+            throw Problem{QStringLiteral("%1 has only %2 GB of free memory, this model needs %3 GB.")
+                          .arg(device, QString::number(double(free) / 1e9, 'f', 1), QString::number(double(size + kWorkSmall) / 1e9, 'f', 1)), true};
+    }
+    return r;
+}
+
+// The author's own file, straight from it.
+whisper_context *openPublished(const QJsonObject &rq, const whisper_context_params &cp, bool narrow)
+{
+    const QString model = rq.value(QLatin1String("model")).toString();
+    SafetensorsModel::Narrowing how;
+    if (narrow) {
+        how.ftype = GGML_FTYPE_MOSTLY_Q8_0;
+        how.type = GGML_TYPE_Q8_0;
+        how.bytesPerNumber = double(W(ggml_row_size)(GGML_TYPE_Q8_0, 32)) / 32;
+        auto *quantize = W(ggml_quantize_chunk);
+        how.run = [quantize](const float *in, void *out, qint64 rows, qint64 perRow) { return quantize(GGML_TYPE_Q8_0, in, out, 0, rows, perRow, nullptr); };
+        W(ggml_quantize_init)(GGML_TYPE_Q8_0);
+    }
+    SafetensorsModel m;
+    QString error;
+    if (!m.open(model, rq.value(QLatin1String("vocabulary")).toString(), how, &error)) throw Problem{error};
+    whisper_model_loader loader;
+    loader.context = &m;
+    loader.read = [](void *c, void *to, size_t n) { return static_cast<SafetensorsModel *>(c)->read(to, n); };
+    loader.eof = [](void *c) { return static_cast<SafetensorsModel *>(c)->atEnd(); };
+    loader.close = [](void *) {};
+    return W(whisper_init_with_params)(&loader, cp);
 }
 
 struct Piece { size_t from, to; };      // samples
@@ -280,7 +343,9 @@ void recognise(const QJsonObject &rq)
         cp.dtw_token_timestamps = !heads.isEmpty();
         cp.dtw_aheads_preset = heads == QLatin1String("small") ? WHISPER_AHEADS_SMALL
                              : heads == QLatin1String("large-v3-turbo") ? WHISPER_AHEADS_LARGE_V3_TURBO : WHISPER_AHEADS_LARGE_V3;
-        whisper_context *ctx = W(whisper_init_from_file_with_params)(QFile::encodeName(str("model")).constData(), cp);
+        const Room room = roomFor(rq, cp, device);
+        whisper_context *ctx = rq.contains(QLatin1String("vocabulary")) ? openPublished(rq, cp, room.narrow)
+                             : W(whisper_init_from_file_with_params)(QFile::encodeName(str("model")).constData(), cp);
         if (!ctx) throw Problem{gpu ? QStringLiteral("the model could not be loaded on the GPU (not enough free video memory?)")
                                     : QStringLiteral("the model cannot be loaded"), gpu};
         QElapsedTimer clock;
@@ -311,11 +376,14 @@ void recognise(const QJsonObject &rq)
             const Piece &p = pieces[i];
             std::vector<float> part(sound.begin() + long(p.from), sound.begin() + long(p.to));
             part.resize(std::max(part.size() + kRate / 2, size_t(kRate) * 3 / 2), 0.f);
-            auto fp = W(whisper_full_default_params)(test ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH);
+            auto fp = W(whisper_full_default_params)(test || !room.beams ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH);
             fp.n_threads = threads;
             fp.beam_search.beam_size = 5;
+            fp.greedy.best_of = 1;
             fp.language = language.constData();
             fp.no_context = true;
+            // (these were trained without time stamps: asked for them they stumble)
+            fp.no_timestamps = rq.contains(QLatin1String("vocabulary"));
             fp.print_progress = fp.print_realtime = fp.print_timestamps = fp.print_special = false;
             fp.suppress_nst = true;
             if (W(whisper_full)(ctx, fp, part.data(), int(part.size())) != 0) throw Problem{QStringLiteral("the recognition failed"), gpu};
@@ -334,6 +402,7 @@ void recognise(const QJsonObject &rq)
             say({{QStringLiteral("progress"), 0.05 + 0.95 * double(done) / double(speech)}});
         }
         ms = double(clock.nsecsElapsed()) / 1e6;
+        W(whisper_print_timings)(ctx);
         W(whisper_free)(ctx);
     }
     say({{QStringLiteral("done"), true}, {QStringLiteral("device"), device}, {QStringLiteral("ms"), ms}});

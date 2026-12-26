@@ -633,6 +633,12 @@ Rectangle {
             enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
             onTriggered: timelineContainer.workspace.openSourceOfClip(timelineContainer.menuClipId)
         }
+        MenuItem {
+            objectName: "menuTranscribe"
+            text: "Transcribe"
+            enabled: timelineContainer.workspace.filesOfClips([timelineContainer.menuClipId]).length > 0
+            onTriggered: timelineContainer.workspace.transcribeClips(timelineContainer.menuClipId, timelineContainer.selectedClipIds)
+        }
     }
 
     // The timeline a clip is made of, "" for any other clip.

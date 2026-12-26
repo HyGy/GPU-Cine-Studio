@@ -53,15 +53,16 @@ public:
     //                outputs: [{name, type, shape, data: ArrayBuffer}]}
     Q_INVOKABLE void run(const QString &modelId, const QJSValue &inputs, const QJSValue &done, int timeoutMs = kTimeoutMs);
 
-    // Settings > AI Models, "Test": runs it twice on made-up input; the answer
+    // Settings > AI > Models, "Test": runs it twice on made-up input; the answer
     // is shown by AiModels (testState, testText).
     Q_INVOKABLE void test(const QString &modelId);
 
-    // {vendors, deviceId, name} (BackendManager::aiDevice), empty = CPU only.
-    // Another device ends the process after the running request.
+    // The GPU of the top bar {vendors, deviceId, name} (BackendManager::aiDevice),
+    // empty = CPU only. Where a model runs is AiModels::deviceFor(). Another
+    // device ends the process after the running request.
     void setDevice(const QVariantMap &device);
-    QString deviceName() const { return m_device.isEmpty() ? QStringLiteral("CPU") : m_device.value(QStringLiteral("name")).toString(); }
-    bool usesGpu() const { return !m_device.isEmpty(); }
+    QString deviceName() const { return m_top.isEmpty() ? QStringLiteral("CPU") : m_top.value(QStringLiteral("name")).toString(); }
+    bool usesGpu() const { return !m_top.isEmpty(); }
     int pid() const { return m_proc ? int(m_proc->processId()) : 0; }
     int waiting() const { return int(m_queue.size()) + (m_active ? 1 : 0); }
 
@@ -107,7 +108,7 @@ private:
     bool useGpu() const;
 
     AiModels *m_models;
-    QVariantMap m_device;
+    QVariantMap m_top, m_device;            // of the top bar; of the process
     QProcess *m_proc = nullptr;
     AiMessageReader m_reader;
     QHash<QString, QString> m_loaded;       // model -> the device it runs on
@@ -120,4 +121,5 @@ private:
     QList<int> m_tried;                     // adapter numbers that were another GPU
     int m_adapterIndex = -1;                // the right one, once known
     QVariantMap m_testEnv;
+    int m_testAdapter = -1;
 };

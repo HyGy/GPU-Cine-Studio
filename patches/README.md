@@ -238,3 +238,10 @@ Rebuild and install libges as described for va-enc-colorimetry.patch.
 
 Test: `tests/run_tests.sh ges-positioner-deadlock` (hangs within a few rounds
 without the patch).
+
+## whisper/own-vocabulary.patch  (whisper.cpp, not GStreamer)
+
+Applied by `scripts/build-whisper.sh`. whisper.cpp takes the numbers of its
+special tokens from the size of the vocabulary and expects one of Whisper's two.
+47 of the BuzzASR models have a vocabulary of their own; the patch moves the
+special tokens behind it. Models with Whisper's vocabulary are not affected.

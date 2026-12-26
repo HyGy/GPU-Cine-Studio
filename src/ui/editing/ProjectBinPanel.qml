@@ -559,6 +559,12 @@ Rectangle {
                             }
                         }
                         MenuItem {
+                            objectName: "binTranscribe"
+                            text: "Transcribe"
+                            enabled: treeDelegate.hasAudio
+                            onTriggered: projectBinPanel.workspaceRoot.transcribeBinItem(treeDelegate.itemId)
+                        }
+                        MenuItem {
                             text: "Generate Proxy"
                             visible: treeDelegate.itemType === "video"
                             enabled: treeDelegate.proxyStatus !== "pending" && treeDelegate.proxyStatus !== "generating"
@@ -582,6 +588,15 @@ Rectangle {
                                 for (var i = 0; i < sets.length; i++)
                                     Backend.cacheManager.cancelProxyGeneration(treeDelegate.itemId, sets[i].resolution, sets[i].format)
                             }
+                        }
+                    }
+
+                    Menu {
+                        id: folderMenu
+                        MenuItem {
+                            objectName: "binTranscribeFolder"
+                            text: "Transcribe Folder"
+                            onTriggered: projectBinPanel.workspaceRoot.transcribe(projectBinPanel.workspaceRoot.filesOfFolder(treeDelegate.itemId))
                         }
                     }
 
@@ -692,8 +707,10 @@ Rectangle {
                                     timelineRowMenu.popup()
                                     return
                                 }
-                                // no menu for folders and the top-level groups
-                                if (!treeDelegate.itemIsFolder && !Backend.projectBinModel.isPseudoItem(treeDelegate.itemId))
+                                // no menu for the top-level groups
+                                if (treeDelegate.itemIsFolder && !Backend.projectBinModel.isPseudoItem(treeDelegate.itemId))
+                                    folderMenu.popup()
+                                else if (!treeDelegate.itemIsFolder && !Backend.projectBinModel.isPseudoItem(treeDelegate.itemId))
                                     proxyContextMenu.popup()
                                 return
                             }
@@ -1018,6 +1035,19 @@ Rectangle {
                             Row {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 6
+
+                                Text {
+                                    objectName: "binHasTranscript"
+                                    visible: treeDelegate.hasAudio && !treeDelegate.itemIsFolder && (root.transcripts.revision, Speech.has(treeDelegate.itemPath))
+                                    text: "\u201ct\u201d"
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: "#e0b060"
+                                    HoverHandler { id: textHover }
+                                    ToolTip.visible: textHover.hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: "Has a transcript"
+                                }
 
                                 Text {
                                     visible: treeDelegate.hasAudio

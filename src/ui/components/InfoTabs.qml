@@ -6,6 +6,7 @@ Row {
     id: root
     property var titles: []
     property int current: 0
+    property int fontSize: 11
     signal picked(int index)
     spacing: 14
     clip: true
@@ -25,7 +26,7 @@ Row {
                 width: tab.index === 0 ? parent.width : implicitWidth
                 text: root.titles[tab.index]
                 color: tab.on ? "#4a9eff" : mouse.containsMouse ? "#dfe2e5" : "#8a8f96"
-                font.pixelSize: 11
+                font.pixelSize: root.fontSize
                 font.bold: true
                 elide: Text.ElideRight
             }

@@ -267,7 +267,7 @@ T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])
 T("update-notice", "windows", "Notice about a newer release",
   "local fake release list: newest wins, skip, later, off, once a day, no network", [app("test_app_update_notice.py")])
-T("ai-models", "windows", "Settings > AI Models: download, check, delete",
+T("ai-models", "windows", "Settings > AI > Models: download, check, delete",
   "own file server: resume, wrong and unsafe files, no network, two windows, the runtime goes with the last model",
   [app("test_app_ai_models.py")])
 T("ai-worker", "windows", "AI models run in a process of their own",

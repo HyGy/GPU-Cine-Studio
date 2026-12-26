@@ -598,7 +598,7 @@ int main(int argc, char *argv[]) {
     UpdateChecker updateChecker;
     qmlRegisterSingletonInstance<UpdateChecker>("VideoEditor", 1, 0, "Updates", &updateChecker);
 
-    // Settings > AI Models (src/core/ml/): the downloaded models, and the
+    // Settings > AI > Models (src/core/ml/): the downloaded models, and the
     // process that runs them.
     AiModels aiModels;
     qmlRegisterSingletonInstance<AiModels>("VideoEditor", 1, 0, "AiModels", &aiModels);
@@ -711,7 +711,7 @@ int main(int argc, char *argv[]) {
             applyDir();
             // AI models run on the GPU chosen in the top bar (CPU mode: none).
             // The signal also comes with every change of the decoder / CPU mode.
-            auto applyAi = [backend, &aiWorker, &speech]() { aiWorker.setDevice(backend->aiDevice()); speech.setDevice(backend->aiDevice()); };
+            auto applyAi = [backend, &aiWorker, &aiModels]() { aiModels.setGpus(backend->aiDevice(), backend->aiDevices()); aiWorker.setDevice(backend->aiDevice()); };
             QObject::connect(backend, &BackendManager::thumbnailDecodeChanged, &aiWorker, applyAi);
             applyAi();
         }

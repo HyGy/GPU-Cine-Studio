@@ -57,21 +57,21 @@ Window {
     // root.autosaveEnabled / root.autosaveIntervalSec immediately.
     signal autosaveSettingsChanged()
 
-    // Opens the dialog on the Codecs page (sidebar index 6).
+    // Opens the dialog on the Codecs page.
     function showCodecsPage() {
         sidebar.currentIndex = 6
         show()
         raise()
     }
 
-    // Opens the dialog on the AI page (sidebar index 7).
+    // Opens the dialog on AI > Assistant.
     function showAiPage() {
         sidebar.currentIndex = 7
         show()
         raise()
     }
 
-    // Opens the dialog on the AI Models page (sidebar index 9).
+    // Opens the dialog on AI > Models; what: a model's id or a task to go to.
     function showAiModelsPage(task) {
         sidebar.currentIndex = 9
         show()
@@ -217,18 +217,19 @@ Window {
                 anchors.bottom: parent.bottom
                 spacing: 2
 
-                property int currentIndex: 0
+                // = the page's place in settingsStack; the order here is its own
+                property int currentIndex: 10
 
-                SidebarButton { width: 140; text: "Debug"; current: sidebar.currentIndex === 0; onClicked: sidebar.currentIndex = 0 }
-                SidebarButton { width: 140; text: "Proxy"; current: sidebar.currentIndex === 1; onClicked: sidebar.currentIndex = 1 }
-                SidebarButton { width: 140; text: "Autosave"; current: sidebar.currentIndex === 2; onClicked: sidebar.currentIndex = 2 }
-                SidebarButton { width: 140; text: "Keyboard"; current: sidebar.currentIndex === 3; onClicked: sidebar.currentIndex = 3 }
-                SidebarButton { width: 140; text: "Playback"; current: sidebar.currentIndex === 4; onClicked: sidebar.currentIndex = 4 }
-                SidebarButton { width: 140; text: "Editing"; current: sidebar.currentIndex === 5; onClicked: sidebar.currentIndex = 5 }
+                SidebarButton { objectName: "settingsGeneralTab"; width: 140; text: "General"; current: sidebar.currentIndex === 10; onClicked: sidebar.currentIndex = 10 }
+                SidebarButton { objectName: "settingsEditingTab"; width: 140; text: "Editing"; current: sidebar.currentIndex === 5; onClicked: sidebar.currentIndex = 5 }
+                SidebarButton { objectName: "settingsPlaybackTab"; width: 140; text: "Playback"; current: sidebar.currentIndex === 4; onClicked: sidebar.currentIndex = 4 }
+                SidebarButton { objectName: "settingsProxyTab"; width: 140; text: "Proxy"; current: sidebar.currentIndex === 1; onClicked: sidebar.currentIndex = 1 }
                 SidebarButton { objectName: "settingsCodecsTab"; width: 140; text: "Codecs"; current: sidebar.currentIndex === 6; onClicked: sidebar.currentIndex = 6 }
-                SidebarButton { objectName: "settingsAiTab"; width: 140; text: "AI"; current: sidebar.currentIndex === 7; onClicked: sidebar.currentIndex = 7 }
+                SidebarButton { objectName: "settingsAutosaveTab"; width: 140; text: "Autosave"; current: sidebar.currentIndex === 2; onClicked: sidebar.currentIndex = 2 }
+                SidebarButton { objectName: "settingsKeyboardTab"; width: 140; text: "Keyboard"; current: sidebar.currentIndex === 3; onClicked: sidebar.currentIndex = 3 }
+                SidebarButton { objectName: "settingsAiTab"; width: 140; text: "AI"; current: aiTabs.visible; onClicked: if (!aiTabs.visible) sidebar.currentIndex = 7 }
                 SidebarButton { objectName: "settingsUpdatesTab"; width: 140; text: "Updates"; current: sidebar.currentIndex === 8; onClicked: sidebar.currentIndex = 8 }
-                SidebarButton { objectName: "settingsAiModelsTab"; width: 140; text: "AI Models"; current: sidebar.currentIndex === 9; onClicked: sidebar.currentIndex = 9 }
+                SidebarButton { objectName: "settingsDebugTab"; width: 140; text: "Debug"; current: sidebar.currentIndex === 0; onClicked: sidebar.currentIndex = 0 }
             }
 
             Rectangle {
@@ -240,6 +241,20 @@ Window {
                 color: settingsWindow.colorBorder
             }
 
+            // AI has two pages
+            InfoTabs {
+                id: aiTabs
+                objectName: "settingsAiTabs"
+                visible: sidebar.currentIndex === 7 || sidebar.currentIndex === 9
+                anchors.left: settingsStack.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                fontSize: 13
+                titles: ["Assistant (MCP)", "Models"]
+                current: sidebar.currentIndex === 9 ? 1 : 0
+                onPicked: function(i) { sidebar.currentIndex = i === 1 ? 9 : 7 }
+            }
+
             // ---------------- Content ----------------
             StackLayout {
                 id: settingsStack
@@ -247,6 +262,7 @@ Window {
                 anchors.leftMargin: 29 // divider (1) + 14px gap on each side
                 anchors.right: parent.right
                 anchors.top: parent.top
+                anchors.topMargin: aiTabs.visible ? aiTabs.height + 12 : 0
                 anchors.bottom: parent.bottom
                 clip: true
                 currentIndex: sidebar.currentIndex
@@ -1317,6 +1333,26 @@ Window {
                     colorSubText: settingsWindow.colorSubText
                     colorHighlight: settingsWindow.colorHighlight
                     colorBorder: settingsWindow.colorBorder
+                }
+
+                // --- General ---
+                Item {
+                    objectName: "generalSettingsPage"
+                    RowLayout {
+                        width: parent.width
+                        spacing: 10
+                        Label { text: "Language"; color: settingsWindow.colorText; font.pixelSize: 12 }
+                        // The program is not translated yet: only what exists is offered.
+                        ComboBox {
+                            objectName: "settingsLanguage"
+                            readonly property var codes: ["en"]
+                            Layout.preferredWidth: 200
+                            model: ["English"]
+                            currentIndex: Math.max(0, codes.indexOf(Backend.getSetting("general/language", "en")))
+                            onActivated: Backend.setSetting("general/language", codes[currentIndex])
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
                 }
             }
         }

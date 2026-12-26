@@ -11,7 +11,9 @@
 // ("small" | "large-v3" | "large-v3-turbo", for the word times), language ("" =
 // detect), gpu {vendors, deviceId, gpuName} (missing = processor only: nothing
 // of the GPU is opened), test (true: no media, a second of silence).
-// Answers: {stage: "sound" | "model" | "speech"}, {language}, {progress: 0..1},
+// For a model as its makers publish it (SafetensorsModel.h): model = the
+// .safetensors, vocabulary = its vocab.json, narrow (true: 8-bit numbers).
+// Answers: {note} (what to tell the user), {stage: "sound" | "model" | "speech"}, {language}, {progress: 0..1},
 //          {lines: [{s, e, text}]}, and last {done: true, device, ms} or
 //          {error, gpu: true when the GPU is to blame}.
 //

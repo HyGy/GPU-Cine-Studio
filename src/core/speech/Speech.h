@@ -13,12 +13,12 @@ class AiModels;
 // singleton "Speech"; what is shown and undone is in TranscriptStore.qml.
 //
 // One file at a time, in a process of its own (SpeechWorker.h) that ends with
-// the work, so the video memory is free again. It runs on the GPU chosen in the
-// top bar; in CPU mode nothing of the GPU is opened. When the GPU fails, the
+// the work, so the video memory is free again. It runs on the GPU chosen
+// for the model (AiModels::deviceFor); on the CPU nothing of the GPU is opened. When the GPU fails, the
 // same file is done on the processor, from the start, and `note` says so.
 //
 // whisper.cpp itself comes with the program (scripts/build-whisper.sh); the
-// models are downloaded in Settings > AI Models.
+// models are downloaded in Settings > AI > Models.
 //
 // A transcript is <project>/transcripts/<000>/<clip>_<hash of its path>.json:
 // {version: 1, file, size, lang, model, done, lines: [{s, e, text, edited}]}.
@@ -44,14 +44,14 @@ public:
     // -> "" or why not. language: "" = detect
     Q_INVOKABLE QString start(const QString &file, const QString &modelId, const QString &language);
     Q_INVOKABLE void cancel();
-    // Settings > AI Models, "Test": a second of silence; AiModels shows the answer.
+    // Settings > AI > Models, "Test": a second of silence; AiModels shows the answer.
     Q_INVOKABLE void test(const QString &modelId);
     Q_INVOKABLE void shutdown();
-    void setDevice(const QVariantMap &device) { m_device = device; }    // as AiWorkerHost
 
     // ---- the files
     Q_INVOKABLE void open(const QString &projectDir);
     Q_INVOKABLE bool copyTo(const QString &newProjectDir);
+    Q_INVOKABLE bool has(const QString &file);                  // without reading it
     Q_INVOKABLE QVariantMap load(const QString &file);          // {} = none
     Q_INVOKABLE bool save(const QString &file, const QVariantMap &text);    // {} deletes it
     Q_INVOKABLE QVariantMap readSubtitles(const QString &path) const;       // {ok, message | lines}

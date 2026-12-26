@@ -26,6 +26,11 @@ struct AiEntry {
     // the program (core/speech/Speech.h) and needs no runtime. wordTimes: the
     // model's kind, for the times of the words.
     QString engine, wordTimes;
+    // One model of a family with one for each language (buzzasr.json): `language`
+    // as Whisper names it, `prompt` = the language it is told, the makers' own
+    // measurement of wrong letters (percent) and that of plain Whisper.
+    QString family, language, languageName, prompt;
+    double errors = 0, errorsPlain = 0;
     // runtimes: each file is an archive; `take` = what is unpacked from it
     QStringList take;
     QString library;

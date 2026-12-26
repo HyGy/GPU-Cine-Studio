@@ -39,6 +39,10 @@ fi
 if [ "$(git -C "$WORK/src" rev-parse HEAD)" != "$COMMIT" ]; then
     echo "FAIL: $WORK/src is not whisper.cpp $VERSION - remove that folder and run again." >&2; exit 1
 fi
+# our changes (patches/whisper), once
+for p in "$ROOT"/patches/whisper/*.patch; do
+    git -C "$WORK/src" apply --reverse --check "$p" 2>/dev/null || git -C "$WORK/src" apply "$p"
+done
 if [ ! -d "$WORK/spirv-install" ]; then
     [ -d "$WORK/spirv" ] || git clone -q --depth 1 --branch "$SPIRV_TAG" https://github.com/KhronosGroup/SPIRV-Headers "$WORK/spirv"
     cmake -S "$WORK/spirv" -B "$WORK/spirv-build" -DCMAKE_INSTALL_PREFIX="$WORK/spirv-install" >/dev/null

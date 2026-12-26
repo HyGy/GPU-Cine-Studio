@@ -163,6 +163,17 @@ def main():
         check(f"{b}: telemetry is off", b"ORT_DISABLE_TELEMETRY=1" in open(f"/proc/{now}/environ", "rb").read().split(b"\0"), {})
         before = now
 
+    # one model somewhere else than the top bar says
+    if backends:
+        api.exec(f"Backend.preferredDecoder = {json.dumps(backends[0])}; AiModels.setDevice('tiny', 'cpu'); return true;")
+        r = run()
+        check("this model on the CPU, the top bar on a GPU", right(r) and r["device"] == "CPU" and r["note"] == "", {"result": r})
+        for d in api.eval("AiModels.devices")[1:-1]:
+            api.exec(f"AiModels.setDevice('tiny', {json.dumps(d['id'])}); return true;")
+            r = run()
+            check(f"this model on {d['id']}", right(r) and r["gpu"] is True and any(v in r["device"] for v in VENDOR[d["id"].split("-")[0]]), {"device": d, "result": r})
+        api.exec("AiModels.setDevice('tiny', 'gpu'); return true;")
+
     # The adapter number is only a guess, what counts is the GPU that came up:
     # with a wrong number to begin with it still ends on the right one.
     wrong = protocol(F, backends)
@@ -205,6 +216,13 @@ def main():
     check("CPU mode: no GPU library in the process", any("libonnxruntime.so" in x for x in libs) and not bad
           and not any("vulkan" in x or "webgpu" in x for x in libs), {"bad": bad, "editor": len(own)})
     check("low priority", int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[16]) == 10, {})
+
+    api.exec("AiModels.setDevice('tiny', 'nvidia-0'); return true;")
+    r = run()
+    check("CPU mode wins over the model's own GPU", right(r) and r["gpu"] is False, {"result": r})
+    api.exec("AiModels.setDevice('tiny', 'gpu'); return true;")
+    r = run()
+    p = pid()
 
     # two requests at once: one after the other, each its own answer
     start(s=1.0)

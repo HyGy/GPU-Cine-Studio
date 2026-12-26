@@ -1,5 +1,6 @@
 // AI models: the built-in list, the messages to the worker process, the
 // check of downloaded archives (src/core/ml).
+#include <QSet>
 #include <QtTest>
 
 #include "core/ml/AiArchive.h"
@@ -36,6 +37,27 @@ class TstAiModels : public QObject {
     }
 
 private slots:
+    // The languages of BuzzASR, as scripts/make-buzzasr-list.py wrote them.
+    void languages()
+    {
+        QFile f(QStringLiteral(GCS_SOURCE_DIR "/src/core/ml/buzzasr.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QString error;
+        const AiCatalogue c = AiCatalogue::parse(f.readAll(), false, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(c.models.size(), 102);
+        QSet<QString> seen;
+        for (const AiEntry &e : c.models) {
+            QVERIFY2(e.family == QLatin1String("buzzasr") && e.engine == QLatin1String("whisper") && !e.wordTimes.isEmpty(), qPrintable(e.id));
+            QVERIFY2(!e.languageName.isEmpty() && !e.prompt.isEmpty() && e.errors > 0 && e.errorsPlain > 0, qPrintable(e.id));
+            QCOMPARE(e.id, QStringLiteral("buzzasr-") + e.language);
+            QCOMPARE(e.files.size(), 3);
+            seen << e.language;
+        }
+        QCOMPARE(seen.size(), 102);
+        QCOMPARE(c.model(QStringLiteral("buzzasr-ig"))->prompt, QStringLiteral("yo"));
+    }
+
     void catalogue()
     {
         QString error;

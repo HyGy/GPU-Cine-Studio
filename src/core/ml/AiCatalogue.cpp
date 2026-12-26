@@ -82,6 +82,12 @@ QString readEntry(const QJsonObject &o, bool isModel, bool localHttp, AiEntry *e
         e->graph = str("graph");
         e->engine = str("engine");
         e->wordTimes = str("wordTimes");
+        e->family = str("family");
+        e->language = str("language");
+        e->languageName = str("languageName");
+        e->prompt = str("prompt");
+        e->errors = o.value(QLatin1String("errors")).toDouble();
+        e->errorsPlain = o.value(QLatin1String("errorsPlain")).toDouble();
         if (!e->engine.isEmpty() && e->engine != QLatin1String("whisper")) return e->id + QStringLiteral(": unknown engine");
         if (!e->graph.isEmpty() && (!isPlainName(e->graph) || names.contains(e->graph) || e->graph == QLatin1String("installed.json")))
             return e->id + QStringLiteral(": bad graph name");

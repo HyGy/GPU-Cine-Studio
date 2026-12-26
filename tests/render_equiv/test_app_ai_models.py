@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Settings > AI Models: download, cancel, resume, errors, check, delete. All
+"""Settings > AI > Models: download, cancel, resume, errors, check, delete. All
 files come from a server of the test's own on this machine.
 
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
@@ -55,11 +55,55 @@ def main():
     api.exec("settingsWindow.showAiModelsPage(); return true;")
     api.wait_for("settingsWindow.visible", 10)
     settle()
-    check("built-in list: six models, not downloaded", api.eval("AiModels.models.map(function(m){return m.modelId + ' ' + m.state})")
+    check("built-in list: six models, not downloaded", api.eval("AiModels.models.filter(function(m){return m.info.family===''}).map(function(m){return m.modelId + ' ' + m.state})")
           == ["autolut-v4-small absent", "autolut-v4-base absent", "deeplpf absent",
               "whisper-large-v3 absent", "whisper-large-v3-turbo absent", "whisper-small absent"], {})
     check("says what uses them", "A button of the Primaries" in text(api, "aiModelsUse"), {})
     C.snap("ai_models_builtin.png")
+
+    # -- the window: order of the pages, AI with two tabs, the language
+    tabs = ["General", "Editing", "Playback", "Proxy", "Codecs", "Autosave", "Keyboard", "Ai", "Updates", "Debug"]
+    y = [C.rect(api, "settingsWindow.contentItem", f"settings{t}Tab")[1] for t in tabs]
+    check("Settings: the pages in their order", y == sorted(set(y)), {"y": y})
+    look = lambda name: C.rect(api, "settingsWindow.contentItem", name)[4]  # noqa: E731
+    click(api, "infoTab_0")
+    a = (look("aiSettingsPage"), look("aiModelsPage"))
+    click(api, "infoTab_1")
+    check("AI: one entry, two tabs", a == (True, False) and (look("aiSettingsPage"), look("aiModelsPage")) == (False, True), {"first": a})
+    click(api, "settingsGeneralTab")
+    check("General: the language, English only for now", look("settingsLanguage") and not look("settingsAiTabs")
+          and C.find(api, "settingsWindow.contentItem", "settingsLanguage", "[o.count, o.currentText]") == [1, "English"], {})
+    C.snap("settings_general.png")
+    click(api, "settingsAiTab")
+    click(api, "infoTab_1")
+
+    # -- one model for each language
+    buzz = api.eval("AiModels.models.filter(function(m){return m.info.family==='buzzasr'}).map(function(m){return m.info.language})")
+    check("BuzzASR: 102 languages in the list, no card before one is asked for", len(buzz) == 102 == len(set(buzz)) and "hu" in buzz
+          and api.eval("AiModels.item('buzzasr-hu').info.engine") == "whisper", {"n": len(buzz)})
+    api.exec("settingsWindow.showAiModelsPage('buzzasr-hu'); return true;")
+    C.wait_until(lambda: look("aiModel_buzzasr-hu"), 10, "the card of the Hungarian one")
+    settle(timeout=0.5)
+    C.snap("ai_models_buzzasr.png")
+
+    # -- where they run
+    dev = lambda: api.eval("AiModels.models.filter(function(m){return m.info.family===''||m.info.language==='hu'}).map(function(m){return m.device})")  # noqa: E731
+    ids = [d["id"] for d in api.eval("AiModels.devices")]
+    check("devices: as in the top bar, the GPUs, the CPU", ids[0] == "gpu" and ids[-1] == "cpu" and dev() == ["gpu"] * 7, {"devices": api.eval("AiModels.devices")})
+    api.exec("AiModels.setDevice('deeplpf', 'cpu'); AiModels.setDevice('buzzasr-hu', 'cpu'); return true;")
+    check("one model on the CPU, the languages of a family together", dev() == ["gpu", "gpu", "cpu", "gpu", "gpu", "gpu", "cpu"]
+          and api.eval("AiModels.item('buzzasr-de').device") == "cpu", {"now": dev()})
+    C.find(api, "settingsWindow.contentItem", "aiModelsScroll", "(o.contentItem.contentY = 0)")
+    click(api, "aiDeviceForAll")
+    C.xd("key", "End"); C.xd("key", "Return")
+    settle()
+    click(api, "aiDeviceApply")
+    check("Apply to All Models: the chosen one for every model", dev() == ["cpu"] * 7, {"now": dev()})
+    api.exec("AiModels.setDevice('whisper-small', 'gone-7'); return true;")
+    top = api.eval("Backend.cpuMode")
+    check("a GPU that is no longer there: the one of the top bar", api.eval("AiModels.cpuMode") == top and "gone-7" in dev(), {})
+    api.exec("AiModels.setDeviceForAll('gpu'); return true;")
+    settle()
     api.exec("AiModels.download('autolut-v4-small'); return true;")
     check("a test run downloads nothing from the internet", item(api, "autolut-v4-small", "state") == "failed"
           and "test run" in item(api, "autolut-v4-small", "error"), {"error": item(api, "autolut-v4-small", "error")})

@@ -21,6 +21,11 @@ AiWorkerHost::AiWorkerHost(AiModels *models, QObject *parent) : QObject(parent),
         fail(QStringLiteral("The model did not answer within %1 s and was stopped.").arg(s));
     });
     connect(&m_idle, &QTimer::timeout, this, [this]() { endWorker(false); });
+    // Another device for some model: the video memory is given back at once.
+    connect(m_models, &AiModels::devicesChanged, this, [this]() {
+        m_retire = true;
+        if (!m_active) endWorker(false);
+    });
     // Deleted or downloaded again: the process may still have the old file.
     connect(m_models, &AiModels::filesChanged, this, [this](const QString &id) {
         if (!m_loaded.contains(id)) return;
@@ -45,18 +50,15 @@ void AiWorkerHost::setForTests(int idleMs, const QVariantMap &environment, int a
     if (qEnvironmentVariableIsEmpty("GCS_TEST_API")) return;
     m_idle.setInterval(idleMs);
     m_testEnv = environment;
-    m_adapterIndex = adapterIndex;
+    m_adapterIndex = m_testAdapter = adapterIndex;
     m_retire = true;
     if (!m_active) endWorker(false);
 }
 
 void AiWorkerHost::setDevice(const QVariantMap &device)
 {
-    if (device == m_device) return;
-    m_device = device;
-    m_adapterIndex = -1;
-    m_retire = true;
-    if (!m_active) endWorker(false);
+    if (device == m_top) return;
+    m_top = device;
     emit deviceChanged();
 }
 
@@ -146,8 +148,14 @@ void AiWorkerHost::pump()
     m_tried.clear();
     // (a test shows the first run too, and tries the GPU again when it had failed)
     if (m_retire || m_active->test) endWorker(false);
+    const QVariantMap device = m_models->deviceFor(m_active->model);
+    if (device != m_device) {           // a process can use only one
+        endWorker(false);
+        m_device = device;
+        m_adapterIndex = m_testAdapter;
+    }
     if (m_models->filePath(m_active->model).isEmpty()) {
-        fail(QStringLiteral("The model is not downloaded (Settings > AI Models)."));
+        fail(QStringLiteral("The model is not downloaded (Settings > AI > Models)."));
         return;
     }
     m_timeout.start(m_active->timeoutMs);
@@ -289,7 +297,7 @@ void AiWorkerHost::sendLoad()
         m.header[QStringLiteral("plugin")] = m_models->libraryPath(m_active->model, QStringLiteral("gpu"));
         m.header[QStringLiteral("vendors")] = QJsonArray::fromVariantList(m_device.value(QStringLiteral("vendors")).toList());
         m.header[QStringLiteral("deviceId")] = m_device.value(QStringLiteral("deviceId")).toInt();
-        m.header[QStringLiteral("gpuName")] = deviceName();
+        m.header[QStringLiteral("gpuName")] = m_device.value(QStringLiteral("name")).toString();
         m.header[QStringLiteral("adapterIndex")] = m_adapterIndex;
     }
     send(m);

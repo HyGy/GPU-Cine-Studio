@@ -1,0 +1,47 @@
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 0336bf7..4c0d4a6 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -413,6 +413,9 @@ struct whisper_vocab {
+     using token = std::string;
+ 
+     int n_vocab = 51864;
++    // a model with its own list of words: how many more (or fewer) there are
++    // than Whisper's; the special tokens come after them
++    int shift = 0;
+ 
+     std::map<token, id> token_to_id;
+     std::map<id, token> id_to_token;
+@@ -431,11 +434,11 @@ struct whisper_vocab {
+     id token_beg        = 50363; // begin timestamps
+ 
+     bool is_multilingual() const {
+-        return n_vocab >= 51865;
++        return n_vocab - shift >= 51865;
+     }
+ 
+     int num_languages() const {
+-        return n_vocab - 51765 - (is_multilingual() ? 1 : 0);
++        return n_vocab - shift - 51765 - (is_multilingual() ? 1 : 0);
+     }
+ };
+ 
+@@ -1631,12 +1634,17 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+         }
+ 
+         vocab.n_vocab = model.hparams.n_vocab;
++        if (n_vocab != 50257 && model.hparams.n_vocab - n_vocab == 1609) {
++            vocab.shift = n_vocab - 50257;
++        }
+         if (vocab.is_multilingual()) {
+             vocab.token_eot++;
+             vocab.token_sot++;
+ 
+             // account for variable number of language tokens
+-            const int dt = vocab.num_languages() - 98;
++            const int dt = vocab.num_languages() - 98 + vocab.shift;
++            vocab.token_eot += vocab.shift;
++            vocab.token_sot += vocab.shift;
+ 
+             vocab.token_translate  += dt;
+             vocab.token_transcribe += dt;

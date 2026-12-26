@@ -175,11 +175,12 @@ Window {
                         ListElement { name: "GES (patched)"; ver: ""; lic: "LGPL v2.1+" }
                         ListElement { name: "Breeze Icons"; ver: "5.100"; lic: "LGPL v3" }
                         ListElement { name: "whisper.cpp"; ver: "1.9.6"; lic: "MIT" }
-                        // only used when the user downloads them (Settings > AI Models)
+                        // only used when the user downloads them (Settings > AI > Models)
                         ListElement { name: "ONNX Runtime (Microsoft) - optional download"; ver: "1.32.0"; lic: "MIT" }
                         ListElement { name: "AutoLUT (Mario Bock) - optional download"; ver: "4.0.0"; lic: "Apache-2.0 with credit" }
                         ListElement { name: "DeepLPF (S. Moran et al., Huawei) - optional download"; ver: "4faeef6"; lic: "MIT" }
                         ListElement { name: "Whisper (OpenAI) and Silero VAD - optional download"; ver: "v3 / 6.2"; lic: "MIT" }
+                        ListElement { name: "BuzzASR (S. Singh, A. Yadavalli, C. Arnett, A. Warstadt) - optional download"; ver: "2026"; lic: "MIT" }
                     }
                     Component.onCompleted: {
                         componentsModel.setProperty(0, "ver", Backend.appVersion)

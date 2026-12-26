@@ -268,6 +268,8 @@ public:
     // The GPU chosen in the top bar, for the AI models: {vendors: [PCI vendor
     // ids], deviceId (0 = not known), name}; empty in CPU mode.
     QVariantMap aiDevice() const;
+    // Every GPU as above, each with its `id` ("nvidia-0"); none in CPU mode.
+    QVariantList aiDevices() const;
     bool timelineThumbnails() const;
     void setTimelineThumbnails(bool on);
     // Entries of the thumbnail device combo: {id, name} - "auto", "cpu", then

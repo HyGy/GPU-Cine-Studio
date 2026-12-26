@@ -10,6 +10,7 @@ Run through run_app.sh:  RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_transcr
 import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -24,8 +25,10 @@ LINES = "root.transcripts.of(%s)" % J(FILE)
 
 
 def mode(m):
-    with open(os.path.join(R.WORK, "speech_stub.mode"), "w") as f:
-        f.write(m)
+    for d in (R.WORK, os.path.join(R.WORK, "sub")):         # (beside the media)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "speech_stub.mode"), "w") as f:
+            f.write(m)
 
 
 def files():
@@ -89,8 +92,8 @@ def main():
     settle()
     check("a clip without a text; the model is not there: the button leads to it", get(api, "transcribeButton", "text") == "Get the Model...", {})
     press(api, "transcribeButton")
-    check("Settings > AI Models opens, with the speech models", api.eval("settingsWindow.visible") is True and api.eval("root.transcripts.models.map(function(m){return m.modelId})") ==
-          ["whisper-large-v3", "whisper-large-v3-turbo", "whisper-small"], {})
+    check("Settings > AI > Models opens, with the speech models", api.eval("settingsWindow.visible") is True and api.eval("root.transcripts.models.map(function(m){return m.id})") ==
+          ["whisper-large-v3", "whisper-large-v3-turbo", "whisper-small", "buzzasr"], {})
     # (the last cards: the page may end before the first of them is at its top)
     wait_until(lambda: api.eval(f"(function(){{{C.FIND} var p=F(settingsWindow.contentItem,'aiModelsPage'), c=F(p,'aiModel_whisper-large-v3'), y=c.mapToItem(p,0,0).y;"
                                 " return y >= -1 && y + c.height <= p.height + 1})()") is True, 10, "the page goes to the speech models")
@@ -101,6 +104,14 @@ def main():
     check("languages: detect first, all with a name", len(names) == 101 and names[0] == "Detect automatically" and "Hungarian" in names and "C" not in names
           and "" not in names and len(set(names)) == 101, {"names": names})
     snap("transcript_empty.png")
+    api.exec("root.transcripts.setModel('buzzasr'); root.transcripts.setLanguage('fi'); return true;"); settle()
+    check("BuzzASR: its languages, no detection; the makers' numbers against it are said", api.eval("root.transcripts.languages.length") == 102
+          and api.eval("root.transcripts.modelItem.modelId") == "buzzasr-fi" and "plain Whisper" in get(api, "transcriptNote", "text"), {"note": get(api, "transcriptNote", "text")})
+    api.exec("root.transcripts.setLanguage('hu'); return true;"); settle()
+    check("... Hungarian: nothing against it", api.eval("root.transcripts.modelItem.modelId") == "buzzasr-hu" and get(api, "transcriptNote", "text") == "", {})
+    snap("transcript_buzzasr.png")
+    api.exec("root.transcripts.setModel('whisper-large-v3'); return true;"); settle()
+    check("back to Whisper: its own language choice", api.eval("root.transcripts.language") == "", {})
 
     # --- what can go wrong
     mode("silent")
@@ -240,6 +251,54 @@ def main():
     wait_until(lambda: get(api, "transcriptPanel", "current") == 1, 15, "the next line while playing")
     api.exec(f"{CE}.pause(); return true;"); settle()
     check("playing: the line that is said is marked", True, {})
+
+    # --- Transcribe in the menus; several files wait for each other
+    more = [os.path.join(R.WORK, "sub", n) for n in ("a.mp4", "b.mp4")]
+    os.makedirs(os.path.dirname(more[0]), exist_ok=True)
+    for m in more:
+        shutil.copy(FILE, m)
+    api.exec(f"Backend.projectBinModel.importFolderTree({J(os.path.dirname(more[0]))}); return true;")
+    ids = lambda: [api.eval(f"Backend.projectBinModel.itemIdForPath({J(m)})") for m in more]  # noqa: E731
+    wait_until(lambda: "" not in ids(), 30, "the folder")
+    wait_until(lambda: all("25" in str(api.eval(f"Backend.projectBinModel.getItemMetadata({J(i)}).frameRate")) for i in ids()), 60, "metadata")
+    folder = api.eval(f"Backend.projectBinModel.parentFolderId({J(ids()[0])})")
+    W = "editingWorkspaceLoader.item"
+    check("the files of a folder", sorted(api.eval(f"{W}.filesOfFolder({J(folder)})")) == more, {"got": api.eval(f"{W}.filesOfFolder({J(folder)})")})
+    mode("slow")
+    api.exec(f"{SM}.setInfoCollapsed(true); {W}.transcribe({W}.filesOfFolder({J(folder)})); return true;"); settle()
+    check("Transcribe Folder: one runs, the other waits, the tab is open", api.eval("Speech.running") in more and len(api.eval("root.transcripts.queue")) == 1
+          and api.eval(f"{SM}.infoCollapsed") is False, {"queue": api.eval("root.transcripts.queue")})
+    waits = api.eval("root.transcripts.queue[0]")
+    api.exec(f"{SM}.openPath(Backend.projectBinModel.itemIdForPath({J(waits)}), {J(waits)}, false); return true;")
+    wait_until(lambda: get(api, "transcriptLeaveQueue", "visible") is True, 20, "the waiting clip says so")
+    check("a waiting clip: said, can be taken out", "Waiting" in get(api, "transcriptHint", "text"), {"hint": get(api, "transcriptHint", "text")})
+    snap("transcript_waiting.png")
+    mode("")
+    api.exec("root.transcripts.cancel(); return true;")
+    wait_until(lambda: api.eval(f"!!root.transcripts.of({J(waits)}) && root.transcripts.of({J(waits)}).done"), 20, "the next one starts by itself")
+    settle()
+    check("after the first one the next", api.eval("Speech.running") == "" and api.eval("root.transcripts.queue") == [], {})
+    check("a file has a text or not", [api.eval(f"Speech.has({J(f)})") for f in (waits, FILE, FILE + "x")] == [True, True, False], {})
+    # a timeline clip: the used part of its file is shown
+    before = clips(api)
+    playhead(api, 2.0)
+    api.exec(f"{P}.setActiveTrack('V2'); {SM}.openPath({J(item)}, {J(FILE)}, false); return true;")
+    wait_until(lambda: api.eval(f"{CE}.isBusy()") is False, 30, "load"); settle()
+    press(api, "transcriptLine_2", 0.6); press(api, "transcriptInsert")
+    n = [c for c in new_clips(api, before) if c["track"] == "V2"][0]
+    api.exec(f"{SM}.showInfoTab(0); {W}.transcribeClips({J(n['id'])}, []); return true;")
+    wait_until(lambda: api.eval(f"{CE}.isBusy()") is False, 30, "load"); settle()
+    check("Transcribe on a timeline clip: its part of the file on the Transcript tab, the text is there already", api.eval("Speech.running") == ""
+          and get(api, "transcriptPanel", "file") == FILE and get(api, "transcriptPanel", "visible") is True and api.eval(LINES + ".lines[1].text") == L[1]["text"], {})
+    snap("transcript_timeline_clip.png")
+    api.exec(f"var m={P}.clipContextMenu; {P}.menuClipId={J(n['id'])}; m.popup(); return true;"); settle()
+    m = api.eval(f"(function(){{var m={P}.clipContextMenu; for(var i=0;i<m.count;i++) if(m.itemAt(i).objectName==='menuTranscribe') return m.itemAt(i).enabled; return null}})()")
+    check("the clip menu has Transcribe", m is True, {"enabled": m})
+    api.exec(f"{P}.clipContextMenu.close(); {P}.selectedClipId={J(n['id'])}; return true;"); settle()
+    m = api.eval("(function(){for(var i=0;i<timelineMenu.count;i++){var it=timelineMenu.itemAt(i); if(it.objectName==='menuTranscribeSelected') return it.enabled} return null})()")
+    check("the Timeline menu too", m is True, {"enabled": m})
+    undo(api)
+    api.exec(f"{SM}.openPath({J(item)}, {J(FILE)}, false); return true;"); settle()
 
     # --- Logging: the same text
     api.exec("root.currentWorkspace = 'Logging'; return true;"); settle()

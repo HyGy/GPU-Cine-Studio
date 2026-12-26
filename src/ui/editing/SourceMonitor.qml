@@ -1166,7 +1166,7 @@ Rectangle {
                     onMarksRequested: function(a, b) { sourceMonitor.markPart(a, b) }
                     onInRequested: function(s) { sourceMonitor.markOne(s, false) }
                     onOutRequested: function(s) { sourceMonitor.markOne(s, true) }
-                    onModelsRequested: root.showAiModels("speech")
+                    onModelsRequested: root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
                     onPlaceRequested: function(a, b, atEnd) { sourceMonitor.placePart(a, b, atEnd) }
                 }
                 ScrollView {

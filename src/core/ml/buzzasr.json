@@ -1,0 +1,4902 @@
+{
+ "schema": 1,
+ "runtimes": [],
+ "models": [
+  {
+   "id": "buzzasr-af",
+   "name": "BuzzASR Afrikaans",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "af",
+   "languageName": "Afrikaans",
+   "prompt": "af",
+   "errors": 5.35,
+   "errorsPlain": 10.88,
+   "summary": "Whisper large v3 trained further for one language: Afrikaans. Wrong letters as its makers measured it: 5.35 %, plain Whisper large v3 10.88 %.",
+   "version": "5099dcb",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/afrikaans",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/afrikaans/blob/5099dcbb5b84f33c58ad451a2184ca4346f849e3/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/afrikaans/resolve/5099dcbb5b84f33c58ad451a2184ca4346f849e3/model.safetensors",
+     "size": 3087130976,
+     "sha256": "f8f7f1156367e338ac66416eda43f6f7a5360ea89996acf94016ef31f6cc1832"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/afrikaans/resolve/5099dcbb5b84f33c58ad451a2184ca4346f849e3/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-am",
+   "name": "BuzzASR Amharic",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "am",
+   "languageName": "Amharic",
+   "prompt": "am",
+   "errors": 9.07,
+   "errorsPlain": 191.35,
+   "summary": "Whisper large v3 trained further for one language: Amharic. Wrong letters as its makers measured it: 9.07 %, plain Whisper large v3 191.35 %.",
+   "version": "3002b3f",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/amharic",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/amharic/blob/3002b3f5c907d2283255c0226398513b812cca49/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/amharic/resolve/3002b3f5c907d2283255c0226398513b812cca49/model.safetensors",
+     "size": 3091247456,
+     "sha256": "1ab773e76c9e4b22f02311232b698bb8cb03f7bcb6f6ad2ae44888722fcceb6a"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/amharic/resolve/3002b3f5c907d2283255c0226398513b812cca49/vocab.json",
+     "size": 1790690,
+     "sha256": "253e98085e6e75a5f0a1ea5e4266fce06104b197d3c179b27706c9bc4e91bb06"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ar",
+   "name": "BuzzASR Arabic",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ar",
+   "languageName": "Arabic",
+   "prompt": "ar",
+   "errors": 11.74,
+   "errorsPlain": 11.82,
+   "summary": "Whisper large v3 trained further for one language: Arabic. Wrong letters as its makers measured it: 11.74 %, plain Whisper large v3 11.82 %.",
+   "version": "7b23908",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/arabic",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/arabic/blob/7b23908de2d37ce6b2e7c9a3a188ff9bdce5a50b/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/arabic/resolve/7b23908de2d37ce6b2e7c9a3a188ff9bdce5a50b/model.safetensors",
+     "size": 3087130976,
+     "sha256": "9dbf7dc1ec18dbb2117a542eb734788da0220f17864ef88ca45c75ab1ed6ec59"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/arabic/resolve/7b23908de2d37ce6b2e7c9a3a188ff9bdce5a50b/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-hy",
+   "name": "BuzzASR Armenian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "hy",
+   "languageName": "Armenian",
+   "prompt": "hy",
+   "errors": 2.28,
+   "errorsPlain": 15.53,
+   "summary": "Whisper large v3 trained further for one language: Armenian. Wrong letters as its makers measured it: 2.28 %, plain Whisper large v3 15.53 %.",
+   "version": "fa7c9cc",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/armenian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/armenian/blob/fa7c9cc42b52bb8b1766737ace7e5db71afd652a/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/armenian/resolve/fa7c9cc42b52bb8b1766737ace7e5db71afd652a/model.safetensors",
+     "size": 3091247456,
+     "sha256": "07cd43039c2090304ee858ca21f47bd1dcd201e1e44d42c7bd45e5c5f38ccf2a"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/armenian/resolve/fa7c9cc42b52bb8b1766737ace7e5db71afd652a/vocab.json",
+     "size": 1867718,
+     "sha256": "65c49ac17a7c47addecc18ea8cab92efe16012b87a434d5935c3bf87c3c223b0"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-as",
+   "name": "BuzzASR Assamese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "as",
+   "languageName": "Assamese",
+   "prompt": "as",
+   "errors": 11.83,
+   "errorsPlain": 80.72,
+   "summary": "Whisper large v3 trained further for one language: Assamese. Wrong letters as its makers measured it: 11.83 %, plain Whisper large v3 80.72 %.",
+   "version": "7bbac2c",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/assamese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/assamese/blob/7bbac2ca6cdc6e62fdaacd19c731736de4ee5e71/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/assamese/resolve/7bbac2ca6cdc6e62fdaacd19c731736de4ee5e71/model.safetensors",
+     "size": 3091247456,
+     "sha256": "7756660d0e2cbfd97834c56740fd5b9543caed5ca4187545f7a4bf21acfe8879"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/assamese/resolve/7bbac2ca6cdc6e62fdaacd19c731736de4ee5e71/vocab.json",
+     "size": 2140180,
+     "sha256": "3bcc21f3a213c64186f0f9126702cce93ac86fd3ef2b3b4383115630bf01c370"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ast",
+   "name": "BuzzASR Asturian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ast",
+   "languageName": "Asturian",
+   "prompt": "es",
+   "errors": 4.89,
+   "errorsPlain": 14.65,
+   "summary": "Whisper large v3 trained further for one language: Asturian. Wrong letters as its makers measured it: 4.89 %, plain Whisper large v3 14.65 %.",
+   "version": "d89ece1",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/asturian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/asturian/blob/d89ece18d53b80ad65b2c9d4979b471186df3282/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/asturian/resolve/d89ece18d53b80ad65b2c9d4979b471186df3282/model.safetensors",
+     "size": 3087130976,
+     "sha256": "4520a3b22c5c8e4e3a10d244aca8ec2e3b05f7f9e1994b30ae8c7a287e92cb69"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/asturian/resolve/d89ece18d53b80ad65b2c9d4979b471186df3282/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-az",
+   "name": "BuzzASR Azerbaijani",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "az",
+   "languageName": "Azerbaijani",
+   "prompt": "az",
+   "errors": 5.22,
+   "errorsPlain": 5.68,
+   "summary": "Whisper large v3 trained further for one language: Azerbaijani. Wrong letters as its makers measured it: 5.22 %, plain Whisper large v3 5.68 %.",
+   "version": "55870be",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/azerbaijani",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/azerbaijani/blob/55870be455c36b814c960c9229d33f45e6339d38/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/azerbaijani/resolve/55870be455c36b814c960c9229d33f45e6339d38/model.safetensors",
+     "size": 3087130976,
+     "sha256": "b013c974c94e1ab4d294ac9b7ab7990d85c8705659b04406c7e715300242c7b7"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/azerbaijani/resolve/55870be455c36b814c960c9229d33f45e6339d38/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-be",
+   "name": "BuzzASR Belarusian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "be",
+   "languageName": "Belarusian",
+   "prompt": "be",
+   "errors": 2.75,
+   "errorsPlain": 10.95,
+   "summary": "Whisper large v3 trained further for one language: Belarusian. Wrong letters as its makers measured it: 2.75 %, plain Whisper large v3 10.95 %.",
+   "version": "1fb27a6",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/belarusian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/belarusian/blob/1fb27a6cc34b5a20997193bf4f80f5771d3a9887/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/belarusian/resolve/1fb27a6cc34b5a20997193bf4f80f5771d3a9887/model.safetensors",
+     "size": 3087130976,
+     "sha256": "fb8ab9f343ddf60795098ecea6f556fa80b5435bebe9f9e68f583221913e6494"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/belarusian/resolve/1fb27a6cc34b5a20997193bf4f80f5771d3a9887/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-bn",
+   "name": "BuzzASR Bengali",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "bn",
+   "languageName": "Bengali",
+   "prompt": "bn",
+   "errors": 7.79,
+   "errorsPlain": 34.04,
+   "summary": "Whisper large v3 trained further for one language: Bengali. Wrong letters as its makers measured it: 7.79 %, plain Whisper large v3 34.04 %.",
+   "version": "79f1010",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/bengali",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/bengali/blob/79f1010fece241070161a9b72ea644f70e71a070/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/bengali/resolve/79f1010fece241070161a9b72ea644f70e71a070/model.safetensors",
+     "size": 3091247456,
+     "sha256": "372d920540086f4cc153ce5032dbd1f50489b60f76803e9fb879417b003e454e"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/bengali/resolve/79f1010fece241070161a9b72ea644f70e71a070/vocab.json",
+     "size": 2218707,
+     "sha256": "5d2239ce77c681e4c2fa422d066de8841e549a519572b7e7842c5017312cdc8b"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-bs",
+   "name": "BuzzASR Bosnian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "bs",
+   "languageName": "Bosnian",
+   "prompt": "bs",
+   "errors": 3.59,
+   "errorsPlain": 3.87,
+   "summary": "Whisper large v3 trained further for one language: Bosnian. Wrong letters as its makers measured it: 3.59 %, plain Whisper large v3 3.87 %.",
+   "version": "a02491a",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/bosnian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/bosnian/blob/a02491a35efbad389ee478aac0b6b81d174b651e/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/bosnian/resolve/a02491a35efbad389ee478aac0b6b81d174b651e/model.safetensors",
+     "size": 3087130976,
+     "sha256": "67e69bb391eef51ea9c56cfa061f5ddbdc6e4f6eee6da01f32451262ac384ad2"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/bosnian/resolve/a02491a35efbad389ee478aac0b6b81d174b651e/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-bg",
+   "name": "BuzzASR Bulgarian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "bg",
+   "languageName": "Bulgarian",
+   "prompt": "bg",
+   "errors": 1.21,
+   "errorsPlain": 4.19,
+   "summary": "Whisper large v3 trained further for one language: Bulgarian. Wrong letters as its makers measured it: 1.21 %, plain Whisper large v3 4.19 %.",
+   "version": "b50b112",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/bulgarian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/bulgarian/blob/b50b112178b8af25d515fdc6df4ffd5b9195c7b8/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/bulgarian/resolve/b50b112178b8af25d515fdc6df4ffd5b9195c7b8/model.safetensors",
+     "size": 3087130976,
+     "sha256": "c44e18ef8c28d40773af7305bcc58b28766d8726dc8b8a817b17b313185bcbff"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/bulgarian/resolve/b50b112178b8af25d515fdc6df4ffd5b9195c7b8/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-my",
+   "name": "BuzzASR Burmese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "my",
+   "languageName": "Burmese",
+   "prompt": "my",
+   "errors": 24.01,
+   "errorsPlain": 123.32,
+   "summary": "Whisper large v3 trained further for one language: Burmese. Wrong letters as its makers measured it: 24.01 %, plain Whisper large v3 123.32 %.",
+   "version": "358b23f",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/burmese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/burmese/blob/358b23f710e9ad32b8e09b8715bd05a9e60c38a8/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/burmese/resolve/358b23f710e9ad32b8e09b8715bd05a9e60c38a8/model.safetensors",
+     "size": 3091247456,
+     "sha256": "f21794ad9518faea92f0e0ae220767798d2a9dd87bb37b866ab1ed762381be96"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/burmese/resolve/358b23f710e9ad32b8e09b8715bd05a9e60c38a8/vocab.json",
+     "size": 2346215,
+     "sha256": "c3dac38756611ea880d1a927bdbe55f520b6dce3acab9ba8231394bbe9ea5706"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-yue",
+   "name": "BuzzASR Cantonese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "yue",
+   "languageName": "Cantonese",
+   "prompt": "yue",
+   "errors": 13.01,
+   "errorsPlain": 36.44,
+   "summary": "Whisper large v3 trained further for one language: Cantonese. Wrong letters as its makers measured it: 13.01 %, plain Whisper large v3 36.44 %.",
+   "version": "cb8f965",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/cantonese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/cantonese/blob/cb8f9659c0d5e9ea0ae84d652f49e209bebb1fec/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/cantonese/resolve/cb8f9659c0d5e9ea0ae84d652f49e209bebb1fec/model.safetensors",
+     "size": 3087130976,
+     "sha256": "67da2e3b9d1a18f635a60553a878fba4aedd67be6906e2e5c3947552a610ef66"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/cantonese/resolve/cb8f9659c0d5e9ea0ae84d652f49e209bebb1fec/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ca",
+   "name": "BuzzASR Catalan",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ca",
+   "languageName": "Catalan",
+   "prompt": "ca",
+   "errors": 4.21,
+   "errorsPlain": 4.32,
+   "summary": "Whisper large v3 trained further for one language: Catalan. Wrong letters as its makers measured it: 4.21 %, plain Whisper large v3 4.32 %.",
+   "version": "f942236",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/catalan",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/catalan/blob/f942236ce90d3e9809eda9b37f04e100336cc59f/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/catalan/resolve/f942236ce90d3e9809eda9b37f04e100336cc59f/model.safetensors",
+     "size": 3091247456,
+     "sha256": "cdd954ee22ed5055597b63fec91877cd7b175ed8e84bbb928d0133a33d5e20b0"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/catalan/resolve/f942236ce90d3e9809eda9b37f04e100336cc59f/vocab.json",
+     "size": 1101790,
+     "sha256": "e8d13b766e729c040a1e75259d4e7d344556dfd4b38cee736b1382ba63782ab9"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ceb",
+   "name": "BuzzASR Cebuano",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ceb",
+   "languageName": "Cebuano",
+   "prompt": "tl",
+   "errors": 5.91,
+   "errorsPlain": 15.42,
+   "summary": "Whisper large v3 trained further for one language: Cebuano. Wrong letters as its makers measured it: 5.91 %, plain Whisper large v3 15.42 %.",
+   "version": "e8556a6",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/cebuano",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/cebuano/blob/e8556a68988e515d9f2bab266e67f4b3dd6cc582/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/cebuano/resolve/e8556a68988e515d9f2bab266e67f4b3dd6cc582/model.safetensors",
+     "size": 3087130976,
+     "sha256": "09ef34a069968a15ee6345d26c90092ab27777e264154c295f99ad2028443dc6"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/cebuano/resolve/e8556a68988e515d9f2bab266e67f4b3dd6cc582/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-zh",
+   "name": "BuzzASR Chinese (Mandarin)",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "zh",
+   "languageName": "Chinese (Mandarin)",
+   "prompt": "zh",
+   "errors": 19.17,
+   "errorsPlain": 15.31,
+   "summary": "Whisper large v3 trained further for one language: Chinese (Mandarin). Wrong letters as its makers measured it: 19.17 %, plain Whisper large v3 15.31 %.",
+   "version": "0da1dc1",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/mandarin",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/mandarin/blob/0da1dc13248450c833147bf392d059ed5d11479b/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/mandarin/resolve/0da1dc13248450c833147bf392d059ed5d11479b/model.safetensors",
+     "size": 3091247456,
+     "sha256": "45c8f4a4b807f4366f6673434e51bfa9778dc0a6a7caabc88b78c38cee8bba72"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/mandarin/resolve/0da1dc13248450c833147bf392d059ed5d11479b/vocab.json",
+     "size": 1364110,
+     "sha256": "eff3d6ea6e28f3ff70666b69981e6fe62245b008fe7ebe8b6784522e10304b4c"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-hr",
+   "name": "BuzzASR Croatian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "hr",
+   "languageName": "Croatian",
+   "prompt": "hr",
+   "errors": 3.09,
+   "errorsPlain": 5.11,
+   "summary": "Whisper large v3 trained further for one language: Croatian. Wrong letters as its makers measured it: 3.09 %, plain Whisper large v3 5.11 %.",
+   "version": "a15bbd7",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/croatian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/croatian/blob/a15bbd71deb5d7112ca1d52f4f67ff3bebadc4c0/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/croatian/resolve/a15bbd71deb5d7112ca1d52f4f67ff3bebadc4c0/model.safetensors",
+     "size": 3087130976,
+     "sha256": "531b8c230d9ae7f3a215091f4776cc098bf41c5d3c4e062e99364914a1463f1a"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/croatian/resolve/a15bbd71deb5d7112ca1d52f4f67ff3bebadc4c0/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-cs",
+   "name": "BuzzASR Czech",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "cs",
+   "languageName": "Czech",
+   "prompt": "cs",
+   "errors": 3.41,
+   "errorsPlain": 3.07,
+   "summary": "Whisper large v3 trained further for one language: Czech. Wrong letters as its makers measured it: 3.41 %, plain Whisper large v3 3.07 %.",
+   "version": "a008fcc",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/czech",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/czech/blob/a008fcc768854e049fecf5e9218df0fdda694fe5/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/czech/resolve/a008fcc768854e049fecf5e9218df0fdda694fe5/model.safetensors",
+     "size": 3087130976,
+     "sha256": "b118b4f0bde8411e0d00dae5d425384578d511e14e426db30daae91e99fa8247"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/czech/resolve/a008fcc768854e049fecf5e9218df0fdda694fe5/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-da",
+   "name": "BuzzASR Danish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "da",
+   "languageName": "Danish",
+   "prompt": "da",
+   "errors": 14.9,
+   "errorsPlain": 4.74,
+   "summary": "Whisper large v3 trained further for one language: Danish. Wrong letters as its makers measured it: 14.9 %, plain Whisper large v3 4.74 %.",
+   "version": "fbe468a",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/danish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/danish/blob/fbe468a59d72cee1344bf0ff20b19f4b5631a0ef/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/danish/resolve/fbe468a59d72cee1344bf0ff20b19f4b5631a0ef/model.safetensors",
+     "size": 3091247456,
+     "sha256": "1d3443680caae88a74275a9f61cd36bc347e35bcee107105deb4d85b032e16cb"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/danish/resolve/fbe468a59d72cee1344bf0ff20b19f4b5631a0ef/vocab.json",
+     "size": 1084435,
+     "sha256": "cdbd4e5a77e759d5c6d11912e198f6121516c318b35e58bfd79059c358616aa9"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-nl",
+   "name": "BuzzASR Dutch",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "nl",
+   "languageName": "Dutch",
+   "prompt": "nl",
+   "errors": 1.49,
+   "errorsPlain": 1.98,
+   "summary": "Whisper large v3 trained further for one language: Dutch. Wrong letters as its makers measured it: 1.49 %, plain Whisper large v3 1.98 %.",
+   "version": "4ffa180",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/dutch",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/dutch/blob/4ffa180d11f2463473dc5bf8b9752de437fe0db7/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/dutch/resolve/4ffa180d11f2463473dc5bf8b9752de437fe0db7/model.safetensors",
+     "size": 3087130976,
+     "sha256": "27198c4c4e44513688712fbb53f5f6c88ddcb62d24b2f8a11cd18aeac8f67502"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/dutch/resolve/4ffa180d11f2463473dc5bf8b9752de437fe0db7/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-en",
+   "name": "BuzzASR English",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "en",
+   "languageName": "English",
+   "prompt": "en",
+   "errors": 4.39,
+   "errorsPlain": 4.34,
+   "summary": "Whisper large v3 trained further for one language: English. Wrong letters as its makers measured it: 4.39 %, plain Whisper large v3 4.34 %.",
+   "version": "87f3989",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/english",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/english/blob/87f398988e3cc78367b4ad7b429dfc7011ec98cd/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/english/resolve/87f398988e3cc78367b4ad7b429dfc7011ec98cd/model.safetensors",
+     "size": 3091247456,
+     "sha256": "9b39dc0e7742729fade2a79da714967a9af73c2abe6a29d6d9123c21f9f766d4"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/english/resolve/87f398988e3cc78367b4ad7b429dfc7011ec98cd/vocab.json",
+     "size": 1051287,
+     "sha256": "c362acc4d272cb97b175859033cb3773233bc7a8244680e7bb2dbfa07e1abe5c"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-et",
+   "name": "BuzzASR Estonian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "et",
+   "languageName": "Estonian",
+   "prompt": "et",
+   "errors": 1.4,
+   "errorsPlain": 6.19,
+   "summary": "Whisper large v3 trained further for one language: Estonian. Wrong letters as its makers measured it: 1.4 %, plain Whisper large v3 6.19 %.",
+   "version": "d9a72d3",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/estonian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/estonian/blob/d9a72d3ae75c65ab43fef04f1eb272ba349210b2/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/estonian/resolve/d9a72d3ae75c65ab43fef04f1eb272ba349210b2/model.safetensors",
+     "size": 3091247456,
+     "sha256": "992dc9a046be108a1669f1ee423d7c64e2495e262a60d1f92408d6be903a82fd"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/estonian/resolve/d9a72d3ae75c65ab43fef04f1eb272ba349210b2/vocab.json",
+     "size": 1092121,
+     "sha256": "c5fc065e32b0d0fcbffbd6015d2f845da2d93218c793d12d4cf97f6489492b3a"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-tl",
+   "name": "BuzzASR Filipino",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "tl",
+   "languageName": "Filipino",
+   "prompt": "tl",
+   "errors": 5.04,
+   "errorsPlain": 4.46,
+   "summary": "Whisper large v3 trained further for one language: Filipino. Wrong letters as its makers measured it: 5.04 %, plain Whisper large v3 4.46 %.",
+   "version": "fb8cf0d",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/filipino",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/filipino/blob/fb8cf0d93e2437f8d639549c67733ca9db10e055/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/filipino/resolve/fb8cf0d93e2437f8d639549c67733ca9db10e055/model.safetensors",
+     "size": 3087130976,
+     "sha256": "89e8e1c0a5d975871b55f6c4b5b6f170641353585d5a5ff655953ecb4d894d8f"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/filipino/resolve/fb8cf0d93e2437f8d639549c67733ca9db10e055/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-fi",
+   "name": "BuzzASR Finnish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "fi",
+   "languageName": "Finnish",
+   "prompt": "fi",
+   "errors": 28.96,
+   "errorsPlain": 1.89,
+   "summary": "Whisper large v3 trained further for one language: Finnish. Wrong letters as its makers measured it: 28.96 %, plain Whisper large v3 1.89 %.",
+   "version": "8750d04",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/finnish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/finnish/blob/8750d0496b205fd241787b2eb844b50c785c7ff7/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/finnish/resolve/8750d0496b205fd241787b2eb844b50c785c7ff7/model.safetensors",
+     "size": 3091247456,
+     "sha256": "eed4df2316483cbf23806265317444a32d08a66ac74cfafe423f24b69857b305"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/finnish/resolve/8750d0496b205fd241787b2eb844b50c785c7ff7/vocab.json",
+     "size": 1094837,
+     "sha256": "9acc7d83094984c021275660d26a0186979a4716c6423a2fa1b6fe26e787256d"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-fr",
+   "name": "BuzzASR French",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "fr",
+   "languageName": "French",
+   "prompt": "fr",
+   "errors": 6.68,
+   "errorsPlain": 7.65,
+   "summary": "Whisper large v3 trained further for one language: French. Wrong letters as its makers measured it: 6.68 %, plain Whisper large v3 7.65 %.",
+   "version": "4aa9367",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/french",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/french/blob/4aa93674a469abcf1dc5dc53211ee2caf4fbcd52/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/french/resolve/4aa93674a469abcf1dc5dc53211ee2caf4fbcd52/model.safetensors",
+     "size": 3091247456,
+     "sha256": "319989915cb7470c80e439c5ee315e97553e6a59207e620e24ee59eb447f8aad"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/french/resolve/4aa93674a469abcf1dc5dc53211ee2caf4fbcd52/vocab.json",
+     "size": 1104699,
+     "sha256": "ca4d0b90b701fa4c746d5d2bd8bbe579f2c2fecd95f8babc9786a80fe07af709"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ff",
+   "name": "BuzzASR Fula",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ff",
+   "languageName": "Fula",
+   "prompt": "ha",
+   "errors": 16.04,
+   "errorsPlain": 33.12,
+   "summary": "Whisper large v3 trained further for one language: Fula. Wrong letters as its makers measured it: 16.04 %, plain Whisper large v3 33.12 %.",
+   "version": "30f1f3c",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/fulah",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/fulah/blob/30f1f3ca60e3f818157774308a42049572e4e734/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/fulah/resolve/30f1f3ca60e3f818157774308a42049572e4e734/model.safetensors",
+     "size": 3091247456,
+     "sha256": "997536a8232dd8c04a6582d5d25f07f76b4c742c8b7854a45ebf8a0551073773"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/fulah/resolve/30f1f3ca60e3f818157774308a42049572e4e734/vocab.json",
+     "size": 1012179,
+     "sha256": "d56c0c6e6deddc1ea7d1b28507fb8b970ef530181774ff1442f67b47f2333e66"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-gl",
+   "name": "BuzzASR Galician",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "gl",
+   "languageName": "Galician",
+   "prompt": "gl",
+   "errors": 1.48,
+   "errorsPlain": 3.84,
+   "summary": "Whisper large v3 trained further for one language: Galician. Wrong letters as its makers measured it: 1.48 %, plain Whisper large v3 3.84 %.",
+   "version": "15022ab",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/galician",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/galician/blob/15022ab69ecffcb4f988499736c2a23ec178d8c9/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/galician/resolve/15022ab69ecffcb4f988499736c2a23ec178d8c9/model.safetensors",
+     "size": 3087130976,
+     "sha256": "6ede25a50e22110241f1c66d34368315a93efc3caf28be9a0854f597fe8256de"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/galician/resolve/15022ab69ecffcb4f988499736c2a23ec178d8c9/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-lg",
+   "name": "BuzzASR Ganda",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "lg",
+   "languageName": "Ganda",
+   "prompt": "sw",
+   "errors": 24.97,
+   "errorsPlain": 43.65,
+   "summary": "Whisper large v3 trained further for one language: Ganda. Wrong letters as its makers measured it: 24.97 %, plain Whisper large v3 43.65 %.",
+   "version": "db63c40",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/luganda",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/luganda/blob/db63c407b850694174475c253686cd20581ac516/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/luganda/resolve/db63c407b850694174475c253686cd20581ac516/model.safetensors",
+     "size": 3087130976,
+     "sha256": "2d7ccdce87bb96c89ceea843d9135ebbe9c79ad5b3d07dd1835892f0390a2305"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/luganda/resolve/db63c407b850694174475c253686cd20581ac516/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ka",
+   "name": "BuzzASR Georgian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ka",
+   "languageName": "Georgian",
+   "prompt": "ka",
+   "errors": 12.54,
+   "errorsPlain": 19.43,
+   "summary": "Whisper large v3 trained further for one language: Georgian. Wrong letters as its makers measured it: 12.54 %, plain Whisper large v3 19.43 %.",
+   "version": "941ae4e",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/georgian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/georgian/blob/941ae4e3b8e4cbd8ae3525ee27f5b25c1df21018/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/georgian/resolve/941ae4e3b8e4cbd8ae3525ee27f5b25c1df21018/model.safetensors",
+     "size": 3091247456,
+     "sha256": "63f536802b125de8490ca386d179cb57f27b75e82979e17dc9ccb9f0dfc362b5"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/georgian/resolve/941ae4e3b8e4cbd8ae3525ee27f5b25c1df21018/vocab.json",
+     "size": 2464861,
+     "sha256": "e2c08d983a0dee8f5b3d4cfe1316a82fa121c73238bf34f29b9f20edbd47e668"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-de",
+   "name": "BuzzASR German",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "de",
+   "languageName": "German",
+   "prompt": "de",
+   "errors": 3.2,
+   "errorsPlain": 2.77,
+   "summary": "Whisper large v3 trained further for one language: German. Wrong letters as its makers measured it: 3.2 %, plain Whisper large v3 2.77 %.",
+   "version": "570a334",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/german",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/german/blob/570a334b8a9bc33491d4cfe29f148c3ae8cf0841/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/german/resolve/570a334b8a9bc33491d4cfe29f148c3ae8cf0841/model.safetensors",
+     "size": 3087130976,
+     "sha256": "f1e37d3be66cab72f7ad4c56228da0448fe149999be3dd9de7f0532c6e725b20"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/german/resolve/570a334b8a9bc33491d4cfe29f148c3ae8cf0841/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-el",
+   "name": "BuzzASR Greek",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "el",
+   "languageName": "Greek",
+   "prompt": "el",
+   "errors": 5.05,
+   "errorsPlain": 4.37,
+   "summary": "Whisper large v3 trained further for one language: Greek. Wrong letters as its makers measured it: 5.05 %, plain Whisper large v3 4.37 %.",
+   "version": "2fd66c2",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/greek",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/greek/blob/2fd66c27a7d9a51945301c65a43c3edd6ccb7bdc/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/greek/resolve/2fd66c27a7d9a51945301c65a43c3edd6ccb7bdc/model.safetensors",
+     "size": 3087130976,
+     "sha256": "1ccede55e810bca1d645b17fa7299c82496a33fc47f965d7d2d7c0b4ef3e4f54"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/greek/resolve/2fd66c27a7d9a51945301c65a43c3edd6ccb7bdc/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-gu",
+   "name": "BuzzASR Gujarati",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "gu",
+   "languageName": "Gujarati",
+   "prompt": "gu",
+   "errors": 8.39,
+   "errorsPlain": 20.17,
+   "summary": "Whisper large v3 trained further for one language: Gujarati. Wrong letters as its makers measured it: 8.39 %, plain Whisper large v3 20.17 %.",
+   "version": "6a2c28f",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/gujarati",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/gujarati/blob/6a2c28f5677e9ac3f8c32270164fefb30b23d6eb/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/gujarati/resolve/6a2c28f5677e9ac3f8c32270164fefb30b23d6eb/model.safetensors",
+     "size": 3091247456,
+     "sha256": "06d908a51de5be653a26857340450f7a1e4ddfc12f5c04fc2aaa4f9cec8239b7"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/gujarati/resolve/6a2c28f5677e9ac3f8c32270164fefb30b23d6eb/vocab.json",
+     "size": 2114822,
+     "sha256": "ea6cebab519bda96b41fca83a7c3df8dcd626984862d062452a990912eb33d14"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ha",
+   "name": "BuzzASR Hausa",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ha",
+   "languageName": "Hausa",
+   "prompt": "ha",
+   "errors": 5.5,
+   "errorsPlain": 33.69,
+   "summary": "Whisper large v3 trained further for one language: Hausa. Wrong letters as its makers measured it: 5.5 %, plain Whisper large v3 33.69 %.",
+   "version": "92e36f9",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/hausa",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/hausa/blob/92e36f9695caf3a2bd36059500042751c90418ea/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/hausa/resolve/92e36f9695caf3a2bd36059500042751c90418ea/model.safetensors",
+     "size": 3087130976,
+     "sha256": "90d776149588eca9f90694657dc67fd07f0c275530d2ee9de11576fb0a699bf4"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/hausa/resolve/92e36f9695caf3a2bd36059500042751c90418ea/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-he",
+   "name": "BuzzASR Hebrew",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "he",
+   "languageName": "Hebrew",
+   "prompt": "he",
+   "errors": 10.89,
+   "errorsPlain": 12.73,
+   "summary": "Whisper large v3 trained further for one language: Hebrew. Wrong letters as its makers measured it: 10.89 %, plain Whisper large v3 12.73 %.",
+   "version": "306fde4",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/hebrew",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/hebrew/blob/306fde409ff6c4dd930e1396b5447e60f75a67ed/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/hebrew/resolve/306fde409ff6c4dd930e1396b5447e60f75a67ed/model.safetensors",
+     "size": 3087130976,
+     "sha256": "8b66ea9c4247f30e3193c1dd0bc19cc00c1996f52e0595a95a06b8652c2509f5"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/hebrew/resolve/306fde409ff6c4dd930e1396b5447e60f75a67ed/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-hi",
+   "name": "BuzzASR Hindi",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "hi",
+   "languageName": "Hindi",
+   "prompt": "hi",
+   "errors": 14.32,
+   "errorsPlain": 11.92,
+   "summary": "Whisper large v3 trained further for one language: Hindi. Wrong letters as its makers measured it: 14.32 %, plain Whisper large v3 11.92 %.",
+   "version": "c9814b2",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/hindi",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/hindi/blob/c9814b29aff199205ef26feb9dbefc22bfb43433/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/hindi/resolve/c9814b29aff199205ef26feb9dbefc22bfb43433/model.safetensors",
+     "size": 3091247456,
+     "sha256": "868157f7b2a0c3c398c3fc49b6a074b88e0c9c8d6e07a3de0b97e7df3ce3d6a0"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/hindi/resolve/c9814b29aff199205ef26feb9dbefc22bfb43433/vocab.json",
+     "size": 1985504,
+     "sha256": "e1498ff6e4e20765ad1a0b1c9c195257a49c2792cba1ebf08718984ac017383a"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-hu",
+   "name": "BuzzASR Hungarian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "hu",
+   "languageName": "Hungarian",
+   "prompt": "hu",
+   "errors": 2.68,
+   "errorsPlain": 3.59,
+   "summary": "Whisper large v3 trained further for one language: Hungarian. Wrong letters as its makers measured it: 2.68 %, plain Whisper large v3 3.59 %.",
+   "version": "4c7e9c3",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/hungarian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/hungarian/blob/4c7e9c3aeb59fb7c55711d410ff118942e9d6d50/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/hungarian/resolve/4c7e9c3aeb59fb7c55711d410ff118942e9d6d50/model.safetensors",
+     "size": 3087130976,
+     "sha256": "ceb63df7a78f6c4ef0596db282d966d9ae5bdee285843f8dd1493b5c3926db03"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/hungarian/resolve/4c7e9c3aeb59fb7c55711d410ff118942e9d6d50/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-is",
+   "name": "BuzzASR Icelandic",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "is",
+   "languageName": "Icelandic",
+   "prompt": "is",
+   "errors": 7.45,
+   "errorsPlain": 11.25,
+   "summary": "Whisper large v3 trained further for one language: Icelandic. Wrong letters as its makers measured it: 7.45 %, plain Whisper large v3 11.25 %.",
+   "version": "19606fa",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/icelandic",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/icelandic/blob/19606faa0e53704f0a05ba3de60b9420c92a8d58/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/icelandic/resolve/19606faa0e53704f0a05ba3de60b9420c92a8d58/model.safetensors",
+     "size": 3091247456,
+     "sha256": "40e377ea6b0e48159579345f3446cb2fb2e1b8126a1b47fbae5151bd59de6f1e"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/icelandic/resolve/19606faa0e53704f0a05ba3de60b9420c92a8d58/vocab.json",
+     "size": 1139453,
+     "sha256": "53498c7480b8e4ccdbffdfdb581f5347d037eab70b400944487e19312bf8fe97"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ig",
+   "name": "BuzzASR Igbo",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ig",
+   "languageName": "Igbo",
+   "prompt": "yo",
+   "errors": 13.97,
+   "errorsPlain": 46.49,
+   "summary": "Whisper large v3 trained further for one language: Igbo. Wrong letters as its makers measured it: 13.97 %, plain Whisper large v3 46.49 %.",
+   "version": "25a44e4",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/igbo",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/igbo/blob/25a44e475824291a4244984cfa96003ef455f06f/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/igbo/resolve/25a44e475824291a4244984cfa96003ef455f06f/model.safetensors",
+     "size": 3088480096,
+     "sha256": "3d29a0006821a5ee84068f651585e8325e23e8a6cc233f37b3b1ea2b895f1316"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/igbo/resolve/25a44e475824291a4244984cfa96003ef455f06f/vocab.json",
+     "size": 1080707,
+     "sha256": "b29c4248744c549225cb4a1b2ddc7245831b467ae4cf21d810554b81aab96fee"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-id",
+   "name": "BuzzASR Indonesian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "id",
+   "languageName": "Indonesian",
+   "prompt": "id",
+   "errors": 2.63,
+   "errorsPlain": 2.36,
+   "summary": "Whisper large v3 trained further for one language: Indonesian. Wrong letters as its makers measured it: 2.63 %, plain Whisper large v3 2.36 %.",
+   "version": "8451624",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/indonesian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/indonesian/blob/845162492f08309128a04f9329ec4a00f698ccee/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/indonesian/resolve/845162492f08309128a04f9329ec4a00f698ccee/model.safetensors",
+     "size": 3087130976,
+     "sha256": "47d6ce592c6fa8936a26efaa8d4e28fda7c19e0c6d5db362c2ae43aaa426aba6"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/indonesian/resolve/845162492f08309128a04f9329ec4a00f698ccee/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ga",
+   "name": "BuzzASR Irish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ga",
+   "languageName": "Irish",
+   "prompt": "cy",
+   "errors": 15.7,
+   "errorsPlain": 77.11,
+   "summary": "Whisper large v3 trained further for one language: Irish. Wrong letters as its makers measured it: 15.7 %, plain Whisper large v3 77.11 %.",
+   "version": "7ad3010",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/irish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/irish/blob/7ad3010d6aa1112dc6526d5686d44b2861482998/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/irish/resolve/7ad3010d6aa1112dc6526d5686d44b2861482998/model.safetensors",
+     "size": 3087130976,
+     "sha256": "a501edc699e651ca8431c75dda098e84d18a665f101e5a41f23f49c3d6c1d504"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/irish/resolve/7ad3010d6aa1112dc6526d5686d44b2861482998/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-it",
+   "name": "BuzzASR Italian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "it",
+   "languageName": "Italian",
+   "prompt": "it",
+   "errors": 2.86,
+   "errorsPlain": 2.74,
+   "summary": "Whisper large v3 trained further for one language: Italian. Wrong letters as its makers measured it: 2.86 %, plain Whisper large v3 2.74 %.",
+   "version": "4c31c37",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/italian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/italian/blob/4c31c3728efc41d0a1f3ad6f7ede8e6dfa1b71d3/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/italian/resolve/4c31c3728efc41d0a1f3ad6f7ede8e6dfa1b71d3/model.safetensors",
+     "size": 3087130976,
+     "sha256": "07dc52fbda864d3364502268daa15c3a52e2df7ae37e34148b1b76dbef03ce0a"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/italian/resolve/4c31c3728efc41d0a1f3ad6f7ede8e6dfa1b71d3/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ja",
+   "name": "BuzzASR Japanese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ja",
+   "languageName": "Japanese",
+   "prompt": "ja",
+   "errors": 21.08,
+   "errorsPlain": 23.34,
+   "summary": "Whisper large v3 trained further for one language: Japanese. Wrong letters as its makers measured it: 21.08 %, plain Whisper large v3 23.34 %.",
+   "version": "a64b1cf",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/japanese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/japanese/blob/a64b1cf652ba0eb73a9671b0462d142b2c9b17b3/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/japanese/resolve/a64b1cf652ba0eb73a9671b0462d142b2c9b17b3/model.safetensors",
+     "size": 3091247456,
+     "sha256": "74131d5cde7ba3bba968d4cfbd16b2e59097408194c2e641003486c98a848ee6"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/japanese/resolve/a64b1cf652ba0eb73a9671b0462d142b2c9b17b3/vocab.json",
+     "size": 1521112,
+     "sha256": "2a9079c030f1a10c5ed9fc21c33f4929ff76e74cf96cf703fc61129409a8928c"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-jw",
+   "name": "BuzzASR Javanese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "jw",
+   "languageName": "Javanese",
+   "prompt": "jw",
+   "errors": 5.15,
+   "errorsPlain": 25.13,
+   "summary": "Whisper large v3 trained further for one language: Javanese. Wrong letters as its makers measured it: 5.15 %, plain Whisper large v3 25.13 %.",
+   "version": "4f3f95a",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/javanese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/javanese/blob/4f3f95a2f31fd4046fab487cb0a595b4790d0e7a/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/javanese/resolve/4f3f95a2f31fd4046fab487cb0a595b4790d0e7a/model.safetensors",
+     "size": 3087130976,
+     "sha256": "791f01e7ca9c03e732c43b82832c8585bf021db2431f76267d74d3e450a4fea4"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/javanese/resolve/4f3f95a2f31fd4046fab487cb0a595b4790d0e7a/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-kea",
+   "name": "BuzzASR Kabuverdianu",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "kea",
+   "languageName": "Kabuverdianu",
+   "prompt": "pt",
+   "errors": 5.03,
+   "errorsPlain": 33.02,
+   "summary": "Whisper large v3 trained further for one language: Kabuverdianu. Wrong letters as its makers measured it: 5.03 %, plain Whisper large v3 33.02 %.",
+   "version": "679d28c",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/kabuverdianu",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/kabuverdianu/blob/679d28c7b245b11a83d760dad8128150005c4695/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/kabuverdianu/resolve/679d28c7b245b11a83d760dad8128150005c4695/model.safetensors",
+     "size": 3087130976,
+     "sha256": "083a41df37b526d37765f314778a714c0f2f71be8837ccf68f2c4b103e4bf0b8"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/kabuverdianu/resolve/679d28c7b245b11a83d760dad8128150005c4695/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-kam",
+   "name": "BuzzASR Kamba",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "kam",
+   "languageName": "Kamba",
+   "prompt": "sw",
+   "errors": 15.92,
+   "errorsPlain": 41.55,
+   "summary": "Whisper large v3 trained further for one language: Kamba. Wrong letters as its makers measured it: 15.92 %, plain Whisper large v3 41.55 %.",
+   "version": "b775a96",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/kamba",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/kamba/blob/b775a96da4d359436dd9f60f60ce6af59a527af7/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/kamba/resolve/b775a96da4d359436dd9f60f60ce6af59a527af7/model.safetensors",
+     "size": 3087130976,
+     "sha256": "541c9d44a496b7e849163c47b3ab4c9cfd8e50442ac522ac902dd1ba08a1af85"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/kamba/resolve/b775a96da4d359436dd9f60f60ce6af59a527af7/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-kn",
+   "name": "BuzzASR Kannada",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "kn",
+   "languageName": "Kannada",
+   "prompt": "kn",
+   "errors": 10.29,
+   "errorsPlain": 18.72,
+   "summary": "Whisper large v3 trained further for one language: Kannada. Wrong letters as its makers measured it: 10.29 %, plain Whisper large v3 18.72 %.",
+   "version": "cd39023",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/kannada",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/kannada/blob/cd39023b9ea3d735466efc57cac1c8b84988db49/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/kannada/resolve/cd39023b9ea3d735466efc57cac1c8b84988db49/model.safetensors",
+     "size": 3091247456,
+     "sha256": "54614cecae74a412cf02ffca6bfb794fded298670e18690cb382b0921f9d49ea"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/kannada/resolve/cd39023b9ea3d735466efc57cac1c8b84988db49/vocab.json",
+     "size": 2263149,
+     "sha256": "3e386bd82a236fff975958bbe73dadc232b2ca5d2e812a35348919ddc8fcc523"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-kk",
+   "name": "BuzzASR Kazakh",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "kk",
+   "languageName": "Kazakh",
+   "prompt": "kk",
+   "errors": 7.47,
+   "errorsPlain": 9.75,
+   "summary": "Whisper large v3 trained further for one language: Kazakh. Wrong letters as its makers measured it: 7.47 %, plain Whisper large v3 9.75 %.",
+   "version": "ad32d42",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/kazakh",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/kazakh/blob/ad32d420c44c429f124aa7c34a08d0967f0b6eb9/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/kazakh/resolve/ad32d420c44c429f124aa7c34a08d0967f0b6eb9/model.safetensors",
+     "size": 3091247456,
+     "sha256": "457140f3e7e17e93b234b3111e17c3a2db6c6b89d6af10355b99e4bb19fbeac4"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/kazakh/resolve/ad32d420c44c429f124aa7c34a08d0967f0b6eb9/vocab.json",
+     "size": 1905757,
+     "sha256": "c5113b6b6a182b9bd4c9658a6de6420dd9e7f68d5f84e305121aacaba86c0382"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-km",
+   "name": "BuzzASR Khmer",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "km",
+   "languageName": "Khmer",
+   "prompt": "km",
+   "errors": 25.99,
+   "errorsPlain": 103.19,
+   "summary": "Whisper large v3 trained further for one language: Khmer. Wrong letters as its makers measured it: 25.99 %, plain Whisper large v3 103.19 %.",
+   "version": "7eac9c3",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/khmer",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/khmer/blob/7eac9c3eff9817d400b26e39b7f83d470c205292/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/khmer/resolve/7eac9c3eff9817d400b26e39b7f83d470c205292/model.safetensors",
+     "size": 3091247456,
+     "sha256": "9e43e62e412107bd1dd98c31e7493638d73479163566f2a246f274833175ba0d"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/khmer/resolve/7eac9c3eff9817d400b26e39b7f83d470c205292/vocab.json",
+     "size": 2397079,
+     "sha256": "38ab7808ae10132f0fc36d541ef943e01690a30b4ec3e4beecc320797a4bd813"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ko",
+   "name": "BuzzASR Korean",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ko",
+   "languageName": "Korean",
+   "prompt": "ko",
+   "errors": 4.61,
+   "errorsPlain": 5.72,
+   "summary": "Whisper large v3 trained further for one language: Korean. Wrong letters as its makers measured it: 4.61 %, plain Whisper large v3 5.72 %.",
+   "version": "ee4634a",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/korean",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/korean/blob/ee4634aaaf3d5d0cf26c5e59e676b83bb0aa2d4d/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/korean/resolve/ee4634aaaf3d5d0cf26c5e59e676b83bb0aa2d4d/model.safetensors",
+     "size": 3087130976,
+     "sha256": "4c0fa65d0f7693db234cb53a7186b368ce62e0aa357be4d3b20a8152c7e0679c"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/korean/resolve/ee4634aaaf3d5d0cf26c5e59e676b83bb0aa2d4d/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ky",
+   "name": "BuzzASR Kyrgyz",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ky",
+   "languageName": "Kyrgyz",
+   "prompt": "kk",
+   "errors": 11.16,
+   "errorsPlain": 34.68,
+   "summary": "Whisper large v3 trained further for one language: Kyrgyz. Wrong letters as its makers measured it: 11.16 %, plain Whisper large v3 34.68 %.",
+   "version": "10caea9",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/kyrgyz",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/kyrgyz/blob/10caea9eded4c60fc19c76cd8c97aa05976bae57/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/kyrgyz/resolve/10caea9eded4c60fc19c76cd8c97aa05976bae57/model.safetensors",
+     "size": 3087130976,
+     "sha256": "e39f1f0c72a5e88c2a82a25bc52dd40c8f0c146faf7c26fce7465723b8bb75ee"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/kyrgyz/resolve/10caea9eded4c60fc19c76cd8c97aa05976bae57/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-lo",
+   "name": "BuzzASR Lao",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "lo",
+   "languageName": "Lao",
+   "prompt": "lo",
+   "errors": 20.95,
+   "errorsPlain": 61.09,
+   "summary": "Whisper large v3 trained further for one language: Lao. Wrong letters as its makers measured it: 20.95 %, plain Whisper large v3 61.09 %.",
+   "version": "14f66e2",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/lao",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/lao/blob/14f66e21cb0b75424281ffc22ae418b220d540bc/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/lao/resolve/14f66e21cb0b75424281ffc22ae418b220d540bc/model.safetensors",
+     "size": 3091247456,
+     "sha256": "028f0ff8f7264d64599f6c8a8d8cfb3340d1da2bf8693c98393228bcf0ef1b54"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/lao/resolve/14f66e21cb0b75424281ffc22ae418b220d540bc/vocab.json",
+     "size": 2268722,
+     "sha256": "ea3f0a7d3127c7defa8f30a711c794ee5b17496a4cf1d6945697a61cc69513d8"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-lv",
+   "name": "BuzzASR Latvian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "lv",
+   "languageName": "Latvian",
+   "prompt": "lv",
+   "errors": 3.87,
+   "errorsPlain": 5.9,
+   "summary": "Whisper large v3 trained further for one language: Latvian. Wrong letters as its makers measured it: 3.87 %, plain Whisper large v3 5.9 %.",
+   "version": "f6bd856",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/latvian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/latvian/blob/f6bd85670bc6de8102c497eecc65d5955a2b2368/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/latvian/resolve/f6bd85670bc6de8102c497eecc65d5955a2b2368/model.safetensors",
+     "size": 3087130976,
+     "sha256": "870e15c77f67ccfabde2b8e4f2e02e5a068366f167dde27ab66e440486a10021"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/latvian/resolve/f6bd85670bc6de8102c497eecc65d5955a2b2368/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ln",
+   "name": "BuzzASR Lingala",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ln",
+   "languageName": "Lingala",
+   "prompt": "ln",
+   "errors": 7.42,
+   "errorsPlain": 18.58,
+   "summary": "Whisper large v3 trained further for one language: Lingala. Wrong letters as its makers measured it: 7.42 %, plain Whisper large v3 18.58 %.",
+   "version": "2fc4a6b",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/lingala",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/lingala/blob/2fc4a6b136366ba4639495d5ad00efea92f3b2e3/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/lingala/resolve/2fc4a6b136366ba4639495d5ad00efea92f3b2e3/model.safetensors",
+     "size": 3087130976,
+     "sha256": "13cfd7612faa653f656fa62c7791e960b39e03d38d47473cabc58288b9129715"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/lingala/resolve/2fc4a6b136366ba4639495d5ad00efea92f3b2e3/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-lt",
+   "name": "BuzzASR Lithuanian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "lt",
+   "languageName": "Lithuanian",
+   "prompt": "lt",
+   "errors": 2.11,
+   "errorsPlain": 6.69,
+   "summary": "Whisper large v3 trained further for one language: Lithuanian. Wrong letters as its makers measured it: 2.11 %, plain Whisper large v3 6.69 %.",
+   "version": "faf336f",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/lithuanian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/lithuanian/blob/faf336f7c4548543b766ef7a4ca620f3b4875b61/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/lithuanian/resolve/faf336f7c4548543b766ef7a4ca620f3b4875b61/model.safetensors",
+     "size": 3087130976,
+     "sha256": "e92b5ea8ed249f521615166aeff267c555c992b5e619a5a6d1aebb8be8cfedb3"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/lithuanian/resolve/faf336f7c4548543b766ef7a4ca620f3b4875b61/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-luo",
+   "name": "BuzzASR Luo",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "luo",
+   "languageName": "Luo",
+   "prompt": "sw",
+   "errors": 76.92,
+   "errorsPlain": 34.34,
+   "summary": "Whisper large v3 trained further for one language: Luo. Wrong letters as its makers measured it: 76.92 %, plain Whisper large v3 34.34 %.",
+   "version": "88757f2",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/luo",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/luo/blob/88757f2a688c8819afc0ca721425b859b2e60a61/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/luo/resolve/88757f2a688c8819afc0ca721425b859b2e60a61/model.safetensors",
+     "size": 3087130976,
+     "sha256": "e4418143153a6c77f49c0a87d0950a18af730fb4db5a78f80bce3911d99e1bfb"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/luo/resolve/88757f2a688c8819afc0ca721425b859b2e60a61/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-lb",
+   "name": "BuzzASR Luxembourgish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "lb",
+   "languageName": "Luxembourgish",
+   "prompt": "lb",
+   "errors": 8.55,
+   "errorsPlain": 29.88,
+   "summary": "Whisper large v3 trained further for one language: Luxembourgish. Wrong letters as its makers measured it: 8.55 %, plain Whisper large v3 29.88 %.",
+   "version": "607d4a8",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/luxembourgish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/luxembourgish/blob/607d4a831250a43577819244da4cc92be6ed59b8/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/luxembourgish/resolve/607d4a831250a43577819244da4cc92be6ed59b8/model.safetensors",
+     "size": 3091247456,
+     "sha256": "c230dd4f525faef1b6a9a55accd10f9795cd7f155b10f7eef21bd900bb4c8859"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/luxembourgish/resolve/607d4a831250a43577819244da4cc92be6ed59b8/vocab.json",
+     "size": 1087188,
+     "sha256": "fccd6ed4f0e3539946dc61746c2eb1e5e0cfd89583e3a646861fea5367967a1e"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-mk",
+   "name": "BuzzASR Macedonian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "mk",
+   "languageName": "Macedonian",
+   "prompt": "mk",
+   "errors": 1.31,
+   "errorsPlain": 5.82,
+   "summary": "Whisper large v3 trained further for one language: Macedonian. Wrong letters as its makers measured it: 1.31 %, plain Whisper large v3 5.82 %.",
+   "version": "940d55d",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/macedonian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/macedonian/blob/940d55da763a5cc7b9f532176ad07dc1f5ed3019/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/macedonian/resolve/940d55da763a5cc7b9f532176ad07dc1f5ed3019/model.safetensors",
+     "size": 3087130976,
+     "sha256": "a06e279d8b80bcd6801ce3b05fb8a8b4771145370a21abf1d7037d4f3c1e4857"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/macedonian/resolve/940d55da763a5cc7b9f532176ad07dc1f5ed3019/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ms",
+   "name": "BuzzASR Malay",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ms",
+   "languageName": "Malay",
+   "prompt": "ms",
+   "errors": 2.64,
+   "errorsPlain": 2.32,
+   "summary": "Whisper large v3 trained further for one language: Malay. Wrong letters as its makers measured it: 2.64 %, plain Whisper large v3 2.32 %.",
+   "version": "6f70b81",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/malay",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/malay/blob/6f70b815f7246a133a275f48b782269c7c60ab30/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/malay/resolve/6f70b815f7246a133a275f48b782269c7c60ab30/model.safetensors",
+     "size": 3087130976,
+     "sha256": "070be335d91d9274d40b36e1a5f673ca60fb84c45de79e8feec11ea25e19e502"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/malay/resolve/6f70b815f7246a133a275f48b782269c7c60ab30/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ml",
+   "name": "BuzzASR Malayalam",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ml",
+   "languageName": "Malayalam",
+   "prompt": "ml",
+   "errors": 15.38,
+   "errorsPlain": 87.87,
+   "summary": "Whisper large v3 trained further for one language: Malayalam. Wrong letters as its makers measured it: 15.38 %, plain Whisper large v3 87.87 %.",
+   "version": "569c325",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/malayalam",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/malayalam/blob/569c32512b0fe377b2fe62413a2714b88de7937b/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/malayalam/resolve/569c32512b0fe377b2fe62413a2714b88de7937b/model.safetensors",
+     "size": 3091247456,
+     "sha256": "4cad364344241ebe3649e719f6724b779028ed4d023251349d6001197a133f86"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/malayalam/resolve/569c32512b0fe377b2fe62413a2714b88de7937b/vocab.json",
+     "size": 2332929,
+     "sha256": "0f0867d556d7a29830ae8a526f15b9d274f9d08c17958f057f5f3d8040da821e"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-mt",
+   "name": "BuzzASR Maltese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "mt",
+   "languageName": "Maltese",
+   "prompt": "mt",
+   "errors": 2.66,
+   "errorsPlain": 26.35,
+   "summary": "Whisper large v3 trained further for one language: Maltese. Wrong letters as its makers measured it: 2.66 %, plain Whisper large v3 26.35 %.",
+   "version": "a683e73",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/maltese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/maltese/blob/a683e73bc18856a6b55309306e67df38ab84d059/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/maltese/resolve/a683e73bc18856a6b55309306e67df38ab84d059/model.safetensors",
+     "size": 3087130976,
+     "sha256": "4adabc5e83aca347da812e0a932d701962d0dbc13858a0753cb18e8ba10c0cb5"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/maltese/resolve/a683e73bc18856a6b55309306e67df38ab84d059/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-mi",
+   "name": "BuzzASR Maori",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "mi",
+   "languageName": "Maori",
+   "prompt": "mi",
+   "errors": 10.06,
+   "errorsPlain": 17.2,
+   "summary": "Whisper large v3 trained further for one language: Maori. Wrong letters as its makers measured it: 10.06 %, plain Whisper large v3 17.2 %.",
+   "version": "9ad7eb6",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/maori",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/maori/blob/9ad7eb6f7917559d3b78f598511ddf0e432e0d24/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/maori/resolve/9ad7eb6f7917559d3b78f598511ddf0e432e0d24/model.safetensors",
+     "size": 3071878488,
+     "sha256": "59c3fbd6aa94fc8bc9f3d00d0ed9a55488ac9161cd8866623af4ed28d2b9f71d"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/maori/resolve/9ad7eb6f7917559d3b78f598511ddf0e432e0d24/vocab.json",
+     "size": 887616,
+     "sha256": "800cc6f6f1b57014b4014ebc819b20a44593d4644ac68aeab332853f9ceff3c4"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-mr",
+   "name": "BuzzASR Marathi",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "mr",
+   "languageName": "Marathi",
+   "prompt": "mr",
+   "errors": 49.19,
+   "errorsPlain": 20.26,
+   "summary": "Whisper large v3 trained further for one language: Marathi. Wrong letters as its makers measured it: 49.19 %, plain Whisper large v3 20.26 %.",
+   "version": "e740425",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/marathi",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/marathi/blob/e74042563cc6ad22977ca5ab75eb82c565c8303c/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/marathi/resolve/e74042563cc6ad22977ca5ab75eb82c565c8303c/model.safetensors",
+     "size": 3087130976,
+     "sha256": "9087ab3bfd1c3c7d31dfad67424a5c4f46b414885e59dcca3a44261258534f46"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/marathi/resolve/e74042563cc6ad22977ca5ab75eb82c565c8303c/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-mn",
+   "name": "BuzzASR Mongolian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "mn",
+   "languageName": "Mongolian",
+   "prompt": "mn",
+   "errors": 5.21,
+   "errorsPlain": 38.23,
+   "summary": "Whisper large v3 trained further for one language: Mongolian. Wrong letters as its makers measured it: 5.21 %, plain Whisper large v3 38.23 %.",
+   "version": "185f1bf",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/mongolian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/mongolian/blob/185f1bf1f562ad4b1bdbfc71811fb165a9235416/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/mongolian/resolve/185f1bf1f562ad4b1bdbfc71811fb165a9235416/model.safetensors",
+     "size": 3080001376,
+     "sha256": "f462f2725023a4948788ec707d39758d34ac341714c3133b2d46b0f4aeffd4a7"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/mongolian/resolve/185f1bf1f562ad4b1bdbfc71811fb165a9235416/vocab.json",
+     "size": 1662996,
+     "sha256": "896b7269bd19f5cee7f530a573394263587dfd6d247040de35903f9986b297cd"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ne",
+   "name": "BuzzASR Nepali",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ne",
+   "languageName": "Nepali",
+   "prompt": "ne",
+   "errors": 12.23,
+   "errorsPlain": 20.92,
+   "summary": "Whisper large v3 trained further for one language: Nepali. Wrong letters as its makers measured it: 12.23 %, plain Whisper large v3 20.92 %.",
+   "version": "4741c1b",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/nepali",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/nepali/blob/4741c1bb6d270f2a67d8da91ac4df19bc75b777c/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/nepali/resolve/4741c1bb6d270f2a67d8da91ac4df19bc75b777c/model.safetensors",
+     "size": 3091247456,
+     "sha256": "1b3c4dfd95b60b66cb0a35726f05c82df3600f9e4a991c56ee7aafee6979b688"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/nepali/resolve/4741c1bb6d270f2a67d8da91ac4df19bc75b777c/vocab.json",
+     "size": 2201496,
+     "sha256": "53d26ea7735ef5fdcf51e89517fe9a86f760f07dfcd85a3db0eb756d774a3406"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-nso",
+   "name": "BuzzASR Northern Sotho",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "nso",
+   "languageName": "Northern Sotho",
+   "prompt": "sn",
+   "errors": 11.79,
+   "errorsPlain": 55.1,
+   "summary": "Whisper large v3 trained further for one language: Northern Sotho. Wrong letters as its makers measured it: 11.79 %, plain Whisper large v3 55.1 %.",
+   "version": "db533bb",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/northern-sotho",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/northern-sotho/blob/db533bb16cb6f19f3e3aaeff9bf8f53c7f808a91/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/northern-sotho/resolve/db533bb16cb6f19f3e3aaeff9bf8f53c7f808a91/model.safetensors",
+     "size": 3068199760,
+     "sha256": "a097a2c4eeee714fc914dc478023119cfb56ac2c6a88af2508d44c3033590674"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/northern-sotho/resolve/db533bb16cb6f19f3e3aaeff9bf8f53c7f808a91/vocab.json",
+     "size": 828891,
+     "sha256": "52489bf2852cf377269e840a5407b5fba4840cc100391005177491cf0fcbc12b"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-no",
+   "name": "BuzzASR Norwegian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "no",
+   "languageName": "Norwegian",
+   "prompt": "no",
+   "errors": 2.78,
+   "errorsPlain": 6.37,
+   "summary": "Whisper large v3 trained further for one language: Norwegian. Wrong letters as its makers measured it: 2.78 %, plain Whisper large v3 6.37 %.",
+   "version": "3f5df55",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/norwegian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/norwegian/blob/3f5df5584dbd57fa6b080abf53919aa03d5accbb/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/norwegian/resolve/3f5df5584dbd57fa6b080abf53919aa03d5accbb/model.safetensors",
+     "size": 3087130976,
+     "sha256": "a12e0fac7626f41bc593473678a368c216fee8e1af7c22e908131af3f6d49eec"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/norwegian/resolve/3f5df5584dbd57fa6b080abf53919aa03d5accbb/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ny",
+   "name": "BuzzASR Nyanja",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ny",
+   "languageName": "Nyanja",
+   "prompt": "sn",
+   "errors": 10.99,
+   "errorsPlain": 39.62,
+   "summary": "Whisper large v3 trained further for one language: Nyanja. Wrong letters as its makers measured it: 10.99 %, plain Whisper large v3 39.62 %.",
+   "version": "85e3878",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/nyanja",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/nyanja/blob/85e38780ba621b56c3b9f0e8709fee5451e46bbc/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/nyanja/resolve/85e38780ba621b56c3b9f0e8709fee5451e46bbc/model.safetensors",
+     "size": 3091247456,
+     "sha256": "e91285d26cb5395dd826048649446ccaae51a09a0f4056e298b340a9ba6431b1"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/nyanja/resolve/85e38780ba621b56c3b9f0e8709fee5451e46bbc/vocab.json",
+     "size": 1069356,
+     "sha256": "0905c6836951331385862c40b37abc49eddb38c26721299be8fea87d60df249a"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-oc",
+   "name": "BuzzASR Occitan",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "oc",
+   "languageName": "Occitan",
+   "prompt": "oc",
+   "errors": 10.24,
+   "errorsPlain": 24.07,
+   "summary": "Whisper large v3 trained further for one language: Occitan. Wrong letters as its makers measured it: 10.24 %, plain Whisper large v3 24.07 %.",
+   "version": "d20d87b",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/occitan",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/occitan/blob/d20d87b097dba43d158f125c170e8490223babc9/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/occitan/resolve/d20d87b097dba43d158f125c170e8490223babc9/model.safetensors",
+     "size": 3091247456,
+     "sha256": "bbab60bc7abd5a06c844c857718e0eb399b715c555d642690673a9a79734f2cf"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/occitan/resolve/d20d87b097dba43d158f125c170e8490223babc9/vocab.json",
+     "size": 1050351,
+     "sha256": "8b557735d1e25957002e0dd4aa6f31b90277034ad18b40afba8295d509fa8c1f"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-or",
+   "name": "BuzzASR Odia",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "or",
+   "languageName": "Odia",
+   "prompt": "bn",
+   "errors": 16.33,
+   "errorsPlain": 77.97,
+   "summary": "Whisper large v3 trained further for one language: Odia. Wrong letters as its makers measured it: 16.33 %, plain Whisper large v3 77.97 %.",
+   "version": "b4de41a",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/oriya",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/oriya/blob/b4de41aa351a45cfd94581af1fa43f06311d879a/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/oriya/resolve/b4de41aa351a45cfd94581af1fa43f06311d879a/model.safetensors",
+     "size": 3091247456,
+     "sha256": "629daa857671da74672c30bbe3f48621ff9193cbee1e11c89c0acd4dc9874b67"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/oriya/resolve/b4de41aa351a45cfd94581af1fa43f06311d879a/vocab.json",
+     "size": 2272320,
+     "sha256": "150bf5df5342ee55a43ac52958c5d2adf378e10b0b8a3280e6eb1e35b0160a6c"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-om",
+   "name": "BuzzASR Oromo",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "om",
+   "languageName": "Oromo",
+   "prompt": "am",
+   "errors": 18.59,
+   "errorsPlain": 45.25,
+   "summary": "Whisper large v3 trained further for one language: Oromo. Wrong letters as its makers measured it: 18.59 %, plain Whisper large v3 45.25 %.",
+   "version": "f818f15",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/oromo",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/oromo/blob/f818f15529ac2384c737a0278587c1a126c28f40/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/oromo/resolve/f818f15529ac2384c737a0278587c1a126c28f40/model.safetensors",
+     "size": 3091247456,
+     "sha256": "e028a7d9f1611e30470ca14e9db1251a8e6cf2bb8af80aefeb0502a95a366d0e"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/oromo/resolve/f818f15529ac2384c737a0278587c1a126c28f40/vocab.json",
+     "size": 1009676,
+     "sha256": "300f9a988881170ec82b77fc50f6b65c83af6b30042f43adbc3f86bd1e2db5c1"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ps",
+   "name": "BuzzASR Pashto",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ps",
+   "languageName": "Pashto",
+   "prompt": "ps",
+   "errors": 11.1,
+   "errorsPlain": 36.45,
+   "summary": "Whisper large v3 trained further for one language: Pashto. Wrong letters as its makers measured it: 11.1 %, plain Whisper large v3 36.45 %.",
+   "version": "0f96a44",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/pashto",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/pashto/blob/0f96a4421b88eb0ce9dca74c7d6c434665169982/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/pashto/resolve/0f96a4421b88eb0ce9dca74c7d6c434665169982/model.safetensors",
+     "size": 3087130976,
+     "sha256": "7f1739e7462034d794aba19a0113f70b833e734643bef73d4698d3ae399d23fb"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/pashto/resolve/0f96a4421b88eb0ce9dca74c7d6c434665169982/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-fa",
+   "name": "BuzzASR Persian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "fa",
+   "languageName": "Persian",
+   "prompt": "fa",
+   "errors": 4.71,
+   "errorsPlain": 11.98,
+   "summary": "Whisper large v3 trained further for one language: Persian. Wrong letters as its makers measured it: 4.71 %, plain Whisper large v3 11.98 %.",
+   "version": "3903cb8",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/persian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/persian/blob/3903cb82fdebfb9471deaab108aa8e4359067e24/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/persian/resolve/3903cb82fdebfb9471deaab108aa8e4359067e24/model.safetensors",
+     "size": 3091247456,
+     "sha256": "fd91267e6c21939fa28d7bc7f1b887b009dd2e3489a11c3ca6244942bb7e0752"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/persian/resolve/3903cb82fdebfb9471deaab108aa8e4359067e24/vocab.json",
+     "size": 1653037,
+     "sha256": "c8e24b06388a6e8458d86a0b903b0bc95498226b9b77c70ffe1c01f9173af1f1"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-pl",
+   "name": "BuzzASR Polish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "pl",
+   "languageName": "Polish",
+   "prompt": "pl",
+   "errors": 7.75,
+   "errorsPlain": 2.84,
+   "summary": "Whisper large v3 trained further for one language: Polish. Wrong letters as its makers measured it: 7.75 %, plain Whisper large v3 2.84 %.",
+   "version": "1e7bba4",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/polish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/polish/blob/1e7bba45b2a7fe71004a6b4337270c83a44695b5/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/polish/resolve/1e7bba45b2a7fe71004a6b4337270c83a44695b5/model.safetensors",
+     "size": 3091247456,
+     "sha256": "a92c3b39ffdf9e938508ed67b9a3fa84130fad26caf8acf30722a3bf7b8913b3"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/polish/resolve/1e7bba45b2a7fe71004a6b4337270c83a44695b5/vocab.json",
+     "size": 1112724,
+     "sha256": "6bdc1c56e410856ab365500e3a41fdb12ef7e986864a9249fc86abc6c2ba7a7b"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-pt",
+   "name": "BuzzASR Portuguese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "pt",
+   "languageName": "Portuguese",
+   "prompt": "pt",
+   "errors": 3.65,
+   "errorsPlain": 3.22,
+   "summary": "Whisper large v3 trained further for one language: Portuguese. Wrong letters as its makers measured it: 3.65 %, plain Whisper large v3 3.22 %.",
+   "version": "e2b0901",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/portuguese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/portuguese/blob/e2b0901996721c6a1e941e962487b8f47cdcbb7b/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/portuguese/resolve/e2b0901996721c6a1e941e962487b8f47cdcbb7b/model.safetensors",
+     "size": 3087130976,
+     "sha256": "b387544995c72c5c3b9f3804163f65cfa3b7551da6b008685d7e2be899ea0d93"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/portuguese/resolve/e2b0901996721c6a1e941e962487b8f47cdcbb7b/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-pa",
+   "name": "BuzzASR Punjabi",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "pa",
+   "languageName": "Punjabi",
+   "prompt": "pa",
+   "errors": 8.84,
+   "errorsPlain": 42.33,
+   "summary": "Whisper large v3 trained further for one language: Punjabi. Wrong letters as its makers measured it: 8.84 %, plain Whisper large v3 42.33 %.",
+   "version": "a264a1b",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/punjabi",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/punjabi/blob/a264a1be02f4587f8869f9c1a17e785919558cef/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/punjabi/resolve/a264a1be02f4587f8869f9c1a17e785919558cef/model.safetensors",
+     "size": 3091247456,
+     "sha256": "0d2b24eb6d4041fead78a7447f643e8a01e1b899bce023ac7c2127b6ac49d7d4"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/punjabi/resolve/a264a1be02f4587f8869f9c1a17e785919558cef/vocab.json",
+     "size": 1974183,
+     "sha256": "a127c98dcc24042135659271958d2f3235a261a36f60a6563ccd3163d545260c"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ro",
+   "name": "BuzzASR Romanian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ro",
+   "languageName": "Romanian",
+   "prompt": "ro",
+   "errors": 3.12,
+   "errorsPlain": 3.1,
+   "summary": "Whisper large v3 trained further for one language: Romanian. Wrong letters as its makers measured it: 3.12 %, plain Whisper large v3 3.1 %.",
+   "version": "0ccc2ad",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/romanian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/romanian/blob/0ccc2ad7eebf2094bd066749803bb66fe5968e65/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/romanian/resolve/0ccc2ad7eebf2094bd066749803bb66fe5968e65/model.safetensors",
+     "size": 3087130976,
+     "sha256": "1feb35bbede3453b8d8436e86acf6d0ccd48795239df61d8b3a54076d7860e32"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/romanian/resolve/0ccc2ad7eebf2094bd066749803bb66fe5968e65/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ru",
+   "name": "BuzzASR Russian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ru",
+   "languageName": "Russian",
+   "prompt": "ru",
+   "errors": 2.97,
+   "errorsPlain": 2.78,
+   "summary": "Whisper large v3 trained further for one language: Russian. Wrong letters as its makers measured it: 2.97 %, plain Whisper large v3 2.78 %.",
+   "version": "63bae86",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/russian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/russian/blob/63bae860001db310f35bec6473eade9860d9ff71/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/russian/resolve/63bae860001db310f35bec6473eade9860d9ff71/model.safetensors",
+     "size": 3087130976,
+     "sha256": "7c92b0698723c510346aa2944ae203cefdf5821ff8c3eb0dce63bff0f0455167"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/russian/resolve/63bae860001db310f35bec6473eade9860d9ff71/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sr",
+   "name": "BuzzASR Serbian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sr",
+   "languageName": "Serbian",
+   "prompt": "sr",
+   "errors": 60.85,
+   "errorsPlain": 58.61,
+   "summary": "Whisper large v3 trained further for one language: Serbian. Wrong letters as its makers measured it: 60.85 %, plain Whisper large v3 58.61 %.",
+   "version": "5c95f7d",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/serbian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/serbian/blob/5c95f7d74a830463c3d47a5c02e82e0df14c06ac/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/serbian/resolve/5c95f7d74a830463c3d47a5c02e82e0df14c06ac/model.safetensors",
+     "size": 3091247456,
+     "sha256": "214f580b74119fad0fadb50b9573e1a55155dd1c7ec7913cc91e688dbabb1e8e"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/serbian/resolve/5c95f7d74a830463c3d47a5c02e82e0df14c06ac/vocab.json",
+     "size": 1813950,
+     "sha256": "33089cb0200ab4e95ee60db0971863b38af8c9877162696f41f5e4e2cf5a4d5b"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sn",
+   "name": "BuzzASR Shona",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sn",
+   "languageName": "Shona",
+   "prompt": "sn",
+   "errors": 8.42,
+   "errorsPlain": 26.03,
+   "summary": "Whisper large v3 trained further for one language: Shona. Wrong letters as its makers measured it: 8.42 %, plain Whisper large v3 26.03 %.",
+   "version": "d570632",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/shona",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/shona/blob/d57063218802d0eaba8ee0810bc7fdbe77e10aaf/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/shona/resolve/d57063218802d0eaba8ee0810bc7fdbe77e10aaf/model.safetensors",
+     "size": 3087130976,
+     "sha256": "c97eca8e613957799a8a8a2d8a2f2867c9bcf9cd8c8ca3ab7159d40bcc91cf0b"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/shona/resolve/d57063218802d0eaba8ee0810bc7fdbe77e10aaf/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sd",
+   "name": "BuzzASR Sindhi",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sd",
+   "languageName": "Sindhi",
+   "prompt": "sd",
+   "errors": 11.59,
+   "errorsPlain": 84.65,
+   "summary": "Whisper large v3 trained further for one language: Sindhi. Wrong letters as its makers measured it: 11.59 %, plain Whisper large v3 84.65 %.",
+   "version": "0026c33",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/sindhi",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/sindhi/blob/0026c336f6668c36b3151e3c37593011eb7b13b3/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/sindhi/resolve/0026c336f6668c36b3151e3c37593011eb7b13b3/model.safetensors",
+     "size": 3091247456,
+     "sha256": "0e3e298e79f1496ab1d64fb82b336986068e824930eec4d17cb99ee688b92e14"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/sindhi/resolve/0026c336f6668c36b3151e3c37593011eb7b13b3/vocab.json",
+     "size": 1533631,
+     "sha256": "e88a15fec25ec04f8b582f4072ce3d3dbbc4115f48c9c7f78753ad4507165e70"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sk",
+   "name": "BuzzASR Slovak",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sk",
+   "languageName": "Slovak",
+   "prompt": "sk",
+   "errors": 2.19,
+   "errorsPlain": 5.22,
+   "summary": "Whisper large v3 trained further for one language: Slovak. Wrong letters as its makers measured it: 2.19 %, plain Whisper large v3 5.22 %.",
+   "version": "7104fee",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/slovak",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/slovak/blob/7104fee0ccdae369cd08127385645ee4eb229001/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/slovak/resolve/7104fee0ccdae369cd08127385645ee4eb229001/model.safetensors",
+     "size": 3091247456,
+     "sha256": "5adcf40da9bc4fbb91413705ae19bb4d5c279a294a6b524d5e149692dcdcdac6"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/slovak/resolve/7104fee0ccdae369cd08127385645ee4eb229001/vocab.json",
+     "size": 1137378,
+     "sha256": "87f1183af98aff841ac4ea1c1d1bd6b9ca7f1de1d0ccae26453229ab68eaebbf"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sl",
+   "name": "BuzzASR Slovenian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sl",
+   "languageName": "Slovenian",
+   "prompt": "sl",
+   "errors": 2.31,
+   "errorsPlain": 7.13,
+   "summary": "Whisper large v3 trained further for one language: Slovenian. Wrong letters as its makers measured it: 2.31 %, plain Whisper large v3 7.13 %.",
+   "version": "2c0047d",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/slovenian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/slovenian/blob/2c0047d3cf9d506eab2d5916927c41b30c887b44/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/slovenian/resolve/2c0047d3cf9d506eab2d5916927c41b30c887b44/model.safetensors",
+     "size": 3087130976,
+     "sha256": "07eb7c28509645d19a60050d18619bae42d88437c46105c6115aee2ffb7e8d16"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/slovenian/resolve/2c0047d3cf9d506eab2d5916927c41b30c887b44/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-so",
+   "name": "BuzzASR Somali",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "so",
+   "languageName": "Somali",
+   "prompt": "so",
+   "errors": 18.24,
+   "errorsPlain": 34.49,
+   "summary": "Whisper large v3 trained further for one language: Somali. Wrong letters as its makers measured it: 18.24 %, plain Whisper large v3 34.49 %.",
+   "version": "5edff32",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/somali",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/somali/blob/5edff3217604661d1f001066df2883bc1b8a2134/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/somali/resolve/5edff3217604661d1f001066df2883bc1b8a2134/model.safetensors",
+     "size": 3091247456,
+     "sha256": "0785e4148a7d8d21b72767db17c045ba0f08212607b0d932adc04777d05e1fe9"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/somali/resolve/5edff3217604661d1f001066df2883bc1b8a2134/vocab.json",
+     "size": 1073775,
+     "sha256": "c7a461883d5a58e393f5023b9d97e49afbf785bf04d33a572b034f38a08a693f"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ckb",
+   "name": "BuzzASR Sorani Kurdish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ckb",
+   "languageName": "Sorani Kurdish",
+   "prompt": "fa",
+   "errors": 7.43,
+   "errorsPlain": 55.24,
+   "summary": "Whisper large v3 trained further for one language: Sorani Kurdish. Wrong letters as its makers measured it: 7.43 %, plain Whisper large v3 55.24 %.",
+   "version": "ce7e6a0",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/sorani-kurdish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/sorani-kurdish/blob/ce7e6a0f4d28c2f6a75815d2c9d79e0c81e917bf/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/sorani-kurdish/resolve/ce7e6a0f4d28c2f6a75815d2c9d79e0c81e917bf/model.safetensors",
+     "size": 3091247456,
+     "sha256": "3d6529bd572ecf2cfd76ffeb73d0e1c67930cf124abae921acb65557ddf25f0f"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/sorani-kurdish/resolve/ce7e6a0f4d28c2f6a75815d2c9d79e0c81e917bf/vocab.json",
+     "size": 1891907,
+     "sha256": "8a16de109b7ffb59af2a3ece5eb10deda6346794eb44825b891097c894fa7104"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-es",
+   "name": "BuzzASR Spanish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "es",
+   "languageName": "Spanish",
+   "prompt": "es",
+   "errors": 1.95,
+   "errorsPlain": 1.77,
+   "summary": "Whisper large v3 trained further for one language: Spanish. Wrong letters as its makers measured it: 1.95 %, plain Whisper large v3 1.77 %.",
+   "version": "ac1e9ba",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/spanish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/spanish/blob/ac1e9ba8fd372a4aa87adf4f718a63790cee2f3c/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/spanish/resolve/ac1e9ba8fd372a4aa87adf4f718a63790cee2f3c/model.safetensors",
+     "size": 3087130976,
+     "sha256": "8e6bab5b8588d159c019571351eaa74136d14f72a66a1092e7799083d7d7276c"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/spanish/resolve/ac1e9ba8fd372a4aa87adf4f718a63790cee2f3c/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sw",
+   "name": "BuzzASR Swahili",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sw",
+   "languageName": "Swahili",
+   "prompt": "sw",
+   "errors": 12.69,
+   "errorsPlain": 22.9,
+   "summary": "Whisper large v3 trained further for one language: Swahili. Wrong letters as its makers measured it: 12.69 %, plain Whisper large v3 22.9 %.",
+   "version": "f91383c",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/swahili",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/swahili/blob/f91383cfaea2ed6c23e6fcf8ea34c99318cac0fe/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/swahili/resolve/f91383cfaea2ed6c23e6fcf8ea34c99318cac0fe/model.safetensors",
+     "size": 3091247456,
+     "sha256": "079da4e6af1c48ee7f621c96630e454b085b15a9497584071d084a47ea9538c7"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/swahili/resolve/f91383cfaea2ed6c23e6fcf8ea34c99318cac0fe/vocab.json",
+     "size": 1048360,
+     "sha256": "202f0b5696a73b88535fd26754f1337a54d7a17b7dc6de0ce23da37a4f846bc6"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-sv",
+   "name": "BuzzASR Swedish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "sv",
+   "languageName": "Swedish",
+   "prompt": "sv",
+   "errors": 2.2,
+   "errorsPlain": 2.79,
+   "summary": "Whisper large v3 trained further for one language: Swedish. Wrong letters as its makers measured it: 2.2 %, plain Whisper large v3 2.79 %.",
+   "version": "6065b33",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/swedish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/swedish/blob/6065b331f9ed7c0497570798f3ee97db24a1a99c/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/swedish/resolve/6065b331f9ed7c0497570798f3ee97db24a1a99c/model.safetensors",
+     "size": 3091247456,
+     "sha256": "7db1fea5f8a25401e02bf5b6705cedc6adb00bd564d85b83bda98740c105e9b1"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/swedish/resolve/6065b331f9ed7c0497570798f3ee97db24a1a99c/vocab.json",
+     "size": 1087313,
+     "sha256": "a88db2f4d46ac047a935f8b7898296c7f1f89f5c19f5ee6968bd1d3dda4d66f4"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-tg",
+   "name": "BuzzASR Tajik",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "tg",
+   "languageName": "Tajik",
+   "prompt": "tg",
+   "errors": 5.61,
+   "errorsPlain": 28.34,
+   "summary": "Whisper large v3 trained further for one language: Tajik. Wrong letters as its makers measured it: 5.61 %, plain Whisper large v3 28.34 %.",
+   "version": "9a76cc8",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/tajik",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/tajik/blob/9a76cc8645a9ac99621156b1276cc399f38605ee/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/tajik/resolve/9a76cc8645a9ac99621156b1276cc399f38605ee/model.safetensors",
+     "size": 3087130976,
+     "sha256": "56e2f7d168427ef3a127a28e705863608617e9d7d8aa38fbb9e733c006012e89"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/tajik/resolve/9a76cc8645a9ac99621156b1276cc399f38605ee/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ta",
+   "name": "BuzzASR Tamil",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ta",
+   "languageName": "Tamil",
+   "prompt": "ta",
+   "errors": 67.64,
+   "errorsPlain": 12.28,
+   "summary": "Whisper large v3 trained further for one language: Tamil. Wrong letters as its makers measured it: 67.64 %, plain Whisper large v3 12.28 %.",
+   "version": "6ba0c99",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/tamil",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/tamil/blob/6ba0c99ccae0c1acfd7fdcf2d12241c0596fd201/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/tamil/resolve/6ba0c99ccae0c1acfd7fdcf2d12241c0596fd201/model.safetensors",
+     "size": 3087130976,
+     "sha256": "d65f37229ef214430e3629c3ae72bef7825076513c63e06933863ec7fb91bcff"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/tamil/resolve/6ba0c99ccae0c1acfd7fdcf2d12241c0596fd201/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-te",
+   "name": "BuzzASR Telugu",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "te",
+   "languageName": "Telugu",
+   "prompt": "te",
+   "errors": 13.03,
+   "errorsPlain": 74.67,
+   "summary": "Whisper large v3 trained further for one language: Telugu. Wrong letters as its makers measured it: 13.03 %, plain Whisper large v3 74.67 %.",
+   "version": "598f495",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/telugu",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/telugu/blob/598f495ebeb9f4539ca3ee2e558dadca40dfa268/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/telugu/resolve/598f495ebeb9f4539ca3ee2e558dadca40dfa268/model.safetensors",
+     "size": 3091247456,
+     "sha256": "021bb8ec336fa12d351510e513b3410693aefb8d88c40a18fb37842939b592ec"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/telugu/resolve/598f495ebeb9f4539ca3ee2e558dadca40dfa268/vocab.json",
+     "size": 2249240,
+     "sha256": "f8268d079aeb37c5ba206bf554ce1591772441a64cfd70282b8df0b8de68841d"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-th",
+   "name": "BuzzASR Thai",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "th",
+   "languageName": "Thai",
+   "prompt": "th",
+   "errors": 28.38,
+   "errorsPlain": 7.52,
+   "summary": "Whisper large v3 trained further for one language: Thai. Wrong letters as its makers measured it: 28.38 %, plain Whisper large v3 7.52 %.",
+   "version": "94975b5",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/thai",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/thai/blob/94975b5e96a997e5efe6075fff1a43827b266d9d/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/thai/resolve/94975b5e96a997e5efe6075fff1a43827b266d9d/model.safetensors",
+     "size": 3087130976,
+     "sha256": "c012c0b2bc28f4666578c399f8d9234ef684dbea3edf61bdd7779dd51cf1dade"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/thai/resolve/94975b5e96a997e5efe6075fff1a43827b266d9d/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-tr",
+   "name": "BuzzASR Turkish",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "tr",
+   "languageName": "Turkish",
+   "prompt": "tr",
+   "errors": 4.0,
+   "errorsPlain": 4.21,
+   "summary": "Whisper large v3 trained further for one language: Turkish. Wrong letters as its makers measured it: 4 %, plain Whisper large v3 4.21 %.",
+   "version": "928b475",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/turkish",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/turkish/blob/928b47596e31776dab9daf1e606ecf76234b9ecd/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/turkish/resolve/928b47596e31776dab9daf1e606ecf76234b9ecd/model.safetensors",
+     "size": 3087130976,
+     "sha256": "8354ac05882edcbfda0923dc172eed6f152020c149e50388be089ccc4a0971b0"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/turkish/resolve/928b47596e31776dab9daf1e606ecf76234b9ecd/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-uk",
+   "name": "BuzzASR Ukrainian",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "uk",
+   "languageName": "Ukrainian",
+   "prompt": "uk",
+   "errors": 3.44,
+   "errorsPlain": 3.21,
+   "summary": "Whisper large v3 trained further for one language: Ukrainian. Wrong letters as its makers measured it: 3.44 %, plain Whisper large v3 3.21 %.",
+   "version": "4e5b8a7",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/ukrainian",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/ukrainian/blob/4e5b8a7fb2368c64a093d94e73bb63a85bbb5d4e/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/ukrainian/resolve/4e5b8a7fb2368c64a093d94e73bb63a85bbb5d4e/model.safetensors",
+     "size": 3087130976,
+     "sha256": "df3eb14da400cc8386c3a8f712b337fac9ead7384367d7588483a128f3c3dd17"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/ukrainian/resolve/4e5b8a7fb2368c64a093d94e73bb63a85bbb5d4e/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-umb",
+   "name": "BuzzASR Umbundu",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "umb",
+   "languageName": "Umbundu",
+   "prompt": "ln",
+   "errors": 19.91,
+   "errorsPlain": 48.55,
+   "summary": "Whisper large v3 trained further for one language: Umbundu. Wrong letters as its makers measured it: 19.91 %, plain Whisper large v3 48.55 %.",
+   "version": "2875941",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/umbundu",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/umbundu/blob/287594139e4be467e74b1755b07fa8067cd3b469/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/umbundu/resolve/287594139e4be467e74b1755b07fa8067cd3b469/model.safetensors",
+     "size": 3087130976,
+     "sha256": "3a21fbb30ae9ab42aa85cdfce81609e8edcc6bf63d835ea79bdc91d6e808f82a"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/umbundu/resolve/287594139e4be467e74b1755b07fa8067cd3b469/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-ur",
+   "name": "BuzzASR Urdu",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "ur",
+   "languageName": "Urdu",
+   "prompt": "ur",
+   "errors": 9.24,
+   "errorsPlain": 8.08,
+   "summary": "Whisper large v3 trained further for one language: Urdu. Wrong letters as its makers measured it: 9.24 %, plain Whisper large v3 8.08 %.",
+   "version": "9c460a3",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/urdu",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/urdu/blob/9c460a3986a7786c45ee5477bcd14366ee8f82f1/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/urdu/resolve/9c460a3986a7786c45ee5477bcd14366ee8f82f1/model.safetensors",
+     "size": 3087130976,
+     "sha256": "0c58b33226a93991ad8d9c576cd89a4153662b64d89d30cc0d1dc06758df884a"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/urdu/resolve/9c460a3986a7786c45ee5477bcd14366ee8f82f1/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-uz",
+   "name": "BuzzASR Uzbek",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "uz",
+   "languageName": "Uzbek",
+   "prompt": "uz",
+   "errors": 3.86,
+   "errorsPlain": 28.45,
+   "summary": "Whisper large v3 trained further for one language: Uzbek. Wrong letters as its makers measured it: 3.86 %, plain Whisper large v3 28.45 %.",
+   "version": "3ab1363",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/uzbek",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/uzbek/blob/3ab136348f6a02b8a48ffaacfe14cd62e90faa78/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/uzbek/resolve/3ab136348f6a02b8a48ffaacfe14cd62e90faa78/model.safetensors",
+     "size": 3087130976,
+     "sha256": "3b865a37e87125d7f5de0140f837be6b6f76dcd549c44725b7707e67e2e9793f"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/uzbek/resolve/3ab136348f6a02b8a48ffaacfe14cd62e90faa78/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-vi",
+   "name": "BuzzASR Vietnamese",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "vi",
+   "languageName": "Vietnamese",
+   "prompt": "vi",
+   "errors": 5.38,
+   "errorsPlain": 3.9,
+   "summary": "Whisper large v3 trained further for one language: Vietnamese. Wrong letters as its makers measured it: 5.38 %, plain Whisper large v3 3.9 %.",
+   "version": "27af23b",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/vietnamese",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/vietnamese/blob/27af23b72c1d201b719f3c3b10864d6554895cbc/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/vietnamese/resolve/27af23b72c1d201b719f3c3b10864d6554895cbc/model.safetensors",
+     "size": 3087130976,
+     "sha256": "697e76cafd193069addd545db5e435784350e5d7d3cfcf0c8b3e6528d187f33d"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/vietnamese/resolve/27af23b72c1d201b719f3c3b10864d6554895cbc/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-cy",
+   "name": "BuzzASR Welsh",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "cy",
+   "languageName": "Welsh",
+   "prompt": "cy",
+   "errors": 5.24,
+   "errorsPlain": 12.88,
+   "summary": "Whisper large v3 trained further for one language: Welsh. Wrong letters as its makers measured it: 5.24 %, plain Whisper large v3 12.88 %.",
+   "version": "99da51a",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/welsh",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/welsh/blob/99da51a2e8a8bd96890fe9fa20f5d19c8b880e21/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/welsh/resolve/99da51a2e8a8bd96890fe9fa20f5d19c8b880e21/model.safetensors",
+     "size": 3091247456,
+     "sha256": "1ac4567a29f48e1a675cccda6ea7df19e5cec4dc382d84d009dade7ba5659096"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/welsh/resolve/99da51a2e8a8bd96890fe9fa20f5d19c8b880e21/vocab.json",
+     "size": 1066538,
+     "sha256": "87a2c549b86df23b5b12c82cecb0a46bed650dfbfda6a0b14293b524dbf89e74"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-wo",
+   "name": "BuzzASR Wolof",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "wo",
+   "languageName": "Wolof",
+   "prompt": "ha",
+   "errors": 15.67,
+   "errorsPlain": 79.82,
+   "summary": "Whisper large v3 trained further for one language: Wolof. Wrong letters as its makers measured it: 15.67 %, plain Whisper large v3 79.82 %.",
+   "version": "6f33f8e",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/wolof",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/wolof/blob/6f33f8e85cbc717a5b229043a33c09fe256a2b75/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/wolof/resolve/6f33f8e85cbc717a5b229043a33c09fe256a2b75/model.safetensors",
+     "size": 3091247456,
+     "sha256": "de162ad9ee82e22e6cce468ab7ce2d5f97e6fbd2370b5bccf58b301a0d7be079"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/wolof/resolve/6f33f8e85cbc717a5b229043a33c09fe256a2b75/vocab.json",
+     "size": 987971,
+     "sha256": "370b3b469dd0a81ae8f22c4cad3e6f149d47de965a540232c5cae8c5ebca7ace"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-xh",
+   "name": "BuzzASR Xhosa",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "xh",
+   "languageName": "Xhosa",
+   "prompt": "sn",
+   "errors": 11.48,
+   "errorsPlain": 39.61,
+   "summary": "Whisper large v3 trained further for one language: Xhosa. Wrong letters as its makers measured it: 11.48 %, plain Whisper large v3 39.61 %.",
+   "version": "c46165c",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/xhosa",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/xhosa/blob/c46165ca4acada85a3c75ae8c76c83976258f8d0/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/xhosa/resolve/c46165ca4acada85a3c75ae8c76c83976258f8d0/model.safetensors",
+     "size": 3087130976,
+     "sha256": "c057b596d4b9cb3cb4e5f006f821085d44f633875a2fc7634d262564803affdc"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/xhosa/resolve/c46165ca4acada85a3c75ae8c76c83976258f8d0/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-yo",
+   "name": "BuzzASR Yoruba",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "yo",
+   "languageName": "Yoruba",
+   "prompt": "yo",
+   "errors": 23.67,
+   "errorsPlain": 47.96,
+   "summary": "Whisper large v3 trained further for one language: Yoruba. Wrong letters as its makers measured it: 23.67 %, plain Whisper large v3 47.96 %.",
+   "version": "07c764c",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/yoruba",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/yoruba/blob/07c764c34f03ad806bb09de7fa26ea804bec58ab/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/yoruba/resolve/07c764c34f03ad806bb09de7fa26ea804bec58ab/model.safetensors",
+     "size": 3091247456,
+     "sha256": "cd2ca0d53bc4b48995fa1c8556466e36675755c1a8fa9b5184d34f408cc5e0b2"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/yoruba/resolve/07c764c34f03ad806bb09de7fa26ea804bec58ab/vocab.json",
+     "size": 1160804,
+     "sha256": "b8283757001b3a1fbb3749121aa85e87d698dbe853d55f0f489f4b9607f52165"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  },
+  {
+   "id": "buzzasr-zu",
+   "name": "BuzzASR Zulu",
+   "task": "speech",
+   "engine": "whisper",
+   "wordTimes": "large-v3",
+   "family": "buzzasr",
+   "language": "zu",
+   "languageName": "Zulu",
+   "prompt": "sn",
+   "errors": 11.86,
+   "errorsPlain": 41.29,
+   "summary": "Whisper large v3 trained further for one language: Zulu. Wrong letters as its makers measured it: 11.86 %, plain Whisper large v3 41.29 %.",
+   "version": "a0df639",
+   "author": "Shivam Singh, Aditya Yadavalli, Catherine Arnett, Alex Warstadt",
+   "homepage": "https://huggingface.co/BuzzASR/zulu",
+   "licence": {
+    "name": "MIT",
+    "url": "https://huggingface.co/BuzzASR/zulu/blob/a0df6392ade975e5e48a0c86768c6023bb27e1e4/README.md"
+   },
+   "attribution": "",
+   "trainingData": "FLEURS, Mozilla Common Voice 25 and the Goldfish texts, say its makers.",
+   "runtimes": [],
+   "devices": [
+    "gpu",
+    "cpu"
+   ],
+   "files": [
+    {
+     "name": "model.safetensors",
+     "url": "https://huggingface.co/BuzzASR/zulu/resolve/a0df6392ade975e5e48a0c86768c6023bb27e1e4/model.safetensors",
+     "size": 3087130976,
+     "sha256": "bfff94e597542e007f34ff861dfebe5361a6e73ef94ac70af434b40bdf765c46"
+    },
+    {
+     "name": "vocab.json",
+     "url": "https://huggingface.co/BuzzASR/zulu/resolve/a0df6392ade975e5e48a0c86768c6023bb27e1e4/vocab.json",
+     "size": 835528,
+     "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+    },
+    {
+     "name": "ggml-silero-v6.2.0.bin",
+     "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+     "size": 885098,
+     "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
+    }
+   ]
+  }
+ ]
+}

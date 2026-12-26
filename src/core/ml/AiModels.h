@@ -5,7 +5,7 @@
 #include <QObject>
 #include <QVariantList>
 
-// One row of Settings > AI Models. Made once per model and kept, so the page
+// One row of Settings > AI > Models. Made once per model and kept, so the page
 // can stay as it is while the state changes.
 class AiModelItem : public QObject {
     Q_OBJECT
@@ -24,6 +24,8 @@ class AiModelItem : public QObject {
     // What a download would fetch now: [{name, size, host, licence, licenceUrl}], and in all
     Q_PROPERTY(QVariantList toDownload READ toDownload NOTIFY changed)
     Q_PROPERTY(QString downloadSize READ downloadSize NOTIFY changed)
+    // Where it runs: "" = as chosen for all, "gpu" = the GPU of the top bar, a GPU's id, "cpu"
+    Q_PROPERTY(QString device READ device NOTIFY changed)
     // "" | "running" | "ok" | "failed" (AiWorkerHost::test)
     Q_PROPERTY(QString testState READ testState NOTIFY changed)
     Q_PROPERTY(QString testText READ testText NOTIFY changed)
@@ -40,6 +42,7 @@ public:
     QString note() const { return m_note; }
     QVariantList toDownload() const { return m_toDownload; }
     QString downloadSize() const { return AiStore::sizeText(m_downloadBytes); }
+    QString device() const { return m_device; }
     QString testState() const { return m_testState; }
     QString testText() const { return m_testText; }
 
@@ -50,7 +53,7 @@ private:
     friend class AiModels;
     AiEntry m_entry;
     QVariantMap m_info;
-    QString m_state = QStringLiteral("absent"), m_error, m_note, m_testState, m_testText;
+    QString m_state = QStringLiteral("absent"), m_error, m_note, m_testState, m_testText, m_device;
     bool m_waiting = false, m_partial = false, m_failed = false;
     qint64 m_done = 0, m_total = 0, m_downloadBytes = 0;
     double m_speed = 0;
@@ -68,6 +71,11 @@ class AiModels : public QObject {
     Q_PROPERTY(QString folder READ folder CONSTANT)
     Q_PROPERTY(double usedBytes READ usedBytes NOTIFY usedChanged)
     Q_PROPERTY(QString usedText READ usedText NOTIFY usedChanged)
+    // [{id, name}]: "gpu" (as in the top bar), every GPU, "cpu"
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(bool cpuMode READ cpuMode NOTIFY devicesChanged)     // the whole program: then no model gets a GPU
+    // Models of 16-bit numbers (BuzzASR) with 8-bit ones: half the memory, faster
+    Q_PROPERTY(bool narrow READ narrow WRITE setNarrow NOTIFY devicesChanged)
 
 public:
     explicit AiModels(QObject *parent = nullptr);
@@ -85,13 +93,23 @@ public:
     Q_INVOKABLE void refresh();                     // another window may have changed the folder
     Q_INVOKABLE QObject *item(const QString &id) const { return find(id); }
 
-    // For the code that runs a model.
+    // The choice of the device (settings ai/device/<model or family>).
+    QVariantList devices() const;
+    bool cpuMode() const { return m_top.isEmpty(); }
+    Q_INVOKABLE void setDevice(const QString &id, const QString &device);
+    Q_INVOKABLE void setDeviceForAll(const QString &device);
+    bool narrow() const;
+    void setNarrow(bool on);
+    // From BackendManager: aiDevice(), aiDevices().
+    void setGpus(const QVariantMap &top, const QVariantList &all);
+    // For the code that runs a model: {vendors, deviceId, name}, {} = the CPU.
+    QVariantMap deviceFor(const QString &id) const;
     bool isReady(const QString &id) const;
     // The first (or the named) file of a model; "" when the model is not ready.
     Q_INVOKABLE QString filePath(const QString &id, const QString &name = QString()) const;
     // The library of the model's runtime for this device ("cpu", "gpu"), "" = none.
     QString libraryPath(const QString &id, const QString &device) const;
-    QString wordTimes(const QString &id) const { const AiEntry *e = m_list.model(id); return e ? e->wordTimes : QString(); }
+    const AiEntry *entry(const QString &id) const { return m_list.model(id); }
     void setTest(const QString &id, const QString &state, const QString &text);
 
     // Automated tests (GCS_TEST_API) give their own list with files on a
@@ -102,10 +120,13 @@ public:
 signals:
     void modelsChanged();
     void usedChanged();
+    void devicesChanged();
     void filesChanged(const QString &id);   // files of this model came or went
 
 private:
     AiModelItem *find(const QString &id) const;
+    static QString deviceKey(const AiEntry &e);
+    void readDevice(AiModelItem *it);
     void load(const QByteArray &json, bool localHttp, QString *error);
     void scan(AiModelItem *it);
     void scanAll();
@@ -114,6 +135,8 @@ private:
     QList<AiDownload::Part> partsOf(const AiEntry &e) const;    // the model, then its runtimes
 
     AiCatalogue m_list;
+    QVariantMap m_top;
+    QVariantList m_gpus;
     QList<AiModelItem *> m_items;
     QNetworkAccessManager m_net;
     QStringList m_queue;                    // first = being downloaded

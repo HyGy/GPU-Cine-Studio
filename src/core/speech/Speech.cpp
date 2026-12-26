@@ -90,12 +90,13 @@ QString Speech::start(const QString &file, const QString &modelId, const QString
     if (m_proc) return QStringLiteral("Another recognition is running.");
     if (m_testProgram.isEmpty()) {
         if (!available()) return QStringLiteral("The speech recognition (whisper.cpp) is missing from this build: scripts/build-whisper.sh makes it.");
-        if (!m_models->isReady(modelId)) return QStringLiteral("The model is not downloaded (Settings > AI Models).");
+        if (!m_models->isReady(modelId)) return QStringLiteral("The model is not downloaded (Settings > AI > Models).");
     }
     m_file = file;
     m_model = modelId;
     m_language = lang;
     m_note.clear();
+    m_device = m_models->deviceFor(modelId);
     run(!m_device.isEmpty());
     return {};
 }
@@ -109,6 +110,7 @@ void Speech::test(const QString &modelId)
     m_models->setTest(modelId, QStringLiteral("running"), QStringLiteral("Testing..."));
     m_testModel = m_model = modelId;
     m_note.clear();
+    m_device = m_models->deviceFor(modelId);
     run(!m_device.isEmpty());
 }
 
@@ -118,8 +120,14 @@ void Speech::run(bool gpu)
     m_buffer.clear();
     m_progress = 0;
     m_stage = QStringLiteral("Starting");
+    const AiEntry *e = m_models->entry(m_model);
     QJsonObject rq{{QStringLiteral("model"), m_models->filePath(m_model)}, {QStringLiteral("vad"), m_models->filePath(m_model, QStringLiteral("ggml-silero-v6.2.0.bin"))},
-                   {QStringLiteral("libs"), libraryDir()}, {QStringLiteral("heads"), m_models->wordTimes(m_model)}, {QStringLiteral("language"), m_language}};
+                   {QStringLiteral("libs"), libraryDir()}, {QStringLiteral("heads"), e ? e->wordTimes : QString()},
+                   {QStringLiteral("language"), e && !e->prompt.isEmpty() ? e->prompt : m_language}};
+    if (e && !e->family.isEmpty()) {
+        rq[QStringLiteral("vocabulary")] = m_models->filePath(m_model, QStringLiteral("vocab.json"));
+        rq[QStringLiteral("narrow")] = m_models->narrow();
+    }
     if (m_testModel.isEmpty()) rq[QStringLiteral("media")] = m_file;
     else rq[QStringLiteral("test")] = true;
     if (gpu)
@@ -173,6 +181,8 @@ void Speech::answer(const QJsonObject &o)
         stop();
         end();
         emit finished(file, true, note);
+    } else if (o.contains(QLatin1String("note"))) {
+        m_note = m_note.isEmpty() ? str("note") : m_note + QLatin1Char(' ') + str("note");
     } else if (o.contains(QLatin1String("lines"))) {
         QList<SpeechLine> l;
         for (const QJsonValue &v : o.value(QLatin1String("lines")).toArray())
@@ -279,6 +289,12 @@ QString Speech::pathFor(const QString &file) const
     const auto dir = [this](int i) { return m_dir + QStringLiteral("/transcripts/%1").arg(i, 3, 10, QLatin1Char('0')); };
     while (QDir(dir(n)).entryList(QDir::Files).size() >= kBucket) ++n;
     return dir(n) + QLatin1Char('/') + name;
+}
+
+bool Speech::has(const QString &file)
+{
+    scan();
+    return m_byPath.contains(file) || (!m_byName.isEmpty() && m_byName.contains(nameKey(file, QFileInfo(file).size())));
 }
 
 QVariantMap Speech::load(const QString &file)

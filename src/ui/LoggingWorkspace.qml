@@ -2217,7 +2217,7 @@ Item {
                             seconds: loggingWorkspace.player.duration / 1000
                             tc: function(s) { return loggingWorkspace.formatTime(s * 1000) }
                             onSeekRequested: function(s) { seekBarRef.seekTo(s * 1000) }
-                            onModelsRequested: root.showAiModels("speech")
+                            onModelsRequested: root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
                         }
                         ScrollView {
                             id: infoScroll

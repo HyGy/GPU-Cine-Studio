@@ -122,7 +122,7 @@ in the bin, as one contact sheet or separately, without using a monitor.
 
 ## AI models
 
-Settings > AI Models lists models that can be downloaded, tested and deleted.
+Settings > AI > Models lists models that can be downloaded, tested and deleted.
 The Colour tab uses them: the arrow beside the A button of the Primaries
 chooses what A does - the built-in auto balance, AutoLUT ("AI Color Correction
 by Mario Bock") or DeepLPF. The model looks at the
@@ -134,7 +134,8 @@ checked against a fixed SHA-256 and kept in
 `~/.local/share/gpu-cine-studio/models` and `runtimes`. No picture leaves the
 computer. The models run in a process of their own with
 [ONNX Runtime](https://onnxruntime.ai) (downloaded with the first model), on
-the GPU chosen in the top bar (Vulkan) or on the CPU; when the GPU cannot be
+the GPU (Vulkan) or on the CPU: the page has a choice for each model, and one at
+the top for all of them (at first: the GPU chosen in the top bar). When the GPU cannot be
 used the CPU does the work and the result says why. In CPU mode nothing of the
 GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
@@ -143,8 +144,18 @@ GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 The Transcript tab under the Clip Monitor (Editing and Logging) writes down what
 is said in the clip. Choose the language and the model, then Transcribe. The
 speech models ([Whisper](https://github.com/openai/whisper), about 100 languages,
-190 MB to 1.1 GB) are downloaded once in Settings > AI Models. No sound leaves
+190 MB to 1.1 GB) are downloaded once in Settings > AI > Models. No sound leaves
 the computer.
+
+[BuzzASR](https://huggingface.co/BuzzASR) is there too: Whisper large v3 trained
+further for a single language, 102 of them, 3.1 GB each. Its makers' own numbers
+are shown for every language; for about a quarter of them plain Whisper is the
+better one. The makers' file is used as it is. It needs 4.8 GB of free video
+memory; with less it is loaded with 8-bit numbers (about half).
+
+Transcribe is also in the menu of a timeline clip, of a file or folder in the
+Project Bin, and in the Timeline menu (Transcribe Selected Clips). Several files
+are done one after the other; files with a text have a mark in the Project Bin.
 
 Click a line to go there, Shift+click or drag for several, double click to
 correct it. Set In, Set Out and Set In/Out mark the part, Insert and Append put
@@ -154,7 +165,7 @@ YouTube's captions) and `.srt` saving. The texts are in the project's
 read the text before you use it as a subtitle.
 
 The work is done by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in a
-process of its own, on the GPU chosen in the top bar (Vulkan) or on the CPU.
+process of its own, on the GPU (Vulkan) or on the CPU.
 Tested on NVIDIA and Intel, not yet on AMD.
 
 ## Known limitations

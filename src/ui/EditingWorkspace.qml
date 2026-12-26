@@ -1060,6 +1060,45 @@ Item {
         Backend.projectBinModel.setTimelineClips(timelineStore.virtualClipData())
         revealInBin(Backend.projectBinModel.virtualClipItemId(timelineStore.activeId, clipId))
     }
+    // The Transcript tab for clips of the timeline, or files of the bin: the
+    // first one is shown (of a timeline clip the used part), every file that has
+    // no text yet is transcribed, one after the other.
+    function transcribe(files) {
+        clipMonSlot.setCollapsed(false)
+        sourceMonitor.infoCollapsed = false
+        sourceMonitor.showInfoTab(1)
+        if (!root.transcripts.ask(files)) root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
+    }
+    function filesOfClips(ids) {
+        var out = [], m = Backend.projectBinModel
+        ids.forEach(function(id) {
+            var item = timelinePanel.sourceItemOf(id)
+            if (item === "" || !m.itemHasAudio(item)) return
+            var p = m.data(m.indexFromItemId(item), ProjectBinModel.PathRole)
+            if (out.indexOf(p) < 0) out.push(p)
+        })
+        return out
+    }
+    function transcribeClips(clipId, ids) {
+        var files = filesOfClips([clipId].concat(ids))
+        if (files.length === 0) return
+        root.currentWorkspace = "Editing"
+        var m = Backend.projectBinModel
+        m.setTimelineClips(timelineStore.virtualClipData())
+        sourceMonitor.openClip(m.virtualClipItemId(timelineStore.activeId, clipId))
+        transcribe(files)
+    }
+    function transcribeBinItem(itemId) {
+        var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
+        sourceMonitor.openPath(itemId, path, false)
+        transcribe([path])
+    }
+    function filesOfFolder(folderId) {
+        var m = Backend.projectBinModel
+        return m.fileItemsForCheck().filter(function(f) { return m.ancestorIds(f.itemId).indexOf(folderId) >= 0 && m.itemHasAudio(f.itemId) && !/\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(f.path) })
+                .map(function(f) { return f.path })
+    }
+
     function openSourceOfClip(clipId) {
         var itemId = timelinePanel.sourceItemOf(clipId)
         var row = timelinePanel.findClipRowById(clipId)

@@ -2895,6 +2895,14 @@ ApplicationWindow {
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: linkTimelineDialog.pick("")
             }
+            MenuItem {
+                objectName: "menuTranscribeSelected"
+                readonly property string clip: root.timelinePanelRef ? root.timelinePanelRef.selectedClipId : ""
+                text: "Transcribe Selected Clips"
+                enabled: isProjectOpen && clip !== "" && editingWorkspaceLoader.item.filesOfClips([clip]).length > 0
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: editingWorkspaceLoader.item.transcribeClips(clip, root.timelinePanelRef.selectedClipIds)
+            }
         }
 
         Menu {

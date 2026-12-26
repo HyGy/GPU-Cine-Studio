@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
 
-// Settings > AI Models: see, download, check, test and delete the AI models.
+// Settings > AI > Models: see, download, check, test and delete the AI models.
 // Pure view of the AiModels and AiWorker singletons (src/core/ml/).
 Item {
     id: page
@@ -18,7 +18,7 @@ Item {
 
     // Another window of the program may have changed the folder.
     onVisibleChanged: {
-        if (visible) { AiModels.refresh(); return }
+        if (visible) { AiModels.refresh(); refresh(); return }
         downloadQuestion.close()
         deleteQuestion.close()
     }
@@ -167,20 +167,51 @@ Item {
         Dim { text: "Its files are removed from this computer. What runs it is removed too, unless another model needs it. You can download it again at any time." }
     }
 
-    // To the first model of this kind; the cards get their places only when the
-    // window is there for the first time.
+    // The cards: every model, but of a family with one for each language only
+    // those that are here, or were asked for.
+    property var asked: []
+    property var shown: []
+    readonly property var languages: AiModels.models.filter(function(m) { return m.info.family === "buzzasr" })
+    function refresh() {
+        var l = AiModels.models.filter(function(m) { return m.info.family === "" || m.state !== "absent" || m.partial || asked.indexOf(m.modelId) >= 0 })
+        if (l.length !== shown.length || l.some(function(m, i) { return m !== shown[i] })) shown = l
+    }
+    function ask(id) { if (asked.indexOf(id) < 0) asked = asked.concat([id]); refresh() }
+    Component.onCompleted: refresh()
+    Connections { target: AiModels; function onModelsChanged() { page.asked = []; page.refresh() } }
+
+    // To this model, or the first one of this kind; the cards get their places
+    // only when the window is there for the first time.
     property string wanted: ""
-    function show(task) { wanted = task; toWanted.restart() }
+    function show(what) {
+        if (AiModels.item(what)) ask(what)
+        wanted = what
+        toWanted.restart()
+    }
     Timer { id: toWanted; interval: 60; onTriggered: page.goTo(page.wanted) }
-    function goTo(task) {
+    function goTo(what) {
         var c = null
-        for (var i = 0; i < cards.count && !c; i++) if (cards.itemAt(i).info.task === task) c = cards.itemAt(i)
+        for (var i = 0; i < cards.count && !c; i++) if (cards.itemAt(i).info.task === what || cards.itemAt(i).m.modelId === what) c = cards.itemAt(i)
         var f = scroll.contentItem
         if (c) f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, c.mapToItem(f.contentItem, 0, 0).y))
     }
 
+    component Where: ComboBox {
+        id: where
+        property string device: ""
+        signal chosen(string device)
+        implicitHeight: 24
+        font.pixelSize: 11
+        model: AiModels.devices
+        textRole: "name"
+        // a GPU that is no longer in the computer: that of the top bar is used
+        currentIndex: Math.max(0, AiModels.devices.findIndex(function(d) { return d.id === where.device }))
+        onActivated: function(i) { where.chosen(AiModels.devices[i].id) }
+    }
+
     ScrollView {
         id: scroll
+        objectName: "aiModelsScroll"
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
@@ -201,17 +232,23 @@ Item {
             Dim { text: "They run on this computer, no picture or sound is sent anywhere. Downloads start only when you click." }
             RowLayout {
                 spacing: 6
-                Label { text: "Runs on:"; color: page.colorSubText; font.pixelSize: 12 }
-                Label { objectName: "aiRunsOn"; text: AiWorker.usesGpu ? AiWorker.deviceName : "the CPU"; color: page.colorText; font.pixelSize: 12 }
-                Label { text: "(as chosen at the top of the main window)"; color: page.colorSubText; font.pixelSize: 11 }
+                Label { text: "Run them on:"; color: page.colorText; font.pixelSize: 12 }
+                Where {
+                    id: forAll
+                    objectName: "aiDeviceForAll"
+                    Layout.preferredWidth: 330
+                    onChosen: function(d) { device = d }
+                }
+                PageButton { objectName: "aiDeviceApply"; text: "Apply to All Models"; onClicked: AiModels.setDeviceForAll(AiModels.devices[forAll.currentIndex].id) }
             }
+            Dim { objectName: "aiCpuMode"; visible: AiModels.cpuMode; color: "#f0c070"; text: "The program is in CPU mode (top bar): every model runs on the CPU, whatever is chosen here." }
 
             Column {
                 Layout.fillWidth: true
                 spacing: 10
                 Repeater {
                     id: cards
-                    model: AiModels.models
+                    model: page.shown
                     delegate: Rectangle {
                         id: card
                         readonly property var m: modelData
@@ -254,6 +291,23 @@ Item {
                                 Link { text: card.info.author; url: card.info.homepage }
                                 Label { text: " \u00b7  Licence:"; color: page.colorSubText; font.pixelSize: 11 }
                                 Link { text: card.info.licence; url: card.info.licenceUrl }
+                            }
+
+                            Row {
+                                spacing: 8
+                                Label { anchors.verticalCenter: parent.verticalCenter; text: "Runs on:"; color: page.colorSubText; font.pixelSize: 11 }
+                                Where {
+                                    objectName: "aiDevice_" + card.m.modelId
+                                    width: 330
+                                    device: card.m.device
+                                    onChosen: function(d) { AiModels.setDevice(card.m.modelId, d) }
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: card.info.engine === "whisper" && (AiModels.cpuMode || card.m.device === "cpu")
+                                    text: "slow on the CPU"
+                                    color: "#f0c070"; font.pixelSize: 11
+                                }
                             }
 
                             // the download
@@ -385,6 +439,70 @@ Item {
                             }
                         }
                     }
+                }
+            }
+
+            // one model for each language
+            Rectangle {
+                id: more
+                objectName: "aiMoreLanguages"
+                visible: page.languages.length > 0
+                Layout.fillWidth: true
+                implicitHeight: moreCol.implicitHeight + 20
+                color: page.colorPanel
+                border.color: page.colorBorder
+                radius: 3
+                readonly property var picked: page.languages[moreLanguage.currentIndex] || null
+                Column {
+                    id: moreCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                    spacing: 6
+                    Label { text: "BuzzASR: one speech model for each language"; color: page.colorText; font.pixelSize: 13; font.bold: true }
+                    Dim { width: moreCol.width; text: "Whisper large v3 trained further for a single language, 3.1 GB each. Often without capital letters and punctuation." }
+                    Row {
+                        spacing: 8
+                        ComboBox {
+                            id: moreLanguage
+                            objectName: "aiMoreLanguage"
+                            width: 200; implicitHeight: 24; font.pixelSize: 11
+                            popup.height: 300
+                            model: page.languages.map(function(m) { return m.info.languageName })
+                            Component.onCompleted: {
+                                var own = Qt.locale().name.split("_")[0]
+                                currentIndex = Math.max(0, page.languages.findIndex(function(m) { return m.info.language === own }))
+                            }
+                        }
+                        PageButton {
+                            objectName: "aiMoreShow"
+                            enabled: !!more.picked
+                            text: "Show"
+                            onClicked: page.show(more.picked.modelId)
+                        }
+                    }
+                    Dim {
+                        width: moreCol.width
+                        objectName: "aiMoreErrors"
+                        visible: !!more.picked
+                        color: more.picked && more.picked.info.errors >= more.picked.info.errorsPlain ? "#f0c070" : page.colorSubText
+                        text: more.picked ? "Wrong letters, as its makers measured: " + more.picked.info.errors + " %, plain Whisper large v3 " + more.picked.info.errorsPlain + " %."
+                                            + (more.picked.info.errors >= more.picked.info.errorsPlain ? " For this language plain Whisper is the better choice." : "") : ""
+                    }
+                    CheckBox {
+                        id: narrowBox
+                        objectName: "aiNarrow"
+                        text: "Always load with 8-bit numbers: half the video memory, faster, hardly less accurate"      // (without a text the style puts the box in the middle)
+                        width: moreCol.width
+                        padding: 0
+                        implicitHeight: 24
+                        checked: AiModels.narrow
+                        onToggled: AiModels.narrow = checked
+                        contentItem: Label {
+                            leftPadding: narrowBox.indicator.width + narrowBox.spacing
+                            text: narrowBox.text
+                            color: page.colorText; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    Dim { width: moreCol.width; text: "Otherwise that is done only when the GPU has too little free memory for the whole model (4.8 GB)." }
                 }
             }
 
