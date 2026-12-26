@@ -115,7 +115,10 @@ QtObject {
             if (!g.nodes[i].params) g.nodes[i].params = {}
             var change = {}
             if (p.qualifier !== undefined) change.qualifier = forGrade(p.qualifier)
-            if (p.windows !== undefined) change.windows = p.windows
+            if (p.windows !== undefined) {
+                change.windows = p.windows
+                if (g.nodes[i].params.windows) ownSides(g.nodes[i].params.windows)
+            }
             if (p.nodeKey !== undefined) change.key = p.nodeKey
             if (p.deletedWindow !== undefined && g.nodes[i].params.windows) g.nodes[i].params.windows.splice(p.deletedWindow, 1)
             g.nodes[i].params = GK.write(g.nodes[i].params, change, p.when, { qualifier: qualifierDefaults, key: keyDefaults })
@@ -213,18 +216,31 @@ QtObject {
     // ---- windows ----
     function windowDefaults(type) {
         var w = { type: type, on: true, invert: false, size: 50, aspect: 50, pan: 50, tilt: 50, rotate: 0,
-                  opacity: 100, soft1: type === "gradient" ? 25 : 5, soft2: 0, soft3: 0, soft4: 0, inside: 0, outside: 0 }
+                  opacity: 100, soft1: type === "gradient" ? 25 : 5, soft2: 5, soft3: 5, soft4: 5, inside: 0, outside: 5,
+                  softSides: true }
         // polygon / curve: their own points (relative to the window box, before pan/tilt/size)
         if (type === "polygon") w.points = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
         if (type === "curve") w.points = [[0, -0.55], [0.5, -0.1], [0.3, 0.5], [-0.35, 0.45], [-0.5, -0.15]]
         return w
+    }
+    // Windows made before 2026-12-26 (no softSides): Soft 1 went all around. Their look stays: it is
+    // copied to the other sides, with its keyframes.
+    function ownSides(ws) {
+        for (var i = 0; i < ws.length; i++) {
+            var w = ws[i]
+            if (w.softSides) continue
+            var s = w.soft1 === undefined ? 0 : w.soft1
+            w.soft2 = copy(s); w.soft3 = copy(s); w.soft4 = copy(s); w.outside = copy(s); w.inside = 0
+            w.softSides = true
+        }
+        return ws
     }
     function windows(clipId, nodeId) {
         revision
         var k = key(clipId, nodeId)
         var w = pending && pending.key === k && pending.windows !== undefined ? pending.windows
               : savedParam(clipId, nodeId, "windows")
-        return w ? copy(w) : []
+        return w ? ownSides(copy(w)) : []
     }
     function selectedWindow(clipId, nodeId) {
         revision

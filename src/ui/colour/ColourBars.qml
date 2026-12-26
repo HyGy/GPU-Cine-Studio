@@ -7,6 +7,7 @@ Item {
     id: root
     property string kind: "lift"
     property string title: "Lift"
+    property var group: null             // the ColourWheelGroup: shown(key), own(value)
     property var ctl: null
     property var fields: []                // [{key, label, color}] of the number row
     property real neutral: 0
@@ -23,11 +24,11 @@ Item {
                 id: bar
                 required property var modelData
                 readonly property string pname: root.kind + "-" + modelData.key
-                readonly property real value: root.ctl ? (root.ctl.rev, root.ctl.val(pname, root.neutral)) : root.neutral
+                readonly property real value: root.ctl ? (root.ctl.rev, root.group.shown(modelData.key)) : root.neutral
                 readonly property real norm: Math.max(-1, Math.min(1, (value - root.neutral) / root.half))
                 readonly property real travel: height / 2 - 6
                 readonly property bool steps: root.kind === "offset"
-                readonly property color tint: modelData.key === "master" ? "#e4e6e8" : modelData.key === "r" ? "#e5322d" : modelData.key === "g" ? "#27c93f" : "#3d4be8"
+                readonly property color tint: modelData.key === "y" ? "#e4e6e8" : modelData.key === "r" ? "#e5322d" : modelData.key === "g" ? "#27c93f" : "#3d4be8"
                 objectName: root.kind + "Bar_" + modelData.key
                 width: 16; height: 86; radius: 8
                 color: "#17181a"
@@ -77,7 +78,7 @@ Item {
                         if (!begun && Math.abs(m.y - y0) < 2) return
                         if (!begun) { begun = true; root.ctl.gestureBegin() }
                         var v = v0 + (y0 - m.y) / bar.travel * root.half
-                        root.ctl.liveParam(bar.pname, Math.max(Math.min(v0, root.neutral - root.half), Math.min(Math.max(v0, root.neutral + root.half), v)))
+                        root.ctl.liveParam(bar.pname, root.group.own(Math.max(Math.min(v0, root.neutral - root.half), Math.min(Math.max(v0, root.neutral + root.half), v))))
                     }
                     function finish() { if (begun) { begun = false; root.ctl.gestureEnd("Adjust " + root.title + " " + bar.modelData.label) } }
                     onReleased: finish()
@@ -87,7 +88,7 @@ Item {
                         var d = !bar.steps ? 0 : m.y < 20 ? 1 : m.y > height - 20 ? -1 : 0
                         if (d === 0 || Math.abs(m.y - y0) >= 2) return
                         var p = {}
-                        p[bar.pname] = bar.value + d * 0.02
+                        p[bar.pname] = root.group.own(bar.value + d * 0.02)
                         root.ctl.commitParams(p, "Adjust " + root.title + " " + bar.modelData.label)
                     }
                     onDoubleClicked: function(m) {

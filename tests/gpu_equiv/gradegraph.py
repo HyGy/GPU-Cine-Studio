@@ -78,7 +78,7 @@ for _c in ("master", "r", "g", "b"):
 for _w in ("shadow", "midtone", "highlight"):
     for _c in ("master", "r", "g", "b"):
         NEW_DEFAULTS[f"log-{_w}-{_c}"] = 0
-NEW_DEFAULTS.update({"log-low-range": 0.333, "log-high-range": 0.55})
+NEW_DEFAULTS.update({"log-low-range": 0.333, "log-high-range": 0.55, "lift-y": 0, "gamma-y": 0, "gain-y": 1})
 for _c in "rgb":
     NEW_DEFAULTS.update({"clip-low-" + _c: 50, "clip-high-" + _c: 50, "clip-low-soft-" + _c: 0, "clip-high-soft-" + _c: 0})
 # a corrector param that makes lum-mix (default 100) do something
@@ -106,7 +106,11 @@ P11 = {"mid-detail": 60, "gain-r": 1.3, "contrast": 1.2, "curve-points": "m:0,0;
 P12 = {"log-shadow-master": 0.2, "log-midtone-r": -0.4, "log-highlight-b": 0.3, "log-highlight-g": -0.6}
 P13 = {"log-shadow-r": 1.5, "log-shadow-b": -0.5, "log-midtone-master": 0.8, "log-low-range": 0.5, "log-high-range": 0.4,
        "gain-r": 1.3, "hue": 20, "shadows": 30, "clip-high-soft-g": 40}
-PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13]
+# Resolve's Y values, and lum-mix on the r / g / b curves and the Offset wheel
+P14 = {"lift-y": 0.1, "gamma-y": 0.3, "gain-y": 1.3, "gain-r": 1.2, "offset-b": 0.1}
+P15 = {"lum-mix": 60, "gain-y": 0.8, "clip-high-soft-g": 40,
+       "curve-points": "m:0,0;0.4,0.5;1,0.95|r:0,0.1;0.5,0.3;1,1|b:0,0;0.5,0.8;1,0.9|y:0,0.05;0.5,0.6;1,1"}
+PS = [P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15]
 MODES = ["normal", "add", "subtract", "multiply", "screen", "overlay", "softlight",
          "hardlight", "difference", "lighten", "darken", "color", "luminosity"]
 
@@ -251,6 +255,12 @@ def matte_graphs(cube=None):
         blue={"low": 0, "high": 50, "lsoft": 0, "hsoft": 15}))
     one("qualifier lum mode + clip", qualifier=qual("lum", black=20, white=70, lum={"low": 30, "high": 70, "lsoft": 20, "hsoft": 20}))
     one("window linear soft rotated", windows=[win("linear", size=40, aspect=70, pan=40, tilt=60, rotate=25, soft1=8)])
+    one("window linear, four softnesses", windows=[win("linear", size=40, aspect=60, rotate=20, soft1=30, soft2=0, soft3=12, soft4=4,
+        softSides=True)])
+    one("window polygon, inside + outside", windows=[win("polygon", size=70, rotate=10, points=STAR, inside=8, outside=15, softSides=True)])
+    one("window curve, inside only", windows=[win("curve", size=60, points=STAR, inside=10, outside=0, softSides=True)])
+    one("qualifier hue, sym -60", qualifier=qual(hue={"center": 5, "width": 20, "soft": 15, "sym": -60}))
+    one("qualifier hue, sym 100", qualifier=qual(hue={"center": 60, "width": 20, "soft": 15, "sym": 100}))
     one("window circle inverted, opacity", windows=[win("circle", size=60, aspect=35, invert=True, opacity=70, soft1=12)])
     one("window gradient", windows=[win("gradient", rotate=-30, soft1=20, pan=55, tilt=45)])
     one("window polygon star", windows=[win("polygon", size=70, rotate=10, soft1=6, points=STAR)])
@@ -820,6 +830,41 @@ def direction_cases():
             return worst < 2.1, f"at most {worst:.1f}/255 from Resolve"
         return f
 
+    RC = "r:0,0;0.5,0.7;1,1"
+    SIDES = {"soft1": 40, "soft2": 0, "soft3": 20, "soft4": 0}
+
+    def black(w):
+        # black inside the window: what is missing from the picture is the window's weight
+        return {"gain-master": 0, "windows": [w]}
+
+    def weight(i, o, m):
+        return 1.0 - float(o[m].sum() / i[m].sum())
+
+    def mask(points):
+        # (row, column, wanted weight) in the 640 x 360 pattern, a 9 x 9 block around each
+        def f(i, o):
+            rows, cols = np.divmod(np.arange(len(i)), 640)
+            got = [weight(i, o, (abs(rows - y) < 5) & (abs(cols - x) < 5)) for y, x, _ in points]
+            return all(abs(g - p[2]) < 0.05 for g, p in zip(got, points)), \
+                "weights " + ", ".join(f"{g:.2f} (want {p[2]})" for g, p in zip(got, points))
+        return f
+
+    def HUE(sym):
+        return {"gain-master": 0, "qualifier": qual(hue={"center": 50, "width": 20, "soft": 20, "sym": sym})}
+
+    def hue_sides(left, right):
+        # the middle third of the 20 wide fall-off on each side of the range 40..60
+        def f(i, o):
+            mx, mn = i.max(1), i.min(1)
+            c = np.maximum(mx - mn, 1e-9)
+            r, g, b = i.T
+            hd = np.where(mx == r, 60 * np.mod((g - b) / c, 6), np.where(mx == g, 60 * ((b - r) / c + 2), 60 * ((r - g) / c + 4)))
+            h = np.mod(hd - 280, 360) / 3.6
+            ok = mx - mn > 0.2
+            lo, hi = weight(i, o, ok & (h > 27) & (h < 33)), weight(i, o, ok & (h > 67) & (h < 73))
+            return abs(lo - left) < 0.05 and abs(hi - right) < 0.05, f"weight left {lo:.2f} (want {left}), right {hi:.2f} (want {right})"
+        return f
+
     def all3(n, v):
         return {f"{n}-{c}": v for c in "rgb"}
 
@@ -849,8 +894,26 @@ def direction_cases():
         ("luma curve", {"curve-points": "y:0,0;0.4,0.6;1,1"}, luma_only),
         ("luma curve, intensity 0", {"curve-points": "y:0,0;0.4,0.6;1,1", "curve-intensity-master": 0},
          lambda i, o: (bool((i == o).all()), "identical to the input")),
-        ("curve intensity g 0", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1", "curve-intensity-g": 0},
-         ("vs", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1"}, same_g)),
+        ("curve intensity g 0", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1", "curve-intensity-g": 0, "lum-mix": 0},
+         ("vs", {"curve-points": "r:0,0;0.5,0.8;1,1|g:0,0;0.5,0.8;1,1", "lum-mix": 0}, same_g)),
+        ("lum-mix leaves the Offset wheel alone", {"offset-r": 0.15, "offset-b": -0.1},
+         ("vs", {"offset-r": 0.15, "offset-b": -0.1, "lum-mix": 0},
+          lambda i, o, o0: (float(np.abs(o - o0).max()) < 1.01 / 255, f"100 and 0 apart by max {np.abs(o - o0).max() * 255:.2f}/255"))),
+        ("lum-mix 100 vs 0, r curve", {"curve-points": RC}, ("vs", {"curve-points": RC, "lum-mix": 0}, lummix_check)),
+        ("Y values: brightness only", {"lift-y": 0.05, "gamma-y": 0.2, "gain-y": 1.1}, luma_only),
+        ("Y values and the luma curve, lum-mix 0", {"gain-y": 1.4, "lift-y": 0.1, "curve-points": "y:0,0;0.4,0.6;1,1", "lum-mix": 0},
+         lambda i, o: (bool((i == o).all()), "identical to the input")),
+        ("linear window: Soft 1-4 = top, bottom, left, right", black(win("linear", softSides=True, **SIDES)),
+         mask([(180, 320, 1), (54, 320, .5), (300, 320, 0), (180, 212, .5), (180, 425, 0)])),
+        ("linear window without softSides: Soft 1 all around", black(win("linear", **SIDES)),
+         mask([(54, 320, .5), (306, 320, .5), (180, 194, .5), (180, 446, .5)])),
+        ("polygon window: Inside 20, Outside 40", black(win("polygon", points=SQUARE, softSides=True, inside=20, outside=40)),
+         mask([(180, 320, 1), (126, 320, 1), (90, 320, .667), (54, 320, .333), (14, 320, 0)])),
+        ("polygon window without softSides: Soft 1 outwards", black(win("polygon", points=SQUARE, soft1=40, inside=20, outside=9)),
+         mask([(100, 320, 1), (54, 320, .5)])),
+        ("hue sym -100: hard on the right", HUE(-100), hue_sides(.5, 0)),
+        ("hue sym 0: both the same", HUE(0), hue_sides(.5, .5)),
+        ("hue sym 100: hard on the left", HUE(100), hue_sides(0, .5)),
         ("hue +30", {"hue": 30}, hue_check(30)),
         ("hue -90", {"hue": -90}, hue_check(-90)),
         ("hue 180", {"hue": 180}, hue_check(180)),

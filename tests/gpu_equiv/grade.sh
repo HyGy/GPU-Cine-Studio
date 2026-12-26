@@ -46,6 +46,7 @@ for pt in "" \
   "curve-intensity-master=40,curve-intensity-r=70,curve-intensity-g=0,gain-master=1.4,clip-high-soft-r=50,clip-high-soft-g=30,curve-points=m:0,0.1;0.5,0.7;1,0.9|r:0,0;0.5,0.2;1,1|g:0,1;1,0" \
   "curve-intensity-master=0,curve-intensity-r=0,curve-points=m:0,0.1;0.5,0.7;1,0.9|r:0,0;0.5,0.2;1,1" \
   "curve-points=y:0,0;0.3,0.5;1,1" \
+  "lift-y=0.1,gamma-y=0.4,gain-y=1.3" "lift-y=-0.1,gain-y=0.7,gain-r=1.3,offset-g=0.1,lum-mix=60,curve-points=m:0,0;0.4,0.5;1,1|r:0,0.1;0.5,0.3;1,1|y:0,0.05;0.5,0.6;1,1" \
   "curve-intensity-master=70,clip-high-soft-r=60,clip-low-g=60,gain-r=1.4,curve-points=m:0,0;0.4,0.3;1,1|r:0,0.05;1,0.9|y:0,0.1;0.5,0.4;1,0.85" \
   "curve-points=m:0,0;1,1" ; do
   # curve-points is a string property: apply_point() does not reset it, so

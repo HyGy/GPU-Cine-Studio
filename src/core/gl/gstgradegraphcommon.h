@@ -516,16 +516,23 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
  *
  * Params (corrector "params", all optional, the UI's 0..100 scales):
  *   "qualifier": {"mode":"hsl"|"rgb"|"lum", "invert":bool,
- *                 "hue":{"on","center","width","soft"},
+ *                 "hue":{"on","center","width","soft","sym"},
  *                 "sat"/"lum"/"red"/"green"/"blue":{"on","low","high","lsoft","hsoft"},
  *                 "finesse":{"blackClip","whiteClip"}}
  *     hue scale: bar % -> degrees = (bar * 3.6 + 280) mod 360.
+ *     sym -100..100 (0 = the same on both sides): below 0 the fall-off to the
+ *     right (higher bar %) gets steeper, above 0 the one to the left.
  *   "windows": [{"type":"linear"|"circle"|"polygon"|"curve"|"gradient",
  *                "on","invert","size","aspect","pan","tilt","rotate",
- *                "opacity","soft1","points":[[x,y],...]}, ...]
+ *                "opacity","soft1".."soft4","inside","outside",
+ *                "softSides","points":[[x,y],...]}, ...]
  *     the WindowOverlay geometry: centre (pan% of W, (1 - tilt%) of H),
  *     half size H * 0.25 * size/50 times / divided by 2^((aspect-50)/25),
- *     soft1 % of H/2; polygon / curve points relative to the window box.
+ *     softness in % of H/2: soft1 (circle, gradient); with "softSides": true
+ *     a linear window has soft1..4 = top, bottom, left, right and a polygon /
+ *     curve "inside" + "outside" (how far the fall-off goes in / out from the
+ *     edge); without it soft1 is the softness all around (as before 2026-12-26);
+ *     polygon / curve points relative to the window box.
  * Distances are in picture-height units, so a scaled preview and the full
  * size export select the same part of the picture.
  * Limits (raise freely - the GPU keeps windows in a float texture, one row
@@ -536,14 +543,14 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
 
 #define GG_MAX_WINDOWS 16
 #define GG_MAX_WINDOW_POINTS 256
-#define GG_WIN_HEAD 3                   /* texels before a window's points */
+#define GG_WIN_HEAD 4                   /* texels before a window's points */
 #define GG_WIN_TEXW (GG_WIN_HEAD + GG_MAX_WINDOW_POINTS / 2)
 #define GG_CURVE_STEPS 10
 
 typedef struct
 {
   gboolean on;
-  gfloat r[4];                  /* hue: centre, width, soft; range: lo, hi,
+  gfloat r[4];                  /* hue: centre, width, soft left, right; range: lo, hi,
                                  * lo soft, hi soft (0..100 scale) */
 } GgQRow;
 
@@ -552,6 +559,8 @@ typedef struct
   /* texel 0: type (0 linear, 1 circle, 2 polygon/curve, 4 gradient),
    * invert, opacity 0..1, soft; texel 1: centre x (fraction of W), centre y
    * (fraction of H), half w, half h; texel 2: cos, sin, n points, 0;
+   * texel 3: linear: soft top, bottom, left, right; polygon / curve: the
+   * softness inside the edge (texel 0's is outside);
    * then the points, two per texel, in height units in the window frame */
   gfloat t[GG_WIN_TEXW * 4];
 } GgWin;
@@ -580,6 +589,13 @@ gg_num (const GjVal * o, const gchar * key, gdouble def)
   return v && v->k == GJ_NUM ? v->num : def;
 }
 
+/* A softness (% of half the picture height) in picture heights */
+static gdouble
+gg_soft (const GjVal * o, const gchar * key)
+{
+  return MAX (0.0, gg_num (o, key, 0)) / 100.0 * 0.5;
+}
+
 static gboolean
 gg_bool (const GjVal * o, const gchar * key)
 {
@@ -594,8 +610,10 @@ gg_qrow (GgQRow * r, const GjVal * o, gboolean hue)
   if (hue) {
     r->r[0] = (gfloat) gg_num (o, "center", 0);
     r->r[1] = (gfloat) gg_num (o, "width", 0);
-    r->r[2] = (gfloat) gg_num (o, "soft", 0);
-    r->r[3] = 0.0f;
+    const gdouble soft = gg_num (o, "soft", 0);
+    const gdouble sym = CLAMP (gg_num (o, "sym", 0), -100.0, 100.0) / 100.0;
+    r->r[2] = (gfloat) (soft * (sym > 0.0 ? 1.0 - sym : 1.0));
+    r->r[3] = (gfloat) (soft * (sym < 0.0 ? 1.0 + sym : 1.0));
   } else {
     r->r[0] = (gfloat) gg_num (o, "low", 0);
     r->r[1] = (gfloat) gg_num (o, "high", 100);
@@ -725,7 +743,21 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
       o->t[0] = (gfloat) type;
       o->t[1] = gg_bool (w, "invert") ? 1.0f : 0.0f;
       o->t[2] = (gfloat) CLAMP (gg_num (w, "opacity", 100) / 100.0, 0.0, 1.0);
-      o->t[3] = (gfloat) (MAX (0.0, gg_num (w, "soft1", 0)) / 100.0 * 0.5);
+      {
+        const gboolean own = gg_bool (w, "softSides");
+        const gdouble s1 = gg_soft (w, "soft1");
+        o->t[3] = (gfloat) s1;
+        for (gint j = 0; j < 4; j++)
+          o->t[12 + j] = 0.0f;
+        if (type == 0) {
+          static const gchar *side[4] = { "soft1", "soft2", "soft3", "soft4" };
+          for (gint j = 0; j < 4; j++)
+            o->t[12 + j] = (gfloat) (own ? gg_soft (w, side[j]) : s1);
+        } else if (type == 2 && own) {
+          o->t[3] = (gfloat) gg_soft (w, "outside");
+          o->t[12] = (gfloat) gg_soft (w, "inside");
+        }
+      }
       o->t[4] = (gfloat) (gg_num (w, "pan", 50) / 100.0);
       o->t[5] = (gfloat) (1.0 - gg_num (w, "tilt", 50) / 100.0);
       o->t[6] = (gfloat) hw;
@@ -751,15 +783,17 @@ gg_mrange (const gfloat * r, gfloat v)
 static gfloat
 gg_mhue (const gfloat * r, gfloat h)
 {
-  gfloat d, hw;
+  gfloat d, hw, e, s;
   if (r[1] >= 100.0f)
     return 1.0f;
-  d = fabsf (h - r[0]);
-  d = MIN (d, 100.0f - d);
+  e = h - r[0];
+  e = e > 50.0f ? e - 100.0f : (e < -50.0f ? e + 100.0f : e);
+  d = fabsf (e);
+  s = e < 0.0f ? r[2] : r[3];
   hw = r[1] * 0.5f;
   if (d <= hw)
     return 1.0f;
-  return r[2] > 0.0f ? MAX (0.0f, 1.0f - (d - hw) / r[2]) : 0.0f;
+  return s > 0.0f ? MAX (0.0f, 1.0f - (d - hw) / s) : 0.0f;
 }
 
 /* GLSL mod() */
@@ -830,7 +864,11 @@ gg_mwin (const GgWin * o, gfloat u, gfloat v, gfloat ar)
     if (t[0] < 0.5f) {
       gfloat ax = MAX (fabsf (lx) - t[6], 0.0f), ay = MAX (fabsf (ly) - t[7],
           0.0f);
+      const gfloat sx = lx < 0.0f ? t[14] : t[15], sy = ly < 0.0f ? t[12] : t[13];
+      ax = ax > 0.0f ? (sx > 1e-6f ? ax / sx : 1.0f) : 0.0f;
+      ay = ay > 0.0f ? (sy > 1e-6f ? ay / sy : 1.0f) : 0.0f;
       d = sqrtf (ax * ax + ay * ay);
+      soft = 1.0f;
     } else if (t[0] < 1.5f) {
       gfloat qx = lx / MAX (t[6], 1e-6f), qy = ly / MAX (t[7], 1e-6f);
       d = MAX (0.0f, (sqrtf (qx * qx + qy * qy) - 1.0f) * sqrtf (t[6] * t[7]));
@@ -848,7 +886,8 @@ gg_mwin (const GgWin * o, gfloat u, gfloat v, gfloat ar)
           inside = !inside;
         md = MIN (md, gg_mseg (lx, ly, xi, yi, xj, yj));
       }
-      d = inside ? 0.0f : md;
+      d = (inside ? -md : md) + t[12];
+      soft = soft + t[12];
     }
     w = d <= 0.0f ? 1.0f : (soft > 1e-6f ? MAX (0.0f, 1.0f - d / soft) : 0.0f);
   }
@@ -929,7 +968,7 @@ typedef struct
   gfloat md;                    /* Mid/Detail strength, 0 = off */
   GccGradeConsts k;
   gboolean use_curves;
-  guint8 curve_table[CURVE_TABLE_SIZE * 4];
+  guint8 curve_table[GCC_GRADE_TABLE_BYTES];
   gfloat *chan;                 /* CPU only, lazily: steps 1-6 for every
                                  * 16-bit input value, 3 x 65536 floats */
   gfloat *ref;                  /* CPU only, lazily: lum-mix reference
@@ -1667,7 +1706,10 @@ done:
   for (gint o = 0; o < g->n_ops; o++) {
     GgNode *n = &g->nodes[g->ops[o].node];
     if (g->ops[o].kind == GG_OP_CORRECTOR && n->use_curves && n->curve_row < 0)
-      n->curve_row = g->n_curve_rows++;
+{
+      n->curve_row = g->n_curve_rows;
+      g->n_curve_rows += GCC_GRADE_TABLE_ROWS;
+    }
   }
   return g;
 }

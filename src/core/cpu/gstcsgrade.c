@@ -30,7 +30,7 @@ struct _GstCsGrade
 
   GMutex lock;
   GccGradeParams params;
-  guint8 table[CURVE_TABLE_SIZE * 4];
+  guint8 table[GCC_GRADE_TABLE_BYTES];
   gboolean table_identity;
 };
 
@@ -55,7 +55,7 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
 {
   GstCsGrade *self = GST_CS_GRADE (filter);
   GccGradeConsts k;
-  guint8 table[CURVE_TABLE_SIZE * 4];
+  guint8 table[GCC_GRADE_TABLE_BYTES];
   gboolean use_curves;
   gfloat lut[3][256], ref[256];
 
@@ -113,16 +113,11 @@ gst_cs_grade_transform_frame_ip (GstVideoFilter * filter, GstVideoFrame * frame)
       g = CLAMP (g, 0.0f, 1.0f);
       b = CLAMP (b, 0.0f, 1.0f);
       if (use_curves) {
-        r = gcc_grade_curve_lookup (table, 0, r);
-        g = gcc_grade_curve_lookup (table, 1, g);
-        b = gcc_grade_curve_lookup (table, 2, b);
-        if (k.use_luma > 0.5f) {
-          gfloat y[3] = { r, g, b };
-          gcc_grade_luma_curve (table, y);
-          r = clip ? y[0] : CLAMP (y[0], 0.0f, 1.0f);
-          g = clip ? y[1] : CLAMP (y[1], 0.0f, 1.0f);
-          b = clip ? y[2] : CLAMP (y[2], 0.0f, 1.0f);
-        }
+        gfloat y[3] = { r, g, b };
+        gcc_grade_curves (&k, table, y);
+        r = y[0];
+        g = y[1];
+        b = y[2];
       }
       if (clip) {
         r = gcc_grade_clip (&k, 0, r, cr);

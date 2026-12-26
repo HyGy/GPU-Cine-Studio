@@ -31,7 +31,7 @@ struct _GstGLGrade
   /* written on the app/streaming thread, read on the GL thread */
   GMutex lock;
   GccGradeParams params;
-  guint8 table[CURVE_TABLE_SIZE * 4];
+  guint8 table[GCC_GRADE_TABLE_BYTES];
   gboolean table_identity;
   gboolean table_dirty;
 
@@ -78,11 +78,7 @@ static const gchar *grade_frag_body =
     "  vec3 yc = y;\n"
     "  y = clamp (y, 0.0, 1.0);\n"                       /* 12 clamp, curves */
     "  if (usecurves > 0.5) {\n"
-    "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
-    "    y = vec3 (TEX2D (curves, vec2 (u.r, 0.5)).r,\n"
-    "              TEX2D (curves, vec2 (u.g, 0.5)).g,\n"
-    "              TEX2D (curves, vec2 (u.b, 0.5)).b);\n"
-    "    if (gp_useluma > 0.5) y = gcc_grade_lumacurve (curves, 0.5, y);\n"
+    "    y = gcc_grade_curves (curves, 0.25, 0.75, y);\n"
     "  }\n"
     "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
     "  fragColor = vec4 (y, src.a);\n"
@@ -166,7 +162,7 @@ static void
 gst_gl_grade_upload_table (GstGLGrade * self, GstGLContext * context)
 {
   const GstGLFuncs *gl = context->gl_vtable;
-  guint8 data[CURVE_TABLE_SIZE * 4];
+  guint8 data[GCC_GRADE_TABLE_BYTES];
 
   g_mutex_lock (&self->lock);
   if (!self->table_dirty && self->curve_tex) {
@@ -186,7 +182,8 @@ gst_gl_grade_upload_table (GstGLGrade * self, GstGLContext * context)
   gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   gl->PixelStorei (GL_UNPACK_ALIGNMENT, 4);
-  gl->TexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, CURVE_TABLE_SIZE, 1, 0, GL_RGBA,
+  gl->TexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, CURVE_TABLE_SIZE,
+      GCC_GRADE_TABLE_ROWS, 0, GL_RGBA,
       GL_UNSIGNED_BYTE, data);
 }
 

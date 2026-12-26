@@ -1157,7 +1157,7 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
                                       QStringLiteral("size"), QStringLiteral("aspect"), QStringLiteral("pan"), QStringLiteral("tilt"),
                                       QStringLiteral("rotate"), QStringLiteral("opacity"), QStringLiteral("soft1"), QStringLiteral("soft2"),
                                       QStringLiteral("soft3"), QStringLiteral("soft4"), QStringLiteral("inside"), QStringLiteral("outside"),
-                                      QStringLiteral("points")};
+                                      QStringLiteral("softSides"), QStringLiteral("points")};
         if (!(e = known(w, where, kWin)).isEmpty()) return e;
         static const QStringList kTypes{QStringLiteral("linear"), QStringLiteral("circle"), QStringLiteral("polygon"),
                                         QStringLiteral("curve"), QStringLiteral("gradient")};
@@ -1168,6 +1168,7 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
             return QStringLiteral("node %1: %2.name must be a string.").arg(id, where);
         if (!(e = boolean(w, where, QStringLiteral("on"))).isEmpty()) return e;
         if (!(e = boolean(w, where, QStringLiteral("invert"))).isEmpty()) return e;
+        if (!(e = boolean(w, where, QStringLiteral("softSides"))).isEmpty()) return e;
         const struct { const char *k; double lo, hi; } ranges[] = {
             {"size", 0, 400}, {"aspect", 0, 100}, {"pan", -200, 300}, {"tilt", -200, 300}, {"rotate", -360, 360},
             {"opacity", 0, 100}, {"soft1", 0, 100}, {"soft2", 0, 100}, {"soft3", 0, 100}, {"soft4", 0, 100},
@@ -1373,6 +1374,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                         {"temperature", -5.0, 5.0}, {"tint", -5.0, 5.0}, {"hue", -180.0, 180.0},
                         {"lum-mix", 0.0, 100.0}, {"color-boost", -100.0, 100.0},
                         {"mid-detail", -100.0, 100.0}, {"log-low-range", 0.0, 1.0}, {"log-high-range", 0.0, 1.0},
+                        {"lift-y", -2.0, 2.0}, {"gamma-y", -8.0, 8.0}, {"gain-y", 0.0, 16.0},
                         {"shadows", -100.0, 100.0}, {"highlights", -100.0, 100.0}};
                     for (const auto &sg : singles) h.insert(QLatin1String(sg.name), {sg.lo, sg.hi});
                     return h;

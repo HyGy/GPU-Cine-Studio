@@ -59,7 +59,8 @@ Item {
             if (root.cyclic) {
                 if ((v.width || 0) <= 0) return
                 var cc = (v.center || 0) / 100, hw = (v.width || 0) / 200
-                sl = sh = (v.soft || 0) / 200
+                var sym = (v.sym || 0) / 100
+                sl = (v.soft || 0) / 100 * (sym > 0 ? 1 - sym : 1); sh = (v.soft || 0) / 100 * (sym < 0 ? 1 + sym : 1)
                 segs.push([cc - hw, cc + hw])
             } else {
                 if ((v.high || 0) <= (v.low || 0)) return

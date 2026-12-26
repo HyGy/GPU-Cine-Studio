@@ -17,6 +17,15 @@ var strengths = { "lift": 0.25, "gamma": 0.25, "gain": 0.5, "offset": 0.25,
 
 function neutral(kind) { return kind === "gain" ? 1.0 : 0.0 }
 
+// The numbers under a wheel show what the control does in all (Resolve): the
+// master moves all of them. A channel (or Y) stores only its own part.
+function shown(kind, own, master) { return kind === "gain" ? own * master : own + master }
+function own(kind, value, master) {
+    if (kind === "gain") return master < 1e-4 ? 1.0 : Math.max(0, Math.min(16, value / master))
+    var lim = kind === "gamma" ? 8 : 2
+    return Math.max(-lim, Math.min(lim, value - master))
+}
+
 // (u, v) -> [r, g, b] params of the control `kind`.
 function wheelToRgb(kind, u, v) {
     var k = strengths[kind]
@@ -68,12 +77,14 @@ function pickPoint(tool, rgb, val) {
         var lift = function(x) { x = Math.max(0, Math.min(0.66, x)); return -x / (1 - x) }
         var lm = lift(lum)
         p["lift-master"] = lim(lm, -2, 2)
+        if (val("lift-y", 0) !== 0) p["lift-y"] = 0             // it would move the picked point again
         for (var i = 0; i < 3; i++) p["lift-" + ch[i]] = lim(lift(rgb[i] * wb[i]) - lm, -2, 2)
     } else {
         var m = val("lift-master", 0)
         var gain = function(x, L) { return 1 / Math.max(1 / 16, L + x * (1 - L)) }
         var gm = gain(lum, m)
         p["gain-master"] = lim(gm, 0, 16)
+        if (val("gain-y", 1) !== 1) p["gain-y"] = 1
         for (var j = 0; j < 3; j++) p["gain-" + ch[j]] = lim(gain(rgb[j] * wb[j], m + val("lift-" + ch[j], 0)) / gm, 0, 16)
     }
     return p

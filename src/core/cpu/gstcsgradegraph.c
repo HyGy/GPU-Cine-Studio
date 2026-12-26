@@ -296,16 +296,11 @@ op_corrector (GgNode * n, const gfloat * src, const gfloat * in,
     g = CLAMP (g, 0.0f, 1.0f);
     b = CLAMP (b, 0.0f, 1.0f);
     if (n->use_curves) {
-      r = gcc_grade_curve_lookup (n->curve_table, 0, r);
-      g = gcc_grade_curve_lookup (n->curve_table, 1, g);
-      b = gcc_grade_curve_lookup (n->curve_table, 2, b);
-      if (n->k.use_luma > 0.5f) {
-        gfloat y[3] = { r, g, b };
-        gcc_grade_luma_curve (n->curve_table, y);
-        r = clip ? y[0] : CLAMP (y[0], 0.0f, 1.0f);
-        g = clip ? y[1] : CLAMP (y[1], 0.0f, 1.0f);
-        b = clip ? y[2] : CLAMP (y[2], 0.0f, 1.0f);
-      }
+      gfloat y[3] = { r, g, b };
+      gcc_grade_curves (&n->k, n->curve_table, y);
+      r = y[0];
+      g = y[1];
+      b = y[2];
     }
     if (clip) {
       r = gcc_grade_clip (&n->k, 0, r, cr);

@@ -156,11 +156,12 @@ static const gchar *graph_matte_glsl =
     "float gg_mhue (vec4 r, float h)\n"
     "{\n"
     "  if (r.y >= 100.0) return 1.0;\n"
-    "  float d = abs (h - r.x);\n"
-    "  d = min (d, 100.0 - d);\n"
+    "  float e = h - r.x;\n"
+    "  e = e > 50.0 ? e - 100.0 : (e < -50.0 ? e + 100.0 : e);\n"
+    "  float d = abs (e), s = e < 0.0 ? r.z : r.w;\n"
     "  float hw = r.y * 0.5;\n"
     "  if (d <= hw) return 1.0;\n"
-    "  return r.z > 0.0 ? max (0.0, 1.0 - (d - hw) / r.z) : 0.0;\n"
+    "  return s > 0.0 ? max (0.0, 1.0 - (d - hw) / s) : 0.0;\n"
     "}\n"
     "float gg_mqual (vec3 c)\n"
     "{\n"
@@ -217,8 +218,13 @@ static const gchar *graph_matte_glsl =
     "        : (ly <= 0.0 ? 1.0 : 0.0);\n"
     "  } else {\n"
     "    if (t0.x < 0.5) {\n"
+    "      vec4 t3 = gg_wt (row, 3.0);\n"
     "      float ax = max (abs (lx) - t1.z, 0.0), ay = max (abs (ly) - t1.w, 0.0);\n"
+    "      float sx = lx < 0.0 ? t3.z : t3.w, sy = ly < 0.0 ? t3.x : t3.y;\n"
+    "      ax = ax > 0.0 ? (sx > 1e-6 ? ax / sx : 1.0) : 0.0;\n"
+    "      ay = ay > 0.0 ? (sy > 1e-6 ? ay / sy : 1.0) : 0.0;\n"
     "      d = sqrt (ax * ax + ay * ay);\n"
+    "      soft = 1.0;\n"
     "    } else if (t0.x < 1.5) {\n"
     "      float qx = lx / max (t1.z, 1e-6), qy = ly / max (t1.w, 1e-6);\n"
     "      d = max (0.0, (sqrt (qx * qx + qy * qy) - 1.0) * sqrt (t1.z * t1.w));\n"
@@ -240,7 +246,9 @@ static const gchar *graph_matte_glsl =
     "        md = min (md, gg_mseg (vec2 (lx, ly), pa, pj));\n"
     "        pj = pa;\n"
     "      }\n"
-    "      d = inside ? 0.0 : md;\n"
+    "      float sin1 = gg_wt (row, 3.0).x;\n"
+    "      d = (inside ? -md : md) + sin1;\n"
+    "      soft = soft + sin1;\n"
     "    }\n"
     "    w = d <= 0.0 ? 1.0 : (soft > 1e-6 ? max (0.0, 1.0 - d / soft) : 0.0);\n"
     "  }\n"
@@ -289,6 +297,7 @@ static const gchar *graph_frag_body =
     /* corrector (gccgrade's uniforms) */
     "uniform float usecurves;\n"
     "uniform float curvev;\n"
+    "uniform float curvem;\n"
     "uniform vec3 wb;\n"
     "uniform vec3 lift;\n"
     "uniform vec3 gain;\n"
@@ -323,11 +332,7 @@ static const gchar *graph_frag_body =
     "  vec3 yc = y;\n"
     "  y = clamp (y, 0.0, 1.0);\n"
     "  if (usecurves > 0.5) {\n"
-    "    vec3 u = (y * 255.0 + 0.5) / 256.0;\n"
-    "    y = vec3 (TEX2D (curves, vec2 (u.r, curvev)).r,\n"
-    "              TEX2D (curves, vec2 (u.g, curvev)).g,\n"
-    "              TEX2D (curves, vec2 (u.b, curvev)).b);\n"
-    "    if (gp_useluma > 0.5) y = gcc_grade_lumacurve (curves, curvev, y);\n"
+    "    y = gcc_grade_curves (curves, curvev, curvem, y);\n"
     "  }\n"
     "  if (gp_useclip > 0.5) y = gcc_grade_clip (y, yc);\n"
     "  return y;\n"
@@ -739,7 +744,7 @@ gst_gl_grade_graph_upload (GstGLGradeGraph * self, GstGLContext * context,
     for (gint i = 0; i < g->n_nodes; i++)
       if (g->nodes[i].curve_row >= 0)
         memcpy (data + row * g->nodes[i].curve_row, g->nodes[i].curve_table,
-            row);
+            GCC_GRADE_TABLE_BYTES);
     if (!self->curve_tex)
       gl->GenTextures (1, &self->curve_tex);
     gl->ActiveTexture (GL_TEXTURE0);
@@ -956,6 +961,9 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
           n->use_curves && n->curve_row >= 0 ? 1.0f : 0.0f);
       gst_gl_shader_set_uniform_1f (sh, "curvev", n->curve_row >= 0 ?
           ((gfloat) n->curve_row + 0.5f) / (gfloat) MAX (g->n_curve_rows, 1) :
+          0.5f);
+      gst_gl_shader_set_uniform_1f (sh, "curvem", n->curve_row >= 0 ?
+          ((gfloat) n->curve_row + 1.5f) / (gfloat) MAX (g->n_curve_rows, 1) :
           0.5f);
       gst_gl_shader_set_uniform_3fv (sh, "wb", 1, k->wb);
       gst_gl_shader_set_uniform_3fv (sh, "lift", 1, k->lift);

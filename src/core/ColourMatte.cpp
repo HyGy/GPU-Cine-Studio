@@ -9,12 +9,13 @@
 
 namespace {
 
-struct Row { bool on = false; double a = 0, b = 0, c = 0, d = 0; };   // hue: centre, width, soft; others: low, high, lsoft, hsoft
+struct Row { bool on = false; double a = 0, b = 0, c = 0, d = 0; };   // hue: centre, width, soft left, right; others: low, high, lsoft, hsoft
 
 struct Win {
     int type = 0;                  // 0 linear, 1 circle, 2 polygon, 3 curve, 4 gradient
     bool invert = false;
     double pan = 50, tilt = 50, size = 50, aspect = 50, rotate = 0, opacity = 100, soft = 5;
+    double sides[4] = {5, 5, 5, 5}, softIn = 0;     // linear: top, bottom, left, right; polygon / curve: inside the edge
     std::vector<std::pair<double, double>> pts;
 };
 
@@ -37,7 +38,9 @@ double num(const QVariant &v, double def) { bool ok = false; double d = v.toDoub
 Row hueRow(const QVariantMap &m)
 {
     Row r; r.on = m.value("on").toBool();
-    r.a = num(m.value("center"), 0); r.b = num(m.value("width"), 0); r.c = num(m.value("soft"), 0);
+    r.a = num(m.value("center"), 0); r.b = num(m.value("width"), 0); r.c = r.d = num(m.value("soft"), 0);
+    const double sym = std::clamp(num(m.value("sym"), 0), -100.0, 100.0) / 100;
+    if (sym > 0) r.c *= 1 - sym; else r.d *= 1 + sym;      // left, right
     return r;
 }
 Row rangeRow(const QVariantMap &m)
@@ -74,6 +77,10 @@ Params parse(const QVariantMap &q, const QVariantList &windows)
         x.size = num(w.value("size"), 50); x.aspect = num(w.value("aspect"), 50);
         x.rotate = num(w.value("rotate"), 0); x.opacity = num(w.value("opacity"), 100);
         x.soft = num(w.value("soft1"), 0);
+        const bool own = w.value("softSides").toBool();
+        const char *side[4] = {"soft1", "soft2", "soft3", "soft4"};    // top, bottom, left, right
+        for (int i = 0; i < 4; ++i) x.sides[i] = own ? num(w.value(side[i]), 0) : x.soft;
+        if (own && (x.type == 2 || x.type == 3)) { x.soft = num(w.value("outside"), 0); x.softIn = num(w.value("inside"), 0); }
         const QVariantList pts = w.value("points").toList();
         std::vector<std::pair<double, double>> raw;
         for (const QVariant &pv : pts) { const QVariantList pp = pv.toList(); if (pp.size() >= 2) raw.push_back({pp[0].toDouble(), pp[1].toDouble()}); }
@@ -121,12 +128,14 @@ double rangeW(const Row &r, double v)
     return r.d > 0 ? std::max(0.0, 1 - (v - r.b) / r.d) : 0;
 }
 double hueDist(double a, double b) { double d = std::fabs(a - b); return std::min(d, 100 - d); }
+double hueSide(double a, double b) { double d = a - b; return d > 50 ? d - 100 : d < -50 ? d + 100 : d; }
 double hueW(const Row &r, double h)
 {
     if (r.b >= 100) return 1;
     const double d = hueDist(h, r.a), half = r.b / 2;
     if (d <= half) return 1;
-    return r.c > 0 ? std::max(0.0, 1 - (d - half) / r.c) : 0;
+    const double soft = hueSide(h, r.a) < 0 ? r.c : r.d;
+    return soft > 0 ? std::max(0.0, 1 - (d - half) / soft) : 0;
 }
 
 double qualW(const Params &p, double r, double g, double b)
@@ -159,7 +168,8 @@ double segDist(double px, double py, double x1, double y1, double x2, double y2)
 double winW(const Win &w, double x, double y, double W, double H)
 {
     const double a = std::pow(2.0, (w.aspect - 50) / 25), hs = H * 0.25 * (w.size / 50);
-    const double hw = hs * a, hh = hs / a, rot = -w.rotate * M_PI / 180, soft = w.soft / 100 * H * 0.5;
+    const double hw = hs * a, hh = hs / a, rot = -w.rotate * M_PI / 180;
+    double soft = w.soft / 100 * H * 0.5;
     const double cx = w.pan / 100 * W, cy = (1 - w.tilt / 100) * H;
     const double dx = x - cx, dy = y - cy, c = std::cos(-rot), s = std::sin(-rot);
     const double lx = dx * c - dy * s, ly = dx * s + dy * c;
@@ -169,7 +179,10 @@ double winW(const Win &w, double x, double y, double W, double H)
         v = w.invert ? 1 - v : v;
         return v * w.opacity / 100;
     } else if (w.type == 0) {
-        d = std::hypot(std::max(0.0, std::fabs(lx) - hw), std::max(0.0, std::fabs(ly) - hh));
+        const double sx = w.sides[lx < 0 ? 2 : 3] / 100 * H * 0.5, sy = w.sides[ly < 0 ? 0 : 1] / 100 * H * 0.5;
+        const double ax = std::max(0.0, std::fabs(lx) - hw), ay = std::max(0.0, std::fabs(ly) - hh);
+        d = std::hypot(ax > 0 ? (sx > 0.5 ? ax / sx : 1) : 0, ay > 0 ? (sy > 0.5 ? ay / sy : 1) : 0);
+        soft = 1;                                          // d is in softness units here
     } else if (w.type == 1) {
         const double q = std::hypot(lx / std::max(hw, 1e-6), ly / std::max(hh, 1e-6));
         d = std::max(0.0, (q - 1) * std::sqrt(hw * hh));
@@ -184,7 +197,9 @@ double winW(const Win &w, double x, double y, double W, double H)
             if (((yi > ly) != (yj > ly)) && (lx < (xj - xi) * (ly - yi) / (yj - yi + 1e-12) + xi)) inside = !inside;
             md = std::min(md, segDist(lx, ly, xi, yi, xj, yj));
         }
-        d = inside ? 0 : md;
+        const double in = w.softIn / 100 * H * 0.5;
+        d = (inside ? -md : md) + in;
+        soft += in;
     }
     double v = d <= 0 ? 1 : (soft > 0.5 ? std::max(0.0, 1 - d / soft) : 0);
     v = w.invert ? 1 - v : v;

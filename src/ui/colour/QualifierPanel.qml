@@ -5,8 +5,7 @@ import QtQuick.Layouts
 
 // Qualifier palette (Resolve: Qualifier - HSL / RGB / Luminance): the node's
 // qualifier, in the clip's grade (ColourStaticStore). Left: the picker tools and
-// the range rows; right: Matte Finesse (pages 1 and 2). What the engine does not
-// do yet is greyed out (notYet).
+// the range rows; right: Matte Finesse (pages 1 and 2).
 Item {
     id: root
     property var store: null
@@ -111,10 +110,13 @@ Item {
                     objectName: "qual_" + rr.row + "_" + modelData[0]
                     label: modelData[1]
                     boxWidth: 48
-                    from: 0; to: 100
+                    // Sym is stored as -100..100 and shown as in Resolve: 50 = both sides the same
+                    readonly property bool sym: modelData[0] === "sym"
+                    from: sym ? -100 : 0; to: 100
+                    scale: sym ? 0.5 : 1; shift: sym ? 50 : 0
                     decimals: 1
                     enabled: !!rr.v.on
-                    notYet: modelData[0] === "sym"
+                    tip: sym ? "Which side of the hue range has the steeper soft edge: below 50 the right one, above 50 the left one" : ""
                     value: rr.v[modelData[0]] || 0
                     defaultValue: (root.store ? root.store.qualifierDefaults[rr.row][modelData[0]] : 0)
                     onMoved: function(x) { root.set(rr.row + "." + modelData[0], x) }

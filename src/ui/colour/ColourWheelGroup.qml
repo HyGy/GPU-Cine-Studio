@@ -21,11 +21,14 @@ ColumnLayout {
 
     readonly property real neutral: CM.neutral(kind)
     readonly property var chanNames: ["r", "g", "b"]
-    // the number row: Y (the master) R G B, like Resolve
-    // Offset and the Log wheels show R G B only (the master is the jog wheel); display: Offset 25.00 = 0
+    // the number row like Resolve: Y (the luma only: lift-y, gamma-y, gain-y) R G B, each with the master
+    // in it, which is the jog wheel. Offset and the Log wheels show R G B only; display: Offset 25.00 = 0
     readonly property bool rgbOnly: kind === "offset" || kind.indexOf("log-") === 0
-    readonly property var fields: (rgbOnly ? [] : [{ key: "master", label: "Y", color: "#e4e6e8" }]).concat([
+    readonly property var fields: (rgbOnly ? [] : [{ key: "y", label: "Y", color: "#e4e6e8" }]).concat([
         { key: "r", label: "R", color: "#e5484d" }, { key: "g", label: "G", color: "#46a758" }, { key: "b", label: "B", color: "#3e63dd" }])
+    readonly property real master: ctl ? (ctl.rev, ctl.val(kind + "-master", neutral)) : neutral
+    function shown(key) { return CM.shown(kind, ctl ? ctl.val(kind + "-" + key, neutral) : neutral, master) }
+    function own(value) { return CM.own(kind, value, master) }
     readonly property real dScale: kind === "offset" ? 50 : 1
     readonly property real dShift: kind === "offset" ? 25 : 0
 
@@ -95,6 +98,7 @@ ColumnLayout {
                         var p = {}
                         for (var i = 0; i < 3; i++) p[root.kind + "-" + root.chanNames[i]] = root.neutral
                         p[root.kind + "-master"] = root.neutral
+                        if (!root.rgbOnly) p[root.kind + "-y"] = root.neutral
                         root.ctl.commitParams(p, "Reset " + root.title)
                     }
                 }
@@ -126,6 +130,7 @@ ColumnLayout {
         visible: root.bars
         Layout.fillWidth: true
         Layout.preferredHeight: wheel.implicitHeight
+        group: root
         ctl: root.ctl; kind: root.kind; title: root.title
         fields: root.fields; neutral: root.neutral
         half: (root.masterTo - root.masterFrom) / 2
@@ -142,17 +147,17 @@ ColumnLayout {
                 objectName: root.kind + "_" + modelData.key
                 readonly property string pname: root.kind + "-" + modelData.key
                 boxWidth: root.rgbOnly ? 46 : 36
-                from: pname.indexOf("master") > 0 ? root.masterFrom : root.neutral - 1
-                to: pname.indexOf("master") > 0 ? root.masterTo : root.neutral + 1
-                defaultValue: root.neutral
+                from: CM.shown(root.kind, modelData.key === "y" ? root.masterFrom : root.neutral - 1, root.master)
+                to: CM.shown(root.kind, modelData.key === "y" ? root.masterTo : root.neutral + 1, root.master)
+                defaultValue: root.master
                 scale: root.dScale; shift: root.dShift
                 scrubRange: 200
                 underline: modelData.color
-                value: root.ctl ? (root.ctl.rev, root.ctl.val(pname, root.neutral)) : root.neutral
+                value: root.ctl ? (root.ctl.rev, root.shown(modelData.key)) : root.neutral
                 onGestureStarted: root.ctl.gestureBegin()
-                onMoved: function(v) { root.ctl.liveParam(pname, v) }
+                onMoved: function(v) { root.ctl.liveParam(pname, root.own(v)) }
                 onGestureFinished: root.ctl.gestureEnd("Adjust " + root.title + " " + ch.modelData.label)
-                onTyped: function(v) { var p = {}; p[pname] = v; root.ctl.commitParams(p, "Set " + root.title + " " + ch.modelData.label) }
+                onTyped: function(v) { var p = {}; p[pname] = root.own(v); root.ctl.commitParams(p, "Set " + root.title + " " + ch.modelData.label) }
                 onResetRequested: { var p = {}; p[pname] = root.neutral; root.ctl.commitParams(p, "Reset " + root.title + " " + ch.modelData.label) }
             }
         }

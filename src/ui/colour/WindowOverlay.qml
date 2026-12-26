@@ -22,7 +22,10 @@ Item {
         var hs = pic.height * 0.25 * (w.size / 50)
         return { cx: pic.x + w.pan / 100 * pic.width, cy: pic.y + (1 - w.tilt / 100) * pic.height,
                  hw: hs * a, hh: hs / a, rot: -w.rotate * Math.PI / 180,
-                 soft: w.soft1 / 100 * pic.height * 0.5 }
+                 soft: w.soft1 / 100 * pic.height * 0.5,
+                 // linear: top, bottom, left, right; polygon / curve: outwards, inwards
+                 sides: [w.soft1, w.soft2, w.soft3, w.soft4].map(function(s) { return (s || 0) / 100 * pic.height * 0.5 }),
+                 out: (w.outside || 0) / 100 * pic.height * 0.5, inn: (w.inside || 0) / 100 * pic.height * 0.5 }
     }
     function toLocal(g, x, y) {                 // item -> window-local (unrotated, centred)
         var dx = x - g.cx, dy = y - g.cy, c = Math.cos(-g.rot), s = Math.sin(-g.rot)
@@ -114,13 +117,20 @@ Item {
                     c.lineWidth = 1.5
                     c.strokeStyle = selected ? "#ffffff" : "rgba(255,255,255,0.5)"
                     shape(0); c.stroke()
-                    if (g.soft > 0.5) {
-                        c.setLineDash([4, 4]); c.lineWidth = 1
-                        c.strokeStyle = selected ? "rgba(255,180,90,0.9)" : "rgba(255,180,90,0.45)"
-                        shape(g.soft); c.stroke()
-                        c.setLineDash([])
-                    }
-                    if (w.type === "polygon" || w.type === "curve") {
+                    var drawn = w.type === "polygon" || w.type === "curve"
+                    c.setLineDash([4, 4]); c.lineWidth = 1
+                    c.strokeStyle = selected ? "rgba(255,180,90,0.9)" : "rgba(255,180,90,0.45)"
+                    if (w.type === "linear") {
+                        var e = g.sides
+                        if (Math.max(e[0], e[1], e[2], e[3]) > 0.5) {
+                            c.beginPath(); c.rect(-g.hw - e[2], -g.hh - e[0], 2 * g.hw + e[2] + e[3], 2 * g.hh + e[0] + e[1]); c.stroke()
+                        }
+                    } else if (drawn) {
+                        if (g.out > 0.5) { shape(g.out); c.stroke() }
+                        if (g.inn > 0.5) { shape(-Math.min(g.inn, g.hw, g.hh)); c.stroke() }
+                    } else if (g.soft > 0.5) { shape(g.soft); c.stroke() }
+                    c.setLineDash([])
+                    if (drawn) {
                         c.fillStyle = selected ? "#ffffff" : "rgba(255,255,255,0.5)"
                         for (var m = 0; m < w.points.length; m++) { c.beginPath(); c.arc(w.points[m][0] * 2 * g.hw, w.points[m][1] * 2 * g.hh, selected ? 4 : 2.5, 0, 2 * Math.PI); c.fill() }
                     }

@@ -1585,6 +1585,8 @@ def check_qualifier_window(api, t, NE):
     settle(True)                       # staged edits are written after 450 ms without changes
     n1 = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")
     gq = n1.get("params", {}).get("qualifier", {})
+    sym = t.js(f"var f=F({ci},'qual_hue_sym'); return [f.shown(0), f.shown(-100), f.shown(100), f.notYet]")
+    check("Hue Sym: 50 in the middle, 0..100", sym == ["50.0", "0.0", "100.0", False], {"shown": sym})
     check("qualifier values are written into the grade node (mode, hue range; no palette-only fields)",
           gq.get("mode") == "rgb" and gq.get("hue", {}).get("on") is True and abs(gq["hue"]["center"] - q["hue"]["center"]) < 1e-6
           and "tool" not in gq and "finessePage" not in gq, {"qualifier": gq})
@@ -1611,12 +1613,28 @@ def check_qualifier_window(api, t, NE):
     t.click(lin[0] + lin[2] / 2, lin[1] + lin[3] / 2); settle()
     f = t.js(f"return F({ci},'win_size').value")
     check("+ Linear adds a second window, selected, Transform shows its Size", api.eval(f"{CL}.staticStore.selectedWindow('c1','n1')") == 1 and f == 50, {"size": f})
-    grey = [n for n in ("size", "soft1", "soft2", "soft3", "soft4", "inside", "outside") if t.js(f"return F({ci},'win_{n}').notYet")]
+    soft = lambda: {n: t.js(f"var f=F({ci},'win_{n}'); return f.enabled ? f.value : null")  # noqa: E731
+                    for n in ("soft1", "soft2", "soft3", "soft4", "inside", "outside")}
+    t.js(f"var f=F({ci},'win_soft2'), v=f; while (v && v.contentY === undefined) v=v.parent;"
+         " v.contentY = Math.max(0, v.contentHeight - v.height); return true"); settle()
     s2 = t.rect("win_soft2", ci)
     t.drag(s2[0] + s2[2] - 20, s2[1] + s2[3] / 2, s2[0] + s2[2] + 60, s2[1] + s2[3] / 2, steps=5); settle()
-    v = t.js(f"return F({ci},'win_soft2').value")
-    check("what the engine does not do yet is greyed out and cannot be changed",
-          grey == ["soft2", "soft3", "soft4", "inside", "outside"] and v == 0, {"grey": grey, "soft2": v})
+    got = soft()
+    check("Linear: Soft 1-4 can be set one by one, Inside / Outside are not for it",
+          got["soft2"] > 20 and (got["soft1"], got["soft3"], got["soft4"], got["inside"], got["outside"]) == (5, 5, 5, None, None), got)
+    # the shape buttons and Delete stay beside Transform / Softness, whatever the width of the palette
+    w0, bad = api.eval(f"{ci}.width"), {}
+    for width in (260, 290, 330, 400, 480, 600, 660, 740, 830, 900):
+        t.js(f"{ci}.width = {width}; return true"); settle()
+        r = [t.rect(n, ci) for n in ("winAdd_linear", "winAdd_circle", "winAdd_polygon", "winAdd_curve", "winAdd_gradient", "winDelete")]
+        box = t.rect("windowPanel", ci)
+        end = box[0] + box[2] - t.js(f"var p=F({ci},'windowPanel'); return p.narrow ? 0 : p.propsWidth")   # Transform beside the list
+        if SHOT and width in (260, 660):
+            api.screenshot(SHOT.replace(".png", f"_window_{width}.png"))
+        if any(a[0] + a[2] > b[0] + 0.5 for a, b in zip(r, r[1:])) or r[-1][0] + r[-1][2] > end:
+            bad[width] = {"buttons": [[round(a[0] - box[0]), round(a[0] + a[2] - box[0])] for a in r], "end": round(end - box[0])}
+    t.js(f"{ci}.width = {w0}; return true"); settle()
+    check("Window palette: no button lies on another or under Transform, 260 to 900 wide", bad == {}, bad)
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_window.png"))
     d = t.rect("winDelete", ci)
@@ -1627,6 +1645,20 @@ def check_qualifier_window(api, t, NE):
     gw = n1.get("params", {}).get("windows", [])
     check("window values are written into the grade node (one window left, moved)",
           len(gw) == 1 and 58 < gw[0]["pan"] < 62, {"windows": gw})
+    # a window from before Soft 2-4 / Outside: Soft 1 went all around, and still does
+    old = {"on": True, "invert": False, "size": 50, "aspect": 50, "pan": 50, "tilt": 50, "rotate": 0, "opacity": 100,
+           "soft1": 12, "soft2": 0, "soft3": 0, "soft4": 0, "inside": 0, "outside": 0}
+    G.set_grade(api, "c1", serial1({"gain-master": 1.5, "windows": [dict(old, type="linear"), dict(old, type="polygon",
+                points=[[-0.5, -0.5], [0.5, -0.5], [0, 0.5]])]}), "old windows"); t.idle(True)
+    before = canvas_frame(api, "oldwin_0.rgba").astype(int)
+    t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
+    ws = json.loads(api.eval(f"JSON.stringify({CL}.staticStore.windows('c1','n1'))"))
+    api.eval(f"{CL}.staticStore.setWindow('c1','n1',0,'soft1',12)"); settle(True); t.idle(True)
+    kept = next(n for n in t.grade("c1")["nodes"] if n["id"] == "n1")["params"]["windows"]
+    d = int(abs(canvas_frame(api, "oldwin_1.rgba").astype(int) - before).max())
+    check("windows made before Soft 2-4 keep their look when they are edited",
+          [ws[0][k] for k in ("soft2", "soft3", "soft4")] == [12, 12, 12] and ws[1]["outside"] == 12
+          and kept[0].get("softSides") is True and d <= 1, {"shown": ws, "max": d})
     cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
     check("back to Curves: curve editor shown, overlay hidden",
@@ -2266,8 +2298,30 @@ def check_primaries_pages(api, t, NE):
     t.click(b[0] + b[2] / 2, b[1] + 7); t.idle()
     check("Color Bars: a bar up raises its number, the arrow of Offset is one point, one undo step each",
           v > 1.2 and "gain-g" not in par() and abs(par().get("offset-g", 0) - 0.02) < 1e-6 and t.undo_count() == u0 + 2, {"params": par()})
+    # the numbers: the jog wheel (master) is in all four, Y is the brightness only
+    api.eval(f"{CL}.timelinePanel.undo()"); api.eval(f"{CL}.timelinePanel.undo()"); t.idle()
+    num = lambda n: t.js(f"return F({ni},{json.dumps(n)}).field.text")  # noqa: E731
+    typed = lambda n, v: (t.js(f"F({ni},{json.dumps(n)}).typed({v}); return true"), t.idle())  # noqa: E731
+    j = t.rect("liftJog", ni)
+    t.drag(j[0] + j[2] / 2, j[1] + j[3] / 2, j[0] + j[2] / 2 + 30, j[1] + j[3] / 2, steps=5); t.idle()
+    row, p = [num("lift_" + c) for c in "yrgb"], par()
+    typed("lift_r", 0.3)
+    q = par()
+    check("the jog wheel moves Y R G B together; a typed R is the number shown, its own part is stored",
+          len(set(row)) == 1 and float(row[0]) > 0.05 and [k for k in p if k.startswith("lift")] == ["lift-master"]
+          and num("lift_r") == "0.30" and abs(q["lift-r"] + q["lift-master"] - 0.3) < 1e-6, {"row": row, "params": q})
+    press("liftReset")
+    G.set_grade(api, "c1", serial1(), "no curve"); t.idle(True)
+    f0 = canvas_frame(api, "y_0.rgba").astype(int)
+    typed("gain_y", 1.2); t.idle(True)
+    d = (canvas_frame(api, "y_1.rgba").astype(int) - f0)[..., :3]
+    mid = (f0[..., :3].min(-1) > 30) & (f0[..., :3].max(-1) < 180)
+    spread = int((d.max(-1) - d.min(-1))[mid].max()) if mid.any() else -1
+    check("Gain Y: brighter, the colour differences stay (gain-y)", par().get("gain-y") == 1.2 and "gain-master" not in par()
+          and d[mid].mean() > 3 and spread <= 3, {"params": par(), "mean": float(d[mid].mean()), "spread": spread})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_bars.png"))
+    G.set_grade(api, "c1", serial1({"curve-points": "m:0,0;0.5,0.6;1,1", "gain-y": 1.2}), "pages again"); t.idle()
     press("resetNodeButton")
     check("reset all: the Primaries are neutral, the curve stays", par() == {"curve-points": "m:0,0;0.5,0.6;1,1"}, {"params": par()})
     press("paletteTab_wheels")

@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Window palette (Resolve: Window): the node's windows, in the clip's grade
-// (ColourStaticStore). What the engine does not do yet is greyed out (notYet).
+// (ColourStaticStore).
 // Left: + Linear / Circle / Polygon / Curve / Gradient, Delete and the list of
 // the node's windows; right: Transform and Softness of the selected window.
 // The selected window is drawn (and can be dragged) on the monitor by
@@ -21,17 +21,22 @@ Item {
     function setProp(prop, value) { if (store && cur) store.setWindow(clipId, nodeId, sel, prop, value) }
     // a narrow panel puts Transform / Softness under the list, and the shape buttons lose their text
     readonly property bool narrow: width < 640
-    readonly property bool iconOnly: width < 470
+    // measured on the row's own space: Transform / Softness beside it takes its part of the width
+    readonly property int propsWidth: 300
+    readonly property real rowWidth: narrow ? width : width - propsWidth - 1
+    readonly property bool iconOnly: rowWidth < 540
+    readonly property bool tiny: rowWidth < 300          // the "+" goes too
 
     component Field: ValueField {
         id: vf
         property string prop: ""
         property real def: 50
+        property bool used: true             // the window's shape has this value
         objectName: "win_" + prop
         boxWidth: 64
         decimals: 2
         from: 0; to: 100
-        enabled: !!root.cur
+        enabled: !!root.cur && used
         value: root.cur ? root.cur[prop] : def
         defaultValue: def
         onMoved: function(v) { root.setProp(vf.prop, v) }
@@ -50,6 +55,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: root.narrow ? 110 : 0
+            Layout.minimumWidth: 0
             spacing: 0
             // shape buttons + Delete
             Rectangle {
@@ -70,7 +76,7 @@ Item {
                             enabled: root.nodeId !== ""
                             contentItem: Row {
                                 spacing: 4
-                                Text { text: "+"; color: "#cfd3d8"; font.pixelSize: 11; anchors.top: parent.top }
+                                Text { visible: !root.tiny; text: "+"; color: "#cfd3d8"; font.pixelSize: 11; anchors.top: parent.top }
                                 ToolGlyph { width: 15; height: 15; kind: modelData[2]; anchors.verticalCenter: parent.verticalCenter }
                                 Text { text: modelData[1]; color: "#e8eaed"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter
                                        visible: !root.iconOnly }
@@ -148,7 +154,7 @@ Item {
 
         // Transform + Softness of the selected window
         Flickable {
-            Layout.preferredWidth: root.narrow ? -1 : 300
+            Layout.preferredWidth: root.narrow ? -1 : root.propsWidth
             Layout.fillWidth: root.narrow
             Layout.fillHeight: true
             Layout.preferredHeight: root.narrow ? 150 : -1
@@ -177,16 +183,22 @@ Item {
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#55585d"; Layout.topMargin: 6; Layout.bottomMargin: 2 }
                 Text { text: "Softness"; color: "#e8eaed"; font.pixelSize: 13 }
                 GridLayout {
+                    id: softGrid
                     columns: 2
                     columnSpacing: 14; rowSpacing: 4
                     Layout.fillWidth: true
-                    readonly property bool grad: !!root.cur && root.cur.type === "gradient"
-                    Field { label: "Soft 1"; prop: "soft1"; def: root.cur && root.cur.type === "gradient" ? 25 : 5 }
-                    Field { label: "Soft 2"; prop: "soft2"; def: 0; notYet: true }
-                    Field { label: "Soft 3"; prop: "soft3"; def: 0; notYet: true }
-                    Field { label: "Soft 4"; prop: "soft4"; def: 0; notYet: true }
-                    Field { label: "Inside"; prop: "inside"; def: 0; notYet: true }
-                    Field { label: "Outside"; prop: "outside"; def: 0; notYet: true }
+                    // like Resolve: Linear has a softness for each side, Polygon and Curve one inside and one
+                    // outside the edge, Circle and Gradient a single one
+                    readonly property string shape: root.cur ? root.cur.type : ""
+                    readonly property bool sides: shape === "linear"
+                    readonly property bool drawn: shape === "polygon" || shape === "curve"
+                    Field { label: "Soft 1"; prop: "soft1"; def: softGrid.shape === "gradient" ? 25 : 5; used: !softGrid.drawn
+                            tip: softGrid.sides ? "Softness of the top edge" : softGrid.drawn ? "Polygon and Curve windows have Inside and Outside" : "Softness of the edge" }
+                    Field { label: "Soft 2"; prop: "soft2"; def: 5; used: softGrid.sides; tip: used ? "Softness of the bottom edge" : "Only for Linear windows" }
+                    Field { label: "Soft 3"; prop: "soft3"; def: 5; used: softGrid.sides; tip: used ? "Softness of the left edge" : "Only for Linear windows" }
+                    Field { label: "Soft 4"; prop: "soft4"; def: 5; used: softGrid.sides; tip: used ? "Softness of the right edge" : "Only for Linear windows" }
+                    Field { label: "Inside"; prop: "inside"; def: 0; used: softGrid.drawn; tip: used ? "How far the edge fades inwards" : "Only for Polygon and Curve windows" }
+                    Field { label: "Outside"; prop: "outside"; def: 5; used: softGrid.drawn; tip: used ? "How far the edge fades outwards" : "Only for Polygon and Curve windows" }
                 }
             }
         }
