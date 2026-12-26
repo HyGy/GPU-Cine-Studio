@@ -36,7 +36,20 @@ Item {
 
     implicitWidth: (labelText.visible ? labelText.implicitWidth + 6 : 0) + boxWidth
     implicitHeight: 28
-    opacity: enabled ? 1.0 : 0.45
+    // the engine has nothing behind it yet: greyed out, cannot be changed, the tooltip says so
+    property bool notYet: false
+    opacity: notYet ? 0.25 : enabled ? 1.0 : 0.45
+    MouseArea {
+        id: closed
+        z: 10
+        anchors.fill: parent
+        visible: root.notYet
+        hoverEnabled: true
+        onWheel: function(w) { w.accepted = true }
+        ToolTip.visible: containsMouse
+        ToolTip.delay: 300
+        ToolTip.text: root.label + ": not available yet"
+    }
 
     function clamp(v) { return Math.max(root.min, Math.min(root.max, v)) }
     function shown(v) { return (v * root.scale + root.shift).toFixed(root.decimals) }

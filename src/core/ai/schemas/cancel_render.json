@@ -1,0 +1,44 @@
+{
+  "name": "cancel_render",
+  "title": "Stop a render",
+  "description": "Stops a render that is running or waiting. The unfinished file is of no use.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "jobId": {
+        "type": "integer",
+        "description": "From start_render or get_render_jobs."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "jobId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "jobId": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

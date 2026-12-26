@@ -26,6 +26,7 @@
         <file>ui/components/CacheView.qml</file>
         <file>ui/ImportKdenliveDialog.qml</file>
         <file>ui/HistoryWindow.qml</file>
+        <file>ui/TranscriptSearchWindow.qml</file>
         <file>ui/components/HistoryList.qml</file>
         <file>ui/components/HistoryFilter.qml</file>
         <file>ui/components/HistoryWho.js</file>
@@ -120,6 +121,7 @@
         <file>ui/render/TranscriptJobs.qml</file>
         <file>ui/components/SubtitleLookEditor.qml</file>
         <file>ui/components/TranscriptCommands.qml</file>
+        <file>ui/components/StudioCommands.qml</file>
         <file>ui/editing/SubtitlePlanner.js</file>
         <file>ui/editing/SubtitleStore.qml</file>
         <file>ui/editing/SubtitleTracks.qml</file>

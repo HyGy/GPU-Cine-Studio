@@ -1,0 +1,36 @@
+{
+  "name": "list_luts",
+  "title": "The project's LUTs",
+  "description": "The LUTs of the Colour tab's Gallery. To use one, give its `file` as a node's `lut` (or a lut3d node's `lut-file`) in set_clip_grade.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "luts": {
+        "type": "array",
+        "description": "[{lutId, name, file, size, created, madeBy?, missing?}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

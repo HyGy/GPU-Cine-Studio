@@ -1,0 +1,64 @@
+{
+  "name": "manage_ai_model",
+  "title": "Download, check or delete an AI model",
+  "description": "download and delete only open the program's own question for the user (`asked` true): nothing happens until they answer it there; look at list_ai_models later. cancel stops a running download or check; check compares the files with their checksums; set_device chooses where the model runs.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "modelId": {
+        "type": "string",
+        "description": "From list_ai_models."
+      },
+      "action": {
+        "type": "string",
+        "description": "What to do.",
+        "enum": [
+          "download",
+          "cancel",
+          "check",
+          "delete",
+          "set_device"
+        ]
+      },
+      "device": {
+        "type": "string",
+        "description": "set_device: an id from list_ai_models `devices`, or \"all\" = as chosen for all models."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "modelId",
+      "action"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "asked": {
+        "type": "boolean"
+      },
+      "model": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

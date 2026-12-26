@@ -259,6 +259,8 @@ T("clip-monitor", "timeline", "Clip Monitor: playback bar, In / Out, to the time
   "click and drag on the bar (Editing and Logging), mark keys and handles, placing the marked part",
   [app("test_app_clip_monitor.py")])
 
+T("transcript-search", "timeline", "Find in Transcripts", "what is said in all files: words, accents, the Clip Monitor and the timeline there",
+  [app("test_app_transcript_search.py")])
 T("transcript", "timeline", "Transcript tab under the Clip Monitors (a stand-in for the recogniser)",
   "lines and silences, click, several lines, Set In, Set Out, Set In/Out, cancel, no speech, a crash, no GPU, the files, subtitles, Insert, Append, correcting, undo, search, Logging",
   [app("test_app_transcript.py")], modes=BOTH)
@@ -358,6 +360,7 @@ for _id, _script, _title, _desc, _kw in (
         ("mcp-transitions", "transitions", "AI adds, changes and removes transitions", "the UI's rules: slide, ripple, linked sound, locks, refusals; one undo step", {}),
         ("mcp-subtitles", "subtitles", "AI: transcripts and subtitle tracks", "transcribe, read, search; create, edit, update, delete; refusals, one undo step", {}),
         ("mcp-bin-folders", "bin_folders", "AI tidies the bin", "empty folders, moving files and folders; ids, clips and the saved file stay; refusals change nothing", {}),
+        ("mcp-studio", "studio", "AI renders, LUTs and AI models", "settings and refusals, a real render, never over a file; import, rename, export, delete LUTs; models only with the user's yes", {}),
         ("mcp-bin-frames", "bin_frames", "AI looks at files in the bin", "contact sheet and separate pictures: right moment, rotation, folder pages, refusals",
          {"modes": BOTH}),
         ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",

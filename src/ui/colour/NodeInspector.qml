@@ -205,7 +205,7 @@ Rectangle {
     readonly property bool logMode: primariesMode === "log"
     readonly property int page: paletteKind === "curves" ? 1 : paletteKind === "qualifier" ? 2 : paletteKind === "window" ? 3 : paletteKind === "key" ? 4 : paletteKind === "lut" ? 5 : 0
     readonly property bool middle: paletteKind === "curves" || paletteKind === "qualifier" || paletteKind === "window" || paletteKind === "key" || paletteKind === "lut"
-    // Qualifier / Window values (UI-first round: ColourStaticStore, not the grade)
+    // Qualifier / Window / Key values (ColourStaticStore: in the clip's grade)
     property var store: null
     readonly property var qualifierModeNames: ({ hsl: "HSL", rgb: "RGB", lum: "Luminance", "3d": "3D" })
 
@@ -831,7 +831,7 @@ Rectangle {
             onBrowse: lutDialog.open()
         }
 
-        // ---- Qualifier / Window (UI-first: not wired to the engine yet) ----
+        // ---- Qualifier / Window ----
         QualifierPanel {
             id: qualifier
             objectName: "qualifierPanel"

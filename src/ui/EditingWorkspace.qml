@@ -1067,6 +1067,20 @@ Item {
         clipMonSlot.setCollapsed(false)
         sourceMonitor.showItem(itemId)
     }
+    // A line of a transcript (Find in Transcripts): its file in the Clip Monitor
+    // there, paused, with the Transcript; or where the timeline has it.
+    function showSaid(itemId, seconds) {
+        revealInBin(itemId)
+        clipMonSlot.setCollapsed(false)
+        sourceMonitor.infoCollapsed = false
+        sourceMonitor.showInfoTab(1)
+        sourceMonitor.showItem(itemId)
+        sourceMonitor.goTo(seconds)
+    }
+    function showHeard(seconds) {
+        root.currentWorkspace = "Editing"
+        openTimelineAt(timelineStore.activeId, seconds)
+    }
     function showClipInVirtual(clipId) {
         Backend.projectBinModel.setTimelineClips(timelineStore.virtualClipData())
         revealInBin(Backend.projectBinModel.virtualClipItemId(timelineStore.activeId, clipId))

@@ -79,6 +79,15 @@ Window {
         if (task) aiModelsPage.show(task)
     }
 
+    // An AI asks for a model to be downloaded / deleted: the user answers here.
+    function modelQuestion() { return aiModelsPage.questionText }
+    function askAboutModel(id, action) {
+        if (aiModelsPage.asking) return false
+        showAiModelsPage(id)
+        aiModelsPage.question(id, action)
+        return true
+    }
+
     // Test/automation helper: the item with this objectName anywhere below
     // the AI page (walks children and Flickable content items).
     function findAiItem(name, node) {

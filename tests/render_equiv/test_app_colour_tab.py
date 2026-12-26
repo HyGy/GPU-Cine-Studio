@@ -1611,6 +1611,12 @@ def check_qualifier_window(api, t, NE):
     t.click(lin[0] + lin[2] / 2, lin[1] + lin[3] / 2); settle()
     f = t.js(f"return F({ci},'win_size').value")
     check("+ Linear adds a second window, selected, Transform shows its Size", api.eval(f"{CL}.staticStore.selectedWindow('c1','n1')") == 1 and f == 50, {"size": f})
+    grey = [n for n in ("size", "soft1", "soft2", "soft3", "soft4", "inside", "outside") if t.js(f"return F({ci},'win_{n}').notYet")]
+    s2 = t.rect("win_soft2", ci)
+    t.drag(s2[0] + s2[2] - 20, s2[1] + s2[3] / 2, s2[0] + s2[2] + 60, s2[1] + s2[3] / 2, steps=5); settle()
+    v = t.js(f"return F({ci},'win_soft2').value")
+    check("what the engine does not do yet is greyed out and cannot be changed",
+          grey == ["soft2", "soft3", "soft4", "inside", "outside"] and v == 0, {"grey": grey, "soft2": v})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_window.png"))
     d = t.rect("winDelete", ci)

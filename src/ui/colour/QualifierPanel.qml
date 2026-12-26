@@ -3,10 +3,10 @@ import QtQuick.Controls
 import "../components"
 import QtQuick.Layouts
 
-// Qualifier palette (Resolve: Qualifier - HSL / RGB / Luminance), UI-first
-// round: values live in ColourStaticStore for this run, the engine does not
-// key on them yet. Left: the picker tools and the range rows; right: Matte
-// Finesse (pages 1 and 2).
+// Qualifier palette (Resolve: Qualifier - HSL / RGB / Luminance): the node's
+// qualifier, in the clip's grade (ColourStaticStore). Left: the picker tools and
+// the range rows; right: Matte Finesse (pages 1 and 2). What the engine does not
+// do yet is greyed out (notYet).
 Item {
     id: root
     property var store: null
@@ -114,6 +114,7 @@ Item {
                     from: 0; to: 100
                     decimals: 1
                     enabled: !!rr.v.on
+                    notYet: modelData[0] === "sym"
                     value: rr.v[modelData[0]] || 0
                     defaultValue: (root.store ? root.store.qualifierDefaults[rr.row][modelData[0]] : 0)
                     onMoved: function(x) { root.set(rr.row + "." + modelData[0], x) }

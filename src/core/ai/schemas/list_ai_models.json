@@ -1,0 +1,59 @@
+{
+  "name": "list_ai_models",
+  "title": "The AI models of the program",
+  "description": "The neural networks the program can use on this computer (Settings > AI > Models): speech recognition for transcripts, automatic colour. state: absent | downloading | checking | ready | damaged | failed. `devices`: what they can run on.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "task": {
+        "type": "string",
+        "description": "Only this kind, e.g. \"speech\" or \"auto-balance\"."
+      },
+      "present": {
+        "type": "boolean",
+        "description": "true: only those that are on this computer."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "models": {
+        "type": "array",
+        "description": "[{modelId, name, task, language?, state, progress?, downloadSize?, device, licence, message?}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "devices": {
+        "type": "array",
+        "description": "[{id, name}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "used": {
+        "type": "string"
+      },
+      "cpuMode": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

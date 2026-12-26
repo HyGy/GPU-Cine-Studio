@@ -93,12 +93,12 @@ Rectangle {
     function doStartRender(outputPath) {
         console.log("Starting render to:", outputPath)
         var mainWindow = renderSettings.Window.window
-        if (!mainWindow) return;
+        if (!mainWindow) return -1
         refreshLength()
-        if (rangeError !== "") return
+        if (rangeError !== "") return -1
         var clips = mainWindow.getTimelineClipsForRender(exportTimelineId)
         var totalDuration = mainWindow.getTimelineDurationForRender(exportTimelineId)
-        if (!clips || clips.length === 0) { console.log("Error: No clips"); return }
+        if (!clips || clips.length === 0) { console.log("Error: No clips"); return -1 }
         var gpuEncoderType = backendKey()
         var te = mainWindow.timelineEngineRef
         var settings = {
@@ -142,14 +142,15 @@ Rectangle {
         var timelineName = !store ? "" : exportsActive ? store.activeName() : store.items.get(exportTimelineId).name
         if (rangeOn) timelineName += "  " + toTimecode(rangeFrom) + " - " + toTimecode(rangeTo)
         var jobId = Backend.renderEngine.startRender(outputPath, clips, totalDuration, settings)
-        if (jobId < 0) return
+        if (jobId < 0) return -1
 
-        var queued = pendingQueuedIds.indexOf(jobId) !== -1
+        var queued = lastQueued = pendingQueuedIds.indexOf(jobId) !== -1
         jobStarted(jobId, queued, filenameField.text, locationField.text, resolutionCombo.currentText, framerateCombo.currentText,
                    codecCombo.currentText, formatCombo.currentText,
                    bitrateField.text + " Mbps" + (selectedQualityShort() !== "" ? " \u00b7 " + selectedQualityShort() : ""), "Export", encoderCombo.currentText,
                    timelineName)
         pendingQueuedIds = []
+        return jobId
     }
 
     // Same Window-based confirm pattern as TimelineToolbar.qml's
@@ -222,6 +223,90 @@ Rectangle {
     // engine could not start it immediately (a render on the same encoder
     // backend, or to the same output file, is still running) and parked it in
     // the FIFO queue instead. A request is never rejected any more.
+    // ---- The AI's tools (StudioCommands.qml): the page is set as by hand, then started.
+    property bool wanted: false         // asked for while the page is not shown
+    function freshLists() {
+        refreshLength(); if (!rangeOn) resetRange()
+        rebuildResolutionList(false); rebuildFramerateList(false); updateBitrateDefault(); rebuildQualityOptions(false)
+    }
+    function deviceList() { var l = Backend.gpuDevices || [], o = []; for (var i = 0; i < l.length; i++) o.push({ id: String(l[i].id), name: l[i].name, codecs: Array.from(l[i].encoders || []) }); return o }
+    function settingsForAi() {
+        freshLists()
+        return { settings: currentForAi(), choices: {
+            timelines: timelineChoices.slice(1).map(function(t) { return { id: t.id, name: store.items.get(t.id).name } }), devices: deviceList(), formats: formatCombo.model,
+            resolutions: resolutionCombo.model, framerates: framerateCombo.model,
+            qualities: qualityOpts.map(function(q) { return { id: q.id, label: q.label } }), subtitleTracks: subtitleTracks.map(function(t) { return { id: t.id, name: subtitleTitle(t) } }) } }
+    }
+    function currentForAi() {
+        var d = deviceList()[encoderCombo.currentIndex]
+        return { timelineId: exportTimelineId, range: rangeOn ? { from_s: rangeFrom, to_s: rangeEnd } : null, device: d ? d.id : "cpu", codec: currentCodecName(),
+                 format: formatCombo.currentText, resolution: resolutionCombo.currentText, framerate: framerateCombo.currentText, bitrate_mbps: parseInt(bitrateField.text) || 50,
+                 quality: selectedQualityId(), subtitles: subtitleMode, subtitleTrackId: subtitleTrack ? subtitleTrack.id : "", folder: locationField.text, fileName: filenameField.text }
+    }
+    // Everything is looked at before anything is set. o.look: do not start.
+    function startForAi(o) {
+        function no(message) { return { error: { code: "invalid_argument", message: message } } }
+        var list = function(l) { return Array.from(l).join(", ") }
+        var tid = o.timelineId === undefined ? exportTimelineId : o.timelineId === (store ? store.activeId : "") ? "" : o.timelineId
+        if (tid !== "" && !(store && store.items.has(tid))) return { error: { code: "not_found", message: "No timeline " + tid + "." } }
+        var devices = deviceList(), di = encoderCombo.currentIndex
+        if (o.device !== undefined) di = devices.findIndex(function(d) { return d.id === o.device })
+        if (di < 0 || !devices[di]) return no("device: " + list(devices.map(function(d) { return d.id })))
+        var codecs = devices[di].codecs.length ? devices[di].codecs : ["H.264"]
+        var codec = o.codec !== undefined ? codecs.filter(function(c) { return c === o.codec || c.split(" ")[0] === o.codec })[0]
+                  : codecs.indexOf(currentCodecName()) >= 0 ? currentCodecName() : codecs.filter(function(c) { return /H.265|HEVC/.test(c) })[0] || codecs[0]
+        if (!codec) return no("codec: " + devices[di].name + " has " + list(codecs) + ".")
+        var format = o.format || formatCombo.currentText
+        if (format === "WEBM" && !/VP9|AV1/.test(codec)) return no("WEBM takes VP9 and AV1 only, not " + codec + ".")
+        if (o.from_s !== undefined && o.to_s !== undefined && !(o.to_s > o.from_s)) return no("to_s has to be after from_s.")
+
+        var before = exportTimelineId
+        if (tid !== exportTimelineId) chooseTimeline(tid)
+        freshLists()
+        function stop(message) { if (before !== tid) chooseTimeline(before); return no(message) }
+        function at(model, v) { return model.findIndex(function(x) { var n = x.split(" ")[0]; return x === v || n === v || !isNaN(n) && Number(n) === Number(v) }) }
+        if (exportLength <= 0) return stop("This timeline is empty.")
+        if (o.from_s !== undefined && o.from_s >= exportLength) return stop("from_s is after the end of the timeline (" + exportLength.toFixed(2) + " s).")
+        var ri = o.resolution === undefined ? resolutionCombo.currentIndex : at(resolutionCombo.model, o.resolution)
+        if (ri < 0) return stop("resolution: " + list(resolutionCombo.model))
+        var fi = o.framerate === undefined ? framerateCombo.currentIndex : at(framerateCombo.model, o.framerate)
+        if (fi < 0) return stop("framerate: " + list(framerateCombo.model))
+        var quality = Backend.renderEngine.qualityOptions(/nvidia|vaapi/.test(devices[di].id) ? devices[di].id.split("-")[0] : "cpu", codec)
+        if (o.quality !== undefined && !(quality.options || []).some(function(q) { return q.id === o.quality })) return stop("quality: " + list((quality.options || []).map(function(q) { return q.id })))
+        if (o.subtitleTrackId !== undefined && !subtitleTracks.some(function(t) { return t.id === o.subtitleTrackId })) return stop("subtitleTrackId: " + list(subtitleTracks.map(function(t) { return t.id })))
+        if (o.subtitles && o.subtitles !== "none" && subtitleTracks.length === 0) return stop("This timeline has no subtitle track.")
+
+        if (di !== encoderCombo.currentIndex) encoderCombo.currentIndex = di
+        codecCombo.currentIndex = codecCombo.model.indexOf(codec)
+        formatCombo.currentIndex = formatCombo.model.indexOf(format)
+        resolutionCombo.currentIndex = ri
+        framerateCombo.currentIndex = fi
+        if (o.bitrate_mbps !== undefined) { bitrateUserEdited = true; bitrateField.text = String(o.bitrate_mbps) }
+        if (o.quality !== undefined) Backend.setSetting("project/renderQuality/" + quality.family, o.quality)
+        rebuildQualityOptions(true)
+        rangeOn = o.from_s !== undefined || o.to_s !== undefined
+        resetRange()
+        if (o.from_s !== undefined) rangeFrom = Math.round(o.from_s / frameSec) * frameSec
+        if (o.to_s !== undefined) rangeTo = Math.max(rangeFrom, Math.min(exportLength, Math.round(o.to_s / frameSec) * frameSec) - frameSec)
+        if (o.subtitles !== undefined) subtitleChoice = o.subtitles
+        if (o.subtitleTrackId !== undefined) subtitleTrackId = o.subtitleTrackId
+        if (o.folder !== undefined) locationField.text = o.folder.length > 1 ? o.folder.replace(/\/+$/, "") : o.folder
+        var ext = "." + format.toLowerCase(), name = (o.fileName !== undefined ? o.fileName : filenameField.text).trim()
+        filenameField.text = name.toLowerCase().endsWith(ext) ? name : name.replace(/\.(mp4|mkv|mov|webm)$/i, "") + ext
+
+        var path = locationField.text + "/" + filenameField.text
+        var r = { started: false, path: path, length_s: Math.round((rangeOn ? rangeEnd - rangeFrom : exportLength) * 1000) / 1000, settings: currentForAi(), warnings: [] }
+        if (subtitleMode === "srt") r.subtitleFile = srtPath(path)
+        if (warnMissingMedia(path, true)) r.warnings.push("Some source files are missing: they are black / silent in the video.")
+        if (o.look || o.start === false) return r
+        r.jobId = doStartRender(path)
+        if (r.jobId < 0) return { error: { code: "engine_error", message: "The render could not be started." } }
+        r.started = true
+        r.queued = lastQueued
+        return r
+    }
+    property bool lastQueued: false
+
     signal jobStarted(int jobId, bool queued, string filename, string path, string resolution, string fps, string codec, string format, string bitrate, string type, string deviceName, string timelineName)
 
     Component.onCompleted: { initTimer.start() }
@@ -325,7 +410,7 @@ Rectangle {
     property string subtitleChoice: "none"
     property string subtitleTrackId: ""         // "" = the one that is shown
     readonly property var subtitleTracks: {
-        if (!store || !visible) return []
+        if (!store || !(visible || wanted)) return []
         if (exportsActive) { var w = renderSettings.Window.window; return w && w.timelinePanelRef ? w.timelinePanelRef.subtitles.tracks : [] }
         var it = store.items.get(exportTimelineId)
         return (it && it.state && it.state.subtitles) || []
@@ -862,7 +947,7 @@ Rectangle {
     // Source files that were not found at the last media check (project
     // load / Retry / Locate folder) render as black / silence. Returns true
     // when the warning window was shown instead of starting the render.
-    function warnMissingMedia(outputPath) {
+    function warnMissingMedia(outputPath, quiet) {
         var mav = Backend.mediaAvailability
         var mainWindow = renderSettings.Window.window
         if (!mainWindow) return false
@@ -885,6 +970,7 @@ Rectangle {
             lost.forEach(function(p) { files.set(p, true) })
         }
         if (files.size === 0 && gone.length === 0) return false
+        if (quiet) return true
         missingWarnWindow.linked = gone
         missingWarnWindow.pendingOutputPath = outputPath
         missingWarnWindow.fileCount = files.size

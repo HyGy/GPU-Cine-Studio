@@ -168,6 +168,10 @@ Item {
         Dim { text: "Its files are removed from this computer. What runs it is removed too, unless another model needs it. You can download it again at any time." }
     }
 
+    readonly property bool asking: downloadQuestion.opened || deleteQuestion.opened
+    readonly property string questionText: downloadQuestion.opened ? "download " + downloadQuestion.item.modelId : deleteQuestion.opened ? "delete " + deleteQuestion.item.modelId : ""
+    function question(id, action) { var q = action === "delete" ? deleteQuestion : downloadQuestion; q.item = AiModels.item(id); q.open() }
+
     // The groups: what the models are for. A new kind gets its own line here.
     readonly property var kinds: [
         { name: "Transcript", tasks: ["speech"], use: "Used by the Transcript tab under the Clip Monitor (Editing and Logging)." },

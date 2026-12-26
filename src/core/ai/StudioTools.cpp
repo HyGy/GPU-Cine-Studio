@@ -1,0 +1,89 @@
+#include "StudioTools.h"
+#include "ToolRegistry.h"
+#include "core/edit/EditCommands.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QTimer>
+
+namespace {
+QString S(const char *s) { return QString::fromLatin1(s); }
+QJsonObject bad(const QString &m) { return EditCommands::error(S("invalid_argument"), m); }
+QJsonObject exists(const QString &path)
+{
+    return EditCommands::error(S("conflict"), S("There is a file of this name already, and an AI cannot write over it: choose another name."),
+                               {{S("reason"), S("exists")}, {S("path"), path}});
+}
+} // namespace
+
+StudioTools::StudioTools(QObject *root, QObject *parent) : QObject(parent), m_root(root) {}
+
+QJsonObject StudioTools::run(QJsonObject args, const char *what) const
+{
+    args.insert(S("do"), S(what));
+    args.remove(S("expectedRevision"));
+    QVariant ret;
+    if (!m_root || !QMetaObject::invokeMethod(m_root, "studioCommand", Qt::DirectConnection, Q_RETURN_ARG(QVariant, ret),
+                                              Q_ARG(QVariant, QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)))))
+        return EditCommands::error(S("engine_error"), S("studioCommand could not be called"));
+    QJsonObject o = QJsonDocument::fromJson(ret.toString().toUtf8()).object();
+    if (o.isEmpty()) return EditCommands::error(S("engine_error"), S("studioCommand gave no answer"));
+    o.insert(S("ok"), !o.contains(S("error")));
+    return o;
+}
+
+void StudioTools::registerTools(ToolRegistry *registry)
+{
+    using Mode = ToolRegistry::Mode;
+    const auto spec = [](const char *n) { return ToolRegistry::loadSpec(S(n)); };
+    const auto pass = [&](const char *tool, Mode mode, const char *what) {
+        registry->registerTool(spec(tool), mode, [this, what](const QJsonObject &a, const CallContext &) { return run(a, what); });
+    };
+    pass("get_render_settings", Mode::Read, "renderSettings");
+    pass("cancel_render", Mode::Exclusive, "renderCancel");
+    pass("list_luts", Mode::Read, "luts");
+    pass("list_ai_models", Mode::Read, "models");
+    pass("manage_ai_model", Mode::Exclusive, "model");
+
+    registry->registerTool(spec("start_render"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &) {
+        const QString folder = a.value(S("folder")).toString(), name = a.value(S("fileName")).toString();
+        if (a.contains(S("folder")) && !QDir::isAbsolutePath(folder)) return bad(S("folder: a full path is needed."));
+        if (a.contains(S("fileName")) && (name.trimmed().isEmpty() || name.contains(QLatin1Char('/')) || name.startsWith(QLatin1Char('.'))))
+            return bad(S("fileName: a name without a folder is needed."));
+        // first only what it would be: the page says the file's full path
+        QJsonObject look = a;
+        look.insert(S("look"), true);
+        const QJsonObject r = run(look, "renderStart");
+        if (!r.value(S("ok")).toBool() || !a.value(S("start")).toBool(true)) return r;
+        const QString path = r.value(S("path")).toString(), srt = r.value(S("subtitleFile")).toString();
+        const QFileInfo dir(QFileInfo(path).path());
+        if (!dir.isDir() || !dir.isWritable()) return bad(S("The folder is not there or cannot be written: %1").arg(dir.filePath()));
+        for (const QString &f : {path, srt}) if (!f.isEmpty() && QFileInfo::exists(f)) return exists(f);
+        return run(a, "renderStart");
+    });
+    registry->registerTool(spec("manage_lut"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &) {
+        const QString path = a.value(S("path")).toString(), action = a.value(S("action")).toString();
+        if (action == S("import") || action == S("export")) {
+            if (!QDir::isAbsolutePath(path) || !path.endsWith(S(".cube"), Qt::CaseInsensitive)) return bad(S("path: the full path of a .cube file is needed."));
+            if (action == S("export") && QFileInfo::exists(path)) return exists(path);
+        }
+        return run(a, "lut");
+    });
+    // wait_s: until nothing asked about is running any more
+    registry->registerAsyncTool(spec("get_render_jobs"), Mode::Read, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        QJsonObject q = a;
+        q.remove(S("wait_s"));
+        wait(q, QDateTime::currentMSecsSinceEpoch() + qint64(a.value(S("wait_s")).toDouble() * 1000), c, std::move(done));
+    }, 130000);
+}
+
+void StudioTools::wait(const QJsonObject &args, qint64 until, const CallContext &ctx, Done done)
+{
+    if (ctx.cancelled && *ctx.cancelled) { done(EditCommands::error(S("cancelled"), S("Cancelled."))); return; }
+    const QJsonObject r = run(args, "renderJobs");
+    if (r.value(S("active")).toInt() == 0 || QDateTime::currentMSecsSinceEpoch() >= until) { done(r); return; }
+    if (ctx.progress) ctx.progress(r.value(S("jobs")).toArray().last().toObject().value(S("progress")).toDouble() / 100, QString());
+    QTimer::singleShot(500, this, [this, args, until, ctx, done = std::move(done)] { wait(args, until, ctx, done); });
+}

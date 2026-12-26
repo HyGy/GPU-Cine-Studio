@@ -793,6 +793,9 @@ ApplicationWindow {
         case "save_as":
             if (root.isProjectOpen) saveAsWindow.show()
             return
+        case "find_said":
+            if (root.isProjectOpen && root.timelinePanelRef) transcriptSearchWindow.open()
+            return
         case "new_project":
             root.guardUnsaved("creating a new project", function() {
                 newProjectWindow.isNewProject = true
@@ -1063,6 +1066,8 @@ ApplicationWindow {
         Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
     }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
+    StudioCommands { id: studioCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; projectJson: function() { return root.getCompleteProjectJSON() } }
+    function studioCommand(json) { return JSON.stringify(studioCommands.run(JSON.parse(json))) }
 
     // The undo histories go with the project file just written.
     function historiesSaved() {
@@ -1506,6 +1511,13 @@ ApplicationWindow {
     Connections {       // network drives tell nothing about their files
         target: Qt.application
         function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) Backend.linkedProjects.check() }
+    }
+    TranscriptSearchWindow {
+        id: transcriptSearchWindow
+        transientParent: root
+        panel: root.timelinePanelRef
+        workspace: editingWorkspaceLoader.item
+        store: root.transcripts
     }
     HistoryWindow {
         id: historyWindow
@@ -2802,6 +2814,12 @@ ApplicationWindow {
                 text: "History..."
                 enabled: root.isProjectOpen && !!editMenu.panel
                 onTriggered: { historyWindow.show(); historyWindow.raise() }
+            }
+            MenuItem {
+                objectName: "menuFindSaid"
+                text: root.shortcutMenuText("Find in Transcripts...", "find_said")
+                enabled: root.isProjectOpen && !!editMenu.panel
+                onTriggered: root.runAction("find_said")
             }
 
             MenuSeparator {}

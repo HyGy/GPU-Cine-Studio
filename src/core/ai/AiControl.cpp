@@ -6,6 +6,7 @@
 #include "AudioTools.h"
 #include "BinFrames.h"
 #include "TranscriptTools.h"
+#include "StudioTools.h"
 #include "MediaTools.h"
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
@@ -91,6 +92,8 @@ AiControl::~AiControl()
     m_binFrames = nullptr;
     delete m_transcripts;
     m_transcripts = nullptr;
+    delete m_studio;
+    m_studio = nullptr;
     delete m_audio;
     m_audio = nullptr;
     delete m_queries;
@@ -150,6 +153,10 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
         delete m_transcripts;
         m_transcripts = new TranscriptTools(edit);
         m_transcripts->registerTools(m_tools);
+        // Renders, LUTs, AI models.
+        delete m_studio;
+        m_studio = new StudioTools(rootObject);
+        m_studio->registerTools(m_tools);
     }
     if (m_window) {
         connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
@@ -694,6 +701,7 @@ QString AiControl::instructions() const
         "To HEAR use analyze_audio: loudness, clipping and silences of a clip, a bin item or the whole mix, and beat times to cut to music (include beats). "
         "To SEE footage before you use it take get_bin_frames: pictures of a bin file over its length, or one of every file in a folder. "
         "What is SAID in the footage: get_transcript (text with times of a bin file), search_transcripts (where something is said, in the files and on the timeline); "
+        "To make the video FILE: get_render_settings (what can be chosen), start_render, get_render_jobs. LUTs of the project: list_luts, manage_lut. AI models of the program: list_ai_models, manage_ai_model (the user confirms downloads and deletions). "
         "transcribe makes the missing ones in the background with the user's own speech model. Subtitle tracks (S1 ...) lie over the picture tracks: create_subtitles "
         "makes one from the transcripts following the cut, or from lines you give (e.g. a translation of get_subtitles); after cutting or moving clips call edit_subtitles with update:true.");
 }

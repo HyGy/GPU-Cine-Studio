@@ -1,0 +1,50 @@
+{
+  "name": "get_render_jobs",
+  "title": "How the renders are doing",
+  "description": "The renders of this session, newest first: state (queued | rendering | finished | failed | cancelled), progress in percent, file, and the message of a failed one.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "jobId": {
+        "type": "integer",
+        "description": "Only this render."
+      },
+      "wait_s": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 120,
+        "description": "Wait at most this long until none of them is running (default 0: answer at once)."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "jobs": {
+        "type": "array",
+        "description": "[{jobId, state, progress, path, timeline, codec, resolution, framerate, device, fps?, bytes?, took_s?, message?}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "active": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

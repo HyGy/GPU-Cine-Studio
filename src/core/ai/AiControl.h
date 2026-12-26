@@ -22,6 +22,7 @@ class TimelineQueries;
 class AudioTools;
 class BinFrames;
 class TranscriptTools;
+class StudioTools;
 class MediaTools;
 class ToolRegistry;
 
@@ -216,6 +217,7 @@ private:
     AudioTools *m_audio = nullptr;
     BinFrames *m_binFrames = nullptr;
     TranscriptTools *m_transcripts = nullptr;
+    StudioTools *m_studio = nullptr;
     QPointer<QQmlEngine> m_engine;
     bool m_paused = false;
     bool m_pauseOnNextCall = false;

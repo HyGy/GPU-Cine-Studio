@@ -1,7 +1,7 @@
 import QtQuick
 
 // The node's windows drawn over the monitor picture (Resolve: the window
-// outlines on the viewer), UI-first round. `pic` is the picture rectangle in
+// outlines on the viewer). `pic` is the picture rectangle in
 // this item's coordinates. Inner outline white, the softness outline dimmer;
 // the selected window gets handles: drag inside = Pan / Tilt, the right handle
 // = Size, the top handle = Rotate. Values in Resolve's display scale (Pan /

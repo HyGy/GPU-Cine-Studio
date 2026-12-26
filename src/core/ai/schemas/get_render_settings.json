@@ -1,0 +1,36 @@
+{
+  "name": "get_render_settings",
+  "title": "The Render page's settings",
+  "description": "What the Render & Jobs page is set to now (`settings`) and what can be chosen (`choices`): timelines, encoder devices with their codecs, formats, resolutions, frame rates, the quality steps of the current device and codec, subtitle tracks. start_render takes these values.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "settings": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "choices": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -89,6 +89,7 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("copy",        "Copy",                            "Clipboard",  "editing", false, {"Ctrl+C"});
     add("paste",       "Paste",                           "Clipboard",  "editing", false, {"Ctrl+V"});
     add("paste_attributes", "Paste Attributes",           "Clipboard",  "editing", false, {"Ctrl+Shift+V"});
+    add("find_said",   "Find in Transcripts",             "Editing",    "app",     false, {"Ctrl+Shift+F"});
     add("undo",        "Undo",                            "Editing",    "app",     true,  {"Ctrl+Z"});
     add("redo",        "Redo",                            "Editing",    "app",     true,  {"Ctrl+Shift+Z", "Ctrl+Y"});
     add("zoom_in",     "Zoom timeline in",                "View",       "editing", true,  {"+", "="});

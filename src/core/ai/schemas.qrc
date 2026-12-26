@@ -58,6 +58,14 @@
         <file>schemas/analyze_audio.json</file>
         <file>schemas/get_bin_frames.json</file>
         <file>schemas/introduce.json</file>
+        <file>schemas/get_render_settings.json</file>
+        <file>schemas/start_render.json</file>
+        <file>schemas/get_render_jobs.json</file>
+        <file>schemas/cancel_render.json</file>
+        <file>schemas/list_luts.json</file>
+        <file>schemas/manage_lut.json</file>
+        <file>schemas/list_ai_models.json</file>
+        <file>schemas/manage_ai_model.json</file>
         <file>schemas/list_stills.json</file>
         <file>schemas/save_still.json</file>
     </qresource>

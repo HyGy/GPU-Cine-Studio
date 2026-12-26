@@ -1,0 +1,134 @@
+{
+  "name": "start_render",
+  "title": "Render a timeline to a video file",
+  "description": "Sets the Render & Jobs page and starts a render in the background; the user sees both. What is left out stays as the page has it (get_render_settings), except: the whole timeline is rendered unless from_s / to_s are given. An existing file is never written over (error conflict, reason exists). Values that are not among the choices are refused and nothing is changed. Renders that need the same encoder run one after the other. Follow it with get_render_jobs.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "timelineId": {
+        "type": "string",
+        "description": "Timeline to render (list_timelines); \"\" = the active one."
+      },
+      "from_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Start of the part to render, seconds (default: the beginning)."
+      },
+      "to_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "End of the part to render, seconds (default: the end)."
+      },
+      "device": {
+        "type": "string",
+        "description": "Encoder device id from choices.devices, e.g. \"nvidia-0\" or \"cpu\"."
+      },
+      "codec": {
+        "type": "string",
+        "description": "One of that device's codecs, e.g. \"H.265\"."
+      },
+      "format": {
+        "type": "string",
+        "description": "Container. WEBM takes VP9 and AV1 only.",
+        "enum": [
+          "MP4",
+          "MKV",
+          "MOV",
+          "WEBM"
+        ]
+      },
+      "resolution": {
+        "type": "string",
+        "description": "From choices.resolutions; \"1920x804\" is enough."
+      },
+      "framerate": {
+        "type": "string",
+        "description": "From choices.framerates; \"25\" is enough."
+      },
+      "bitrate_mbps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Video bitrate, Mbps."
+      },
+      "quality": {
+        "type": "string",
+        "description": "Id from choices.qualities (they belong to the device and codec; kept in the project)."
+      },
+      "subtitles": {
+        "type": "string",
+        "description": "none; burn = in the picture; srt = a separate .srt file beside the video.",
+        "enum": [
+          "none",
+          "burn",
+          "srt"
+        ]
+      },
+      "subtitleTrackId": {
+        "type": "string",
+        "description": "Which subtitle track, e.g. \"S1\" (default: the one that is shown)."
+      },
+      "folder": {
+        "type": "string",
+        "description": "Full path of an existing folder."
+      },
+      "fileName": {
+        "type": "string",
+        "description": "File name; the format's extension is put on when it is not there."
+      },
+      "start": {
+        "type": "boolean",
+        "description": "false: only set the page, the user can look at it and press Start Render (default true)."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "started": {
+        "type": "boolean"
+      },
+      "jobId": {
+        "type": "integer"
+      },
+      "queued": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      },
+      "length_s": {
+        "type": "number"
+      },
+      "settings": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

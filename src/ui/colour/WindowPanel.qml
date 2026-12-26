@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Window palette (Resolve: Window), UI-first round: the windows live in
-// ColourStaticStore for this run, the engine does not mask with them yet.
+// Window palette (Resolve: Window): the node's windows, in the clip's grade
+// (ColourStaticStore). What the engine does not do yet is greyed out (notYet).
 // Left: + Linear / Circle / Polygon / Curve / Gradient, Delete and the list of
 // the node's windows; right: Transform and Softness of the selected window.
 // The selected window is drawn (and can be dragged) on the monitor by
@@ -182,11 +182,11 @@ Item {
                     Layout.fillWidth: true
                     readonly property bool grad: !!root.cur && root.cur.type === "gradient"
                     Field { label: "Soft 1"; prop: "soft1"; def: root.cur && root.cur.type === "gradient" ? 25 : 5 }
-                    Field { label: "Soft 2"; prop: "soft2"; def: 0; enabled: !!root.cur && root.cur.type === "linear" }
-                    Field { label: "Soft 3"; prop: "soft3"; def: 0; enabled: !!root.cur && root.cur.type === "linear" }
-                    Field { label: "Soft 4"; prop: "soft4"; def: 0; enabled: !!root.cur && root.cur.type === "linear" }
-                    Field { label: "Inside"; prop: "inside"; def: 0; enabled: !!root.cur && root.cur.type !== "gradient" }
-                    Field { label: "Outside"; prop: "outside"; def: 0; enabled: !!root.cur && root.cur.type !== "gradient" }
+                    Field { label: "Soft 2"; prop: "soft2"; def: 0; notYet: true }
+                    Field { label: "Soft 3"; prop: "soft3"; def: 0; notYet: true }
+                    Field { label: "Soft 4"; prop: "soft4"; def: 0; notYet: true }
+                    Field { label: "Inside"; prop: "inside"; def: 0; notYet: true }
+                    Field { label: "Outside"; prop: "outside"; def: 0; notYet: true }
                 }
             }
         }

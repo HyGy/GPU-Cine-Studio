@@ -1,0 +1,71 @@
+{
+  "name": "manage_lut",
+  "title": "Import, rename, export or delete a LUT",
+  "description": "Changes the project's list of LUTs. import copies a .cube file into the project; export writes a LUT to a new .cube file (never over an existing one); delete is refused while a clip or a still uses the LUT. NOT undoable.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "What to do.",
+        "enum": [
+          "import",
+          "rename",
+          "export",
+          "delete"
+        ]
+      },
+      "lutId": {
+        "type": "string",
+        "description": "From list_luts; not for import."
+      },
+      "path": {
+        "type": "string",
+        "description": "import / export: full path of the .cube file."
+      },
+      "name": {
+        "type": "string",
+        "description": "rename: the new name."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "lutId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "file": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

@@ -72,6 +72,7 @@ Rectangle {
         loadedItemId = itemId
     }
 
+    function goTo(seconds) { seekBar.seekTo(seconds * 1000 + seekBar.frameMs / 2) }     // the frame that is shown then
     // The whole file, paused; what is shown already stays where it is.
     function showItem(itemId) {
         if (itemId === loadedItemId && range === null && timelineId === "") return
@@ -1183,7 +1184,7 @@ Rectangle {
                     placing: true
                     canMark: sourceMonitor.canMark
                     tc: sourceMonitor.tc
-                    onSeekRequested: function(s) { seekBar.seekTo(s * 1000 + seekBar.frameMs / 2) }
+                    onSeekRequested: function(s) { sourceMonitor.goTo(s) }
                     onMarksRequested: function(a, b) { sourceMonitor.markPart(a, b) }
                     onInRequested: function(s) { sourceMonitor.markOne(s, false) }
                     onOutRequested: function(s) { sourceMonitor.markOne(s, true) }
