@@ -29,6 +29,7 @@ class Speech : public QObject {
     Q_PROPERTY(bool available READ available CONSTANT)          // whisper.cpp is there
     Q_PROPERTY(QString running READ running NOTIFY changed)     // the file, "" = none
     Q_PROPERTY(QString stage READ stage NOTIFY changed)         // "Reading the sound" ...
+    Q_PROPERTY(QString device READ device NOTIFY changed)       // it runs on: the GPU's name or "the CPU"
     Q_PROPERTY(double progress READ progress NOTIFY changed)    // 0..1
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)  // [{code, name}], the first = detect
 public:
@@ -38,6 +39,7 @@ public:
     bool available() const { return !libraryDir().isEmpty(); }
     QString running() const { return m_file; }
     QString stage() const { return m_stage; }
+    QString device() const { return m_file.isEmpty() ? QString() : m_onGpu ? m_device.value(QStringLiteral("name")).toString() : QStringLiteral("the CPU"); }
     double progress() const { return m_progress; }
     QVariantList languages() const;
 

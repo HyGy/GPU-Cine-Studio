@@ -1037,6 +1037,10 @@ ApplicationWindow {
         st.suppressCapture = false
     }
 
+    function showTranscriptJobs() {
+        currentWorkspace = "Render"
+        Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
+    }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
 
     // The undo histories go with the project file just written.
@@ -2902,6 +2906,13 @@ ApplicationWindow {
                 enabled: isProjectOpen && clip !== "" && editingWorkspaceLoader.item.filesOfClips([clip]).length > 0
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: editingWorkspaceLoader.item.transcribeClips(clip, root.timelinePanelRef.selectedClipIds)
+            }
+            MenuItem {
+                objectName: "menuTranscribeAll"
+                text: "Transcribe All Files of the Project Bin"
+                enabled: isProjectOpen && !!editingWorkspaceLoader.item
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: { editingWorkspaceLoader.item.transcribeAll(); root.showTranscriptJobs() }
             }
         }
 

@@ -63,6 +63,7 @@ Item {
     property bool settled: true
 
     property string lengthLabel: ""
+    property bool hasText: false
 
     function tileUrl(i) {
         var t = srcStart + (i * tileW + Math.min(tileW, width - i * tileW) / 2) / Math.max(1e-6, pps)
@@ -145,6 +146,7 @@ Item {
         anchors.bottom: parent.bottom
         height: root.barH
         linked: root.linked
+        hasText: root.hasText
         label: root.label
         lengthLabel: root.lengthLabel
     }

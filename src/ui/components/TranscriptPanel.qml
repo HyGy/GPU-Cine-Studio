@@ -335,7 +335,7 @@ Item {
             visible: root.working
             Layout.fillWidth: true
             spacing: 6
-            Text { objectName: "transcriptStage"; text: (root.store ? root.store.stage : "") + (root.queued ? " (one more waits)" : ""); color: "#9aa0a6"; font.pixelSize: 11 }
+            Text { objectName: "transcriptStage"; text: (root.store ? root.store.stage : "") + (Speech.device !== "" ? " on " + Speech.device : "") + (root.queued ? " (one more waits)" : ""); color: "#9aa0a6"; font.pixelSize: 11 }
             ProgressBar { Layout.fillWidth: true; implicitHeight: 6; value: root.store ? root.store.progress : 0; indeterminate: value === 0 }
             Small { objectName: "transcriptCancel"; implicitHeight: 18; text: "Cancel"; onClicked: root.store.cancel() }
         }

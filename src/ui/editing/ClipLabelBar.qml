@@ -6,6 +6,7 @@ import QtQuick
 Item {
     id: root
     property bool linked: false
+    property bool hasText: false            // its file has a transcript
     property string label: ""
     property string lengthLabel: ""
     property color textColor: "white"
@@ -36,6 +37,15 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 9
         Text {
+            id: mark
+            objectName: "clipHasTranscript"
+            visible: root.hasText && root.width > 30
+            text: "\u201ct\u201d"              // as in the Project Bin
+            color: "#ffcf70"
+            font.pixelSize: 12
+            font.bold: true
+        }
+        Text {
             id: nameText
             objectName: root.nameObjectName
             text: root.label
@@ -43,6 +53,7 @@ Item {
             font.pixelSize: 12
             elide: Text.ElideRight
             width: Math.min(implicitWidth, Math.max(0, root.width - (glyph.visible ? 28 : 6) - 6
+                                                     - (mark.visible ? mark.implicitWidth + 9 : 0)
                                                      - (lenText.visible ? lenText.implicitWidth + 9 : 0)))
         }
         Text {

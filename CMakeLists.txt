@@ -101,6 +101,7 @@ set(SOURCES
     src/core/AudioAnalysis.cpp
     src/core/ScopeEngine.cpp
     src/core/StillGallery.cpp
+    src/core/SubtitlePainter.cpp
     src/core/LutLibrary.cpp
     src/core/ColourMatte.cpp
     src/core/MediaAvailability.cpp
@@ -193,6 +194,7 @@ set(HEADERS
     src/core/MediaFrames.h
     src/core/ScopeEngine.h
     src/core/StillGallery.h
+    src/core/SubtitlePainter.h
     src/core/LutLibrary.h
     src/core/ColourMatte.h
     src/core/MediaAvailability.h

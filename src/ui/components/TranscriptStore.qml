@@ -71,6 +71,7 @@ QtObject {
     // Another project, or the same one from its file.
     function open(dir) {
         queue = []
+        jobs.clear()
         Speech.open(dir)
         texts = new Map()
         notes = new Map()
@@ -163,13 +164,14 @@ QtObject {
         return !!m && enqueue([file], true, t.model, t.asked !== undefined ? t.asked : t.lang, testing || m.state === "ready")
     }
     function enqueue(files, another, id, language, ready) {
-        var l = queue.slice()
+        var l = queue.slice(), fresh = []
         files.forEach(function(f) {
-            if (f === "" || l.some(function(q) { return q.file === f && (!another || q.model === id && q.language === language) })) return
-            if (another || f !== running && !of(f)) l.push({ file: f, model: id, language: language })
+            if (f === "" || l.concat(fresh).some(function(q) { return q.file === f && (!another || q.model === id && q.language === language) })) return
+            if (another || f !== running && !of(f)) fresh.push({ file: f, model: id, language: language })
         })
+        if (ready) fresh.forEach(function(q) { addJob(q); l.push(q) })
+        else if (fresh.length > 0) return false
         if (l.length === queue.length) return true
-        if (!ready) return false
         queue = l
         revision++
         next()
@@ -182,7 +184,25 @@ QtObject {
         transcribe(q.file, q.model, q.language)
         if (running === "") Qt.callLater(next)      // it could not be started, its note says why
     }
-    function leaveQueue(file) { queue = queue.filter(function(f) { return f.file !== file }); revision++ }
+    // ---- all of them since the start, the newest first (Render > Transcript Queue)
+    // {file, name, what (model, language), device, state: waiting | working | done | failed | stopped, note, start, end (ms)}
+    property ListModel jobs: ListModel {}
+    signal jobEnded()
+    function addJob(q) {
+        var m = AiModels.item(q.model)
+        jobs.insert(0, { file: q.file, name: q.file.slice(q.file.lastIndexOf("/") + 1),
+                         what: (m ? m.info.name : q.model) + (m && m.info.family ? "" : q.language ? ", " + languageName(q.language) : ", language detected"),
+                         device: "", state: "waiting", note: "", start: 0, end: 0 })
+    }
+    // (of a file's waiting jobs the oldest is the next)
+    function setJob(file, from, change) {
+        for (var i = jobs.count - 1; i >= 0; i--) if (jobs.get(i).file === file && jobs.get(i).state === from) { jobs.set(i, change); return }
+    }
+    function clearJobs() { for (var i = jobs.count - 1; i >= 0; i--) if (jobs.get(i).state !== "waiting" && jobs.get(i).state !== "working") jobs.remove(i) }
+    function stopJob(file, working) { if (working) cancel(); else leaveQueue(file) }
+    function stopAll() { queue.map(function(q) { return q.file }).forEach(leaveQueue); if (running !== "") cancel() }
+
+    function leaveQueue(file) { queue.forEach(function(q) { if (q.file === file) setJob(file, "waiting", { state: "stopped" }) }); queue = queue.filter(function(f) { return f.file !== file }); revision++ }
 
     property bool stepped: false            // this run began with a step that can be undone
     function transcribe(file, id, lang) {
@@ -190,7 +210,9 @@ QtObject {
         if (id === undefined) { id = modelItem ? modelItem.modelId : ""; lang = language }
         var why = Speech.start(file, id, lang)
         notes.set(file, why)
-        if (why === "") {
+        if (why !== "") { setJob(file, "waiting", { state: "failed", note: why }); jobEnded() }
+        else {
+            setJob(file, "waiting", { state: "working", device: Speech.device, start: Date.now() })
             stepped = !!of(file)
             if (stepped) rememberText(file, "Transcribe Again")
             texts.set(file, using({ lang: lang, asked: lang, model: id, made: Date.now(), done: false, lines: [] },
@@ -201,6 +223,7 @@ QtObject {
     function cancel() { Speech.cancel() }
     property Connections speech: Connections {
         target: Speech
+        function onChanged() { if (Speech.device !== "") store.setJob(store.running, "working", { device: Speech.device }) }
         function onLines(file, lines) {
             var t = store.of(file)
             if (!t) return
@@ -214,6 +237,8 @@ QtObject {
         function onFinished(file, ok, note) {
             var t = store.of(file)
             store.notes.set(file, note)
+            store.setJob(file, "working", { state: note === "Stopped before the end." ? "stopped" : ok ? "done" : "failed", note: note, end: Date.now() })
+            store.jobEnded()
             if (t && t.lines.length > 0) { t.done = ok && note !== "Stopped before the end."; store.put(file, t) }
             else {
                 if (ok && note === "") store.notes.set(file, "No speech was found.")

@@ -117,6 +117,7 @@
         <file>ui/render/RenderSettings.qml</file>
         <file>ui/render/RenderJobs.qml</file>
         <file>ui/render/ProxyJobs.qml</file>
+        <file>ui/render/TranscriptJobs.qml</file>
 
 		<file>icons/app_icon.svg</file>
 		<file>icons/document-new.svg</file>

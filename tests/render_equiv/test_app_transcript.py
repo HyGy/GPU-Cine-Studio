@@ -325,10 +325,24 @@ def main():
     wait_until(lambda: get(api, "transcriptLeaveQueue", "visible") is True, 20, "the waiting clip says so")
     check("a waiting clip: said, can be taken out", "Waiting" in get(api, "transcriptHint", "text"), {"hint": get(api, "transcriptHint", "text")})
     snap("transcript_waiting.png")
+    jobs = lambda: api.eval("(function(){var j=root.transcripts.jobs,a=[]; for(var i=0;i<j.count;i++) a.push([j.get(i).name,j.get(i).state,j.get(i).device]); return a})()")  # noqa: E731
+    now, dev = jobs(), api.eval("Speech.device")
+    check("the queue's list: one waits, one works on the chosen device", [j[1] for j in now[:2]] == ["waiting", "working"] and dev != "" and now[1][2] == dev and (dev == "the CPU") == (api.eval("AiModels.cpuMode") is True), {"jobs": now[:3], "device": dev})
+    api.exec(f"{SM}.openPath(Backend.projectBinModel.itemIdForPath(Speech.running), Speech.running, false); return true;")
+    wait_until(lambda: get(api, "transcriptStage", "visible") is True, 20, "the running clip")
+    check("the tab says what it runs on", get(api, "transcriptStage", "text").startswith("Transcribing on " + dev), {"text": get(api, "transcriptStage", "text")})
+    snap("transcript_device.png")
+    api.exec("root.showTranscriptJobs(); return true;")
+    wait_until(lambda: find(api, "root.contentItem", "transcriptJobsPanel", "o.visible") is True, 20, "Render > Transcript Queue"); settle()
+    left = api.eval(f"{W}.filesWithoutText()")
+    check("the button for all: the files with sound that have no text and do not wait", [os.path.basename(f) for f in left] == ["pic_a.mp4"] and find(api, "root.contentItem", "transcribeAllButton", "o.text").endswith("(1)"), {"files": left})
+    snap("transcript_queue.png")
+    api.exec("root.currentWorkspace = 'Editing'; return true;"); settle()
     mode("")
     api.exec("root.transcripts.cancel(); return true;")
     wait_until(lambda: api.eval(f"!!root.transcripts.of({J(waits)}) && root.transcripts.of({J(waits)}).done"), 20, "the next one starts by itself")
     settle()
+    check("the list says what became of them", [j[1] for j in jobs()[:2]] == ["done", "stopped"], {"jobs": jobs()[:3]})
     check("after the first one the next", api.eval("Speech.running") == "" and api.eval("root.transcripts.queue") == [], {})
     check("a file has a text or not", [api.eval(f"Speech.has({J(f)})") for f in (waits, FILE, FILE + "x")] == [True, True, False], {})
     # a timeline clip: the used part of its file is shown
@@ -343,6 +357,13 @@ def main():
     check("Transcribe on a timeline clip: its part of the file on the Transcript tab, the text is there already", api.eval("Speech.running") == ""
           and get(api, "transcriptPanel", "file") == FILE and get(api, "transcriptPanel", "visible") is True and api.eval(LINES + ".lines[1].text") == L[1]["text"], {})
     snap("transcript_timeline_clip.png")
+    marked = api.eval(f"(function(){{{C.FIND} return " + json.dumps([c["id"] for c in clips(api)]) + f".map(function(id) {{ var o = F({P}, 'timelineClip_' + id);"
+                      # (a clip has a label for the picture and one for the sound, one of them is shown)
+                      " function seen(x) { if (!x) return false; if (x.objectName === 'clipHasTranscript' && x.visible) return true;"
+                      " var c = x.children || []; for (var i = 0; i < c.length; i++) if (seen(c[i])) return true; return false }"
+                      " return [id, o ? o.hasText : null, seen(o)]})})()")
+    mine = {c["id"] for c in new_clips(api, before)}
+    check("clips on the timeline with a transcript have the mark, the others not", len(marked) > len(mine) and all(m[1] is (m[0] in mine) and m[2] is (m[0] in mine) for m in marked), {"marked": marked, "mine": sorted(mine)})
     # --- over the pictures (the clip on V2 starts at 2 s, with the third line)
     ROOT = "root.contentItem"
     over = lambda name: api.eval(f"(function(){{{C.FIND} var o=F({ROOT},'{name}'); return o.visible ? o.text : ''}})()")  # noqa: E731
@@ -355,12 +376,12 @@ def main():
     check("Show on Monitors: the line said there, on both", over("projectMonitorTranscript") == L[2]["text"] and over("clipMonitorTranscript") == L[1]["text"],
           {"project": over("projectMonitorTranscript"), "clip": over("clipMonitorTranscript")})
     snap("transcript_on_monitors.png")
-    pic = lambda name: api.eval(f"(function(){{{C.FIND} var o=F({ROOT},'{name}'), t=F(o,'transcriptOverlayText'), p=t.parent; return [o.width/o.height, p.y/o.height, (p.y+p.height)/o.height, t.font.pixelSize/o.height, t.font.family]}})()")  # noqa: E731
+    pic = lambda name: api.eval(f"(function(){{{C.FIND} var o=F({ROOT},'{name}'), b=o.box; return [o.width/o.height, b.y/o.height, (b.y+b.height)/o.height, b.height/o.height, o.look.font]}})()")  # noqa: E731
     a, b = pic("projectMonitorTranscript"), pic("clipMonitorTranscript")
-    check("the same place and size on both pictures: 6 % above the bottom, 5 % high", all(abs(v[0] - 16 / 9) < 0.02 and abs(v[2] - 0.94) < 0.01 and abs(v[3] - 0.05) < 0.006 for v in (a, b)), {"project": a, "clip": b})
+    check("the same place and size on both pictures: 6 % above the bottom, letters 5 % high in one or two lines", all(abs(v[0] - 16 / 9) < 0.02 and abs(v[2] - 0.94) < 0.01 for v in (a, b)) and 0.055 < b[3] < 0.1 and 0.12 < a[3] < 0.18, {"project": a, "clip": b})
     api.exec("root.transcripts.setLook({place: 'top', distance: 10, size: 8, font: 'DejaVu Serif'}); return true;"); settle()
     a = pic("projectMonitorTranscript")
-    check("Settings: another place, size and font", abs(a[1] - 0.10) < 0.01 and abs(a[3] - 0.08) < 0.006 and a[4] == "DejaVu Serif", {"project": a})
+    check("Settings: another place, size and font", abs(a[1] - 0.10) < 0.01 and 0.19 < a[3] < 0.36 and a[4] == "DejaVu Serif", {"project": a})
     api.exec("settingsWindow.show(); return true;"); settle()
     press(api, "settingsTranscriptTab", root="settingsWindow.contentItem")
     snap("settings_transcript.png")
@@ -401,7 +422,11 @@ def main():
     press(api, "transcriptOnMonitors", 0.1, root=f"(function(){{{C.FIND} return F({lw},'loggingInfoTabs').parent}})()"); settle()
     check("Show on Monitors in Logging", over("loggingMonitorTranscript") == L[1]["text"], {"text": over("loggingMonitorTranscript")})
     api.exec(f"{LP}.engine.play(); return true;")
-    wait_until(lambda: over("loggingMonitorTranscript") == L[2]["text"], 15, "the next line on the picture while playing")
+    try:
+        wait_until(lambda: over("loggingMonitorTranscript") == L[2]["text"], 15, "the next line on the picture while playing")
+    except Exception:
+        print("LOGGING PLAYER", api.eval(f"[{LP}.engine.position, {LP}.engine.currentPosition(), {LP}.engine.playing, {LP}.engine.isBusy()]"))
+        raise
     api.exec(f"{LP}.engine.pause(); return true;"); settle()
     snap("transcript_logging.png")
     check("Logging: the same text, a click goes there; no timeline buttons", get(api, "transcriptInsert", "visible", LP) is False, {})

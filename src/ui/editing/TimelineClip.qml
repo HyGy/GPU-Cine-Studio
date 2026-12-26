@@ -329,6 +329,12 @@ Item {
     // Another timeline as a clip: own colour, the inner timeline's present name.
     readonly property bool isNested: model.clipKind === "timeline"
     readonly property string nestedName: isNested && timeline.workspace ? timeline.workspace.timelineStore.nestedName(model.timelineRef || "") : ""
+    // the file has a transcript: a mark, on the picture's clip and on the sound's
+    readonly property bool hasText: {
+        root.transcripts.revision
+        var m = Backend.projectBinModel, id = model.sourceItemId || ""
+        return id !== "" && !model.clipKind && Speech.has(m.data(m.indexFromItemId(id), ProjectBinModel.PathRole) || "")
+    }
     readonly property string shownName: nestedName !== "" ? "☰ " + nestedName : (model.itemName || "")
     // What is in it: for the pictures, and its files that are not on disk.
     readonly property var nestedClips: {
@@ -459,6 +465,7 @@ Item {
             aspect: clipItem.canvasAspect
             linked: clipItem.isLinked
             label: clipItem.shownName || "?"
+            hasText: clipItem.hasText
             lengthLabel: clipItem.lengthLabel
         }
 
@@ -490,6 +497,7 @@ Item {
             height: 24
             linked: clipItem.isLinked
             label: clipItem.shownName
+            hasText: clipItem.hasText
             lengthLabel: clipItem.lengthLabel
             nameObjectName: "audioClipNameText"
             lengthObjectName: "audioClipInfoText"

@@ -1093,10 +1093,17 @@ Item {
         sourceMonitor.openPath(itemId, path, false)
         transcribe([path])
     }
+    // Of a folder of the bin; "" = of the whole bin.
     function filesOfFolder(folderId) {
         var m = Backend.projectBinModel
-        return m.fileItemsForCheck().filter(function(f) { return m.ancestorIds(f.itemId).indexOf(folderId) >= 0 && m.itemHasAudio(f.itemId) && !/\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(f.path) })
+        return m.fileItemsForCheck().filter(function(f) { return (folderId === "" || m.ancestorIds(f.itemId).indexOf(folderId) >= 0) && m.itemHasAudio(f.itemId) && !/\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(f.path) })
                 .map(function(f) { return f.path })
+    }
+
+    function filesWithoutText() { return filesOfFolder("").filter(function(f) { return !Speech.has(f) && f !== root.transcripts.running && !root.transcripts.waiting(f) }) }
+    function transcribeAll() {
+        var t = root.transcripts
+        if (!t.ask(filesWithoutText())) root.showAiModels(t.single && t.modelItem ? t.modelItem.modelId : "speech")
     }
 
     function openSourceOfClip(clipId) {

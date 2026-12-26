@@ -21,6 +21,7 @@
 #include "core/ClipThumbnailer.h"
 #include "core/ScopeEngine.h"
 #include "core/StillGallery.h"
+#include "core/SubtitlePainter.h"
 #include "core/LutLibrary.h"
 #include "core/ml/AutoColour.h"
 #include "core/ColourMatte.h"
@@ -613,6 +614,7 @@ int main(int argc, char *argv[]) {
     // Typed edit front-end (MCP plan phase 1a, src/core/edit/): one undo
     // history per TimelinePanel, edits as QML singleton "Edit".
     qmlRegisterType<UndoStack>("VideoEditor", 1, 0, "UndoHistory");
+    qmlRegisterType<SubtitleItem>("VideoEditor", 1, 0, "SubtitleItem");
     // Colour tab clip thumbnails (src/core/ClipThumbnailer.h): one background
     // worker, served as image://clipthumb/..., URLs built by ClipThumbs.url().
     ClipThumbnailer clipThumbs;

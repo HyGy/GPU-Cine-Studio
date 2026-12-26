@@ -7,6 +7,7 @@ Item {
     anchors.fill: parent
     property alias settingsPanel: settingsPanel
     property alias jobsPanel: jobsPanel
+    function showQueue(i) { queueTabBar.select(i) }     // Render, Proxy, Transcript
 
     SplitView {
         anchors.fill: parent
@@ -53,6 +54,7 @@ Item {
                     currentIndex = i
                     if (i === 0) jobsPanel.markSeen()
                     else if (i === 1) proxyJobsPanel.markSeen()
+                    else transcriptJobsPanel.markSeen()
                 }
 
                 Row {
@@ -64,12 +66,13 @@ Item {
                     Repeater {
                         model: [
                             { label: "Render Queue", panel: "render" },
-                            { label: "Proxy Queue", panel: "proxy" }
+                            { label: "Proxy Queue", panel: "proxy" },
+                            { label: "Transcript Queue", panel: "transcript" }
                         ]
 
                         delegate: Item {
                             readonly property bool isCurrent: queueTabBar.currentIndex === index
-                            readonly property bool hasUnseen: modelData.panel === "render" ? jobsPanel.hasUnseen : proxyJobsPanel.hasUnseen
+                            readonly property bool hasUnseen: (modelData.panel === "render" ? jobsPanel : modelData.panel === "proxy" ? proxyJobsPanel : transcriptJobsPanel).hasUnseen
 
                             width: tabRow.implicitWidth + 24
                             height: parent.height
@@ -103,6 +106,7 @@ Item {
                             }
 
                             MouseArea {
+                                objectName: "queueTab_" + modelData.panel
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: queueTabBar.select(index)
@@ -123,6 +127,11 @@ Item {
 
                 ProxyJobs {
                     id: proxyJobsPanel
+                }
+
+                TranscriptJobs {
+                    id: transcriptJobsPanel
+                    objectName: "transcriptJobsPanel"
                 }
             }
         }
