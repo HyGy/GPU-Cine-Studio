@@ -72,6 +72,13 @@ Rectangle {
         loadedItemId = itemId
     }
 
+    // The whole file, paused; what is shown already stays where it is.
+    function showItem(itemId) {
+        if (itemId === loadedItemId && range === null && timelineId === "") return
+        var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
+        if (path) openPath(itemId, path, false)
+    }
+
     // A row of "Virtual > Timeline clips": only the clip's part of its source.
     // range = ProjectBinModel.virtualClip() plus the row's id, else null.
     property var range: null
@@ -315,7 +322,7 @@ Rectangle {
         if (id === "") return ""
         if (timelineOf(id) !== "") return timelineRows.map(function(r) { return ["Timeline:", "Resolution:", "Frame Rate:", "Duration:"].indexOf(r.l) >= 0 ? r.v : "" })
                                                  .filter(function(v) { return v !== "" }).join(" \u00b7 ")
-        var f = fileRow(clipVideoEngine.currentFile).v
+        var f = binFileRow(id).v
         return [f, binValue(id, ProjectBinModel.ResolutionRole), binValue(id, ProjectBinModel.DurationRole)].join(" \u00b7 ")
     }
     // Description of the selected timeline clip (see recomputeInfo()), or
@@ -445,6 +452,12 @@ Rectangle {
         return { l: "File:", v: f.substring(i + 1), sub: i >= 0 ? f.substring(0, i) : "", elide: true }
     }
 
+    // The file of a bin item, whether it is loaded or not
+    function binFileRow(itemId) {
+        var p = binValue(itemId, ProjectBinModel.PathRole)
+        return fileRow(p === "-" ? "" : p)
+    }
+
     // A row of the Timelines tab: which timeline, else "".
     function timelineOf(itemId) { return itemId && itemId.indexOf("timeline:") === 0 ? itemId.substring(9) : "" }
     // Its rows. Not a binding: reading the open timeline writes to the store.
@@ -473,7 +486,7 @@ Rectangle {
         if (ref.clipId) return timelineClipRows(ref)
         if (timelineOf(itemId) !== "") return timelineRows
         return [
-            fileRow(clipVideoEngine.currentFile),
+            binFileRow(itemId),
             { l: "Duration:", v: binValue(itemId, R.DurationRole) },
             { l: "Resolution:", v: binValue(itemId, R.ResolutionRole) },
             { l: "Frame Rate:", v: binValue(itemId, R.FrameRateRole) },

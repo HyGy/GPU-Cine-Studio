@@ -341,6 +341,13 @@ def check_jumps(api):
     check("... selects the source file", selected(api) == "item_pic_a.mp4" and shown(api, "item_pic_a.mp4")[0] >= 0
           and tab(api) == "files",
           {"selected": selected(api)})
+    wait_until(lambda: api.eval(f"{CE}.duration > 0 && !{CE}.isBusy()") is True, 30, "the source in the Clip Monitor")
+    v = api.eval(f"[{SM}.loadedItemId, {SM}.transcriptFile, {CE}.playing, {SM}.showingTimeline, {SM}.sections[0].rows[0].v]")
+    check("... and is in the Clip Monitor, paused, with its Transcript and Clip Information",
+          v[0] == "item_pic_a.mp4" and v[1].endswith("/pic_a.mp4") and v[2] is False and v[3] is False and v[4] == "pic_a.mp4", {"v": v})
+    api.exec("Backend.selectedProjectBinItemId = 'item_bars.mp4'; return true;")
+    v = api.eval(f"{SM}.sections[0].rows[0].v")
+    check("Clip Information names the file selected in the bin, not the loaded one", v == "bars.mp4", {"v": v})
     # in a closed folder: opened, selected, in view, and the keyboard goes on from there
     m = "Backend.projectBinModel"
     api.exec(f"var m = {m}, a = m.addFolder('Outer'), b = m.addFolder('Inner', a); m.moveItems(['item_pic_a.mp4'], b);"

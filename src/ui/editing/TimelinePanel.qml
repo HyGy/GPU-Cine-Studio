@@ -620,8 +620,7 @@ Rectangle {
             objectName: "menuShowSource"
             text: "Select Source in Project Bin"
             enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
-            onTriggered: timelineContainer.workspace.revealInBin(
-                             timelineContainer.sourceItemOf(timelineContainer.menuClipId))
+            onTriggered: timelineContainer.workspace.selectSource(timelineContainer.menuClipId)
         }
         MenuItem {
             objectName: "menuShowVirtual"
