@@ -1,4 +1,5 @@
 #include "NestedSource.h"
+#include "PictureBuffers.h"
 #include "ClipEffects.h"
 #include "TimeConv.h"
 
@@ -319,6 +320,13 @@ GstElement *createSource(GESSource *source, GESTrackType type)
     GstElement *last = gst_element_factory_make("gessrc", nullptr);
     gst_bin_add(GST_BIN(bin), last);      // before it gets the timeline, whose first message comes at once
     g_object_set(last, "timeline", timeline, nullptr);
+    if (video) {
+        // the queue gessrc has made for its pad
+        const uint n = PictureBuffers::count(ctx.width, ctx.height, PictureBuffers::kNestedBytes);
+        for (GList *l = GST_BIN_CHILDREN(last); l; l = l->next)
+            if (g_object_class_find_property(G_OBJECT_GET_CLASS(l->data), "max-size-buffers"))
+                g_object_set(l->data, "max-size-buffers", n, nullptr);
+    }
     const char *padName = video ? "video_0" : "audio_0";
     if (gl) {
         GstElement *straight = gst_element_factory_make("gccunpremult", nullptr);

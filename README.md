@@ -201,6 +201,13 @@ itself is never changed. The track's menu (⋯) has its look and `.srt` saving.
 Subtitles are only in a rendered video if you choose it: Render > Subtitles, burnt
 into the picture or as an `.srt` file beside the video.
 
+## Video memory
+
+While playing, finished pictures wait in front of the monitor so that a cut or a
+wipe does not stop the picture. Settings > Playback > Preview buffer says how much
+video memory they may take: 640 MB normally, less if the memory runs short, or 2
+seconds of them whatever their size.
+
 ## Known limitations
 
 - No clip speed change, reverse playback or J/K/L shuttle.

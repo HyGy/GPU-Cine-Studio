@@ -877,6 +877,53 @@ Window {
                         }
 
                         Label {
+                            text: "Preview buffer"
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                        }
+
+                        RowLayout {
+                            spacing: 10
+                            Label { text: "Pictures made ahead while playing:"; color: settingsWindow.colorSubText; font.pixelSize: 12 }
+                            ComboBox {
+                                id: pictureBufferCombo
+                                objectName: "pictureBufferCombo"
+                                Layout.preferredWidth: 300
+                                Layout.preferredHeight: 28
+                                textRole: "name"
+                                readonly property var choices: [{ name: "Small (up to 256 MB)", mb: 256 }, { name: "Normal (up to 640 MB)", mb: 640 },
+                                                                { name: "Large (2 seconds)", mb: 0 }]
+                                readonly property int mb: choices[Math.max(0, currentIndex)].mb
+                                model: choices
+                                Component.onCompleted: {
+                                    var v = Number(Backend.getSetting("playback/pictureBufferMb", 640))
+                                    var i = choices.findIndex(function(c) { return c.mb === v })
+                                    currentIndex = i >= 0 ? i : 1
+                                }
+                                onActivated: Backend.setSetting("playback/pictureBufferMb", mb)
+                                contentItem: Text { text: parent.displayText; color: settingsWindow.colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; font.pixelSize: 12; elide: Text.ElideRight }
+                                background: Rectangle { color: "#1d2023"; border.color: settingsWindow.colorBorder; radius: 2 }
+                            }
+                        }
+
+                        Label {
+                            objectName: "pictureBufferText"
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                            readonly property string here: {
+                                var e = root.timelineEngineRef, _ = settingsWindow.visible   // (the frame rate has no signal: read when shown)
+                                if (!root.isProjectOpen || !e || !(e.canvasWidth > 0) || !(e.canvasFps() > 0)) return ""
+                                var most = Math.ceil(2 * e.canvasFps()), n = e.pictureBuffer(e.canvasWidth, e.canvasHeight, pictureBufferCombo.mb)
+                                n = n === 0 ? most : Math.min(n, most)
+                                return " On the open timeline (" + e.canvasWidth + "x" + e.canvasHeight + "): " + n + " pictures, " + (n / e.canvasFps()).toFixed(1) + " s, "
+                                       + Math.round(n * e.canvasWidth * e.canvasHeight * 4 / 1048576) + " MB."
+                            }
+                            text: "They take video memory (in CPU mode: memory). Small leaves more of it free, but with a 4K timeline playback can stop for a moment at transitions and nested timelines. Works from the next time you press Play." + here
+                        }
+
+                        Label {
                             text: "Thumbnails (timeline filmstrip and Colour tab)"
                             color: settingsWindow.colorSubText
                             font.pixelSize: 11
@@ -902,7 +949,9 @@ Window {
                             ComboBox {
                                 id: thumbDeviceCombo
                                 objectName: "thumbDeviceCombo"
-                                Layout.preferredWidth: 420
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 100
+                                Layout.maximumWidth: 420
                                 Layout.preferredHeight: 28
                                 textRole: "name"
                                 property var choices: Backend.thumbnailDeviceChoices()

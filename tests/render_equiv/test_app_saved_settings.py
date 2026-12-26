@@ -27,6 +27,33 @@ def main():
     api.exec("root.currentWorkspace = 'Editing'; return true;"); settle()
     api.exec("root.currentWorkspace = 'Colour'; return true;"); settle()
     check("... and again after another page", abs(api.eval(row)[0] - 310) <= 1, {"h": api.eval(row)})
+
+    # ---- Settings > Playback: the preview buffer
+    E = "root.timelineEngineRef"
+    n = api.eval(f"[256, 640, 0].map(function(mb) {{ return [{E}.pictureBuffer(3840, 1640, mb), {E}.pictureBuffer(640, 360, mb)] }})")
+    check("a buffer in MB is fewer pictures on a big canvas, 0 is by time", n == [[10, 60], [26, 60], [0, 0]], {"n": n})
+
+    def played():
+        api.exec(f"{E}.play(); return true;")
+        got = api.eval(f"{E}.pictureBufferInUseForTests()")
+        api.exec(f"{E}.pause(); return true;"); settle()
+        return got
+    find = ("(function(){function F(n,o){if(!n)return null;if(n.objectName===o)return n;var k=n.children||[];for(var i=0;i<k.length;i++){var r=F(k[i],o);if(r)return r}"
+            "return n.contentItem&&n.contentItem!==n?F(n.contentItem,o):null} return %s})()")
+    combo, text = "F(settingsWindow.contentItem,'pictureBufferCombo')", "F(settingsWindow.contentItem,'pictureBufferText')"
+    check("the saved size is chosen in Settings and used", api.eval(find % (combo + ".currentIndex")) == 2 and played() == 0, {})
+    api.exec("settingsWindow.show(); return true;"); settle()
+    was = api.eval(find % (text + ".text"))
+    api.eval(find % f"(function(c){{c.currentIndex = 1; c.activated(1); return 1}})({combo})"); settle()
+    now = played()
+    check("another size works from the next Play", now == 60 and api.eval(f"{E}.pictureBufferMb()") == 640, {"in use": now})
+    check("the page tells what it is on this timeline", "(640x360): 50 pictures, 2.0 s, 44 MB" in was, {"text": was})
+    # (a page has its size once it is shown)
+    api.eval(find % f"(function(p){{while (p.parent && p.parent.currentIndex === undefined) p = p.parent; var k = p.parent.children;"
+                    f" for (var i = 0; i < k.length; i++) if (k[i] === p) p.parent.currentIndex = i; return 1}})({combo})"); settle()
+    w = api.eval(find % f"(function(t){{return [t.width, t.parent.width]}})({text})")
+    check("nothing on the page is wider than the page", 0 < w[0] <= w[1] + 0.5 and w[1] > 300, {"text, page": w})
+    api.exec("settingsWindow.hide(); return true;")
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0
 

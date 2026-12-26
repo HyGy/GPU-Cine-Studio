@@ -405,6 +405,14 @@ public:
     // lastEndedCommitSerial }; with details also "entries":
     // [{ name, ageMs, commitSerial, idle, reason }].
     Q_INVOKABLE QVariantMap retainStats(bool details = false) const;
+
+    // Finished pictures that wait in front of the monitor while playing:
+    // the setting playback/pictureBufferMb (0 = 2 seconds of them), and how
+    // many pictures that is (0 = by time). Used from the next play() on.
+    Q_INVOKABLE static int pictureBufferMb();
+    Q_INVOKABLE static int pictureBuffer(int width, int height, int mb);
+    Q_INVOKABLE int pictureBufferInUseForTests() const;
+    Q_INVOKABLE double canvasFps() const { return m_builtCanvas.fpsD > 0 ? double(m_builtCanvas.fpsN) / m_builtCanvas.fpsD : 0; }
     // Tests: inner timelines alive, previews and renders together.
     Q_INVOKABLE QVariantMap nestedStats() const;
 

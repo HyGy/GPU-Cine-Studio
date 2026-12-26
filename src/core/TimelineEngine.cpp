@@ -1,5 +1,6 @@
 //===== core/TimelineEngine.cpp =====
 #include "TimelineEngine.h"
+#include "PictureBuffers.h"
 #include "NodeThumbs.h"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -2651,6 +2652,12 @@ void TimelineEngine::play() {
 
     qDebug() << "play(): Setting pipeline to PLAYING";
     GstStateChangeReturn ret = gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_PLAYING);
+    // GES has just set the size of this queue to 2 seconds (ges-pipeline.c, on the way to PLAYING).
+    if (GstElement *queue = gst_bin_get_by_name(GST_BIN(m_pipeline), "vqueue")) {
+        const uint n = uint(pictureBuffer(m_builtCanvas.width, m_builtCanvas.height, pictureBufferMb()));
+        g_object_set(queue, "max-size-buffers", n, nullptr);
+        gst_object_unref(queue);
+    }
     if (ret == GST_STATE_CHANGE_FAILURE) {
         qCritical() << "Failed to start playback";
         return;
@@ -2662,6 +2669,28 @@ void TimelineEngine::play() {
     m_positionTimer->start();
     emit playingChanged();
     qDebug() << "play(): Playback started successfully";
+}
+
+int TimelineEngine::pictureBufferMb()
+{
+    bool ok = false;
+    const int mb = QSettings().value(QStringLiteral("playback/pictureBufferMb"), PictureBuffers::kSinkMb).toInt(&ok);
+    return ok && mb >= 0 ? mb : PictureBuffers::kSinkMb;
+}
+
+int TimelineEngine::pictureBuffer(int width, int height, int mb)
+{
+    return mb == 0 ? 0 : int(PictureBuffers::count(width, height, qint64(mb) * 1024 * 1024));
+}
+
+int TimelineEngine::pictureBufferInUseForTests() const
+{
+    guint n = 0;
+    GstElement *queue = m_pipeline ? gst_bin_get_by_name(GST_BIN(m_pipeline), "vqueue") : nullptr;
+    if (!queue) return -1;
+    g_object_get(queue, "max-size-buffers", &n, nullptr);
+    gst_object_unref(queue);
+    return int(n);
 }
 
 void TimelineEngine::pause() {

@@ -19,7 +19,7 @@ export RE_APP_WORK="$RE_OUT/app-${1:-all}-gl${GCS_GL_TIMELINE:-default}"
 rm -rf "$RE_APP_WORK"; mkdir -p "$RE_APP_WORK/seed"
 printf '[autosave]\nenabled=false\n' > "$RE_APP_WORK/seed/gpu-cine-studio.conf"
 case "${RE_TEST_SCRIPT:-}" in *test_app_saved_settings.py)
-    printf '[colour]\npaletteHeight=310\nmiddlePalette=key\n[proxy]\ndefaultEnabled=false\n' >> "$RE_APP_WORK/seed/gpu-cine-studio.conf" ;;
+    printf '[colour]\npaletteHeight=310\nmiddlePalette=key\n[proxy]\ndefaultEnabled=false\n[playback]\npictureBufferMb=0\n' >> "$RE_APP_WORK/seed/gpu-cine-studio.conf" ;;
 esac
 export GCS_TEST_CONFIG_SEED="$RE_APP_WORK/seed"
 export GCS_TEST_DISPLAY="${GCS_TEST_DISPLAY:-:95}" GCS_TEST_NO_ATSPI=1 GCS_TEST_OUT_DIR="$RE_APP_WORK"
