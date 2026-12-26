@@ -40,6 +40,46 @@ Rectangle {
         projectBinTree.forceActiveFocus()       // Up / Down / Enter go on from it, as after a click
     }
 
+    // ---- Files and folders dragged into another folder. dropFolder: the folder under
+    // the mouse (the one a file's row is in; "" = the top level), null = not over one
+    // that takes it.
+    property var dropFolder: null
+    property string dropRowId: ""          // the row that is lit
+    function dropAt(itemId, area, x, y) {
+        var m = Backend.projectBinModel, folder = null, row = ""
+        var v = area.mapToItem(projectBinTree, x, y)
+        if (m.sectionOf(itemId) === "files" && !m.isPseudoItem(itemId)
+            && v.x >= 0 && v.y >= 0 && v.x < projectBinTree.width && v.y < projectBinTree.height) {
+            var p = area.mapToItem(projectBinTree.contentItem, x, y)
+            var over = projectBinTree.contentItem.childAt(p.x, p.y)
+            if (!over || over.itemId === undefined) folder = ""
+            else if (over.itemId !== itemId) {
+                folder = over.itemIsFolder ? over.itemId : m.parentFolderId(over.itemId)
+                if (over.itemIsFolder) row = over.itemId
+            }
+            // not into itself or a folder of its own, nor where it is
+            if (folder !== null && (folder === itemId || m.ancestorIds(folder).indexOf(itemId) >= 0
+                                    || folder === m.parentFolderId(itemId))) { folder = null; row = "" }
+        }
+        dropFolder = folder
+        dropRowId = row
+        // near the upper / lower end the list goes on
+        dragScroll.step = folder === null && (v.y < 0 || v.y > projectBinTree.height) ? 0 : v.y < 24 ? -12 : v.y > projectBinTree.height - 24 ? 12 : 0
+    }
+    function endDrop(itemId) {
+        var folder = dropFolder
+        dropFolder = null; dropRowId = ""; dragScroll.step = 0
+        // later: the row that is dragged goes away with it
+        if (folder !== null) Qt.callLater(function() { Backend.projectBinModel.moveItems([itemId], folder) })
+        return folder !== null
+    }
+    Timer {
+        id: dragScroll
+        property int step: 0
+        interval: 30; repeat: true; running: step !== 0
+        onTriggered: projectBinTree.contentY = Math.max(0, Math.min(Math.max(0, projectBinTree.contentHeight - projectBinTree.height), projectBinTree.contentY + step))
+    }
+
     // A click on a timeline shows it, paused, in the Clip Monitor; not when it
     // is the first half of a double click, which opens it.
     Timer {
@@ -463,8 +503,9 @@ Rectangle {
                     implicitHeight: 48
                     indentation: 16
 
-                    // Drag support for files (not folders)
+                    // Files: to the timeline or into a folder of the bin; folders: only the latter
                     property bool isDragging: false
+                    readonly property bool canDrag: !itemIsFolder || !itemIsPseudo
 
                     // Create a separate drag proxy that's not clipped by TreeView
                     Item {
@@ -477,7 +518,7 @@ Rectangle {
                         height: 40
                         z: 10000
 
-                        Drag.active: treeDelegate.isDragging
+                        Drag.active: treeDelegate.isDragging && !treeDelegate.itemIsFolder
                         Drag.dragType: Drag.Internal
                         Drag.supportedActions: Qt.CopyAction
                         Drag.keys: ["project-bin-clip"]
@@ -652,7 +693,7 @@ Rectangle {
                             dragStartPos = Qt.point(mouse.x, mouse.y)
                             dragActive = false
 
-                            if (!treeDelegate.itemIsFolder) {
+                            if (treeDelegate.canDrag) {
                                 // Position drag proxy at mouse cursor
                                 var globalPos = mapToItem(projectBinPanel.workspaceRoot, mouse.x, mouse.y)
                                 dragProxy.x = globalPos.x - (dragProxy.width - 100)
@@ -663,7 +704,7 @@ Rectangle {
                         }
 
                         onPositionChanged: function(mouse) {
-                            if (!treeDelegate.itemIsFolder && pressed) {
+                            if (treeDelegate.canDrag && pressed) {
                                 // Update drag proxy position
                                 var globalPos = mapToItem(projectBinPanel.workspaceRoot, mouse.x, mouse.y)
                                 dragProxy.x = globalPos.x - (dragProxy.width - 100)
@@ -678,9 +719,10 @@ Rectangle {
                                         treeDelegate.isDragging = true
                                         console.log("Starting drag for:", treeDelegate.itemName)
                                         console.log("Calling Drag.start()")
-                                        dragProxy.Drag.start()
+                                        if (!treeDelegate.itemIsFolder) dragProxy.Drag.start()
                                     }
                                 }
+                                if (dragActive) projectBinPanel.dropAt(treeDelegate.itemId, dragArea, mouse.x, mouse.y)
                             }
                         }
 
@@ -688,7 +730,7 @@ Rectangle {
                             console.log("Project bin item released, isDragging:", treeDelegate.isDragging, "dragActive:", dragActive)
                             if (treeDelegate.isDragging) {
                                 console.log("Calling Drag.drop()")
-                                var result = dragProxy.Drag.drop()
+                                var result = projectBinPanel.endDrop(treeDelegate.itemId) || treeDelegate.itemIsFolder ? 0 : dragProxy.Drag.drop()
                                 console.log("Project bin drop result:", result)
                                 treeDelegate.isDragging = false
                             }
@@ -800,6 +842,8 @@ Rectangle {
 
                     // Custom styling
                     background: Rectangle {
+                        border.width: projectBinPanel.dropRowId === treeDelegate.itemId ? 2 : 0
+                        border.color: "#4a9eff"
                         color: Backend.selectedProjectBinItemId === treeDelegate.itemId ? palette.highlight :
                                (treeDelegate.row % 2 == 0 ? palette.base : palette.alternateBase)
                     }
