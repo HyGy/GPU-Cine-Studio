@@ -1054,6 +1054,7 @@ def check_graph_edit(api, t, NE):
     # Alt+L on a clean serial graph: layer mixer, preview check
     base(); t.idle()
     G.set_grade(api, "c1", {**serial_grade({"saturation": 0.0, "lift-b": 0.12}), }, "layer base"); t.idle()
+    fit_view(api, t, NE)
     t.click(*t.pt(f"{NE}.nodeScreenCenter('n1')")); t.idle()
     u0 = t.undo_count()
     xd("key", "alt+l"); t.idle()
@@ -1065,7 +1066,7 @@ def check_graph_edit(api, t, NE):
           lay_ is not None and lay_["params"] == {"mode": "normal", "opacity": 1.0}
           and (newl, lid, 1) in lset(gr) and ("n1", lid, 0) in lset(gr) and t.undo_count() == u0 + 1,
           {"layer": lay_, "links": sorted(lset(gr))})
-    settle()
+    fit_view(api, t, NE)
     fA = G.grab(api, fr, "layer_a.rgba")
     # inspector for the mixer
     t.click(*t.pt(f"{NE}.nodeScreenCenter({json.dumps(lid)})")); t.idle()
@@ -1241,7 +1242,8 @@ def check_resolve_ui(api, t, NE):
     check("canvas menu items (Add Node, Zoom In/Out/to Window, Reset All, Cleanup)",
           [x for x in items if x != "-"] == ["Add Node", "Zoom In", "Zoom Out", "Zoom to Window", "Reset All Grades and Nodes", "Cleanup Node Graph"], {"items": items})
     sub = t.js(f"var m={NE}.canvasMenu; var s=m.itemAt(0).subMenu; if(!s) return null; var o=[]; for(var i=0;i<s.count;i++) o.push(s.itemAt(i).text); return o")
-    check("Add Node offers Corrector / Parallel Mixer / Layer Mixer / Key Mixer", sub == ["Corrector", "Parallel Mixer", "Layer Mixer", "Key Mixer"], {"sub": sub})
+    check("Add Node offers Corrector / Parallel Mixer / Layer Mixer / Splitter / Combiner / Key Mixer",
+          sub == ["Corrector", "Parallel Mixer", "Layer Mixer", "Splitter", "Combiner", "Key Mixer"], {"sub": sub})
     menu_click(api, t, f"{NE}.canvasMenu", "Add Node", sub="Corrector")
     g = t.grade("c1")
     nn = next((n for n in g["nodes"] if n["id"] != "n1"), None)

@@ -193,22 +193,29 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 function hit(lay, wx, wy, r, selectedId) {
     var id, o
     if (Math.hypot(wx - lay.src.out.x, wy - lay.src.out.y) <= r) return { kind: "out", id: "src", ref: "src" }
+    // the nearest one: zoomed out, a splitter's outputs (a combiner's inputs) are closer than r
+    var near = null, nd = r, d
     for (var i = lay.order.length - 1; i >= 0; i--) {
         id = lay.order[i]
         for (var u = 0; u < lay.nodes[id].outs.length; u++) {
             o = lay.nodes[id].outs[u]
-            if (Math.hypot(wx - o.x, wy - o.y) <= r) return { kind: "out", id: id, ref: u ? id + "@" + u : id }
+            d = Math.hypot(wx - o.x, wy - o.y)
+            if (d <= nd) { nd = d; near = { kind: "out", id: id, ref: u ? id + "@" + u : id } }
         }
     }
+    if (near) return near
     for (var j = 0; j < lay.links.length; j++) {
         var l = lay.links[j]
-        if (Math.hypot(wx - l.x2, wy - l.y2) <= r) return { kind: "inport", id: l.to, port: l.port, key: l.key }
+        d = Math.hypot(wx - l.x2, wy - l.y2)
+        if (d <= nd) { nd = d; near = { kind: "inport", id: l.to, port: l.port, key: l.key } }
     }
+    if (near) return near
     // an input without a link: a link can be dragged from it backwards
     var free = null
     lay.order.concat("out").forEach(function(nid) {
         (nid === "out" ? lay.out : lay.nodes[nid]).ins.forEach(function(p) {
-            if (!p.used && Math.hypot(wx - p.x, wy - p.y) <= r) free = { kind: "emptyin", id: nid, port: p.port }
+            var dp = Math.hypot(wx - p.x, wy - p.y)
+            if (!p.used && dp <= nd) { nd = dp; free = { kind: "emptyin", id: nid, port: p.port } }
         })
     })
     if (free) return free
