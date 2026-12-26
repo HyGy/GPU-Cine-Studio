@@ -89,6 +89,14 @@ inline bool enabled()
     return true;
 }
 
+// The preferred decoder ("nvidia" / "vaapi" / "cpu") as it is used: "cpu" also
+// when the CPU timeline path is forced, nothing may use the GPU then
+// (BackendManager::cpuMode()).
+inline QString effectiveDecoder(const QString &preferred)
+{
+    return enabled() ? preferred : QStringLiteral("cpu");
+}
+
 // GES decides GL vs CPU per video track, when the track is created, from
 // this env var. Callers creating a timeline set it around the creation.
 inline void setGesGlMode(bool gl)

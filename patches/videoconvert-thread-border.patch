@@ -1,0 +1,30 @@
+videoconvert, videoscale and the compositor converted 4:2:0 pictures to ARGB /
+AYUV with several threads right into the destination. The vertical chroma
+upsampling works on pairs of lines: at the border between two threads one of
+them put its half finished line over the finished one of the other - a thin
+horizontal line in the picture (seen in CPU mode, NV12 to ARGB, one line per
+thread border). Not fixed upstream as far as we could find (December 2026).
+About 5 % slower for this conversion (4K, 400 frames: 4.08 s -> 4.28 s).
+
+--- a/subprojects/gst-plugins-base/gst-libs/gst/video/video-converter.c
++++ b/subprojects/gst-plugins-base/gst-libs/gst/video/video-converter.c
+@@ -2102,6 +2102,19 @@
+   convert->identity_pack =
+       (convert->out_info.finfo->format ==
+       convert->out_info.finfo->unpack_format);
++
++  /* The vertical chroma upsampling works on groups of lines. With several
++   * threads a group can reach over the border between two of them; the threads
++   * can't both work on such a line directly in the destination frame, one
++   * would overwrite the finished line of the other. */
++  if (convert->identity_pack && convert->conversion_runner->n_threads > 1
++      && convert->upsample_p && convert->upsample_p[0]) {
++    guint n_lines;
++
++    gst_video_chroma_resample_get_info (convert->upsample_p[0], &n_lines, NULL);
++    if (n_lines > 1)
++      convert->identity_pack = FALSE;
++  }
+   GST_LOG ("chain pack line format %s, pstride %d, identity_pack %d (%d %d)",
+       gst_video_format_to_string (convert->current_format),
+       convert->current_pstride, convert->identity_pack,

@@ -108,9 +108,16 @@ def same(tag, a, b, frames=None, shift=0, limit=0, cpu_rim=False):
         d, share = int(diff.max()), float((diff > 8).mean())
         worst, rim = max(worst, d), max(rim, share)
         # cpu_rim: the plain CPU timeline mixes in NV12 (colour bleeds one pixel
-        # at a layer's edge, up to 8 under titles and wipes), a nested one in RGBA
-        if d > limit and not (cpu_rim and (d <= 8 or (share < 0.01 and float(diff.mean()) < 2.0))):
+        # at a layer's edge, up to 8 under titles and wipes), a nested one in RGBA:
+        # the brightness is the same but for the edges
+        luma = np.abs((a[n].astype(np.float32) - b[m]).reshape(-1, 4)[:, :3] @ np.float32([.2126, .7152, .0722]))
+        if d > limit and not (cpu_rim and (d <= 8 or (share < 0.04 and float((luma > 8).mean()) < 0.004 and float(luma.mean()) < 1.0))):
             bad.append([n, d])
+            if len(bad) == 1:           # to look at: one, the other, the difference
+                from PIL import Image
+                x, y = (v.reshape(-1, R.W, 4)[..., :3] for v in (a[n], b[m]))
+                Image.fromarray(np.vstack([x, y, np.minimum(np.abs(x.astype(int) - y) * 4, 255).astype(np.uint8)])).save(
+                    os.path.join(R.WORK, f"differs_{tag.replace(' ', '_').replace(':', '')}_{n}.png"))
     check(tag, not bad and len(ns) > 0, {"frames": len(ns), "max": worst, "share_over_8": round(rim, 5), "bad": bad[:8]})
 
 

@@ -64,7 +64,7 @@ enum class Upstream { CudaMemory, SystemMemory, GLMemory };
 static constexpr const char *kGLSinkFormat =
     "video/x-raw(memory:GLMemory),format=RGBA";
 
-// CudaMemory chain only: qml6glsink's QSG material is drawn opaque (no
+// `premultiply` only: qml6glsink's QSG material is drawn opaque (no
 // Blending flag), so a PNG's alpha=0 pixels would show whatever RGB the
 // file stores under them (white/black patches). Premultiplying here turns
 // them into black over the black monitor. For NVDEC video alpha is always
@@ -159,7 +159,8 @@ inline bool fellBackToNative()
 // Writes the real qml6glsink element to *outSinkElement - callers need
 // this distinct from the returned bin for the "widget" property, since
 // once wrapped, the bin itself has no such property.
-inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Upstream upstream)
+// premultiply: the source may have alpha (a PNG in the Clip Monitor).
+inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Upstream upstream, bool premultiply = false)
 {
     GstElement *sink = gst_element_factory_make("qml6glsink", nullptr);
     if (!sink) {
@@ -183,7 +184,7 @@ inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Up
     // Pins glcolorconvert's output to RGBA so it can never settle on the
     // RGB that makes qml6glsink abort - see kGLSinkFormat.
     GstElement *glCapsFilter = gst_element_factory_make("capsfilter", nullptr);
-    GstElement *glPremul = nullptr;  // CudaMemory only, optional (see kPremultiplyFrag)
+    GstElement *glPremul = nullptr;  // optional (see kPremultiplyFrag)
     GstCaps *caps = nullptr;
 
     if (upstream == Upstream::CudaMemory) {
@@ -191,9 +192,6 @@ inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Up
         conv1 = gst_element_factory_make("cudaconvertscale", nullptr);
         conv2 = gst_element_factory_make("cudadownload", nullptr);
         caps = gst_caps_from_string("video/x-raw(memory:CUDAMemory),format={ NV12, RGBA }");
-        glPremul = gst_element_factory_make("glshader", nullptr);
-        if (glPremul)
-            g_object_set(G_OBJECT(glPremul), "fragment", kPremultiplyFrag, NULL);
     } else if (upstream == Upstream::GLMemory) {
         conv1 = gst_element_factory_make("identity", nullptr);
         caps = gst_caps_from_string("video/x-raw(memory:GLMemory)");
@@ -201,6 +199,9 @@ inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Up
         conv1 = gst_element_factory_make("videoconvert", nullptr);
         caps = gst_caps_from_string("video/x-raw,format={ NV12, YV12, RGBA, BGRA, RGB }");
     }
+
+    if (premultiply && (glPremul = gst_element_factory_make("glshader", nullptr)))
+        g_object_set(G_OBJECT(glPremul), "fragment", kPremultiplyFrag, NULL);
 
     if (!conv1 || !capsFilter || !glUp || !glConv || !glCapsFilter || (upstream == Upstream::CudaMemory && (!conv2 || !cudaUp))) {
         qWarning() << "Qml6GLSink: converter elements unavailable - qml6glsink will only work with already-8-bit sources";
@@ -226,16 +227,14 @@ inline GstElement *makeSinkBin(QQuickItem *item, GstElement **outSinkElement, Up
     GstElement *sinkBin = gst_bin_new(upstream == Upstream::CudaMemory ? "qml6_gl_sink_bin_cuda"
                                                          : upstream == Upstream::GLMemory ? "qml6_gl_sink_bin_gl"
                                                                                           : "qml6_gl_sink_bin_sysmem");
-    bool linked;
-    if (upstream == Upstream::CudaMemory && glPremul) {
-        gst_bin_add_many(GST_BIN(sinkBin), cudaUp, conv1, capsFilter, conv2, glUp, glConv, glPremul, glCapsFilter, sink, NULL);
-        linked = gst_element_link_many(cudaUp, conv1, capsFilter, conv2, glUp, glConv, glPremul, glCapsFilter, sink, NULL);
-    } else if (upstream == Upstream::CudaMemory) {
-        gst_bin_add_many(GST_BIN(sinkBin), cudaUp, conv1, capsFilter, conv2, glUp, glConv, glCapsFilter, sink, NULL);
-        linked = gst_element_link_many(cudaUp, conv1, capsFilter, conv2, glUp, glConv, glCapsFilter, sink, NULL);
-    } else {
-        gst_bin_add_many(GST_BIN(sinkBin), conv1, capsFilter, glUp, glConv, glCapsFilter, sink, NULL);
-        linked = gst_element_link_many(conv1, capsFilter, glUp, glConv, glCapsFilter, sink, NULL);
+    // in the order of the stream; a chain leaves out what it does not have
+    bool linked = true;
+    GstElement *last = nullptr;
+    for (GstElement *e : {cudaUp, conv1, capsFilter, conv2, glUp, glConv, glPremul, glCapsFilter, sink}) {
+        if (!e) continue;
+        gst_bin_add(GST_BIN(sinkBin), e);
+        if (last) linked = linked && gst_element_link(last, e);
+        last = e;
     }
 
     if (!linked) {

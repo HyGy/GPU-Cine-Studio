@@ -215,6 +215,10 @@ T("nested-ui", "timeline", "Timelines dragged, pasted and opened with the mouse"
 T("nested-live", "timeline", "A timeline inside another in the preview",
   "playing, Preview Scale, scrubbing, replaced while paused and playing, nothing left after closing",
   [app("test_app_nested.py", env={"NESTED_PART": "live"})], default=False, modes=BOTH, needs=("numpy",))
+T("cpu-mode", "timeline", "CPU chosen in the top bar: nothing uses the GPU",
+  "switched with a project open, opened and played in it, switched back; the elements made are read from GStreamer's log",
+  [app("test_app_cpu_mode.py", env={"GST_DEBUG": "GST_ELEMENT_FACTORY:4", "GST_DEBUG_NO_COLOR": "1",
+                                    "GST_DEBUG_FILE": "{work}/elements.log"})], needs=("gpu", "numpy"))
 T("preview-scale", "effects", "Half / Quarter preview looks like Full",
   "every scene grabbed at Full, Half, Quarter and compared", [app("test_app_preview_scale.py")],
   needs=("numpy",))
@@ -267,6 +271,9 @@ T("saved-settings", "timeline", "Settings after a restart",
 T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
   "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
   [app("test_app_virtual_clips.py")])
+T("bin-drag", "timeline", "Project Bin: files and folders dragged into folders",
+  "onto a folder, a file in it, the empty place; not into itself; clips keep their source",
+  [app("test_app_bin_drag.py")])
 
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",

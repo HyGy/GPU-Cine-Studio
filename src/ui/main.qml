@@ -35,6 +35,19 @@ ApplicationWindow {
     readonly property bool isColourWorkspace: currentWorkspace === "Colour"
 
     // Projekt állapot változó
+    // The keyboard for a workspace; a popup that is open (e.g. a question at the
+    // start, while the workspace still loads) keeps it until it is closed.
+    property Item focusLater: null
+    function popupHasFocus() {
+        for (var i = root.activeFocusItem; i; i = i.parent) if (i === Overlay.overlay) return true
+        return false
+    }
+    function focusWorkspace(item) {
+        focusLater = popupHasFocus() ? item : null
+        if (!focusLater) item.forceActiveFocus()
+    }
+    onActiveFocusItemChanged: if (focusLater && !popupHasFocus()) Qt.callLater(function() { if (focusLater) focusWorkspace(focusLater) })
+
     property bool isProjectOpen: false
 
     // Set right where the cache gets (re-)initialized for a project that's
@@ -2588,7 +2601,7 @@ ApplicationWindow {
                     model: ["Logging", "Editing", "Effects", "Colour", "Render"]
                     
                     Rectangle {
-                        width: 75
+                        width: Math.max(75, workspaceName.implicitWidth + 16)
                         height: 35
                         color: (btn.checked && isProjectOpen) ? "#3daee9" : (ma.containsMouse && isProjectOpen ? "#4a4f55" : "#31363b")
                         radius: 3
@@ -2597,8 +2610,9 @@ ApplicationWindow {
                         Accessible.name: "Workspace " + modelData
 
                         Text {
+                            id: workspaceName
                             anchors.centerIn: parent
-                            text: modelData
+                            text: modelData === "Render" ? "Render & Jobs" : modelData
                             color: "white"
                             font.pixelSize: 13
                         }
@@ -3683,9 +3697,9 @@ ApplicationWindow {
 
                 onCurrentIndexChanged: {
                     if (currentIndex === 0 && loggingWorkspaceLoader.item) {
-                        loggingWorkspaceLoader.item.forceActiveFocus()
+                        root.focusWorkspace(loggingWorkspaceLoader.item)
                     } else if (currentIndex === 1 && editingWorkspaceLoader.item) {
-                        editingWorkspaceLoader.item.forceActiveFocus()
+                        root.focusWorkspace(editingWorkspaceLoader.item)
                     }
                 }
 
@@ -3704,7 +3718,7 @@ ApplicationWindow {
                     onStatusChanged: checkCleanupAndQuit()
                     onLoaded: {
                         if (root.isTimelineWorkspace) {
-                            item.forceActiveFocus()
+                            root.focusWorkspace(item)
                         }
                         if (root.pendingNewTimeline) {
                             var pn = root.pendingNewTimeline

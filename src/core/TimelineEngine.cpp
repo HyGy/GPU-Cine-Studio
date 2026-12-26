@@ -611,7 +611,12 @@ void TimelineEngine::createPipeline()
     // GES reads GES_GL_MODE when the video track is created, so it has to be
     // set before the timeline exists. Only worth it when the GL sink path is
     // in use (the native-window sink cannot take GLMemory).
-    m_glMode = Qml6GLSink::enabled() && GlTimeline::enabled();
+    // With "cpu" chosen nothing may use the GPU: the CPU timeline then.
+    const bool gl = Qml6GLSink::enabled() && GlTimeline::enabled() && m_decoderPreference != QLatin1String("cpu");
+    if (gl != m_glMode) {
+        m_glMode = gl;
+        emit glModeChanged();
+    }
     GlTimeline::setGesGlMode(m_glMode);
     qDebug() << "TimelineEngine: GL timeline mode" << (m_glMode ? "ON" : "off");
     m_timeline = ges_timeline_new_audio_video();
@@ -3569,7 +3574,8 @@ QVariantList TimelineEngine::frameWatchLog()
     return m_frameWatchLog;
 }
 
-void TimelineEngine::applyDecoderRanks(const QString &decoder) {
+void TimelineEngine::applyDecoderRanks(const QString &preferred) {
+    const QString decoder = GlTimeline::effectiveDecoder(preferred);
     // Same technique VideoEngine uses for the Source Monitor: GStreamer
     // registry ranks are process-global, so boosting the preferred
     // decoder's rank here also governs which element decodebin picks the

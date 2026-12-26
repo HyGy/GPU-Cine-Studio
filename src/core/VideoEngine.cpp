@@ -1,4 +1,5 @@
 #include "VideoEngine.h"
+#include "GlTimeline.h"
 #include "Qml6GLSink.h"
 #include "GstElementDiscovery.h"
 #include <QGuiApplication>
@@ -67,8 +68,9 @@ void VideoEngine::setupPipeline() {
     }
 
     // Apply decoder preference by boosting ranks
-    const QStringList boost = (m_decoderPreference == "nvidia") ? nvDecoders
-                             : (m_decoderPreference == "vaapi") ? vaDecoders
+    const QString decoder = GlTimeline::effectiveDecoder(m_decoderPreference);
+    const QStringList boost = (decoder == "nvidia") ? nvDecoders
+                             : (decoder == "vaapi") ? vaDecoders
                              : QStringList();
     for (const QString &name : boost) {
         GstPluginFeature *feature = gst_registry_lookup_feature(registry, name.toUtf8().constData());
@@ -123,7 +125,10 @@ void VideoEngine::setupPipeline() {
         // scene graph via its "widget" property, not a native window
         // handle - no force-aspect-ratio property, no GstVideoOverlay
         // window-handle plumbing for this one.
-        m_sink = Qml6GLSink::makeSinkBin(m_glVideoItem, &m_glSinkElement, Qml6GLSink::Upstream::CudaMemory);
+        // CUDA memory only comes from (and exists with) the NVIDIA decoders.
+        const bool cuda = decoder == QLatin1String("nvidia") && !nvDecoders.isEmpty();
+        m_sink = Qml6GLSink::makeSinkBin(m_glVideoItem, &m_glSinkElement,
+                                         cuda ? Qml6GLSink::Upstream::CudaMemory : Qml6GLSink::Upstream::SystemMemory, true);
         if (!m_glVideoItem) {
             qWarning() << "VideoEngine: GCS_VIDEO_SINK=qml6glsink but setGLVideoItem() was never called";
         }

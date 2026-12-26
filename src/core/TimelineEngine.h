@@ -76,7 +76,7 @@ class TimelineEngine : public QObject {
     Q_PROPERTY(int canvasHeight READ canvasHeight NOTIFY canvasSizeChanged)
     // GL timeline mode of the preview (GlTimeline.h); a render submitted
     // from the UI uses the same mode (RenderSettings.qml -> "glTimeline").
-    Q_PROPERTY(bool glMode READ glMode CONSTANT)
+    Q_PROPERTY(bool glMode READ glMode NOTIFY glModeChanged)
     // True while the media loader thread has been stuck on one source file for
     // longer than kMediaStallMs (a hung disk/network share); stalledMediaPath
     // is that file. Resolve with skipStalledMedia() or abortMediaLoad().
@@ -467,6 +467,7 @@ signals:
     // scratch (destroyPipeline()+createPipeline() wipes the GES layers/
     // clips). The QML side owns the actual clip list, so it must respond
     // by calling updateTimelineEngine() again to repopulate the timeline.
+    void glModeChanged();
     void decoderPreferenceApplied();
     // Emitted when setClips() had to shorten a clip because inPoint+duration
     // exceeded the source asset's real length - lets QML correct its own
