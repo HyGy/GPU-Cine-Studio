@@ -184,6 +184,23 @@ The work is done by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in a
 process of its own, on the GPU (Vulkan) or on the CPU.
 Tested on NVIDIA and Intel, not yet on AMD.
 
+## Subtitles
+
+Timeline > Create Subtitles from Transcripts makes a subtitle track above the
+picture tracks: each line where its words are heard, as long as they last. Load
+Subtitles takes an `.srt` / `.vtt` file, Add an Empty Subtitle Track begins from
+nothing. A timeline has no subtitle track until you make one, and it can have
+several, for example one for each language; the eye chooses the one that is shown.
+
+Drag a line to move it, its edges to change its length, double click to change
+the words, double click on an empty place to add one. Split and Delete work on
+the selected line. After cutting or moving clips press ⟳: the lines follow their
+words again, and what you corrected, moved or deleted stays so. The transcript
+itself is never changed. The track's menu (⋯) has its look and `.srt` saving.
+
+Subtitles are only in a rendered video if you choose it: Render > Subtitles, burnt
+into the picture or as an `.srt` file beside the video.
+
 ## Known limitations
 
 - No clip speed change, reverse playback or J/K/L shuttle.

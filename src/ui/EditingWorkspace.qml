@@ -74,6 +74,7 @@ Item {
 
         // Klipek törlése
         timelinePanel.clipsModel.clear()
+        timelinePanel.subtitles.setRecords([])
 
         // Kijelölés törlése
         selectedClipId = ""
@@ -265,6 +266,7 @@ Item {
             masterVolume: timelinePanel.masterVolume,
             rippleAllTracks: timelinePanel.rippleAllTracks
         }
+        if (timelinePanel.subtitles.tracks.length > 0) timelineState.subtitles = timelinePanel.subtitles.records()
 
         return JSON.stringify(timelineState, null, 2)
     }
@@ -380,6 +382,7 @@ Item {
             // transition the loaded project actually has, until some
             // later edit happened to trigger a rebuild.
             timelinePanel.checkAllClipNeighbors()
+            timelinePanel.subtitles.setRecords(timelineData.subtitles)
 
             if (timelineData.pixelsPerSecond !== undefined) {
                 timelinePanel.pixelsPerSecond = timelineData.pixelsPerSecond
@@ -1101,9 +1104,16 @@ Item {
     }
 
     function filesWithoutText() { return filesOfFolder("").filter(function(f) { return !Speech.has(f) && f !== root.transcripts.running && !root.transcripts.waiting(f) }) }
-    function transcribeAll() {
+    // the files that are heard on the open timeline and have no text yet
+    function transcribeTimeline() {
+        var files = timelinePanel.subtitles.without()
+        if (files.length === 0) timelinePanel.showTimelineNotice("Every clip that is heard on this timeline has a transcript.")
+        else transcribeAll(files)
+        return files.length
+    }
+    function transcribeAll(files) {
         var t = root.transcripts
-        if (!t.ask(filesWithoutText())) root.showAiModels(t.single && t.modelItem ? t.modelItem.modelId : "speech")
+        if (!t.ask(files || filesWithoutText())) root.showAiModels(t.single && t.modelItem ? t.modelItem.modelId : "speech")
     }
 
     function openSourceOfClip(clipId) {

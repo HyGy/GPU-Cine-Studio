@@ -95,6 +95,10 @@ public:
     QJsonObject addTransition(const QString &clipId, const QString &toClipId, const QJsonObject &o, const EditContext &ctx);
     QJsonObject setTransition(const QString &clipId, const QJsonObject &o, const EditContext &ctx);
     QJsonObject removeTransition(const QString &clipId, const EditContext &ctx);
+    // Subtitle tracks (SubtitleStore.command) and transcripts (TranscriptCommands.run).
+    QJsonObject subtitles(const QJsonObject &o, const EditContext &ctx);
+    QJsonObject subtitlesOf(const QJsonObject &o) const;    // {trackId?, from_s?, to_s?}
+    QJsonObject transcripts(const QJsonObject &o) const;
     // Q ("start") / W ("end") exactly as the keys: at the playhead, on the
     // active track or all tracks (Split All mode), current ripple mode.
     QJsonObject trimToPlayhead(const QString &side, const EditContext &ctx = {});

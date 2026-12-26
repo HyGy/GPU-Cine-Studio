@@ -1,0 +1,77 @@
+{
+  "name": "transcribe",
+  "title": "Transcribe files",
+  "description": "Starts speech recognition on this computer and returns at once; the files are done one after the other (Render > Transcript Queue shows them, minutes for long files). Read the text with get_transcript and wait_s. Files that have a text are left out unless again:true. Uses the model and language the user chose unless given; models are only downloaded by the user.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "itemIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 500,
+        "description": "Bin item ids. Leave out to take `what`."
+      },
+      "what": {
+        "type": "string",
+        "description": "Without itemIds: the files heard on the active timeline, or all files of the bin.",
+        "enum": [
+          "timeline",
+          "bin"
+        ]
+      },
+      "again": {
+        "type": "boolean",
+        "description": "Also files that have a text: one more version is made and used, corrected ones are kept beside it."
+      },
+      "model": {
+        "type": "string",
+        "description": "whisper-large-v3 | whisper-large-v3-turbo | whisper-small | buzzasr (needs language)."
+      },
+      "language": {
+        "type": "string",
+        "description": "Language code such as en or hu; \"\" = detect (not with buzzasr)."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "started": {
+        "type": "integer",
+        "description": "Files put into the queue."
+      },
+      "noSound": {
+        "type": "integer"
+      },
+      "model": {
+        "type": "string"
+      },
+      "language": {
+        "type": "string"
+      },
+      "running": {
+        "type": "integer"
+      },
+      "waiting": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

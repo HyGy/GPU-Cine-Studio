@@ -1,5 +1,7 @@
 #include "RenderEngine.h"
 #include "SubtitlePainter.h"
+#include "speech/SpeechLines.h"
+#include <QSaveFile>
 #include <atomic>
 #include <QPointer>
 #include <QCoreApplication>
@@ -1391,8 +1393,23 @@ void RenderJob::complete(bool success, const QString &errorMessage)
         }
     }
     destroyPipeline();
+    QString why = errorMessage;
+    // the subtitles as a file of their own, beside the finished video
+    if (const QVariantMap f = m_settings.value("subtitleFile").toMap(); success && !f.isEmpty()) {
+        QList<SpeechLine> lines;
+        for (const QVariant &v : f.value("lines").toList()) {
+            const QVariantMap l = v.toMap();
+            lines << SpeechLine{l.value("s").toDouble(), l.value("e").toDouble(), l.value("text").toString(), false};
+        }
+        QSaveFile out(f.value("path").toString());
+        const QByteArray b = SpeechLines::toSrt(lines);
+        if (!out.open(QIODevice::WriteOnly) || out.write(b) != b.size() || !out.commit()) {
+            success = false;
+            why = QStringLiteral("The video is ready, but its subtitles could not be written: ") + out.errorString();
+        }
+    }
     m_state = success ? Finished : Failed;
-    emit finished(m_id, success, fileSize, errorMessage);
+    emit finished(m_id, success, fileSize, why);
 }
 
 void RenderJob::tick()

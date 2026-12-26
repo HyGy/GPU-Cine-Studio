@@ -1037,6 +1037,14 @@ ApplicationWindow {
         st.suppressCapture = false
     }
 
+    // the subtitle tracks are on the timeline of Editing and Effects
+    function showSubtitleRows() { if (currentWorkspace !== "Editing" && currentWorkspace !== "Effects") currentWorkspace = "Editing" }
+    FileDialog {
+        id: subtitleFileDialog
+        title: "Load Subtitles"
+        nameFilters: ["Subtitles (*.srt *.vtt)", "All files (*)"]
+        onAccepted: { root.showSubtitleRows(); root.timelinePanelRef.subtitles.load(decodeURIComponent(selectedFile.toString().replace(/^file:\/\//, ""))) }
+    }
     function showTranscriptJobs() {
         currentWorkspace = "Render"
         Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
@@ -2908,11 +2916,39 @@ ApplicationWindow {
                 onTriggered: editingWorkspaceLoader.item.transcribeClips(clip, root.timelinePanelRef.selectedClipIds)
             }
             MenuItem {
+                objectName: "menuTranscribeTimeline"
+                text: "Transcribe the Timeline's Clips"
+                enabled: isProjectOpen && !!editingWorkspaceLoader.item
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: if (editingWorkspaceLoader.item.transcribeTimeline() > 0) root.showTranscriptJobs()
+            }
+            MenuItem {
                 objectName: "menuTranscribeAll"
                 text: "Transcribe All Files of the Project Bin"
                 enabled: isProjectOpen && !!editingWorkspaceLoader.item
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: { editingWorkspaceLoader.item.transcribeAll(); root.showTranscriptJobs() }
+            }
+            MenuSeparator {}
+            MenuItem {
+                objectName: "menuSubtitlesCreate"
+                text: "Create Subtitles from Transcripts"
+                enabled: isProjectOpen && !!root.timelinePanelRef
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: { root.showSubtitleRows(); root.timelinePanelRef.subtitles.createFromMenu() }
+            }
+            MenuItem {
+                text: "Load Subtitles (.srt)..."
+                enabled: isProjectOpen && !!root.timelinePanelRef
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: subtitleFileDialog.open()
+            }
+            MenuItem {
+                objectName: "menuSubtitlesEmpty"
+                text: "Add an Empty Subtitle Track"
+                enabled: isProjectOpen && !!root.timelinePanelRef
+                opacity: enabled ? 1.0 : 0.5
+                onTriggered: { root.showSubtitleRows(); root.timelinePanelRef.subtitles.add("", []) }
             }
         }
 

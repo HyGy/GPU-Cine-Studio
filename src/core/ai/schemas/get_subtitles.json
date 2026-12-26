@@ -1,0 +1,51 @@
+{
+  "name": "get_subtitles",
+  "title": "Read subtitle tracks",
+  "description": "The subtitle tracks of the active timeline with times on the TIMELINE in seconds. With several tracks the lines are only given for the one asked for by trackId.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "trackId": {
+        "type": "string",
+        "description": "S1, S2 ..."
+      },
+      "from_s": {
+        "type": "number",
+        "description": "Only lines after this time.",
+        "minimum": 0
+      },
+      "to_s": {
+        "type": "number",
+        "description": "Only lines before this time.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "tracks": {
+        "type": "array",
+        "description": "[{trackId, name, visible, locked, look, lineCount, lines: [{id, start_s, end_s, text, corrected?}]}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

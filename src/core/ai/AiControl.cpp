@@ -5,6 +5,7 @@
 #include "TimelineQueries.h"
 #include "AudioTools.h"
 #include "BinFrames.h"
+#include "TranscriptTools.h"
 #include "MediaTools.h"
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
@@ -87,6 +88,8 @@ AiControl::~AiControl()
 {
     delete m_binFrames;
     m_binFrames = nullptr;
+    delete m_transcripts;
+    m_transcripts = nullptr;
     delete m_audio;
     m_audio = nullptr;
     delete m_queries;
@@ -138,6 +141,10 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
         delete m_binFrames;
         m_binFrames = new BinFrames(m_queries, engine);
         m_binFrames->registerTools(m_tools);
+        // Transcripts and subtitle tracks.
+        delete m_transcripts;
+        m_transcripts = new TranscriptTools(edit);
+        m_transcripts->registerTools(m_tools);
     }
     if (m_window) {
         connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
@@ -634,7 +641,10 @@ QString AiControl::instructions() const
         "A project can hold MULTIPLE timelines: list_timelines shows them, switch_timeline / create_timeline / rename_timeline / "
         "delete_timeline / set_timeline_settings manage them (each timeline has its own profile and clip fitting), and every other tool acts on the ACTIVE timeline (get_timeline reports it as timelineId / timelineName). "
         "To HEAR use analyze_audio: loudness, clipping and silences of a clip, a bin item or the whole mix, and beat times to cut to music (include beats). "
-        "To SEE footage before you use it take get_bin_frames: pictures of a bin file over its length, or one of every file in a folder.");
+        "To SEE footage before you use it take get_bin_frames: pictures of a bin file over its length, or one of every file in a folder. "
+        "What is SAID in the footage: get_transcript (text with times of a bin file), search_transcripts (where something is said, in the files and on the timeline); "
+        "transcribe makes the missing ones in the background with the user's own speech model. Subtitle tracks (S1 ...) lie over the picture tracks: create_subtitles "
+        "makes one from the transcripts following the cut, or from lines you give (e.g. a translation of get_subtitles); after cutting or moving clips call edit_subtitles with update:true.");
 }
 
 QString AiControl::serverVersion() const

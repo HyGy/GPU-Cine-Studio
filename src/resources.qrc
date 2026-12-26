@@ -118,6 +118,11 @@
         <file>ui/render/RenderJobs.qml</file>
         <file>ui/render/ProxyJobs.qml</file>
         <file>ui/render/TranscriptJobs.qml</file>
+        <file>ui/components/SubtitleLookEditor.qml</file>
+        <file>ui/components/TranscriptCommands.qml</file>
+        <file>ui/editing/SubtitlePlanner.js</file>
+        <file>ui/editing/SubtitleStore.qml</file>
+        <file>ui/editing/SubtitleTracks.qml</file>
 
 		<file>icons/app_icon.svg</file>
 		<file>icons/document-new.svg</file>

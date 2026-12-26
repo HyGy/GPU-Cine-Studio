@@ -14,6 +14,6 @@ QList<SpeechLine> make(const QList<SpeechWord> &words);
 
 // {} + *error when there is not a single line in it. Overlapping lines (the
 // automatic captions of YouTube) end where the next one starts.
-QList<SpeechLine> parse(const QByteArray &file, QString *error);
+QList<SpeechLine> parse(const QByteArray &file, QString *error, bool keepRows = false);   // keepRows: a subtitle's line breaks stay
 QByteArray toSrt(const QList<SpeechLine> &lines);
 }

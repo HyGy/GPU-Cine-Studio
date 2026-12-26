@@ -1,0 +1,100 @@
+{
+  "name": "create_subtitles",
+  "title": "Create subtitle track",
+  "description": "Adds a subtitle track to the active timeline and shows it (one track is shown at a time). Without `lines` it is made from the transcripts of the clips that are heard, following the cut; with `lines` from what you give, in order and not over each other (times are snapped to frames). It is not burnt into a video unless the user chooses that on the Render page. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Name of the track, e.g. the language."
+      },
+      "lines": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 20000,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start_s",
+            "end_s",
+            "text"
+          ],
+          "properties": {
+            "start_s": {
+              "type": "number",
+              "description": "Start on the timeline.",
+              "minimum": 0
+            },
+            "end_s": {
+              "type": "number",
+              "description": "End on the timeline.",
+              "minimum": 0
+            },
+            "text": {
+              "type": "string",
+              "description": "The words; \\n = new row."
+            }
+          }
+        },
+        "description": "The lines, in order. Leave out to make them from the transcripts."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "trackId": {
+        "type": "string"
+      },
+      "filesWithoutTranscript": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Files heard on the timeline that have no transcript (nothing of them is in the subtitles)."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

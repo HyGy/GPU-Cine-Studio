@@ -18,14 +18,14 @@
 #include <utility>
 
 // ---- operations ------------------------------------------------------------
-// ops = {"tracks": D, "clips": D} (each only when it changed), or
+// ops = {"tracks": D, "clips": D, "subtitles": D} (each only when it changed), or
 // {"full": [before, after]} when the rows cannot be told apart by id.
 // D = {"del": [[index, row]...], "add": [[index, row]...],
 //      "chg": [{"id", "a": {fields before}, "b": {fields after}}...],
 //      "ord": {"a": [ids], "b": [ids]}}   (each part only when not empty)
 namespace {
 
-const std::pair<const char *, const char *> kArrays[] = {{"tracks", "trackId"}, {"clips", "clipId"}};
+const std::pair<const char *, const char *> kArrays[] = {{"tracks", "trackId"}, {"clips", "clipId"}, {"subtitles", "id"}};
 
 qsizetype skipString(QStringView s, qsizetype i)   // s[i] == '"'; returns the index after it
 {
@@ -197,7 +197,9 @@ void applyRows(Rows *rows, const QJsonObject &d, bool forward)
     const QString to = forward ? QStringLiteral("b") : QStringLiteral("a");
     const auto idIn = [](const QJsonObject &o) {
         const QString t = o.value(QStringLiteral("clipId")).toString();
-        return t.isEmpty() ? o.value(QStringLiteral("trackId")).toString() : t;
+        if (!t.isEmpty()) return t;
+        const QString track = o.value(QStringLiteral("trackId")).toString();
+        return track.isEmpty() ? o.value(QStringLiteral("id")).toString() : track;
     };
     if (!gone.isEmpty()) {
         QSet<QString> out;
@@ -433,8 +435,10 @@ QString UndoStack::stateAfterOf(const QVector<Entry> &stack, const QString &curr
             if (ops.contains(key)) applyRows(&cur[key], ops.value(key).toObject(), forward);
         }
     }
+    const QStringList subtitles = cur.value(QStringLiteral("subtitles")).text;      // only when there are any
     return QStringLiteral("{\"tracks\":[") + cur.value(QStringLiteral("tracks")).text.join(u',')
-         + QStringLiteral("],\"clips\":[") + cur.value(QStringLiteral("clips")).text.join(u',') + QStringLiteral("]}");
+         + QStringLiteral("],\"clips\":[") + cur.value(QStringLiteral("clips")).text.join(u',')
+         + (subtitles.isEmpty() ? QString() : QStringLiteral("],\"subtitles\":[") + subtitles.join(u',')) + QStringLiteral("]}");
 }
 
 QString UndoStack::settingsAfter(int steps) const

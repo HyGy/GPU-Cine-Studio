@@ -1,0 +1,106 @@
+{
+  "name": "get_transcript",
+  "title": "Read transcript",
+  "description": "What is said in a file of the Project Bin, line by line with times in the FILE (seconds). Without itemId: every file with sound and whether it has a transcript (status none / waiting / running / ready). Lines marked `corrected` were corrected by hand. Recognised text can be wrong, more so with noise and small languages.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "itemId": {
+        "type": "string",
+        "description": "Bin item id (list_bin_items). Leave out for the list of files."
+      },
+      "from_s": {
+        "type": "number",
+        "description": "Only lines after this second of the file.",
+        "minimum": 0
+      },
+      "to_s": {
+        "type": "number",
+        "description": "Only lines before this second of the file.",
+        "minimum": 0
+      },
+      "status": {
+        "type": "string",
+        "description": "List only: files with this status.",
+        "enum": [
+          "none",
+          "waiting",
+          "running",
+          "ready"
+        ]
+      },
+      "limit": {
+        "type": "integer",
+        "description": "At most this many lines (default 400) or files (default 200).",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "offset": {
+        "type": "integer",
+        "description": "List only: skip this many files.",
+        "minimum": 0
+      },
+      "wait_s": {
+        "type": "number",
+        "description": "Wait up to this long until the running / waiting transcription is ready, then answer with what there is.",
+        "minimum": 0,
+        "maximum": 120
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "status": {
+        "type": "string"
+      },
+      "text": {
+        "type": "array",
+        "description": "[{start_s, end_s, text, corrected?}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "next_from_s": {
+        "type": "number",
+        "description": "There are more lines: call again with this as from_s."
+      },
+      "files": {
+        "type": "array",
+        "description": "[{itemId, name, status, model, language, lines, complete}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "total": {
+        "type": "integer"
+      },
+      "running": {
+        "type": "integer"
+      },
+      "waiting": {
+        "type": "integer"
+      },
+      "note": {
+        "type": "string",
+        "description": "What happened to the last try."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

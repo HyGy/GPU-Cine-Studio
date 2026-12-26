@@ -21,6 +21,7 @@ class McpSocketServer;
 class TimelineQueries;
 class AudioTools;
 class BinFrames;
+class TranscriptTools;
 class MediaTools;
 class ToolRegistry;
 
@@ -205,6 +206,7 @@ private:
     MediaTools *m_media = nullptr;
     AudioTools *m_audio = nullptr;
     BinFrames *m_binFrames = nullptr;
+    TranscriptTools *m_transcripts = nullptr;
     QPointer<QQmlEngine> m_engine;
     bool m_paused = false;
     bool m_pauseOnNextCall = false;

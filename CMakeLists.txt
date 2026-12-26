@@ -131,6 +131,7 @@ set(SOURCES
     src/core/ai/MediaTools.cpp
     src/core/ai/AudioTools.cpp
     src/core/ai/BinFrames.cpp
+    src/core/ai/TranscriptTools.cpp
     src/core/ai/MediaColour.cpp
     src/core/ml/AiArchive.cpp
     src/core/ml/AiCatalogue.cpp
@@ -228,6 +229,7 @@ set(HEADERS
     src/core/ai/MediaTools.h
     src/core/ai/AudioTools.h
     src/core/ai/BinFrames.h
+    src/core/ai/TranscriptTools.h
     src/core/AudioAnalysis.h
     src/core/ai/MediaColour.h
     src/core/ml/AiArchive.h

@@ -635,7 +635,7 @@ QtObject {
                 o.waveformPath = Backend.cacheManager.getWaveformPath(o.sourceItemId) || o.waveformPath
             return o
         })
-        return JSON.stringify({ tracks: ((state && state.tracks) || []).map(p.trackRecord), clips: clips })
+        return p.stateText(((state && state.tracks) || []).map(p.trackRecord), clips, p.subtitles.records((state && state.subtitles) || []))
     }
     // Undo / redo of such a step (TimelinePanel.restoreTimelineState()).
     function restoreActiveSettings(st) {

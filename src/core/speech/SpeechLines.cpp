@@ -73,7 +73,7 @@ QList<SpeechLine> SpeechLines::make(const QList<SpeechWord> &words)
     return out;
 }
 
-QList<SpeechLine> SpeechLines::parse(const QByteArray &file, QString *error)
+QList<SpeechLine> SpeechLines::parse(const QByteArray &file, QString *error, bool keepRows)
 {
     static const QRegularExpression times(QStringLiteral(
         "^\\s*(?:(\\d+):)?(\\d{1,2}):(\\d{2})[,.](\\d{1,3})\\s*-->\\s*(?:(\\d+):)?(\\d{1,2}):(\\d{2})[,.](\\d{1,3})"));
@@ -101,7 +101,7 @@ QList<SpeechLine> SpeechLines::parse(const QByteArray &file, QString *error)
             t.replace(QStringLiteral("&lt;"), QStringLiteral("<")).replace(QStringLiteral("&gt;"), QStringLiteral(">"))
                 .replace(QStringLiteral("&nbsp;"), QStringLiteral(" ")).replace(QStringLiteral("&amp;"), QStringLiteral("&"));
             t = t.simplified();
-            if (!t.isEmpty()) out.last().text += (out.last().text.isEmpty() ? QString() : QStringLiteral(" ")) + t;
+            if (!t.isEmpty()) out.last().text += (out.last().text.isEmpty() ? QString() : keepRows ? QStringLiteral("\n") : QStringLiteral(" ")) + t;
         }
     }
     out.removeIf([](const SpeechLine &l) { return l.text.isEmpty() || !(l.end > l.start); });

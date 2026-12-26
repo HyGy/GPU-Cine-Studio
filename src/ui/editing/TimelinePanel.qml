@@ -6,6 +6,7 @@ import QtQml.Models
 import VideoEditor 1.0
 import "PushPlanner.js" as Planner
 import "../colour/GradeKeys.js" as GradeKeys
+import "../components"
 
 Rectangle {
     id: timelineContainer
@@ -2931,8 +2932,38 @@ Rectangle {
     }
 
     function serializeTimelineState() {
-        return JSON.stringify({ tracks: tracksArray(), clips: clipsArray() })
+        return stateText(tracksArray(), clipsArray(), subtitles.tracks)
     }
+    // (subtitles: only when there are any, as in the file)
+    function stateText(tracks, clips, subs) {
+        var o = { tracks: tracks, clips: clips }
+        if (subs.length > 0) o.subtitles = subs
+        return JSON.stringify(o)
+    }
+
+    // --- Subtitles ------------------------------------------------------
+    property alias subtitles: subtitleStore
+    SubtitleStore { id: subtitleStore; timeline: timelineContainer }
+    onSelectedClipIdsChanged: if (selectedClipIds.length > 0) subtitleStore.select("", [])
+    onSelectedTransitionIdChanged: if (selectedTransitionId !== "") subtitleStore.select("", [])
+    // the clips that are heard, with their files: [{ from, to, off, itemId, path, track }]
+    function heardClips() {
+        var out = [], m = Backend.projectBinModel, muted = []
+        for (var t = 0; t < tracksModel.count; t++) muted.push(effectiveAudioMuted(t))
+        for (var i = 0; i < clipsModel.count; i++) {
+            var c = clipsModel.get(i), track = trackIndexById[c.trackId]
+            if (!c.hasAudio || c.hasVideo || c.clipKind === "title" || c.clipKind === "timeline" || track === undefined || muted[track]) continue
+            var id = sourceItemOf(c.clipId)
+            var path = id !== "" ? m.data(m.indexFromItemId(id), ProjectBinModel.PathRole) : ""
+            path = String(path || "").replace(/^file:\/\//, "")
+            if (path) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, itemId: id, path: path, track: track })
+        }
+        return out.sort(function(a, b) { return a.track - b.track || a.from - b.from })
+    }
+    // the AI tools for subtitles (EditCommands calls one function)
+    function subtitleCommand(json) { return JSON.stringify(subtitleStore.command(JSON.parse(json))) }
+    TranscriptCommands { id: transcriptCommands; panel: timelineContainer }
+    function transcriptCommand(json) { return JSON.stringify(transcriptCommands.run(JSON.parse(json))) }
 
     // --- Per-track hide (video) / mute (audio) ------------------------
     //
@@ -3283,6 +3314,11 @@ Rectangle {
         undoRestoreInProgress = true
         try {
             if (settingsJson) workspace.timelineStore.restoreActiveSettings(JSON.parse(settingsJson))
+            subtitleStore.setRecords(data.subtitles)
+            // only the subtitles differ: the picture and the clips stay as they are
+            if (!settingsJson && JSON.stringify(tracksArray()) === JSON.stringify(data.tracks.map(trackRecord))
+                    && JSON.stringify(clipsArray()) === JSON.stringify(data.clips.map(clipRecord))) return true
+
             // TRACKS - only touch the model when it actually differs, so
             // the overwhelming majority of edits (clip-only) keep every
             // track-header delegate alive (rename TextInput binding,
@@ -3364,6 +3400,12 @@ Rectangle {
     }
 
     function deleteSelectedClip() {
+        if (subtitleStore.selected.length > 0) {
+            var t = subtitleStore.track(subtitleStore.selectedTrack)
+            if (t && t.locked) lockedNotice(subtitleStore.title(t))
+            else subtitleStore.removeLines(subtitleStore.selectedTrack, subtitleStore.selected)
+            return
+        }
         if (selectedClipId === "") return
         Backend.logOperation("clip_delete_pressed", { clipId: selectedClipId })
         deleteClipById(selectedClipId, true)
@@ -3979,6 +4021,12 @@ Rectangle {
     function splitAtPlayhead() {
         if (!timelineEngine) return
         var playheadSeconds = timelineEngine.position / 1000.0
+        if (subtitleStore.selected.length > 0) {        // a selected subtitle is what is meant
+            for (var k = 0; k < subtitleStore.selected.length; k++)
+                if (subtitleStore.split(subtitleStore.selectedTrack, subtitleStore.selected[k], playheadSeconds)) return
+            showTimelineNotice("The playhead is not inside the selected subtitle.")
+            return
+        }
 
         // 1. Megkeressük a split-elhető klipeket
         var res = resolveCutTargets(playheadSeconds, true)
@@ -4758,6 +4806,17 @@ Rectangle {
             contentFlickable: tracksContentFlickable
         }
 
+        // the subtitle tracks (no room when there are none)
+        SubtitleTracks {
+            objectName: "subtitleTracks"
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            visible: subtitleStore.tracks.length > 0
+            timeline: timelineContainer
+            store: subtitleStore
+            flickable: tracksContentFlickable
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -4836,6 +4895,7 @@ Rectangle {
                             if (moved || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return
                             timelineContainer.selectOnly("")
                             timelineContainer.clearTransitionSelection()
+                            subtitleStore.select("", [])
                         }
                     }
 

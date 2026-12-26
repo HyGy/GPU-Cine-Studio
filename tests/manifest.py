@@ -258,6 +258,9 @@ T("clip-monitor", "timeline", "Clip Monitor: playback bar, In / Out, to the time
 T("transcript", "timeline", "Transcript tab under the Clip Monitors (a stand-in for the recogniser)",
   "lines and silences, click, several lines, Set In, Set Out, Set In/Out, cancel, no speech, a crash, no GPU, the files, subtitles, Insert, Append, correcting, undo, search, Logging",
   [app("test_app_transcript.py")], modes=BOTH)
+T("subtitles", "timeline", "Subtitle tracks",
+  "made from transcripts, mouse edits, update after a cut, undo, .srt, save and load, the monitor",
+  [app("test_app_subtitles.py")], modes=BOTH)
 T("saved-settings", "timeline", "Settings after a restart",
   "read back in the type expected, the height of the Colour page's palettes",
   [app("test_app_saved_settings.py")])
@@ -346,6 +349,7 @@ for _id, _script, _title, _desc, _kw in (
          {"modes": BOTH}),
         ("mcp-audio", "audio", "AI measures sound", "loudness, clipping, silences and beats of files, clips and the mix; against ffmpeg and the export", {}),
         ("mcp-transitions", "transitions", "AI adds, changes and removes transitions", "the UI's rules: slide, ripple, linked sound, locks, refusals; one undo step", {}),
+        ("mcp-subtitles", "subtitles", "AI: transcripts and subtitle tracks", "transcribe, read, search; create, edit, update, delete; refusals, one undo step", {}),
         ("mcp-bin-frames", "bin_frames", "AI looks at files in the bin", "contact sheet and separate pictures: right moment, rotation, folder pages, refusals",
          {"modes": BOTH}),
         ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",

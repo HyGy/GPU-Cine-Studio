@@ -1,0 +1,60 @@
+{
+  "name": "search_transcripts",
+  "title": "Search in what is said",
+  "description": "Finds words in the transcripts of all files of the Project Bin; capital letters and accents do not matter. Every hit has its time in the file and `onTimeline`: where that line is heard on the active timeline.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "query"
+    ],
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Words to look for, as they follow each other in one line."
+      },
+      "allWords": {
+        "type": "boolean",
+        "description": "true: every word in any order within one line."
+      },
+      "limit": {
+        "type": "integer",
+        "description": "At most this many hits (default 50).",
+        "minimum": 1,
+        "maximum": 500
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "hits": {
+        "type": "array",
+        "description": "[{itemId, name, start_s, end_s, text, onTimeline: [{trackId, start_s, end_s}]}]",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "total": {
+        "type": "integer"
+      },
+      "filesWithoutTranscript": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

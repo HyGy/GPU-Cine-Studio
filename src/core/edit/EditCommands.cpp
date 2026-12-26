@@ -861,6 +861,74 @@ QJsonObject EditCommands::removeTransition(const QString &clipId, const EditCont
     return transitionResult(run("removeTransitionById", {clipId}, ctx, before), before, clipId);
 }
 
+namespace {
+QString compact(const QJsonObject &o) { return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)); }
+QJsonObject answerOf(const QString &json)
+{
+    QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+    o.insert(QStringLiteral("ok"), !o.contains(QStringLiteral("error")));
+    return o;
+}
+} // namespace
+
+QJsonObject EditCommands::subtitles(const QJsonObject &o, const EditContext &ctx)
+{
+    if (const QJsonObject g = guard(); !g.isEmpty()) return g;
+    QVariant ret;
+    QJsonObject res = run("subtitleCommand", {compact(o)}, ctx, snapshot(), &ret);
+    if (!res.value(QStringLiteral("ok")).toBool()) return res;
+    const QJsonObject a = answerOf(plain(ret).toString());
+    if (!a.value(QStringLiteral("ok")).toBool()) return a;
+    for (auto it = a.begin(); it != a.end(); ++it) res.insert(it.key(), it.value());
+    return res;
+}
+
+QJsonObject EditCommands::transcripts(const QJsonObject &o) const
+{
+    if (const QString why = busyReason(); why == QLatin1String("no_timeline") || why == QLatin1String("no_project"))
+        return guard();
+    QVariant ret;
+    if (!invoke("transcriptCommand", &ret, {compact(o)}))
+        return error(QStringLiteral("engine_error"), QStringLiteral("TimelinePanel.transcriptCommand could not be called"));
+    return answerOf(plain(ret).toString());
+}
+
+QJsonObject EditCommands::subtitlesOf(const QJsonObject &o) const
+{
+    const QString why = busyReason();
+    if (why == QLatin1String("no_timeline") || why == QLatin1String("no_project")) return guard();
+    const QJsonArray all = QJsonDocument::fromJson(snapshot().raw.toUtf8()).object().value(QStringLiteral("subtitles")).toArray();
+    const QString id = o.value(QStringLiteral("trackId")).toString();
+    const double from = o.value(QStringLiteral("from_s")).toDouble(0), to = o.value(QStringLiteral("to_s")).toDouble(1e12);
+    const auto ms = [](double s) { return std::round(s * 1000) / 1000; };
+    QJsonArray tracks;
+    for (const QJsonValue &v : all) {
+        const QJsonObject t = v.toObject();
+        const QJsonArray l = t.value(QStringLiteral("lines")).toArray();
+        QJsonObject r{{QStringLiteral("trackId"), t.value(QStringLiteral("id"))}, {QStringLiteral("name"), t.value(QStringLiteral("name"))},
+                      {QStringLiteral("visible"), !t.value(QStringLiteral("hidden")).toBool()}, {QStringLiteral("locked"), t.value(QStringLiteral("locked"))},
+                      {QStringLiteral("look"), t.value(QStringLiteral("look"))}, {QStringLiteral("lineCount"), l.size()}};
+        if (!id.isEmpty() && r.value(QStringLiteral("trackId")).toString() != id) continue;
+        if (!id.isEmpty() || all.size() == 1) {
+            QJsonArray lines;
+            for (const QJsonValue &lv : l) {
+                const QJsonObject x = lv.toObject();
+                const double s = x.value(QStringLiteral("s")).toDouble(), e = x.value(QStringLiteral("e")).toDouble();
+                if (e <= from || s >= to) continue;
+                QJsonObject line{{QStringLiteral("id"), x.value(QStringLiteral("id"))}, {QStringLiteral("start_s"), ms(s)}, {QStringLiteral("end_s"), ms(e)},
+                                 {QStringLiteral("text"), x.value(QStringLiteral("text"))}};
+                if (x.value(QStringLiteral("edited")).toBool()) line.insert(QStringLiteral("corrected"), true);
+                lines.append(line);
+            }
+            r.insert(QStringLiteral("lines"), lines);
+        }
+        tracks.append(r);
+    }
+    if (!id.isEmpty() && tracks.isEmpty())
+        return error(QStringLiteral("not_found"), QStringLiteral("No subtitle track %1.").arg(id));
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("tracks"), tracks}};
+}
+
 QJsonObject EditCommands::splitClips(double atSeconds, const QStringList &clipIds, const QString &trackId,
                                      bool allTracks, const EditContext &ctx)
 {

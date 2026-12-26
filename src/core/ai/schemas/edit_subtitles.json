@@ -1,0 +1,169 @@
+{
+  "name": "edit_subtitles",
+  "title": "Edit subtitle track",
+  "description": "Changes a subtitle track in ONE undo step, or nothing if any part is wrong: `update` first makes the lines follow the clips and transcripts again (corrected words, moved and deleted lines stay so), then `remove`, then `set` (changes a line or adds one). The transcripts themselves are not changed. A locked track refuses line changes.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "trackId"
+    ],
+    "properties": {
+      "trackId": {
+        "type": "string",
+        "description": "S1, S2 ..."
+      },
+      "update": {
+        "type": "boolean",
+        "description": "Take the lines from the transcripts again after clips were cut or moved."
+      },
+      "remove": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Line ids to delete."
+      },
+      "set": {
+        "type": "array",
+        "maxItems": 20000,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start_s": {
+              "type": "number",
+              "description": "Start on the timeline.",
+              "minimum": 0
+            },
+            "end_s": {
+              "type": "number",
+              "description": "End on the timeline.",
+              "minimum": 0
+            },
+            "text": {
+              "type": "string",
+              "description": "The words; \\n = new row."
+            },
+            "id": {
+              "type": "string",
+              "description": "Line id from get_subtitles; without it a new line is added (start_s, end_s and text needed)."
+            }
+          }
+        },
+        "description": "Lines to change (with id, only what is given) or to add (without id)."
+      },
+      "name": {
+        "type": "string",
+        "description": "New name."
+      },
+      "visible": {
+        "type": "boolean",
+        "description": "Show it on the Project Monitor (hides the others) or not."
+      },
+      "look": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Only what is given changes. Sizes are percent of the picture's height.",
+        "properties": {
+          "place": {
+            "type": "string",
+            "enum": [
+              "top",
+              "middle",
+              "bottom"
+            ]
+          },
+          "distance": {
+            "type": "number",
+            "description": "From that edge.",
+            "minimum": 0,
+            "maximum": 40
+          },
+          "font": {
+            "type": "string",
+            "description": "Font family, \"\" = the program's."
+          },
+          "size": {
+            "type": "number",
+            "description": "Height of the letters.",
+            "minimum": 2,
+            "maximum": 15
+          },
+          "bold": {
+            "type": "boolean",
+            "description": "Bold letters."
+          },
+          "colour": {
+            "type": "string",
+            "description": "#rrggbb"
+          },
+          "background": {
+            "type": "number",
+            "description": "Darkness of the box behind the text, percent.",
+            "minimum": 0,
+            "maximum": 100
+          }
+        }
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      },
+      "trackId": {
+        "type": "string"
+      },
+      "filesWithoutTranscript": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Files heard on the timeline that have no transcript (nothing of them is in the subtitles)."
+      },
+      "correctedLinesLost": {
+        "type": "integer",
+        "description": "With update: corrected lines whose words are not on the timeline any more."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

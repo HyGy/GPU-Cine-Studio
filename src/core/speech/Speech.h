@@ -59,7 +59,7 @@ public:
     Q_INVOKABLE QVariantMap usage();
     Q_INVOKABLE QVariantMap load(const QString &file);          // {} = none
     Q_INVOKABLE bool save(const QString &file, const QVariantMap &text);    // {} deletes it
-    Q_INVOKABLE QVariantMap readSubtitles(const QString &path) const;       // {ok, message | lines}
+    Q_INVOKABLE QVariantMap readSubtitles(const QString &path, bool keepRows = false) const;       // {ok, message | lines}
     Q_INVOKABLE QString writeSubtitles(const QString &path, const QVariantList &lines) const;   // "" or why not
 
     // Only with GCS_TEST_API: another program instead of the worker.

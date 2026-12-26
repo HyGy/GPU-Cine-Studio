@@ -125,6 +125,14 @@ Rectangle {
             "glTimeline": !!(te && te.glMode)
         }
         if (rangeOn) { settings.rangeStart = rangeFrom; settings.rangeEnd = rangeEnd }
+        var subs = subtitleMode !== "none" ? subtitleTrack : null
+        if (subs && subtitleMode === "burn")
+            settings.subtitles = { look: subs.look, lines: subs.lines.map(function(l) { return { s: l.s, e: l.e, text: l.text } }) }
+        else if (subs) {        // its times begin with the file
+            var a = rangeOn ? rangeFrom : 0, b = rangeOn ? rangeEnd : Infinity
+            settings.subtitleFile = { path: srtPath(outputPath), lines: subs.lines.filter(function(l) { return l.e > a && l.s < b }).map(function(l) {
+                return { s: Math.max(0, l.s - a), e: Math.min(l.e, b) - a, text: l.text } }) }
+        }
         // The row is only created once the backend has accepted the
         // request and told us the job's id - creating it blindly is
         // exactly what used to make a rejected render steal the
@@ -159,6 +167,8 @@ Rectangle {
 
         property string pendingOutputPath: ""
 
+        property bool alsoSrt: false
+
         property var mainWin: renderSettings.Window.window
         transientParent: mainWin
         x: mainWin ? mainWin.x + (mainWin.width - width) / 2 : 100
@@ -180,7 +190,7 @@ Rectangle {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: renderSettings.colorText
-                text: "\"" + overwriteConfirmWindow.pendingOutputPath + "\" already exists.\nOverwrite it with this render?"
+                text: "\"" + overwriteConfirmWindow.pendingOutputPath + "\"" + (overwriteConfirmWindow.alsoSrt ? " or its .srt file" : "") + " already exists.\nOverwrite it with this render?"
             }
 
             Item { Layout.fillHeight: true }
@@ -310,6 +320,21 @@ Rectangle {
         exportTimelineId = id
         resetToProjectProfile()
     }
+
+    // Subtitles: "none" | "burn" (in the picture) | "srt" (a file beside the video)
+    property string subtitleChoice: "none"
+    property string subtitleTrackId: ""         // "" = the one that is shown
+    readonly property var subtitleTracks: {
+        if (!store || !visible) return []
+        if (exportsActive) { var w = renderSettings.Window.window; return w && w.timelinePanelRef ? w.timelinePanelRef.subtitles.tracks : [] }
+        var it = store.items.get(exportTimelineId)
+        return (it && it.state && it.state.subtitles) || []
+    }
+    readonly property var subtitleTrack: subtitleTracks.filter(function(t) { return t.id === subtitleTrackId })[0]
+                                         || subtitleTracks.filter(function(t) { return !t.hidden })[0] || subtitleTracks[0] || null
+    readonly property string subtitleMode: subtitleTrack ? subtitleChoice : "none"
+    function subtitleTitle(t) { return t.name ? t.name : "Subtitles " + t.id.slice(1) }
+    function srtPath(video) { return video.replace(/\.[^.\/]*$/, "") + ".srt" }
 
     property bool rangeOn: false
     property real rangeFrom: 0          // seconds, first frame
@@ -700,6 +725,28 @@ Rectangle {
                                 : "Length: " + renderSettings.toTimecode(renderSettings.rangeOn ? renderSettings.rangeEnd - renderSettings.rangeFrom : renderSettings.exportLength)
                                   + (renderSettings.rangeOn ? "  (the To frame is included)" : "")
                         }
+                        Label { text: "Subtitles:"; color: colorLabel; font.pixelSize: 12; visible: renderSettings.subtitleTracks.length > 0 }
+                        ComboBox {
+                            objectName: "renderSubtitleCombo"
+                            readonly property var keys: ["none", "burn", "srt"]
+                            visible: renderSettings.subtitleTracks.length > 0
+                            Layout.fillWidth: true; Layout.preferredHeight: inputHeight
+                            model: ["None", "Burnt into the picture", "Separate .srt file beside the video"]
+                            currentIndex: keys.indexOf(renderSettings.subtitleChoice)
+                            onActivated: function(index) { renderSettings.subtitleChoice = keys[index] }
+                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; elide: Text.ElideRight }
+                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 3 }
+                        }
+                        ComboBox {
+                            objectName: "renderSubtitleTrackCombo"
+                            visible: renderSettings.subtitleTracks.length > 1 && renderSettings.subtitleChoice !== "none"
+                            Layout.fillWidth: true; Layout.preferredHeight: inputHeight
+                            model: renderSettings.subtitleTracks.map(renderSettings.subtitleTitle)
+                            currentIndex: renderSettings.subtitleTracks.indexOf(renderSettings.subtitleTrack)
+                            onActivated: function(index) { renderSettings.subtitleTrackId = renderSettings.subtitleTracks[index].id }
+                            contentItem: Text { text: parent.displayText; color: colorText; verticalAlignment: Text.AlignVCenter; leftPadding: 8; elide: Text.ElideRight }
+                            background: Rectangle { color: colorPanel; border.color: colorBorder; radius: 3 }
+                        }
                         Rectangle { Layout.fillWidth: true; height: 1; color: colorBorder; Layout.topMargin: 10 }
                         CheckBox { id: videoCheckbox; text: "Video Enabled"; checked: true; contentItem: Text { text: parent.text; color: colorText; leftPadding: parent.indicator.width + 10; font.bold: true } }
                         
@@ -802,8 +849,10 @@ Rectangle {
         // file - a path that already has a FINISHED render (or
         // any other file) sitting on disk gets silently
         // overwritten otherwise.
-        if (Backend.renderEngine.outputPathExists(outputPath)) {
+        var srt = subtitleMode === "srt" && Backend.renderEngine.outputPathExists(srtPath(outputPath))
+        if (srt || Backend.renderEngine.outputPathExists(outputPath)) {
             overwriteConfirmWindow.pendingOutputPath = outputPath
+            overwriteConfirmWindow.alsoSrt = srt
             overwriteConfirmWindow.visible = true
             return
         }

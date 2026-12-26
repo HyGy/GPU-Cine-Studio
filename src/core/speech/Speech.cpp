@@ -382,14 +382,14 @@ bool Speech::copyTo(const QString &newProjectDir)
     return ok;
 }
 
-QVariantMap Speech::readSubtitles(const QString &path) const
+QVariantMap Speech::readSubtitles(const QString &path, bool keepRows) const
 {
     const auto no = [](const QString &why) { return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("message"), why}}; };
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return no(QStringLiteral("The file cannot be read: ") + f.errorString());
     if (f.size() > 50 * 1024 * 1024) return no(QStringLiteral("This is not a subtitle file."));
     QString error;
-    const QList<SpeechLine> l = SpeechLines::parse(f.readAll(), &error);
+    const QList<SpeechLine> l = SpeechLines::parse(f.readAll(), &error, keepRows);
     if (l.isEmpty()) return no(error);
     return {{QStringLiteral("ok"), true}, {QStringLiteral("lines"), toList(l)}};
 }

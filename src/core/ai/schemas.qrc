@@ -45,6 +45,13 @@
         <file>schemas/delete_still.json</file>
         <file>schemas/add_transition.json</file>
         <file>schemas/set_transition.json</file>
+        <file>schemas/get_transcript.json</file>
+        <file>schemas/search_transcripts.json</file>
+        <file>schemas/transcribe.json</file>
+        <file>schemas/get_subtitles.json</file>
+        <file>schemas/create_subtitles.json</file>
+        <file>schemas/edit_subtitles.json</file>
+        <file>schemas/delete_subtitle_track.json</file>
         <file>schemas/remove_transition.json</file>
         <file>schemas/analyze_audio.json</file>
         <file>schemas/get_bin_frames.json</file>

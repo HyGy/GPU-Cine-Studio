@@ -457,6 +457,20 @@ Rectangle {
                 z: 12
                 look: root.transcripts.look
                 text: said.active ? said.text : ""
+                visible: text !== "" && width > 0 && !subtitleItem.on
+            }
+            // the subtitle track that is shown: as in the rendered video
+            SubtitleItem {
+                id: subtitleItem
+                objectName: "projectMonitorSubtitles"
+                readonly property var subs: projectMonitor.workspace && projectMonitor.workspace.timelinePanel ? projectMonitor.workspace.timelinePanel.subtitles : null
+                readonly property bool on: !!subs && subs.shown !== null
+                x: projectMonitor.pictureRect.x; y: projectMonitor.pictureRect.y
+                width: projectMonitor.pictureRect.width; height: projectMonitor.pictureRect.height
+                z: 12
+                visible: on && text !== "" && width > 0
+                look: on ? subs.shownLook : ({})
+                text: on && projectMonitor.timelineEngine ? subs.textAt(projectMonitor.timelineEngine.position / 1000 + 0.001) : ""
             }
 
             // Canvas outline: 1 px just outside the letterboxed picture, dashed in the
