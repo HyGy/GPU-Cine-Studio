@@ -290,14 +290,10 @@ Rectangle {
         var v = Backend.getSetting("monitor/clipInfoCollapsed", false)
         return v === true || String(v) === "true"
     }
-    // Height of the expanded box (px), app-wide like the collapsed flag.
+    // Height of the expanded box (px), app-wide like the collapsed flag; the
+    // same for both tabs, so that nothing moves when the tab changes.
     property int infoHeight: {
-        var v = parseInt(Backend.getSetting("monitor/clipInfoHeight", 150))
-        return v > 0 ? v : 150
-    }
-    // the Transcript tab has a height of its own
-    property int transcriptHeight: {
-        var v = parseInt(Backend.getSetting("monitor/transcriptHeight", 240))
+        var v = parseInt(Backend.getSetting("monitor/clipInfoHeight", 240))
         return v > 0 ? v : 240
     }
     readonly property int barH: 8
@@ -306,7 +302,7 @@ Rectangle {
     // Largest box height that leaves the video area its minimum
     // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
     readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + barH + videoMinH + 13))
-    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoPage === 1 ? transcriptHeight : infoHeight, infoMaxH)))
+    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
         Backend.setSetting("monitor/clipInfoCollapsed", c)
@@ -1055,13 +1051,11 @@ Rectangle {
                     var h = Math.round(Math.max(sourceMonitor.infoMinH,
                                 Math.min(sourceMonitor.infoMaxH, colBottom - (y - grabOff) - 5)))
                     if (sourceMonitor.infoCollapsed) sourceMonitor.infoCollapsed = false
-                    if (sourceMonitor.infoPage === 1) sourceMonitor.transcriptHeight = h
-                    else sourceMonitor.infoHeight = h
+                    sourceMonitor.infoHeight = h
                 }
                 onReleased: {
                     if (moved) {
                         Backend.setSetting("monitor/clipInfoHeight", sourceMonitor.infoHeight)
-                        Backend.setSetting("monitor/transcriptHeight", sourceMonitor.transcriptHeight)
                         Backend.setSetting("monitor/clipInfoCollapsed", sourceMonitor.infoCollapsed)
                     }
                 }
@@ -1143,6 +1137,7 @@ Rectangle {
                 RowLayout {
                     id: infoHeader
                     Layout.fillWidth: true
+                    Layout.minimumHeight: 20
                     spacing: 6
                     InfoTabs {
                         objectName: "clipInfoTabs"

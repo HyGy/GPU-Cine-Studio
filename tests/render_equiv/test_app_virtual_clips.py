@@ -8,7 +8,7 @@
      timeline; expanded folders and the selection stay
   4  a row in the Clip Monitor: only its part, playback stops at Out; Clip Information; not
      deletable or renamable; dragged to the timeline
-  5  jumps: Show on Timeline, Show Source in Project Bin, Show in Virtual, Open Source in Clip Monitor
+  5  jumps: Show on Timeline, Select Source in Project Bin, Show in Virtual, Open Source in Clip Monitor
   6  2000 clips: what one update costs
 
 Run through run_app.sh:  RE_TEST_SCRIPT=$PWD/tests/render_equiv/test_app_virtual_clips.py \\
@@ -336,11 +336,21 @@ def check_jumps(api):
     T.switch(api, "tl1", 4)
 
     api.exec(f"{P}.menuClipId = 'c4'; return true;")     # the audio half of the linked pair
-    check("Show Source in Project Bin", menu(api, "menuShowSource", True) is True, {})
+    check("Select Source in Project Bin", menu(api, "menuShowSource", True) is True, {})
     settle()
     check("... selects the source file", selected(api) == "item_pic_a.mp4" and shown(api, "item_pic_a.mp4")[0] >= 0
           and tab(api) == "files",
           {"selected": selected(api)})
+    # in a closed folder: opened, selected, in view, and the keyboard goes on from there
+    m = "Backend.projectBinModel"
+    api.exec(f"var m = {m}, a = m.addFolder('Outer'), b = m.addFolder('Inner', a); m.moveItems(['item_pic_a.mp4'], b);"
+             "Backend.selectedProjectBinItemId = ''; return true;"); settle()
+    menu(api, "menuShowSource", True)
+    wait_until(lambda: shown(api, "item_pic_a.mp4")[0] >= 0, 10, "row in the inner folder")
+    check("... in a closed folder too", selected(api) == "item_pic_a.mp4" and "TreeView" in api.eval("'' + root.activeFocusItem"),
+          {"selected": selected(api), "focus": api.eval("'' + root.activeFocusItem")})
+    h = [api.eval(f"({SM}.showInfoTab({i}), {SM}.infoShownH)") for i in (0, 1, 0)]
+    check("Clip Information and Transcript are equally high", h[0] == h[1] == h[2] > 0, {"h": h})
     menu(api, "menuShowVirtual", True)
     settle()
     try:        # the folders above it open one after the other

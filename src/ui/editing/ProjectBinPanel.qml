@@ -35,7 +35,9 @@ Rectangle {
         Backend.selectedProjectBinItemId = itemId
         projectBinPanel.itemPicked()
         binRevealTimer.targetId = itemId
+        binRevealTimer.tries = 0
         binRevealTimer.restart()
+        projectBinTree.forceActiveFocus()       // Up / Down / Enter go on from it, as after a click
     }
 
     // A click on a timeline shows it, paused, in the Clip Monitor; not when it
@@ -366,11 +368,13 @@ Rectangle {
                 Timer {
                     id: binRevealTimer
                     property string targetId: ""
+                    property int tries: 0
                     interval: 80
                     onTriggered: {
                         if (binTabs.restoring) { restart(); return }     // its folders are still being opened
                         var r = projectBinTree.rowAtIndex(binTabs.binModel.indexFromItemId(targetId))
                         if (r >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
+                        else if (++tries < 40) restart()    // the folders above it open one after the other
                     }
                 }
 
