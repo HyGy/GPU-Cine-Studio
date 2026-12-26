@@ -57,6 +57,7 @@
         <file>schemas/remove_transition.json</file>
         <file>schemas/analyze_audio.json</file>
         <file>schemas/get_bin_frames.json</file>
+        <file>schemas/introduce.json</file>
         <file>schemas/list_stills.json</file>
         <file>schemas/save_still.json</file>
     </qresource>

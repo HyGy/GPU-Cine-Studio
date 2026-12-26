@@ -54,6 +54,9 @@ public:
     // Initialized and not waiting for approval (listed as a client).
     bool isApproved() const { return m_initialized && !m_approvalPending; }
     static bool allowedWhilePending(const QString &tool);
+    // What the client said it is here for (tool "introduce"); "" = nothing yet.
+    QString purpose() const { return m_purpose; }
+    void setPurpose(const QString &text) { m_purpose = text; }
 
 signals:
     void send(const QJsonObject &msg);
@@ -85,6 +88,7 @@ private:
     bool m_approvalPending = false;
     bool m_denied = false;
     QString m_clientName = QStringLiteral("MCP client");
+    QString m_purpose;
     QString m_version = QStringLiteral("2025-06-18");
     QHash<QString, Pending> m_pending;   // idKey -> call
     static quint64 s_nextCallId;

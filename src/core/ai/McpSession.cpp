@@ -263,7 +263,7 @@ void McpSession::notifyToolsChanged()
 
 bool McpSession::allowedWhilePending(const QString &tool)
 {
-    return tool == QLatin1String("get_status");
+    return tool == QLatin1String("get_status") || tool == QLatin1String("introduce");
 }
 
 void McpSession::setApprovalPending()

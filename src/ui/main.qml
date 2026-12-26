@@ -3866,6 +3866,7 @@ ApplicationWindow {
         id: aiConnectedNotice
         objectName: "aiConnectedNotice"
         property string clientName: ""
+        property string purpose: ""
         visible: opacity > 0
         opacity: 0
         z: 10000
@@ -3884,7 +3885,9 @@ ApplicationWindow {
         Text {
             id: aiNoticeText
             anchors.centerIn: parent
-            text: "AI client connected: " + aiConnectedNotice.clientName
+            textFormat: Text.PlainText
+            text: aiConnectedNotice.purpose !== "" ? aiConnectedNotice.clientName + " (AI): " + aiConnectedNotice.purpose
+                                                   : "AI client connected: " + aiConnectedNotice.clientName
             color: "#e6eef5"
             font.pixelSize: 12
         }
@@ -3895,8 +3898,11 @@ ApplicationWindow {
         }
         Connections {
             target: AiControl
-            function onClientConnected(clientName) {
+            function onClientConnected(clientName) { show(clientName, "") }
+            function onClientIntroduced(clientName, purpose) { show(clientName, purpose) }
+            function show(clientName, purpose) {
                 aiConnectedNotice.clientName = clientName
+                aiConnectedNotice.purpose = purpose
                 aiConnectedNotice.opacity = 1
                 aiNoticeTimer.restart()
             }

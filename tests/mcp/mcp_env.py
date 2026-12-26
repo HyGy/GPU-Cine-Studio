@@ -62,6 +62,8 @@ def base_env():
     # No connection-approval prompt unless a test asks for it
     # (Instance(..., env={"GCS_MCP_ASK": "1"})).
     env["GCS_MCP_ASK"] = "0"
+    # ... and no "introduce" before the first tool ({"GCS_MCP_INTRODUCE": "1"}: test_mcp_settings.py)
+    env["GCS_MCP_INTRODUCE"] = "0"
     env.setdefault("PULSE_SINK", "gcs_null")
     return env
 

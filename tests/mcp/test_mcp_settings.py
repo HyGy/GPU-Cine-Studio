@@ -137,7 +137,7 @@ def main():
 
     # GCS_MCP_ASK="" lets the persisted ai/askBeforeConnect decide (the
     # harness default is "0", which overrides the setting).
-    SETTING_ASK = {"GCS_MCP_ASK": ""}
+    SETTING_ASK = {"GCS_MCP_ASK": "", "GCS_MCP_INTRODUCE": "1"}
     try:
         A = start("A", SETTING_ASK)
         insts.append(A)
@@ -203,6 +203,15 @@ def main():
         wait_until(lambda: A.eval("AiControl.approvalPending") is True, 10, "approval prompt of the second")
         A.exec("AiControl.allowPending(); return true;")
         wait_until(lambda: A.eval("AiControl.clientCount") == 2, 10, "two clients")
+        d, err, _ = c2.call_tool("get_timeline")
+        check(err and d["error"]["code"] == "introduce_first", f"no other tool before it said what it is here for ({d})")
+        check(c2.call_tool("introduce", {"purpose": " \n "})[1], "an empty purpose is refused")
+        d, err, _ = c2.call_tool("introduce", {"purpose": "Subagent: checks the subtitles " + "x" * 200})
+        check(not err and len(d["purpose"]) == 120, "introduce, cut to 120 characters")
+        c2.call_tool("introduce", {"purpose": "Subagent: checks the subtitles"})
+        check(A.eval("aiConnectedNotice.purpose") == "Subagent: checks the subtitles", "the notice shows it")
+        d, err, _ = c2.call_tool("get_timeline")
+        check("introduce_first" not in json.dumps(d), f"then the tools answer ({str(d)[:120]})")
         c2.call_tool("get_status")
         con = A.eval("AiControl.connections()")
         now = time.time() * 1000
@@ -211,6 +220,8 @@ def main():
               and con[1]["lastTool"] == "get_status" and con[1]["lastAt"] >= con[1]["since"], f"each connection: who, since when, last request ({con})")
         A.settle()
         check("Connected since" in item(A, "aiConnectionText1", "it.text"), "... listed on the page")
+        check(item(A, "aiConnectionPurpose1", "it.text") == "Subagent: checks the subtitles"
+              and "Has not said" in item(A, "aiConnectionPurpose0", "it.text"), "... each with what it is here for")
         shot("connections")
         click(A, "aiDisconnect1")
         wait_until(lambda: A.eval("AiControl.clients.join()") == "settings-client", 5, "only the second is gone")

@@ -448,15 +448,19 @@ QJsonObject getStatusToolSpec()
     return spec;
 }
 
-QString sanitizeClientName(const QString &name)
+QString oneLine(const QString &text, int max)
 {
     QString out;
-    for (const QChar c : name) {
+    for (const QChar c : text) {
         if (c.isPrint()) out.append(c);
         else if (c.isSpace()) out.append(QLatin1Char(' '));
     }
-    out = out.simplified();
-    if (out.size() > 40) out = out.left(40);
+    return out.simplified().left(max);
+}
+
+QString sanitizeClientName(const QString &name)
+{
+    const QString out = oneLine(name, 40);
     return out.isEmpty() ? QStringLiteral("MCP client") : out;
 }
 

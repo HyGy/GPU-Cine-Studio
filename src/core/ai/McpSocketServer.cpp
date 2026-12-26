@@ -252,9 +252,17 @@ QVariantList McpSocketServer::connections() const
         if (!c->session->isApproved()) continue;
         out << QVariantMap{{QStringLiteral("id"), c->session->sessionId()}, {QStringLiteral("name"), c->session->clientName()},
                            {QStringLiteral("since"), c->since}, {QStringLiteral("lastAt"), c->lastAt}, {QStringLiteral("lastTool"), c->lastTool},
-                           {QStringLiteral("pid"), c->pid}, {QStringLiteral("folder"), c->folder}};
+                           {QStringLiteral("pid"), c->pid}, {QStringLiteral("folder"), c->folder},
+                           {QStringLiteral("purpose"), c->session->purpose()}};
     }
     return out;
+}
+
+McpSession *McpSocketServer::session(const QString &id) const
+{
+    for (Conn *c : m_sessions)
+        if (c->session->sessionId() == id) return c->session;
+    return nullptr;
 }
 
 void McpSocketServer::disconnectClient(const QString &id)

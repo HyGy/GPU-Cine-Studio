@@ -121,6 +121,8 @@ QJsonArray shapeToolList(const QJsonArray &tools, const QString &version);
 QJsonObject getStatusToolSpec();
 // Sanitised clientInfo.name: printable, trimmed, max 40 chars.
 QString sanitizeClientName(const QString &name);
+// Text of a client for the UI: one line, printable, at most `max` characters.
+QString oneLine(const QString &text, int max);
 
 // Newline-delimited JSON framing with a line-length cap.
 class LineReader {

@@ -7,7 +7,7 @@ Instances run with GCS_MCP_ASK=1. The prompt is answered through the test
 API (AiControl.allowPending() / denyPending()), exactly what the panel's
 Allow / Deny buttons call.
 
-  1  pending: initialize OK, tools/list == [get_status], get_status reveals
+  1  pending: initialize OK, tools/list == [get_status, introduce], get_status reveals
      no project, other tools -> approval_pending; the prompt neither
      activates the window nor moves keyboard focus; no "connected" notice
   2  several clients at once -> prompts queued
@@ -108,7 +108,10 @@ def main():
     log("== 1: pending")
     r1 = relay("--pid", str(A.pid), name="claude-x")
     tools = r1.list_tools()
-    check([t["name"] for t in tools] == ["get_status"], "pending: tools/list == [get_status]")
+    check(sorted(t["name"] for t in tools) == ["get_status", "introduce"], "pending: tools/list == [get_status, introduce]")
+    data, is_err, _ = r1.call_tool("introduce", {"purpose": "cuts <b>the</b>\n intro"})
+    check(not is_err and data.get("approval") == "pending" and A.eval("AiControl.pendingPurpose") == "cuts <b>the</b> intro",
+          f"what it is here for stands in the prompt, as plain text ({data})")
     data, is_err, _ = r1.call_tool("get_status")
     check(not is_err and data.get("approval") == "pending" and "project" not in data
           and "otherInstances" not in data and set(data.get("instance", {})) == {"pid"},
@@ -212,8 +215,8 @@ def main():
     A.exec("AiControl.readOnly = true; return true;")
     r6.wait_notification(LIST_CHANGED, timeout=5, after_count=lc)
     ro_tools = r6.list_tools()
-    check(len(ro_tools) == 18 and all(t["annotations"]["readOnlyHint"] for t in ro_tools)
-          and "get_status" in [t["name"] for t in ro_tools], "read-only: edit tools hidden, the 18 read-only tools stay")
+    check(len(ro_tools) == 22 and all(t["annotations"]["readOnlyHint"] for t in ro_tools)
+          and "get_status" in [t["name"] for t in ro_tools], "read-only: edit tools hidden, the 22 read-only tools stay")
     data, is_err, _ = r6.call_tool("undo")
     check(is_err and err_code(data) == "denied", "read-only: edit -> denied")
     A.exec("AiControl.readOnly = false; return true;")

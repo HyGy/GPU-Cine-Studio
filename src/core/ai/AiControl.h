@@ -61,6 +61,7 @@ class AiControl : public QObject, public ToolBackend {
     Q_PROPERTY(int askTimeoutMs READ askTimeoutMs WRITE setAskTimeoutMs NOTIFY approvalChanged)
     Q_PROPERTY(bool approvalPending READ approvalPending NOTIFY approvalChanged)
     Q_PROPERTY(QString pendingClientName READ pendingClientName NOTIFY approvalChanged)
+    Q_PROPERTY(QString pendingPurpose READ pendingPurpose NOTIFY approvalChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY approvalChanged)
     Q_PROPERTY(QStringList approvedClients READ approvedClients NOTIFY approvalChanged)
     // AI pause (user decision 2026-12-11): while paused every tool except
@@ -135,6 +136,7 @@ public:
     void setAskTimeoutMs(int ms);
     bool approvalPending() const { return !m_prompts.isEmpty(); }
     QString pendingClientName() const;
+    QString pendingPurpose() const;
     int pendingCount() const { return int(m_prompts.size()); }
     QStringList approvedClients() const;
     // Answer the prompt at the head of the queue (the one shown).
@@ -165,6 +167,8 @@ signals:
     void blockingModalWindowChanged();
     // First connection of a client session (non-modal notice in main.qml).
     void clientConnected(const QString &clientName);
+    // It said (again) what it is here for (tool "introduce").
+    void clientIntroduced(const QString &clientName, const QString &purpose);
     void toolCalled(const QString &clientName, const QString &tool, bool ok,
                     const QString &errorCode, qint64 ms);
 
@@ -184,6 +188,7 @@ private:
     QJsonObject getStatus() const;
     QJsonObject pendingStatus() const;
     void onSessionInitialized(McpSession *session);
+    QJsonObject introduce(const QJsonObject &args, const CallContext &ctx);
     QJsonObject pauseGate(const QString &name, const CallContext &ctx);
     void pruneAndArmPrompt();
     void denyHead(const QString &message);
@@ -199,6 +204,7 @@ private:
     QPointer<QWindow> m_blockingModal;
     QMetaObject::Connection m_blockingModalConn;
     void refreshBlockingModal();
+    bool m_askPurpose = true;   // other tools wait for "introduce"; GCS_MCP_INTRODUCE=0: not (tests)
     bool m_ask = true;
     int m_askTimeoutMs = 120000;
 

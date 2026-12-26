@@ -1,0 +1,36 @@
+{
+  "name": "introduce",
+  "title": "Introduce yourself",
+  "description": "Say who you are and what you are here for, before the first use of any other tool (they return error `introduce_first` until then; get_status works). The user sees the text next to your connection and in the question whether you may connect, so that several AI clients can be told apart. Call it again when your task changes. It changes nothing in the project.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "purpose": {
+        "type": "string",
+        "description": "Your role and task in a few words, in the user's language, one line of at most 120 characters, e.g. \"Main conversation: colour grading of the beach scenes\" or \"Subagent: checks the subtitles, reads only\"."
+      }
+    },
+    "required": ["purpose"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "purpose": {
+        "type": "string",
+        "description": "The text as the user sees it."
+      },
+      "approval": {
+        "type": "string",
+        "description": "\"pending\": the user has not allowed this client yet."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

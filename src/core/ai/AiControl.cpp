@@ -47,6 +47,7 @@ AiControl::AiControl(const QStringList &args, QObject *parent)
     const QByteArray askEnv = qgetenv("GCS_MCP_ASK");
     if (askEnv == "0") m_ask = false;
     else if (askEnv == "1") m_ask = true;
+    m_askPurpose = qgetenv("GCS_MCP_INTRODUCE") != "0";
 
     const QByteArray env = qgetenv("GCS_MCP_SERVER");
     if (env == "0" || env == "off") m_enabled = false;
@@ -125,6 +126,10 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
             Q_UNUSED(args)   // {} enforced by the inputSchema (ToolRegistry)
             return getStatus();
         });
+        const QJsonObject introduceSpec = ToolRegistry::loadSpec(QStringLiteral("introduce"));
+        if (!introduceSpec.isEmpty())
+            m_tools->registerTool(introduceSpec, ToolRegistry::Mode::Read,
+                                  [this](const QJsonObject &args, const CallContext &ctx) { return introduce(args, ctx); });
         // Timeline / project / bin read tools (slice 3).
         delete m_queries;
         m_queries = new TimelineQueries(edit, engine, rootObject);
@@ -362,6 +367,11 @@ QString AiControl::pendingClientName() const
     return m_prompts.isEmpty() ? QString() : m_prompts.first().clientName;
 }
 
+QString AiControl::pendingPurpose() const
+{
+    return m_prompts.isEmpty() || !m_prompts.first().session ? QString() : m_prompts.first().session->purpose();
+}
+
 void AiControl::forgetApprovals()
 {
     if (m_approvedNames.isEmpty()) return;
@@ -560,7 +570,11 @@ void AiControl::callTool(quint64 callId, const QString &name, const QJsonObject 
         return;
     }
     if (ctx.approvalPending) {
-        // McpSession only lets get_status through while approval is pending.
+        // McpSession only lets these two through while approval is pending.
+        if (name == QLatin1String("introduce")) {
+            done(introduce(args, ctx), {});
+            return;
+        }
         done(name == QLatin1String("get_status") ? pendingStatus()
                                                  : EditCommands::error(QStringLiteral("approval_pending"),
                                                                        QStringLiteral("Not allowed yet.")),
@@ -585,10 +599,30 @@ void AiControl::cancelCall(quint64 callId)
     if (m_tools) m_tools->cancel(callId);
 }
 
+// Shown as plain text only: it is what the client says of itself.
+QJsonObject AiControl::introduce(const QJsonObject &args, const CallContext &ctx)
+{
+    const QString text = Mcp::oneLine(args.value(QStringLiteral("purpose")).toString(), 120);
+    if (text.isEmpty())
+        return EditCommands::error(QStringLiteral("invalid_argument"),
+                                   QStringLiteral("purpose: say in a few words what you are here for."));
+    McpSession *s = m_server ? m_server->session(ctx.sessionId) : nullptr;
+    if (s && s->purpose() != text) {
+        s->setPurpose(text);
+        qCInfo(lcMcp).noquote() << "AI client" << s->clientName() << "is here for:" << text;
+        emit clientsChanged();
+        if (s->isApprovalPending()) emit approvalChanged();
+        else emit clientIntroduced(s->clientName(), text);
+    }
+    QJsonObject r{{QStringLiteral("ok"), true}, {QStringLiteral("purpose"), text}};
+    if (ctx.approvalPending) r.insert(QStringLiteral("approval"), QStringLiteral("pending"));
+    return r;
+}
+
 QJsonObject AiControl::pauseGate(const QString &name, const CallContext &ctx)
 {
     // Only MCP sessions (the test API's "tool" command has no session).
-    if (ctx.sessionId.isEmpty() || name == QLatin1String("get_status")) return {};
+    if (ctx.sessionId.isEmpty() || name == QLatin1String("get_status") || name == QLatin1String("introduce")) return {};
     if (m_paused)
         return EditCommands::error(
             QStringLiteral("paused"),
@@ -596,6 +630,12 @@ QJsonObject AiControl::pauseGate(const QString &name, const CallContext &ctx)
                            "not work around it: wait for notifications/tools/list_changed (sent when the user "
                            "resumes), then continue. get_status still works and reports paused:true."),
             QJsonObject{{QStringLiteral("paused"), true}});
+    const McpSession *s = m_askPurpose && m_server ? m_server->session(ctx.sessionId) : nullptr;
+    if (s && s->purpose().isEmpty())
+        return EditCommands::error(
+            QStringLiteral("introduce_first"),
+            QStringLiteral("Call the tool `introduce` first, with your role and task in a few words in `purpose` "
+                           "(the user sees it next to your connection), then repeat this call."));
     if (m_pauseOnNextCall) {
         // Test hook: the pause arrives while this step is in flight; the
         // step still runs to completion.
@@ -619,7 +659,8 @@ QJsonObject AiControl::instanceInfo() const
 QString AiControl::instructions() const
 {
     return QStringLiteral(
-        "GPU Cine Studio video editor. You control ONE window (pid and project are in every result's "
+        "GPU Cine Studio video editor. FIRST call introduce with your role and task in a few words (the user sees who is connected and why; "
+        "other tools return `introduce_first` until then), again when the task changes. You control ONE window (pid and project are in every result's "
         "`instance`); get_status lists other windows - a client started with `gpu-cine-studio --mcp "
         "--pid N` controls window N. Times: seconds (*_s), timecode \"HH:MM:SS:FF\" (*_tc) or frame "
         "number (*_frame), always at the PROJECT frame rate (playback.fps in get_status - never assume "
@@ -785,7 +826,7 @@ QJsonObject AiControl::getStatus() const
     };
     if (m_paused)
         r.insert(QStringLiteral("message"),
-                 QStringLiteral("The user paused AI control of this window. Every tool except get_status returns "
+                 QStringLiteral("The user paused AI control of this window. Every tool except get_status and introduce returns "
                                 "`paused`; wait for notifications/tools/list_changed."));
     if (!others.isEmpty())
         r.insert(QStringLiteral("hint"),

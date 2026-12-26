@@ -42,6 +42,7 @@ public:
     // Ends one connection for good: the relay is told not to come back to
     // this window (a dropped socket alone is reconnected in 2 s).
     void disconnectClient(const QString &id);
+    McpSession *session(const QString &id) const;   // nullptr when it is gone
     int sessionCount() const { return int(m_sessions.size()); }
     void disconnectAll();   // for good, as disconnectClient
     void notifyToolsChanged();

@@ -1331,6 +1331,16 @@ Window {
                                             spacing: 2
                                             Label { text: aiConn.modelData.name; color: settingsWindow.colorText; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
                                             Label {
+                                                objectName: "aiConnectionPurpose" + aiConn.index
+                                                Layout.fillWidth: true
+                                                textFormat: Text.PlainText
+                                                text: aiConn.modelData.purpose !== "" ? aiConn.modelData.purpose : "Has not said yet what it is here for"
+                                                color: aiConn.modelData.purpose !== "" ? settingsWindow.colorText : settingsWindow.colorSubText
+                                                font.pixelSize: 12
+                                                font.italic: aiConn.modelData.purpose === ""
+                                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                            }
+                                            Label {
                                                 objectName: "aiConnectionText" + aiConn.index
                                                 Layout.fillWidth: true
                                                 text: "Connected since " + Qt.formatDateTime(new Date(aiConn.modelData.since), "yyyy-MM-dd HH:mm") + " (" + aiConnections.ago(aiConn.modelData.since) + ")"

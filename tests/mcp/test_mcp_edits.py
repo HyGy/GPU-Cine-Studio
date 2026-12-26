@@ -58,7 +58,7 @@ P = "root.timelinePanelRef"
 ENG = "root.timelineEngineRef"
 CLIENT = "claude-code"
 XENV = {**os.environ, "DISPLAY": mcp_env.DISPLAY}
-READ_TOOLS = {"get_status", "get_project", "list_tracks", "list_clips", "get_clip", "list_transitions",
+READ_TOOLS = {"get_status", "introduce", "get_project", "list_tracks", "list_clips", "get_clip", "list_transitions",
               "list_bin_items", "get_bin_item", "list_effect_types", "list_keyframes", "get_undo_history",
               "get_timeline", "list_timelines", "list_stills", "compare_still", "analyze_audio", "get_bin_frames",
               "get_transcript", "search_transcripts", "get_subtitles"}

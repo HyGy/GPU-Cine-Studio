@@ -21,6 +21,16 @@ Column {
         font.pixelSize: 12
         font.bold: true
     }
+    Text {      // its own words (tool "introduce")
+        objectName: "aiApprovalPurpose"
+        visible: AiControl.pendingPurpose !== ""
+        width: Math.min(implicitWidth, 420)
+        textFormat: Text.PlainText
+        text: "It says: " + AiControl.pendingPurpose
+        color: "#e6eef5"
+        font.pixelSize: 12
+        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+    }
     Text {
         text: "It could read and edit this project."
               + (AiControl.pendingCount > 1 ? "  (" + (AiControl.pendingCount - 1) + " more waiting)" : "")
