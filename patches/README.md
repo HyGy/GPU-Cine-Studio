@@ -239,6 +239,17 @@ Rebuild and install libges as described for va-enc-colorimetry.patch.
 Test: `tests/run_tests.sh ges-positioner-deadlock` (hangs within a few rounds
 without the patch).
 
+## videoconvert-thread-border.patch  (gst-plugins-base, video-converter.c)
+
+videoconvert with two or more threads left a wrong line in NV12 -> ARGB pictures
+where the parts of two threads meet (seen in CPU mode as thin horizontal lines).
+About 5 % slower for that conversion; other format pairs are not affected. No
+upstream fix found (December 2026).
+
+Rebuild and install libgstvideo-1.0.so.0 as described for va-enc-colorimetry.patch.
+
+Test: `tests/run_tests.sh nested-live:cpu` (9 of 11 checks without the patch).
+
 ## whisper/own-vocabulary.patch  (whisper.cpp, not GStreamer)
 
 Applied by `scripts/build-whisper.sh`. whisper.cpp takes the numbers of its
