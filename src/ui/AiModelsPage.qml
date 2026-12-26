@@ -167,8 +167,12 @@ Item {
         Dim { text: "Its files are removed from this computer. What runs it is removed too, unless another model needs it. You can download it again at any time." }
     }
 
-    // To the first model of this kind.
-    function show(task) {
+    // To the first model of this kind; the cards get their places only when the
+    // window is there for the first time.
+    property string wanted: ""
+    function show(task) { wanted = task; toWanted.restart() }
+    Timer { id: toWanted; interval: 60; onTriggered: page.goTo(page.wanted) }
+    function goTo(task) {
         var c = null
         for (var i = 0; i < cards.count && !c; i++) if (cards.itemAt(i).info.task === task) c = cards.itemAt(i)
         var f = scroll.contentItem

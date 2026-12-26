@@ -76,7 +76,7 @@ Window {
         sidebar.currentIndex = 9
         show()
         raise()
-        if (task) Qt.callLater(aiModelsPage.show, task)
+        if (task) aiModelsPage.show(task)
     }
 
     // Test/automation helper: the item with this objectName anywhere below

@@ -91,6 +91,9 @@ def main():
     press(api, "transcribeButton")
     check("Settings > AI Models opens, with the speech models", api.eval("settingsWindow.visible") is True and api.eval("root.transcripts.models.map(function(m){return m.modelId})") ==
           ["whisper-large-v3", "whisper-large-v3-turbo", "whisper-small"], {})
+    # (the last cards: the page may end before the first of them is at its top)
+    wait_until(lambda: api.eval(f"(function(){{{C.FIND} var p=F(settingsWindow.contentItem,'aiModelsPage'), c=F(p,'aiModel_whisper-large-v3'), y=c.mapToItem(p,0,0).y;"
+                                " return y >= -1 && y + c.height <= p.height + 1})()") is True, 10, "the page goes to the speech models")
     snap("transcript_models.png")
     api.exec("settingsWindow.close(); root.transcripts.testing = true; return true;"); settle()
     check("with a model: Transcribe", get(api, "transcribeButton", "text") == "Transcribe" and get(api, "transcribeButton", "enabled") is True, {})
