@@ -126,7 +126,7 @@ Item {
         title: item ? "Download " + item.info.name + "?" : ""
         acceptText: item ? "Download " + item.downloadSize : ""
         acceptName: "aiDownloadAccept"
-        onAccepted: AiModels.download(item.modelId)
+        onAccepted: { AiModels.download(item.modelId); if (item.info.family !== "") page.show(item.modelId) }
         // (a Column: a Layout can keep a pointer to a deleted delegate while it is hidden, Qt 6.4)
         Column {
             Layout.fillWidth: true
@@ -500,10 +500,22 @@ Item {
                             }
                         }
                         PageButton {
-                            objectName: "aiMoreShow"
+                            objectName: "aiMoreDownload"
+                            readonly property bool here: !!more.picked && ["ready", "downloading", "checking"].indexOf(more.picked.state) >= 0
                             enabled: !!more.picked
-                            text: "Show"
-                            onClicked: page.show(more.picked.modelId)
+                            text: here ? "Show" : more.picked && more.picked.partial ? "Resume..." : "Download..."
+                            // its card, where the progress is, comes above this box
+                            onClicked: {
+                                if (here) { page.show(more.picked.modelId); return }
+                                downloadQuestion.item = more.picked
+                                downloadQuestion.open()
+                            }
+                        }
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: more.picked && more.picked.state !== "absent" ? page.stateText(more.picked) : ""
+                            color: more.picked ? page.stateColor(more.picked) : page.colorSubText
+                            font.pixelSize: 11
                         }
                     }
                     Dim {
