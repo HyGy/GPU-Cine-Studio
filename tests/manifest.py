@@ -195,6 +195,9 @@ T("nested-rules", "timeline", "A timeline as a clip: saved, split, undone; not d
 T("linked-timelines", "timeline", "A timeline of another project as a clip",
   "linked, saved, the other project changed (load now / later / at the next opening), moved away and located, read-only, refusals",
   [app("test_app_linked.py")], modes=BOTH, needs=("numpy",))
+T("linked-proxies", "timeline", "Linked timelines play from their project's proxies",
+  "the set is offered, nearest size, only read, not of another version of the file; the render takes the originals; the monitor's bottom row when narrow",
+  [app("test_app_linked_proxies.py")], modes=BOTH, needs=("numpy",))
 T("gallery", "colour", "Colour tab: Gallery",
   "stills: take, compare split with the scopes, apply, rename, delete, save, save as; the five AI tools",
   [app("test_app_gallery.py")], modes=BOTH, needs=("numpy",))

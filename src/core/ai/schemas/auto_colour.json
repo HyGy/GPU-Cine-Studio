@@ -1,0 +1,97 @@
+{
+  "name": "auto_colour",
+  "title": "Automatic colour with an AI model",
+  "description": "Lets a colour model of the user (AutoLUT or DeepLPF) look at ONE frame of a clip and make a LUT for it: what the A button of the Colour tab does. The LUT goes on a corrector node of its own right before `nodeId` (default: at the start of the grade; the same node is used again the next time) and into the project's LUTs (list_luts, Gallery). One undo step; an undo leaves the LUT in the list. Takes seconds. The playhead goes to the frame for a moment and back. Refused with `conflict` when the model is not downloaded (list_ai_models, manage_ai_model), with `busy` while the timeline plays. To soften it set the node's lutIntensity with set_clip_grade; look at the result with preview_frame.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "A clip with a picture (list_clips)."
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "autolut",
+          "deeplpf"
+        ],
+        "description": "autolut: balance and contrast as a photo editor's automatic; deeplpf: a stronger, retouched look."
+      },
+      "nodeId": {
+        "type": "string",
+        "description": "The corrector node the LUT goes before (get_clip); default: the first one."
+      },
+      "time_s": {
+        "type": "number",
+        "description": "Timeline time of the frame to look at; default: the playhead when it is in the clip, else the clip's middle.",
+        "minimum": 0
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "clipId",
+      "method"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "clipId": {
+        "type": "string"
+      },
+      "nodeId": {
+        "type": "string",
+        "description": "The node that has the LUT."
+      },
+      "method": {
+        "type": "string"
+      },
+      "lutId": {
+        "type": "string"
+      },
+      "lutName": {
+        "type": "string"
+      },
+      "file": {
+        "type": "string",
+        "description": "The LUT in the project's folder."
+      },
+      "time_s": {
+        "type": "number",
+        "description": "Timeline time of the frame that was looked at."
+      },
+      "credit": {
+        "type": "string",
+        "description": "The author's name the model's licence asks for."
+      },
+      "note": {
+        "type": "string",
+        "description": "E.g. that it ran on another device."
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

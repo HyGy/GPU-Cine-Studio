@@ -201,14 +201,23 @@ QtObject {
         if (!g) return ""
         GG.links(g).forEach(function(l) { if (l.to === nodeId && !(l.port > 0)) from.push(l.from) })
         var n = from.length === 1 ? GG.nodeById(g, from[0]) : null
-        if (!n || n.type !== "corrector" || n.locked || !n.enabled) return ""
-        for (var k in (n.params || {})) if (k !== "lut" && k !== "lutIntensity") return ""
-        return n.params && n.params.lut && Luts.byFile(n.params.lut).method ? n.id : ""
+        return isAutoNode(n) ? n.id : ""
     }
-    // Its LUT is replaced, or (autoId "") the node is made. One undo step.
+    function isAutoNode(n) {
+        if (!n || n.type !== "corrector" || n.locked || !n.enabled) return false
+        for (var k in (n.params || {})) if (k !== "lut" && k !== "lutIntensity") return false
+        return !!(n.params && n.params.lut && Luts.byFile(n.params.lut).method)
+    }
+    function autoNodeWith(path) {
+        var g = grade()
+        var n = g ? g.nodes.filter(function(x) { return isAutoNode(x) && x.params.lut === path })[0] : null
+        return n ? n.id : ""
+    }
+    // Its LUT is replaced, or (autoId "") the node is made; nodeId "" = in a grade
+    // without nodes. One undo step.
     function putAutoLut(nodeId, autoId, path, name) {
         return edit(name, function(g) {
-            var n = autoId !== "" ? GG.nodeById(g, autoId) : GG.addBefore(g, nodeId, "corrector")
+            var n = autoId !== "" ? GG.nodeById(g, autoId) : nodeId === "" ? GG.addSerial(g, "", "corrector") : GG.addBefore(g, nodeId, "corrector")
             if (!n || n.locked) return false
             n.params = { lut: path, lutIntensity: 1.0 }
             n.label = name

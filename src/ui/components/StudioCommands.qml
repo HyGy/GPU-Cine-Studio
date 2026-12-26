@@ -10,6 +10,7 @@ QtObject {
     id: root
     property var render: null           // RenderWorkspace
     property var settings: null         // SettingsDialog
+    property var autoTask: null         // AutoColourTask
     property var projectJson: null      // function: the project as it is now, a string
 
     function no(code, message, details) { return { error: details ? { code: code, message: message, details: details } : { code: code, message: message } } }
@@ -67,6 +68,8 @@ QtObject {
             return { models: AiModels.models.filter(function(m) { return (!o.task || m.info.task === o.task) && (!o.present || m.state !== "absent") }).map(aboutModel),
                      devices: AiModels.devices, used: AiModels.usedText, cpuMode: AiModels.cpuMode }
         case "model": return model(o)
+        case "autoColour": return autoTask ? autoTask.start(o) : no("busy", "The timeline is still loading, try again.")
+        case "autoColourResult": return autoTask.apply()
         }
         return no("invalid_argument", "Unknown command.")
     }

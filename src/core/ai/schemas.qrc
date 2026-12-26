@@ -66,6 +66,7 @@
         <file>schemas/manage_lut.json</file>
         <file>schemas/list_ai_models.json</file>
         <file>schemas/manage_ai_model.json</file>
+        <file>schemas/auto_colour.json</file>
         <file>schemas/list_stills.json</file>
         <file>schemas/save_still.json</file>
     </qresource>

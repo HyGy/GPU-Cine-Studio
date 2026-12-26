@@ -99,6 +99,7 @@
         <file>ui/colour/ValueField.qml</file>
         <file>ui/colour/PaletteTabs.qml</file>
         <file>ui/colour/ColourStaticStore.qml</file>
+        <file>ui/colour/AutoColourTask.qml</file>
         <file>ui/colour/QualifierBar.qml</file>
         <file>ui/colour/QualifierPanel.qml</file>
         <file>ui/colour/WindowPanel.qml</file>

@@ -364,6 +364,15 @@ Item {
         })
     }
 
+    // The same for any clip, asked for by an AI (the tool auto_colour)
+    property alias autoTask: autoTask
+    AutoColourTask {
+        id: autoTask
+        timelinePanel: root.timelinePanel
+        timelineEngine: root.timelineEngine
+        onPictureTaken: if (root.probeWanted) Matte.setProbe(root.clipId, root.probeNode)
+    }
+
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
     Row {
         objectName: "highlightButtons"

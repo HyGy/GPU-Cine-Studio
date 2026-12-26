@@ -13,6 +13,7 @@
 #include "MediaAvailability.h"
 #include "RenderEngine.h"
 #include "CacheManager.h"
+#include "LinkedProxies.h"
 #include "WaveformGenerator.h"
 #include "ProxyGenerator.h"
 #include "ProfileStore.h"
@@ -174,6 +175,10 @@ public:
     Q_INVOKABLE bool addProxyVariant(const QString &resolution, const QString &format);   // false = already in the list
     Q_INVOKABLE bool removeProxyVariantFromList(const QString &resolution, const QString &format);
     Q_INVOKABLE void setProxyVariants(const QVariantList &variants);
+    // Linked timelines play from the ready proxies of their own project
+    // (LinkedProxies::set()); linkedProxyVariants(): the sets those have.
+    Q_INVOKABLE void setLinkedProxySources(const QStringList &projectFiles, const QVariantMap &sources);
+    Q_INVOKABLE QStringList linkedProxyVariants() const { return m_linkedProxies.variants(); }
     Q_INVOKABLE QString proxyActiveVariant() const;
     Q_INVOKABLE void setProxyActiveVariant(const QString &variant);
     // A project file's "proxy" object -> the active set (none = original media);
@@ -534,6 +539,7 @@ private:
     CacheManager m_cacheManager;
     QVariantList m_newProjectVariants;   // see setProxyVariantsForNewProject()
     FileWatch m_linkedProjects;
+    LinkedProxies m_linkedProxies;
     MediaAvailability m_mediaAvailability;
     ProfileStore m_profileStore;
     WaveformGenerator m_waveformGenerator;

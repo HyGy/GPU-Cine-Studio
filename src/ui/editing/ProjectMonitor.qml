@@ -643,8 +643,12 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 40
             color: palette.window
+            id: bottomBar
+            readonly property bool tight: width < 480
 
             Row {
+                id: transportRow
+                objectName: "transportRow"
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
@@ -759,7 +763,7 @@ Rectangle {
                         var intoClipMs = (playheadSeconds - clip.startTime) * 1000.0
                         return "+" + projectMonitor.formatTimecode(intoClipMs)
                     }
-                    visible: text !== ""
+                    visible: text !== "" && !bottomBar.tight
                     color: "#888888"
                     font.pixelSize: 12
                     font.family: "Monospace"
@@ -789,7 +793,7 @@ Rectangle {
                 ComboBox {
                     id: previewScaleCombo
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 110
+                    width: bottomBar.tight ? 85 : 110
                     model: ["Full 1:1", "Half 1:2", "Quarter 1:4"]
                     currentIndex: 0
 
@@ -831,6 +835,8 @@ Rectangle {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 10
+                // what the buttons on the left leave: first the label goes, then the list gets narrower
+                readonly property real room: parent.width - transportRow.width - 40
 
                 // Refreshed explicitly (not a live model: binding - that
                 // only evaluates once, the same staleness trap fixed in
@@ -847,6 +853,8 @@ Rectangle {
                     var active = Backend.proxyActiveVariant()
                     for (var i = 0; i < list.length; i++)
                         if (ready.indexOf(list[i].key) >= 0 || list[i].key === active) keys.push(list[i].key)
+                    // those only a linked project has
+                    Backend.linkedProxyVariants().forEach(function(k) { if (keys.indexOf(k) < 0) keys.push(k) })
                     variantKeys = keys
                     activeProxyCombo.model = keys.map(function(k) { return projectMonitor.variantLabel(k) })
                     var idx = keys.indexOf(active)
@@ -873,6 +881,8 @@ Rectangle {
                 }
 
                 Text {
+                    id: activeProxyLabel
+                    visible: activeProxyRow.room >= implicitWidth + 231
                     text: "Active proxy:"
                     color: "#888888"
                     font.pixelSize: 12
@@ -882,7 +892,10 @@ Rectangle {
                 ComboBox {
                     id: activeProxyCombo
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 200
+                    width: Math.max(60, Math.min(200, activeProxyRow.room - 11))
+                    ToolTip.visible: hovered && !popup.visible && !activeProxyLabel.visible
+                    ToolTip.delay: 500
+                    ToolTip.text: "Active proxy: " + currentText
                     model: ["Original (no proxy)"]
                     // Blocked while a switch is already rebuilding the
                     // timeline - re-triggering mid-rebuild would just

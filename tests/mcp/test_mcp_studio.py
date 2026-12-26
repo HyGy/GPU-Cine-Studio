@@ -147,6 +147,13 @@ def main():
         call("set_clip_grade", clipId="p", grade=None)
         check(not call("manage_lut", action="delete", lutId=lut)[1] and call("list_luts")[0]["luts"] == [], "deleted when nothing uses it")
 
+        # ---- automatic colour: without its model, and what is no picture
+        r = refused("conflict", "auto_colour", clipId="p", method="autolut")
+        check("manage_ai_model" in r["error"]["message"], "says what to do about the model")
+        refused("not_found", "auto_colour", clipId="nope", method="deeplpf")
+        refused("invalid_argument", "auto_colour", clipId="t", method="deeplpf")
+        refused("invalid_argument", "auto_colour", clipId="p", method="magic")
+
         # ---- AI models (nothing is downloaded: the question is only opened)
         r, e = call("list_ai_models")
         check(not e and len(r["models"]) == E.eval("AiModels.models.length") and any(x["id"] == "cpu" for x in r["devices"]), f"{len(r['models'])} models, devices {r['devices']}")

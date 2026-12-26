@@ -1,6 +1,7 @@
 #include "StudioTools.h"
 #include "ToolRegistry.h"
 #include "core/edit/EditCommands.h"
+#include "core/edit/UndoStack.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -18,7 +19,7 @@ QJsonObject exists(const QString &path)
 }
 } // namespace
 
-StudioTools::StudioTools(QObject *root, QObject *parent) : QObject(parent), m_root(root) {}
+StudioTools::StudioTools(QObject *root, EditCommands *edit, QObject *parent) : QObject(parent), m_root(root), m_edit(edit) {}
 
 QJsonObject StudioTools::run(QJsonObject args, const char *what) const
 {
@@ -71,12 +72,38 @@ void StudioTools::registerTools(ToolRegistry *registry)
         }
         return run(a, "lut");
     });
+    registry->registerAsyncTool(spec("auto_colour"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        if (const QJsonObject g = m_edit ? m_edit->readyError() : QJsonObject(); !g.isEmpty()) { done(g); return; }
+        const QJsonObject r = run(a, "autoColour");
+        if (!r.value(S("ok")).toBool()) { done(r); return; }
+        waitAutoColour(c, std::move(done));
+    }, 180000);
     // wait_s: until nothing asked about is running any more
     registry->registerAsyncTool(spec("get_render_jobs"), Mode::Read, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
         QJsonObject q = a;
         q.remove(S("wait_s"));
         wait(q, QDateTime::currentMSecsSinceEpoch() + qint64(a.value(S("wait_s")).toDouble() * 1000), c, std::move(done));
     }, 130000);
+}
+
+// The clip gets the LUT as one undo step named after the client. A call that was
+// cancelled leaves the LUT in the list only.
+void StudioTools::waitAutoColour(const CallContext &ctx, Done done)
+{
+    if (ctx.cancelled && *ctx.cancelled) { done(EditCommands::error(S("cancelled"), S("Cancelled."))); return; }
+    UndoStack *history = m_edit ? m_edit->undoStack() : nullptr;
+    if (history) history->setAttribution(S("ai"), ctx.clientName);
+    QJsonObject r = run({}, "autoColourResult");
+    if (history) history->setAttribution(S("user"), QString());
+    if (r.value(S("working")).toBool()) {
+        QTimer::singleShot(100, this, [this, ctx, done = std::move(done)] { waitAutoColour(ctx, done); });
+        return;
+    }
+    if (r.value(S("ok")).toBool()) {
+        r.insert(S("undoable"), true);
+        r.insert(S("revision"), double(m_edit ? m_edit->revision() : 0));
+    }
+    done(r);
 }
 
 void StudioTools::wait(const QJsonObject &args, qint64 until, const CallContext &ctx, Done done)

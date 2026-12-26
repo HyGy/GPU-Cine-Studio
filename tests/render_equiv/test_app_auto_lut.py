@@ -136,6 +136,43 @@ def main():
     T.steps(api, "undo", 2); ready(api)
     check("two steps back: as it was; the LUTs stay in the list", len(grade(api, cid)["nodes"]) == 1 and len(luts(api)) == 2 and np.abs(grab(api) - plain).mean() < 0.5, {})
 
+    # --- the same for an AI: any clip, any tab
+    def ask(**o):
+        r = json.loads(api.eval(f"root.studioCommand({J(json.dumps({'do': 'autoColour', **o}))})"))
+        if "error" in r:
+            return r
+        out = {}
+        def got():
+            out["r"] = json.loads(api.eval("root.studioCommand(JSON.stringify({do: 'autoColourResult'}))"))
+            return "working" not in out["r"]
+        wait_until(got, 90, "the AI tool")
+        ready(api)
+        return out["r"]
+    api.exec(f"root.currentWorkspace = 'Editing'; {P}.setClipGrade({J(other)}, null, 'none'); return true;"); ready(api)
+    u, head, was = api.eval(f"{P}.undoCount"), api.eval(f"{E}.position"), api.eval(f"{P}.serializeTimelineState()")
+    r = ask(clipId=other, method="autolut")
+    g = grade(api, other)
+    check("AI: a clip without a grade gets one node with the LUT, one undo step", r.get("nodeId") == "n1" and [x["params"] for x in g["nodes"]] == [{"lut": r["file"], "lutIntensity": 1}]
+          and api.eval(f"{P}.undoCount") == u + 1 and len(luts(api)) == 3, {"r": r, "grade": g})
+    check("the playhead is back", abs(api.eval(f"{E}.position") - head) <= 1, {"now": api.eval(f"{E}.position"), "was": head})
+    t = api.eval(f"{P}.clipTiming({J(other)})")
+    seek(api, t["startTime"] + 0.5)
+    now = grab(api)
+    T.steps(api, "undo", 1); ready(api)
+    check("the picture: red and blue changed places; undo: all as it was", np.abs(now - grab(api)[:, :, ::-1]).mean() < 1.5 and api.eval(f"{P}.serializeTimelineState()") == was, {})
+    seek(api, 1.0)
+    r = ask(clipId=cid, method="deeplpf", nodeId="n1", time_s=1.0)
+    n = {x["id"]: x for x in grade(api, cid)["nodes"]}
+    check("AI: before the node of an existing grade", set(n) == {"n1", "n2"} and r["nodeId"] == "n2" and np.abs(grab(api) - want).mean() < 3, {"r": r, "off": float(np.abs(grab(api) - want).mean())})
+    r = ask(clipId=cid, method="autolut")
+    n = {x["id"]: x for x in grade(api, cid)["nodes"]}
+    check("again: the same node", set(n) == {"n1", "n2"} and n["n2"]["params"]["lut"] == r["file"] and np.abs(grab(api) - plain[:, :, ::-1]).mean() < 1.5, {"r": r})
+    check("refused: no such node, a time outside the clip", [ask(clipId=cid, method="autolut", **x).get("error", {}).get("code") for x in ({"nodeId": "n9"}, {"time_s": 999})] == ["invalid_argument"] * 2, {})
+    T.steps(api, "undo", 3)
+    api.exec("Luts.luts.slice(2).forEach(function(l){ Luts.remove(l.id) }); root.currentWorkspace = 'Colour'; return true;"); ready(api)
+    api.exec(f"{P}.selectOnly({J(cid)}); return true;"); ready(api)
+    api.exec(f"{NE}.select('n1'); return true;"); ready(api)
+
     # --- the LUTs page
     click(api, named("galleryPage_luts"))
     wait_until(lambda: api.eval(f"{named('lutGrid')}.count") == 2, 10, "list")

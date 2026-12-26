@@ -91,8 +91,9 @@ private slots:
                 QVERIFY2(!props.contains("expectedRevision"), qPrintable(n));
             } else {
                 // Edit tools (MCP S2): typed arguments, every one described,
-                // and the optimistic-concurrency check everywhere.
-                QVERIFY2(props.value("expectedRevision").toObject().value("type").toString() == "integer",
+                // and the optimistic-concurrency check everywhere (transcribe
+                // does not touch the timeline).
+                QVERIFY2(n.startsWith("transcribe") || props.value("expectedRevision").toObject().value("type").toString() == "integer",
                          qPrintable(n));
                 QVERIFY2(!props.isEmpty(), qPrintable(n));
                 for (auto it = props.begin(); it != props.end(); ++it) {
@@ -107,10 +108,11 @@ private slots:
         for (const QJsonObject &s : specs)
             if (s.value("annotations").toObject().value("readOnlyHint").toBool()) ro << s.value("name").toString();
         ro.sort();
-        QCOMPARE(ro, (QStringList{"get_bin_item", "get_clip", "get_project", "get_status", "get_timeline",
-                                  "get_undo_history",
-                                  "list_bin_items", "list_clips", "list_effect_types", "list_keyframes",
-                                  "list_timelines", "list_tracks", "list_transitions", "preview_frame"}));
+        QCOMPARE(ro, (QStringList{"analyze_audio", "compare_still", "get_bin_frames", "get_bin_item", "get_clip", "get_project",
+                                  "get_render_jobs", "get_render_settings", "get_status", "get_subtitles", "get_timeline",
+                                  "get_transcript", "get_undo_history", "introduce", "list_ai_models", "list_bin_items",
+                                  "list_clips", "list_effect_types", "list_keyframes", "list_luts", "list_stills",
+                                  "list_timelines", "list_tracks", "list_transitions", "preview_frame", "search_transcripts"}));
     }
 };
 

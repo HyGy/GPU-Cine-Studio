@@ -89,6 +89,7 @@ set(SOURCES
     src/core/BackendManager.cpp
     src/core/RenderEngine.cpp
     src/core/CacheManager.cpp
+    src/core/LinkedProxies.cpp
     src/core/HangWatchdog.cpp
     src/core/ShortcutManager.cpp
     src/core/ScrubAudio.cpp
@@ -187,6 +188,7 @@ set(HEADERS
     src/core/BackendManager.h
     src/core/RenderEngine.h
     src/core/CacheManager.h
+    src/core/LinkedProxies.h
     src/core/HangWatchdog.h
     src/core/ShortcutManager.h
     src/core/ScrubAudio.h

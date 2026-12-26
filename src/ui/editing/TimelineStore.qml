@@ -353,6 +353,18 @@ QtObject {
         var files = []
         links.forEach(function(l) { files = files.concat(l.files || []) })
         Backend.linkedProjects.setPaths(files)
+        // their proxies: file as it is used here -> as its own project knows it
+        var sources = ({})
+        items.forEach(function(it) {
+            if (!it.linked) return
+            var paths = links.get(it.linked) ? links.get(it.linked).paths : ({}), was = new Map()
+            for (var p in paths) was.set(Nested.plainPath(paths[p]), p)
+            Nested.clipsOf(it).forEach(function(c) {
+                var path = c.itemPath ? Nested.plainPath(c.itemPath) : ""
+                if (path !== "") sources[path] = was.get(path) || path
+            })
+        })
+        Backend.setLinkedProxySources(files, sources)
     }
     // From the project file. Returns the names of those that are not as they were seen last.
     function initLinks(list) {

@@ -1500,6 +1500,9 @@ QHash<QString, QString> BackendManager::computeProxyStep(bool &changed)
             if (m_badProxyPaths.contains(proxyPath)) continue; // failed to play earlier this session
             desired.insert(info.sourcePath, proxyPath);
         }
+        const QHash<QString, QString> linked = m_linkedProxies.forVariant(proxyActiveVariant());
+        for (auto it = linked.constBegin(); it != linked.constEnd(); ++it)
+            if (!desired.contains(it.key()) && !m_badProxyPaths.contains(it.value())) desired.insert(it.key(), it.value());
     }
 
     // Uninstall anything installed that's no longer desired, or whose
@@ -1562,6 +1565,13 @@ void BackendManager::setProxyVariants(const QVariantList &variants)
         setSetting("project/proxyTargetResolution", res);
         if (proxyActiveVariant().isEmpty()) setSetting("project/proxyFormat", fmt);
     }
+}
+
+void BackendManager::setLinkedProxySources(const QStringList &projectFiles, const QVariantMap &sources)
+{
+    if (!m_linkedProxies.set(projectFiles, sources)) return;
+    emit proxyVariantsChanged();
+    refreshProxyInstallations();
 }
 
 void BackendManager::setProxyVariantsForNewProject(const QVariantList &variants)
@@ -1849,6 +1859,7 @@ void BackendManager::setCurrentProjectDir(const QString &dir)
 {
     if (m_currentProjectDir != dir) {
         m_badProxyPaths.clear(); // per-project-session blacklist
+        m_linkedProxies.clear();
         m_currentProjectDir = dir;
         emit currentProjectDirChanged();
     }
