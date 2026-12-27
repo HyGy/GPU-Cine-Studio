@@ -163,7 +163,7 @@ def expected_clip(c, fps, trans, missing, full):
          "name": c["itemName"], "sourceItemId": c["sourceItemId"] or None,
          "sourcePath": None if title else (local(c["itemPath"]) or None),
          "start_s": s, "duration_s": d, "end_s": e, "sourceIn_s": c["sourceOffset"],
-         "sourceOut_s": c["sourceOffset"] + d, "startFrame": sf, "durationFrames": ef - sf, "endFrame": ef,
+         "sourceOut_s": c["sourceOffset"] + d * (c.get("speed") or 1), "speed": c.get("speed") or 1, "startFrame": sf, "durationFrames": ef - sf, "endFrame": ef,
          "start_tc": tc_of_frame(sf, fps), "end_tc": tc_of_frame(ef, fps),
          "hasVideo": c["hasVideo"], "hasAudio": c["hasAudio"],
          "link": {"groupId": c["linkGroupId"], "clipId": c["linkedClipId"]}
