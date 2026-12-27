@@ -534,7 +534,7 @@ Window {
                     id: keyboardPage
 
                     property var rows: Backend.shortcuts.revision >= 0 ? Backend.shortcuts.actions() : []
-                    readonly property var categories: ["Playback", "Navigation", "Tracks", "Editing", "View", "Colour", "File", "AI"]
+                    readonly property var categories: ["Playback", "Navigation", "Clip Monitor", "Tracks", "Editing", "Clipboard", "View", "Colour", "File", "AI"]
                     property string filterText: ""
                     // Cell waiting for a key press ("" = none).
                     property string captureId: ""
@@ -1072,7 +1072,7 @@ Window {
                             wrapMode: Text.WordWrap
                             color: settingsWindow.colorSubText
                             font.pixelSize: 11
-                            text: "Length of newly added transitions. Existing transitions keep their own length; resize them by dragging their ends on the timeline or via Duration... in their menu."
+                            text: "Length of newly added transitions. Existing transitions keep their own length; resize them by dragging their ends on the timeline or on the Transition tab."
                         }
 
                         Label {

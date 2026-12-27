@@ -73,8 +73,10 @@ Item {
     }
     function syncFields() {
         if (!info) { secField.text = ""; frameField.text = ""; return }
+        // (asked now: `fps` may still be that of the project before)
+        var rate = timelinePanel.projectFps()
         secField.text = info.duration.toFixed(2)
-        frameField.text = String(Math.round(info.duration * fps))
+        frameField.text = String(Math.round(info.duration * rate))
     }
     function commitSeconds(sec) {
         if (!info || isNaN(sec) || !(sec > 0)) { syncFields(); return }

@@ -215,7 +215,7 @@ def main():
     bad = [x for x in libs if any(g in x for g in GPU_LIBS) and os.path.basename(x).split(".so")[0] not in linked]
     check("CPU mode: no GPU library in the process", any("libonnxruntime.so" in x for x in libs) and not bad
           and not any("vulkan" in x or "webgpu" in x for x in libs), {"bad": bad, "editor": len(own)})
-    check("low priority", int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[16]) == 10, {})
+    check("low priority", int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[16]) == max(10, os.getpriority(os.PRIO_PROCESS, 0)), {"worker": open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[16], "test": os.getpriority(os.PRIO_PROCESS, 0)})
 
     api.exec("AiModels.setDevice('tiny', 'nvidia-0'); return true;")
     r = run()

@@ -887,7 +887,7 @@ Window {
     readonly property int pxColName: 230
     readonly property int pxColDisk: 70
     readonly property int pxColBtn: 26
-    // the set the preview plays ("<WxH>@<format>", "" = original media); switched in the top bar
+    // the set the preview plays ("<WxH>@<format>", "" = original media); switched under the Project Monitor
     property string pxActiveKey: ""
     function pxRefresh() {
         pxActiveKey = isNewProject ? "" : String(Backend.proxyActiveVariant())
@@ -1920,7 +1920,7 @@ Window {
                             Label { text: "Proxy variants"; color: colorText; font.bold: true }
                             Label {
                                 textFormat: Text.StyledText
-                                text: "  \u2013 <font color='#5ccf6a'>\u25cf</font> = active proxy (the one the preview plays; switched in the top bar)"
+                                text: "  \u2013 <font color='#5ccf6a'>\u25cf</font> = active proxy (the one the preview plays; switched under the Project Monitor)"
                                 color: colorDisabled; font.pixelSize: 11
                             }
                             Item { Layout.fillWidth: true }
@@ -2009,7 +2009,7 @@ Window {
                                         anchors.leftMargin: 6
                                         anchors.rightMargin: 6
                                         spacing: 8
-                                        // active proxy dot (marked only; switched in the top bar)
+                                        // active proxy dot (marked only; switched under the Project Monitor)
                                         Item {
                                             Layout.preferredWidth: pxColDot; Layout.minimumWidth: pxColDot; Layout.maximumWidth: pxColDot
                                             Layout.fillHeight: true

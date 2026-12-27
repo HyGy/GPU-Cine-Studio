@@ -16,8 +16,8 @@ codecs where available.
 **Early preview / alpha.** Expect bugs and project-format changes.
 
 - Linux only (X11 or Wayland).
-- Developed and tested on NVIDIA GPUs (NVDEC/NVENC/CUDA). VA-API (Intel/AMD)
-  code paths exist but are largely untested.
+- Developed and tested on NVIDIA GPUs (NVDEC/NVENC/CUDA). Intel GPUs
+  (VA-API) have been tested too; AMD uses the same way but has not been tried yet.
 - Runs on GStreamer 1.28.8 with a small patch to GES (see
   [patches/](patches/README.md)); the build script below builds that version
   for you, without touching the system GStreamer.
@@ -33,8 +33,7 @@ codecs where available.
 - Transitions: dissolve and SMPTE wipes, adjustable length
 - Title clips
 - Clip effects with keyframes: colour balance, gamma, curves and 3D LUT
-  (GPU shaders), brightness/contrast and chroma key (GPU shaders in GL preview, frei0r for
-  export), image overlay,
+  (GPU shaders), brightness/contrast and chroma key (GPU shaders; frei0r in CPU mode), image overlay,
   position/zoom, fade to/from black, volume
 - Colour tab: per-clip node grade (primaries wheels, contrast, saturation,
   curves, 3D LUT) with waveform, RGB parade, vectorscope and histogram
@@ -81,8 +80,8 @@ it (the selection also follows the playhead).
   vibrance that raises the saturation of low-saturation colours (negative:
   lowers that of saturated ones), *Shadows* / *Highlights* (-100..100)
   lift or darken only the dark / bright tones, black and white points
-  kept. All but Lum Mix are neutral at 0. Resolve's *Mid/Detail* (local contrast) is
-  not available: it needs a blurred copy of the picture. These are
+  kept. All but Lum Mix are neutral at 0. *Mid/Detail* raises or
+  lowers the fine detail of the middle tones. These are
   approximations of Resolve's look, not its exact (unpublished) formulas.
   Nodes can be added (`+`, Add menu), reordered by dragging,
   switched on/off, and deleted with Delete; the whole grade has its own
@@ -223,9 +222,8 @@ seconds of them whatever their size.
   Wayland has been tested in a nested Weston compositor only; it is not yet
   verified on real hardware, in particular with the NVIDIA driver on a
   Wayland session.
-- No track locking yet (the lock flag is stored but not enforced).
-- Brightness/contrast and chroma key run on the GPU in the GL preview, but
-  export (and the non-GL preview path) still needs the host's `frei0r-plugins`.
+- In CPU mode brightness/contrast and chroma key need the host's
+  `frei0r-plugins`; on the GPU, preview and export do without it.
 
 ## Requirements
 
@@ -357,7 +355,7 @@ What needs them:
 MKV/WebM renders (Opus audio) work without any host codecs.
 
 The app checks this at startup and shows what is missing together with the
-install command for your distribution; **File > Settings > Codecs** shows the
+install command for your distribution; **GPU Cine Studio > Settings > Codecs** shows the
 same status and has a *Re-check* button (no restart needed after installing).
 
 | Distribution | Command |

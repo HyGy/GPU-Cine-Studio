@@ -18,8 +18,17 @@ import VideoEditor 1.0
 T.Menu {
     id: control
 
+    // As wide as the longest entry (a list does not know it by itself).
+    readonly property real widestItem: {
+        var w = 0
+        for (var i = 0; i < count; i++) {
+            var it = itemAt(i)
+            if (it) w = Math.max(w, it.implicitWidth)
+        }
+        return Math.min(w, 600)
+    }
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                            contentWidth + leftPadding + rightPadding)
+                            Math.max(contentWidth, widestItem) + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              contentHeight + topPadding + bottomPadding)
 

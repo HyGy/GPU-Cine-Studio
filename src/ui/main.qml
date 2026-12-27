@@ -2295,7 +2295,7 @@ ApplicationWindow {
             Label {
                 text: Codecs.softwareVideoDecoders.length > 0
                       ? "Available software decoders:\n" + Codecs.softwareVideoDecoders.map(function(n) { return "\u2713 " + n }).join("\n")
-                      : "No software H.264/H.265 decoder is installed either - see File > Settings > Codecs."
+                      : "No software H.264/H.265 decoder is installed either - see GPU Cine Studio > Settings > Codecs."
                 font.pixelSize: 12
                 color: "#888888"
                 Layout.preferredWidth: 400

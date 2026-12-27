@@ -294,7 +294,7 @@ def main():
     settle()
     C.snap("settings_cache.png")
     check("Settings > Cache: models, what runs them, the program's own files, log, reports", [u["kind"] for u in api.eval("SharedStorage.usage")]
-          [:9] == ["models", "runtimes", "qml", "plugins", "log", "reports", "settings", "locks", "running"]
+          [:10] == ["models", "runtimes", "qml", "plugins", "programlog", "log", "reports", "settings", "locks", "running"]
           and all(u["path"].startswith("/") for u in api.eval("SharedStorage.usage")) and look("sharedCachePage")
           and "left-over" in [c["label"] for c in part("models")["children"]] and part("reports")["files"] >= 1, {"usage": api.eval("SharedStorage.usage")})
     check("wrong names are refused", [api.eval(f"SharedStorage.empty({a!r}, {b!r})") for a, b in (("models", "../runtimes"), ("models", ".."), ("runtimes", ""), ("plugins", ""), ("x", ""))]

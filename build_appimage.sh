@@ -173,6 +173,11 @@ if [ ! -f "$STAMP" ]; then
     # compositor backends explicitly (their shell/graphics integration plugins
     # are pulled in with them).
     export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
+    # whisper.cpp is opened by its path at run time and its parts find each other
+    # there; linuxdeploy would look for them among the system's libraries and stop.
+    WHISPER_DIR="$APPDIR/usr/lib/gpu-cine-studio/whisper"
+    rm -rf "$BUILD_DIR/whisper-aside"
+    [ ! -d "$WHISPER_DIR" ] || mv "$WHISPER_DIR" "$BUILD_DIR/whisper-aside"
     "$TOOLS_DIR/linuxdeploy-x86_64.AppImage" --appdir="$APPDIR" \
         --executable="$APPDIR/usr/bin/gpu-cine-studio" \
         --deploy-deps-only="$APPDIR/usr/lib" \
@@ -217,6 +222,7 @@ if [ ! -f "$STAMP" ]; then
         [ -e "$APPDIR/usr/plugins/$f" ] || { echo "FAIL: $f missing from the AppDir (needed for native Wayland; install qt6-wayland)." >&2; exit 1; }
     done
 
+    [ ! -d "$BUILD_DIR/whisper-aside" ] || mv "$BUILD_DIR/whisper-aside" "$WHISPER_DIR"
     echo "$GST_PREFIX" > "$STAMP"
 else
     echo "Steps 4-5/7: GStreamer + Qt already deployed from $GST_PREFIX, skipping (CLEAN_APPDIR=1 to force a redo)"
@@ -405,6 +411,17 @@ export QML_IMPORT_PATH="$HERE/usr/qml"
 exec "$HERE/usr/bin/gpu-cine-studio" "$@"
 APPRUN_EOF
 chmod +x "$APPDIR/AppRun"
+
+# Speech recognition (Transcript tab): scripts/build-whisper.sh puts it where
+# "make install" takes it from. Its own needs must be in the bundle or on every host.
+if [ -e "$APPDIR/usr/lib/gpu-cine-studio/whisper/libwhisper.so.1" ]; then
+    MISSING="$(LD_LIBRARY_PATH="$APPDIR/usr/lib/gpu-cine-studio/whisper:$APPDIR/usr/lib" ldd "$APPDIR"/usr/lib/gpu-cine-studio/whisper/*.so* | grep 'not found' | sort -u || true)"
+    [ -z "$MISSING" ] || { echo "FAIL: speech recognition lacks: $MISSING" >&2; exit 1; }
+elif [ "${GCS_WITHOUT_SPEECH:-0}" != "1" ]; then
+    echo "FAIL: no speech recognition in the bundle - run scripts/build-whisper.sh, or set GCS_WITHOUT_SPEECH=1." >&2
+    exit 1
+fi
+[ -e "$APPDIR/usr/lib/gstreamer-1.0/libgstsoundtouch.so" ] || { echo "FAIL: libgstsoundtouch.so missing (the sound of clips with another speed)." >&2; exit 1; }
 
 echo "Step 7/7: Packaging the AppImage..."
 OUTPUT="$BUILD_DIR/gpu-cine-studio-${VERSION}-x86_64.AppImage"

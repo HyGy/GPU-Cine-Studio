@@ -57,9 +57,9 @@ Rectangle {
             // bad's frei0r wrapper + the frei0r-plugins system package -
             // see ClipEffects.cpp), same param names/semantics/range
             // (0-1, 0.5=no change) as Kdenlive's own UI.
-            { group: "Color", type: "brightness", name: "Brightness (frei0r)", mediaType: "video",
+            { group: "Color", type: "brightness", name: "Brightness", mediaType: "video",
               params: { brightness: 0.5 } },
-            { group: "Color", type: "contrast", name: "Contrast (frei0r)", mediaType: "video",
+            { group: "Color", type: "contrast", name: "Contrast", mediaType: "video",
               params: { contrast: 0.5 } },
             // GPU tonal curves (Photoshop/Lightroom-style) - see
             // ClipEffects.cpp's "curves" entry / gstglcurves.c. Identity

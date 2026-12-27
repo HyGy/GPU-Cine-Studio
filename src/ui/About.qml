@@ -112,7 +112,7 @@ Window {
                     }
 
                     Text {
-                        text: "Version 1.0.0 (Alpha)"
+                        text: "Version " + Backend.appVersion + " (alpha)"
                         font.pixelSize: 12
                         color: colorSubText
                         Layout.alignment: Qt.AlignHCenter
@@ -328,7 +328,7 @@ Window {
                             text: "• The AppImage bundles its own GStreamer build (including the patched GES) but deliberately EXCLUDES patent-encumbered software codec plugins (libav/FFmpeg, x264, x265, OpenH264, fdk-aac, faad) - bundling and redistributing those ourselves would require our own patent licensing.\n" +
                                   "• Instead it loads exactly these codec plugins from your distribution's own GStreamer packages (a fixed whitelist; the rest of the host's GStreamer is never mixed in). The codecs are then provided by your distribution, exactly as for any other GStreamer application on your system.\n" +
                                   "• GPU-vendor plugins (NVENC/NVDEC, VA-API) remain bundled - the codec work is done by the GPU and its driver.\n" +
-                                  "• File > Settings > Codecs shows what is available and the install command for your distribution (e.g. gstreamer1.0-libav + gstreamer1.0-plugins-ugly on Ubuntu/Debian)."
+                                  "• GPU Cine Studio > Settings > Codecs shows what is available and the install command for your distribution (e.g. gstreamer1.0-libav + gstreamer1.0-plugins-ugly on Ubuntu/Debian)."
                             color: colorSubText
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true

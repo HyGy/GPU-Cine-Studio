@@ -61,7 +61,10 @@ ColumnLayout {
             ComboBox {
                 objectName: editor.prefix + "font"
                 readonly property var names: ["The program's font"].concat(Qt.fontFamilies())
+                Layout.fillWidth: true
+                Layout.minimumWidth: 100
                 Layout.preferredWidth: 220
+                Layout.maximumWidth: 220
                 popup.height: 300
                 model: names
                 currentIndex: Math.max(0, names.indexOf(editor.look.font))

@@ -37,8 +37,8 @@ Rectangle {
         colorkey: "Chroma Key: Advanced (Colour Selection)",
         transform: "Position and Zoom",
         fade: "Fade from/to Black",
-        brightness: "Brightness (frei0r)",
-        contrast: "Contrast (frei0r)",
+        brightness: "Brightness",
+        contrast: "Contrast",
         volume: "Volume",
         curves: "Curves"
     })
@@ -162,6 +162,11 @@ Rectangle {
         if (!timelinePanel || root.selectedClipId === "") return []
         return timelinePanel.clipEffects(root.selectedClipId)
     }
+
+    // How a parameter is called on the screen, where its own name says little.
+    readonly property var paramLabels: ({ transform: { fposx: "Position X", fposy: "Position Y", fwidth: "Width", fheight: "Height" },
+                                          fade: { "in": "Fade in (s)", out: "Fade out (s)" } })
+    function paramLabel(type, name) { return (paramLabels[type] || {})[name] || name }
 
     function writeEffects(effects, label) {
         timelinePanel.beginUndoableEdit()
@@ -559,7 +564,7 @@ Rectangle {
                                         clipId: root.selectedClipId
                                         effectId: effectDelegate.effectData.id
                                         paramName: paramItem.paramName
-                                        label: paramItem.paramName
+                                        label: root.paramLabel(effectDelegate.effectData.type, paramItem.paramName)
                                         from: paramItem.range ? paramItem.range.from : 0
                                         to: paramItem.range ? paramItem.range.to : 1
                                         value: effectDelegate.effectData.params[paramItem.paramName]
