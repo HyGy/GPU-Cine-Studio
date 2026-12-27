@@ -12,6 +12,7 @@ Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_common import *  # noqa: F401,F403
@@ -106,11 +107,21 @@ def hover(api, start, name, seconds, row_clip="c3"):
     goal = [int(zero + seconds * pps), at[1]]
     for i in range(1, 9):
         xdo("mousemove", "--sync", int(start[0] + (goal[0] - start[0]) * i / 8), int(start[1] + (goal[1] - start[1]) * i / 8))
-    settle()
-    # the drag's hot spot is not the pointer: correct by what the drop area saw
-    seen = api.eval(f"({AREA}.lastDragX - {AREA}.headerWidth) / {pps}")
-    x = int(round(goal[0] + (seconds - seen) * pps))
-    if x != goal[0]:        # (--sync waits 15 s for a move that is none)
+    # The drag's hot spot is not the pointer: correct by what the drop area saw,
+    # until it is there (a move may still be on its way when the place is read).
+    x, end = goal[0], time.time() + 10
+    while True:
+        settle()
+        seen = api.eval(f"({AREA}.lastDragX - {AREA}.headerWidth) / {pps}")
+        off = int(round((seconds - seen) * pps))
+        if off == 0:
+            break
+        if time.time() > end:
+            raise TimeoutError(f"the drag is at {seen:.3f} s, wanted {seconds:.3f} s")
+        time.sleep(0.1)
+        if api.eval(f"({AREA}.lastDragX - {AREA}.headerWidth) / {pps}") != seen:
+            continue        # still moving
+        x += off
         xdo("mousemove", "--sync", x, goal[1])
     settle()
     return api.eval(f"(function(){{var a={AREA}; return [a.showPreview && a.previewIsValid, a.previewX / {pps}, a.pushLabel]}})()")
