@@ -7,8 +7,9 @@ import VideoEditor 1.0
 Window {
     id: aboutWindow
     title: "About GPU Cine Studio"
-    width: 600
-    height: 450
+    width: 860
+    height: 600
+    property alias page: tabBar.currentIndex
     visible: false
     
     // Modális ablak, középre igazítva
@@ -228,21 +229,21 @@ Window {
                                 text: "• " + model.name
                                 color: colorText
                                 font.bold: true
-                                Layout.preferredWidth: 150
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
                             }
                             
                             Text { 
                                 text: model.ver
                                 color: colorSubText
-                                Layout.preferredWidth: 80
+                                Layout.preferredWidth: 90
                             }
-                            
-                            Item { Layout.fillWidth: true }
                             
                             Text { 
                                 text: model.lic
                                 color: colorHighlight
                                 font.pixelSize: 11
+                                Layout.preferredWidth: 140
                             }
                         }
                         

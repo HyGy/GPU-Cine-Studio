@@ -24,6 +24,10 @@ def main():
     for n, w in enumerate(WINDOWS):
         api.exec(f"{w}.show(); return true;"); settle()
         snap(f"2{n}_{w}.png")
+        if w == "aboutWindow":
+            for p in (1, 2):
+                api.exec(f"{w}.page = {p}; return true;"); settle()
+                snap(f"2{n}_{w}_{p}.png")
         api.exec(f"{w}.close(); return true;"); settle()
     api.exec("openProjectDialog.open(); return true;")
     time.sleep(2)              # (another process may draw it: there is nothing to ask)
