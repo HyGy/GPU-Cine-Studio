@@ -103,6 +103,7 @@ def hover(api, start, name, seconds, row_clip="c3"):
     at = clip_point(api, row_clip, 0.0, 0.5)
     zero = at[0] - clip(api, row_clip)["startTime"] * pps
     xdo("mousemove", "--sync", start[0], start[1])
+    api.exec(f"{AREA}.lastDragX = -100000; return true;")     # (not the place of the drag before)
     xdo("mousedown", 1)
     goal = [int(zero + seconds * pps), at[1]]
     for i in range(1, 9):
@@ -115,12 +116,15 @@ def hover(api, start, name, seconds, row_clip="c3"):
         seen = api.eval(f"({AREA}.lastDragX - {AREA}.headerWidth) / {pps}")
         off = int(round((seconds - seen) * pps))
         if off == 0:
+            hover.pointer = [x, goal[1]]
             break
         if time.time() > end:
             raise TimeoutError(f"the drag is at {seen:.3f} s, wanted {seconds:.3f} s")
         time.sleep(0.1)
         if api.eval(f"({AREA}.lastDragX - {AREA}.headerWidth) / {pps}") != seen:
             continue        # still moving
+        if seen < -1000:
+            continue        # not over the timeline yet
         x += off
         xdo("mousemove", "--sync", x, goal[1])
     settle()

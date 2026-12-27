@@ -41,6 +41,22 @@ def check_magnet(api):
                 check("undo", False, {})
     api.exec(f"{P}.setPushEnabled(false); return true;")
 
+    # Thrown in: one move onto the timeline, let go at once. It lands where it was
+    # let go, not where the drag before was.
+    hover(api, start, "bars.mp4", 4.0, "x1")
+    x, y = hover.pointer
+    release(api)
+    call(api, "undo()")
+    idle(api)
+    xdo("mousemove", "--sync", start[0], start[1])
+    xdo("mousedown", 1)
+    xdo("mousemove", "--sync", start[0] + 12, start[1])
+    settle()
+    xdo("mousemove", x + int(2 * pps), y, "mouseup", 1)
+    idle(api)
+    new = [c["startTime"] for c in all_clips(api) if c["clipId"].startswith("clip_")]
+    check("one quick move and drop: at the place of this drag", len(new) == 1 and abs(new[0] - 6.0) <= 2 / pps + 0.04, {"new": new})
+
 
 def main():
     api = C.connect()

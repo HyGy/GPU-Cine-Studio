@@ -2765,6 +2765,10 @@ Rectangle {
     function insertAtPlayhead(o, atEnd) {
         var track = activeTrackId
         var type = getTrackType(track)
+        if (!o.ownStreams && o.sourceItemId && Backend.projectBinModel.itemStillRead(o.sourceItemId)) {
+            showTimelineNotice("This file is still being read. Try again in a moment.")
+            return false
+        }
         var hasVideo = o.ownStreams ? o.hasVideo : Backend.projectBinModel.itemHasVideo(o.sourceItemId)
         if (type !== (hasVideo ? "video" : "audio")) {
             showTimelineNotice("Make " + (hasVideo ? "a video" : "an audio") + " track active to insert this clip.")

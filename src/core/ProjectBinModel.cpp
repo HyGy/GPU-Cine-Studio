@@ -1305,6 +1305,16 @@ bool ProjectBinModel::itemHasVideo(const QString &itemId) const
         || item->type() == "image";
 }
 
+bool ProjectBinModel::itemStillRead(const QString &itemId)
+{
+    ProjectBinItem *item = m_rootItem->findItemById(itemId);
+    if (!item || (item->type() != "video" && item->type() != "audio") || item->hasCachedMetadata()
+        || !m_metadataExtractor->isPending(itemId))
+        return false;
+    m_metadataExtractor->extractMetadata(item->path(), itemId, MetadataExtractor::Priority::Interactive);
+    return true;
+}
+
 QStringList ProjectBinModel::videoItemIds() const
 {
     QStringList ids;

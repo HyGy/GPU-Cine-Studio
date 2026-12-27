@@ -272,6 +272,9 @@ QtObject {
         } else if (!m.indexFromItemId(item.itemId).valid) {
             timeline.showTimelineNotice("Cannot paste: the item is no longer in the Project Bin.")
             return false
+        } else if (m.itemStillRead(item.itemId)) {
+            timeline.showTimelineNotice("This file is still being read. Try again in a moment.")
+            return false
         }
         var title = item.clipKind === "title"
         var hasVideo = nested ? nested.clip.hasVideo : title || m.itemHasVideo(item.itemId)
@@ -283,7 +286,8 @@ QtObject {
         }
         var audioTrackId = hasVideo && hasAudio ? (timeline.getCorrespondingAudioTrack(trackId) || "") : ""
         var tracks = audioTrackId !== "" ? [trackId, audioTrackId] : [trackId]
-        var length = nested ? nested.clip.durationSeconds : timeline.durationToSeconds(item.duration)
+        var length = nested ? nested.clip.durationSeconds
+                            : timeline.durationToSeconds((title ? "" : m.getItemMetadata(item.itemId).duration) || item.duration)
         var plan = planAtPlayhead(tracks, length)
         if (!plan) return false
         var at = plan.start

@@ -53,6 +53,25 @@ DropArea {
     // why it cannot be placed on this timeline ("" = it can).
     property var nested: null
     property string refusal: ""
+    property string readItem: ""      // the dragged file, while it is still being read
+
+    // Its length and sound are known now (or cannot be read).
+    function fileRead(itemId) {
+        if (itemId !== readItem || readItem === "") return
+        var bin = Backend.projectBinModel
+        readItem = ""
+        refusal = ""
+        previewHasAudio = bin.itemHasAudio(itemId)
+        previewHasVideo = bin.itemHasVideo(itemId)
+        if (!readPart) previewDuration = timeline.durationToSeconds(bin.getItemMetadata(itemId).duration)
+        if (showPreview) updatePreviewPosition(lastDragX, lastDragY)
+    }
+    property bool readPart: false     // the drag says itself which part of it
+    Connections {
+        target: Backend.projectBinModel
+        function onItemMetadataUpdated(itemId) { dropArea.fileRead(itemId) }
+        function onItemMetadataFailed(itemId) { dropArea.fileRead(itemId) }
+    }
 
     // Recalculate preview position when flickable scrolls
     Connections {
@@ -75,6 +94,7 @@ DropArea {
             if (md["application/x-video-clip"]) {
                 var cd = JSON.parse(md["application/x-video-clip"])
                 refusal = ""
+                readItem = ""
                 if (cd.clipKind === "timeline") {      // only its id is dragged: asked now
                     nested = timeline.workspace.timelineStore.nestedPlacement(cd.timelineRef)
                     if (!nested.ok) refusal = "Cannot place it: " + nested.reason
@@ -96,8 +116,21 @@ DropArea {
                 var live = cd.itemId && !cd.ownStreams
                 previewHasAudio = live ? Backend.projectBinModel.itemHasAudio(cd.itemId) : (cd.hasAudio !== false)
                 previewHasVideo = live ? Backend.projectBinModel.itemHasVideo(cd.itemId) : (cd.hasVideo !== false)
+                if (live && !cd.clipKind) {
+                    readPart = cd.durationSeconds !== undefined
+                    if (Backend.projectBinModel.itemStillRead(cd.itemId)) {
+                        readItem = cd.itemId
+                        refusal = "This file is still being read. Try again in a moment."
+                    } else if (!readPart) {     // (read after the drag began)
+                        previewDuration = timeline.durationToSeconds(Backend.projectBinModel.getItemMetadata(cd.itemId).duration || cd.duration)
+                    }
+                }
                 showPreview = true
                 console.log("TimelineDropArea: Preview enabled, duration:", previewDuration, "name:", previewName, "hasVideo:", previewHasVideo, "hasAudio:", previewHasAudio)
+                // (a quick drag may be let go here without another move)
+                lastDragX = drag.x
+                lastDragY = drag.y
+                updatePreviewPosition(drag.x, drag.y)
             }
         }
     }
@@ -331,6 +364,7 @@ DropArea {
 
     onDropped: function(drop) {
         console.log("TimelineDropArea: drop received")
+        if (showPreview) updatePreviewPosition(drop.x, drop.y)
         showPreview = false
 
         // Stop scrolling
@@ -381,8 +415,7 @@ DropArea {
                 videoTrackId: previewVideoTrackId,
                 audioTrackId: cd.ownStreams && !cd.hasAudio ? "" : previewAudioTrackId,
                 startTime: dropTime,
-                durationSeconds: cd.durationSeconds !== undefined ? cd.durationSeconds
-                                                                  : timeline.durationToSeconds(cd.duration),
+                durationSeconds: previewDuration,
                 sourceOffset: cd.sourceOffset || 0,
                 hasAudio: cd.hasAudio,
                 hasVideo: cd.hasVideo,

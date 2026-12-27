@@ -316,6 +316,9 @@ QJsonObject planItem(const EditCommands *edit, ProjectBinModel *b, const QJsonOb
     // remaining length (1.5 frames of slack) is refused: invalid_argument with
     // details.reason out_of_range and the longest length that fits.
     qint64 durFrames = du.frame;
+    if (item.type == QLatin1String("video") && !a.contains(S("audio")) && b->itemStillRead(itemId))
+        return err(S("busy"), S("%1 is still being read, so it is not known whether it has sound; retry shortly.").arg(itemId),
+                   QJsonObject{{S("reason"), S("metadata_pending")}, {S("retryAfterMs"), 500}});
     if (isMedia) {
         if (item.durationS < 0) {
             if (!du.given)

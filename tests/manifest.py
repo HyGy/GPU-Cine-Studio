@@ -264,6 +264,9 @@ T("push", "timeline", "Push: paste and bin drag move clips",
   "button, modes, P key, paste, bin drag", [app("test_app_push.py")])
 T("drop-magnet", "timeline", "A bin drag near a clip's edge goes onto it",
   "start and end edge, near and a little over, Push off and on", [app("test_app_drop_magnet.py")])
+T("unread-file", "timeline", "A file still being read is not placed by guesses",
+  "drag, paste, possible as soon as it is read, second attempt after a timeout",
+  [app("test_app_unread_file.py", env={"GCS_METADATA_HOLD": "{work}/hold", "GCS_METADATA_TIMEOUTS": "1,20000"})])
 T("clipboard-areas", "timeline", "Copy / Paste in effect stack, keyframe editor, bin, Colour",
   "the keys follow the area clicked last", [app("test_app_clipboard_areas.py")])
 T("history", "timeline", "Edit menu, History window and tab, history kept after exit",

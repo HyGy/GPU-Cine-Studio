@@ -297,6 +297,10 @@ public:
     // usually finishes well before the user actually drops the clip.
     Q_INVOKABLE bool itemHasAudio(const QString &itemId) const;
     Q_INVOKABLE bool itemHasVideo(const QString &itemId) const;
+    // A video or sound file whose length and streams are not known yet because
+    // it is still being read; this one is then read before the others.
+    // false when reading it failed: such a file is placed by the defaults.
+    Q_INVOKABLE bool itemStillRead(const QString &itemId);
     // Ids of every "video"-type item anywhere in the tree (any folder
     // depth, both the "Filesystem" and "Virtual" groups) - used by the
     // Proxy settings tab's "Generate proxy for all bin items" action.

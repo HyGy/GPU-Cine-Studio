@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <gst/video/video.h>
 #include <gst/pbutils/pbutils.h>
+#include <algorithm>
 #include <thread>
 
 namespace {
@@ -35,6 +36,18 @@ void teardownPipelineDetached(GstElement *pipeline) {
         gst_element_set_state(pipeline, GST_STATE_NULL);
         gst_object_unref(pipeline);
     }).detach();
+}
+// How long each attempt may take: a very busy computer or a slow disk needs more
+// than the first one. Later attempts wait behind everything else.
+// (GCS_METADATA_TIMEOUTS="1,20000", in ms: for tests)
+const QList<int> &attemptTimeouts() {
+    static const QList<int> list = [] {
+        QList<int> l;
+        for (const QByteArray &v : qgetenv("GCS_METADATA_TIMEOUTS").split(','))
+            if (v.toInt() > 0) l << v.toInt();
+        return l.isEmpty() ? QList<int>{15000, 30000, 30000} : l;
+    }();
+    return list;
 }
 } // namespace
 
@@ -84,6 +97,7 @@ void MetadataExtractor::extractMetadata(const QString &filePath, const QString &
     // visible refresh icon in ProjectBinPanel.qml gives no "busy"
     // feedback yet, so a user clicking it a few times while waiting is
     // the expected case, not an edge case.
+    int attempt = 0;
     if (isExtractionActive(itemId)) {
         qDebug() << "MetadataExtractor: extraction already in flight for" << itemId << "- dropping duplicate request";
         return;
@@ -111,7 +125,7 @@ void MetadataExtractor::extractMetadata(const QString &filePath, const QString &
         QQueue<PendingExtraction> remaining;
         bool found = false;
         for (const PendingExtraction &req : m_backgroundQueue) {
-            if (!found && req.itemId == itemId) { found = true; continue; }
+            if (!found && req.itemId == itemId) { found = true; attempt = req.attempt; continue; }
             remaining.enqueue(req);
         }
         m_backgroundQueue = remaining;
@@ -140,9 +154,9 @@ void MetadataExtractor::extractMetadata(const QString &filePath, const QString &
     // cache-miss sweep): every path funnels through the same queue/limit,
     // with no separate throttling logic anywhere else.
     if (priority == Priority::Interactive) {
-        m_interactiveQueue.enqueue({filePath, itemId});
+        m_interactiveQueue.enqueue({filePath, itemId, attempt});
     } else {
-        m_backgroundQueue.enqueue({filePath, itemId});
+        m_backgroundQueue.enqueue({filePath, itemId, attempt});
     }
     pumpQueue();
 }
@@ -160,6 +174,16 @@ void MetadataExtractor::cancelPending(const QString &itemId)
         if (req.itemId != itemId) filteredBackground.enqueue(req);
     }
     m_backgroundQueue = filteredBackground;
+
+    for (ExtractionContext *ctx : std::as_const(m_contexts))
+        if (ctx && ctx->itemId == itemId) ctx->cancelled = true;
+}
+
+bool MetadataExtractor::isPending(const QString &itemId) const
+{
+    const auto isIt = [&](const PendingExtraction &r) { return r.itemId == itemId; };
+    return isExtractionActive(itemId) || std::any_of(m_interactiveQueue.begin(), m_interactiveQueue.end(), isIt)
+        || std::any_of(m_backgroundQueue.begin(), m_backgroundQueue.end(), isIt);
 }
 
 void MetadataExtractor::cancelAllPending()
@@ -203,17 +227,24 @@ bool MetadataExtractor::isExtractionActive(const QString &itemId) const
 
 void MetadataExtractor::pumpQueue()
 {
+    // (for tests: nothing is read while this file exists)
+    static const QString hold = qEnvironmentVariable("GCS_METADATA_HOLD");
+    if (!hold.isEmpty() && QFileInfo::exists(hold)) {
+        QTimer::singleShot(100, this, &MetadataExtractor::pumpQueue);
+        return;
+    }
     while (m_contexts.size() < m_maxConcurrentExtractions &&
            (!m_interactiveQueue.isEmpty() || !m_backgroundQueue.isEmpty())) {
         PendingExtraction req = !m_interactiveQueue.isEmpty()
             ? m_interactiveQueue.dequeue()
             : m_backgroundQueue.dequeue();
-        startExtraction(req.filePath, req.itemId);
+        startExtraction(req);
     }
 }
 
-void MetadataExtractor::startExtraction(const QString &filePath, const QString &itemId)
+void MetadataExtractor::startExtraction(const PendingExtraction &req)
 {
+    const QString filePath = req.filePath, itemId = req.itemId;
     // Create temporary pipeline for metadata extraction
     GstElement *pipeline = gst_element_factory_make("playbin", nullptr);
     if (!pipeline) {
@@ -245,6 +276,7 @@ void MetadataExtractor::startExtraction(const QString &filePath, const QString &
     context->itemId = itemId;
     context->filePath = filePath;
     context->extractor = this;
+    context->attempt = req.attempt;
     const quint64 extractionId = m_nextExtractionId++;
     context->extractionId = extractionId;
     m_contexts[pipeline] = context;
@@ -300,7 +332,7 @@ void MetadataExtractor::startExtraction(const QString &filePath, const QString &
     // guarantee.
     QTimer *timeout = new QTimer(this);
     timeout->setSingleShot(true);
-    timeout->setInterval(15000);
+    timeout->setInterval(attemptTimeouts().at(qMin<int>(req.attempt, attemptTimeouts().size() - 1)));
     connect(timeout, &QTimer::timeout, this, [this, extractionId]() {
         GstElement *pipeline = nullptr;
         ExtractionContext *ctx = contextForId(extractionId, &pipeline);
@@ -308,8 +340,14 @@ void MetadataExtractor::startExtraction(const QString &filePath, const QString &
         // Copy before finishExtraction() deletes ctx, and emit AFTER
         // teardown - see onExtractionError()'s matching comment.
         const QString itemId = ctx->itemId;
-        qWarning() << "MetadataExtractor: extraction timed out for" << itemId;
-        finishExtraction(pipeline, /*asyncTeardown=*/true);
+        const PendingExtraction next{ctx->filePath, itemId, ctx->attempt + 1};
+        const bool again = !ctx->cancelled && next.attempt < attemptTimeouts().size();
+        qWarning() << "MetadataExtractor: extraction timed out for" << itemId << (again ? "- once more later" : "");
+        finishExtraction(pipeline, /*asyncTeardown=*/true);   // (starts the next one from the event loop)
+        if (again) {
+            m_backgroundQueue.enqueue(next);
+            return;
+        }
         emit extractionFailed(itemId, "Metadata extraction timed out");
     });
     context->timeout = timeout;

@@ -48,6 +48,8 @@ public:
     // extractions are left to finish; their result is simply ignored by
     // ProjectBinModel if the item is already gone (findItemById() miss).
     void cancelPending(const QString &itemId);
+    // Waiting, being read, or to be read once more after a timeout.
+    bool isPending(const QString &itemId) const;
     void cancelAllPending();
 
 signals:
@@ -65,7 +67,9 @@ signals:
     void extractionFailed(const QString &itemId, const QString &error);
 
 private:
-    void startExtraction(const QString &filePath, const QString &itemId);
+    struct PendingExtraction { QString filePath; QString itemId; int attempt = 0; };
+
+    void startExtraction(const PendingExtraction &req);
     void pumpQueue();
     // The one and only teardown path for an ExtractionContext - every
     // exit (success, GStreamer error, PAUSED-failure, watchdog timeout)
@@ -118,9 +122,9 @@ private:
         // of those addresses are freed by finishExtraction() and reliably
         // get reused by the very next extraction's allocations.
         quint64 extractionId = 0;
+        int attempt = 0;         // 0 = the first one
+        bool cancelled = false;  // the item was removed: no other attempt
     };
-
-    struct PendingExtraction { QString filePath; QString itemId; };
 
     // Resolves a live extraction by id. Returns nullptr if that
     // extraction already finished by any path (normal completion,
