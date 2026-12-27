@@ -11,6 +11,8 @@ codecs where available.
 |---|---|---|
 | ![Logging workspace](docs/images/logging.jpg) | ![Effects workspace](docs/images/effects.jpg) | ![Render workspace](docs/images/render.jpg) |
 
+**[User manual](docs/manual/index.html)** (open it in a browser; `docs/manual/make-pdf.sh` makes a PDF of it)
+
 ## Status
 
 **Early preview / alpha.** Expect bugs and project-format changes.
