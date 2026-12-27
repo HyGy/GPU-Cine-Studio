@@ -135,6 +135,9 @@
         <file>ui/editing/SubtitleTracks.qml</file>
 
 		<file>icons/app_icon.svg</file>
+		<file>fonts/symbols2.ttf</file>
+		<file>fonts/symbols.ttf</file>
+		<file>fonts/symbols-math.ttf</file>
 		<file>icons/document-new.svg</file>
 		<file>icons/document-open.svg</file>
 		<file>icons/document-save.svg</file>

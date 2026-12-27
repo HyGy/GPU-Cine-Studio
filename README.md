@@ -7,11 +7,13 @@ codecs where available.
 
 ![Editing workspace](docs/images/editing.jpg)
 
-| Logging | Effects | Render |
-|---|---|---|
-| ![Logging workspace](docs/images/logging.jpg) | ![Effects workspace](docs/images/effects.jpg) | ![Render workspace](docs/images/render.jpg) |
+| Logging | Effects |
+|---|---|
+| ![Logging workspace](docs/images/logging.jpg) | ![Effects workspace](docs/images/effects.jpg) |
+| **Colour** | **Render & Jobs** |
+| ![Colour workspace](docs/images/colour.jpg) | ![Render workspace](docs/images/render.jpg) |
 
-**[User manual](docs/manual/index.html)** (open it in a browser; `docs/manual/make-pdf.sh` makes a PDF of it)
+**[User manual](docs/manual/index.html)** (open it in a browser; every [release](https://github.com/HyGy/GPU-Cine-Studio/releases) has it as a PDF)
 
 ## Status
 
@@ -405,6 +407,9 @@ API; see [tests/README.md](tests/README.md).
 GPU Cine Studio is free software, licensed under the GNU General Public
 License, version 3 or (at your option) any later version
 (**GPL-3.0-or-later**); see [LICENSE](LICENSE).
+
+The signs in `src/fonts` come from the Noto fonts (SIL Open Font License 1.1, see
+[src/fonts/OFL.txt](src/fonts/OFL.txt)).
 
 Copyright (C) 2025-2026 hygy
 

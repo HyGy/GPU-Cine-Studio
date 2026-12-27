@@ -1,6 +1,7 @@
 #include "core/X11ThreadInit.h"
 #include "core/AppPaths.h"
 #include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QLibraryInfo>
 #include <QQmlApplicationEngine>
@@ -562,6 +563,9 @@ int main(int argc, char *argv[]) {
     QFont font(QStringLiteral("Sans"));
     font.setPixelSize(13);
     app.setFont(font);
+    // The signs used as icons (film, lock, eye ...): not every system has them.
+    for (const char *f : {":/fonts/symbols2.ttf", ":/fonts/symbols.ttf", ":/fonts/symbols-math.ttf"})
+        QFontDatabase::addApplicationFont(QString::fromLatin1(f));
 
     // Portal-based system light/dark detection (see ColorSchemeWatcher.h).
     // Not wired to Theme's mode yet - this phase only proves the

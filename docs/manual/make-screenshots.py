@@ -26,6 +26,7 @@ from demo_app import CL, DEMO, E, FOOTAGE, J, P, PROJECTS, S, SM, App, settle  #
 OUT = os.path.join(D.HERE, "images")
 WIDE, LARGE = (1600, 900), (1920, 1080)
 SHOTS = []
+README = ("editing", "logging", "effects", "colour", "render")
 
 
 def shot(f):
@@ -49,6 +50,8 @@ def pic(a, name, box=None, marks=(), wide=None, im=None):
         k = wide / im.width
         im = im.resize((wide, round(im.height * k)), Image.LANCZOS)
         at = [(x * k, y * k) for x, y in at]
+    if name in README:  # the same without the numbers
+        im.convert("RGB").save(os.path.join(D.HERE, "..", "images", name + ".jpg"), quality=88)
     r, s = 13, 4
     for n, (x, y) in enumerate(at, 1):
         b = Image.new("RGBA", ((2 * r + 4) * s, (2 * r + 4) * s))
