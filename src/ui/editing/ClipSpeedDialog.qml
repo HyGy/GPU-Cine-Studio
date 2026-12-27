@@ -25,6 +25,13 @@ Window {
         percent.forceActiveFocus()
         percent.selectAll()
     }
+    // from the slider: whole percents, the usual speeds are easy to hit
+    function setPercent(p) {
+        var stops = [25, 50, 75, 100, 125, 150, 200, 300, 400, 500, 800]
+        for (var i = 0; i < stops.length; i++)
+            if (Math.abs(Math.log(p / stops[i])) < 0.025) p = stops[i]
+        percent.text = String(Math.round(p))
+    }
     function apply() {
         if (!plan || !plan.ok) return
         visible = false
@@ -49,33 +56,36 @@ Window {
         spacing: 10
 
         RowLayout {
+            Layout.fillWidth: true
             spacing: 8
-            Label { text: "Speed" }
+            // The middle is 100%, one end 10%, the other 1000%: halving and doubling are equally far.
+            // It stops at the usual speeds; a double click goes back to 100%.
+            Slider {
+                id: slider
+                objectName: "speedSlider"
+                Layout.fillWidth: true
+                focusPolicy: Qt.NoFocus
+                from: -1
+                to: 1
+                Accessible.name: "Speed"
+                onMoved: dialog.setPercent(Math.pow(10, value) * 100)
+                Binding on value {
+                    when: !slider.pressed
+                    value: dialog.speed > 0 ? Math.max(-1, Math.min(1, Math.log(dialog.speed) / Math.LN10)) : 0
+                    restoreMode: Binding.RestoreNone
+                }
+                TapHandler { onDoubleTapped: percent.text = "100" }
+            }
             TextField {
                 id: percent
                 objectName: "speedPercent"
-                Layout.preferredWidth: 80
+                Layout.preferredWidth: 70
                 selectByMouse: true
                 horizontalAlignment: Text.AlignRight
                 validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}([.,][0-9]{0,3})?/ }
                 Accessible.name: "Speed in percent"
             }
             Label { text: "%" }
-        }
-        RowLayout {
-            spacing: 6
-            Repeater {
-                model: [25, 50, 100, 150, 200, 400]
-                delegate: Button {
-                    required property int modelData
-                    objectName: "speedPreset_" + modelData
-                    focusPolicy: Qt.NoFocus
-                    Layout.preferredWidth: 54
-                    text: modelData + "%"
-                    highlighted: Math.abs(dialog.speed * 100 - modelData) < 1e-6
-                    onClicked: percent.text = String(modelData)
-                }
-            }
         }
         CheckBox {
             objectName: "speedRipple"

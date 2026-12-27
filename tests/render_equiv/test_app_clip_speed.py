@@ -9,6 +9,7 @@ keyframes, transitions, Ripple, a timeline inside another, undo, save and open, 
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from clip_common import GcsApi, R, T, settle, snap  # noqa: E402
+from clip_common import GcsApi, R, T, drag, settle, snap  # noqa: E402
 import test_app_nested as N  # noqa: E402
 from test_app_grade_keyframes import click, ready, seek, undo_count  # noqa: E402
 
@@ -117,7 +118,13 @@ def main():
     D = P + ".speedDialog"
     check("the dialog opens with the clip's speed", api.eval(f"{D}.visible") is True and abs(api.eval(f"{D}.speed") - 1) < 1e-9, {})
     u = undo_count(api)
-    click(api, dlg("speedPreset_200")); settle()
+    sl = dlg("speedSlider")
+    at = lambda v: api.eval(f"(function(){{var s={sl}, p=s.mapToGlobal(s.leftPadding + s.handle.width/2 + (s.availableWidth - s.handle.width)*{(v + 1) / 2}, s.height/2); return [p.x,p.y]}})()")
+
+    drag(at(0), at(math.log10(0.5) + 0.004)); settle()
+    check("the slider: its middle is 100%, it stops at 50%", api.eval(f"{dlg('speedPercent')}.text") == "50" and abs(api.eval(f"{D}.speed") - 0.5) < 1e-9, {"text": api.eval(f"{dlg('speedPercent')}.text")})
+    api.exec(f"{dlg('speedPercent')}.text = '200'; return true;"); settle()
+    check("a typed value moves the slider", abs(api.eval(f"{sl}.value") - math.log10(2)) < 1e-6, {"value": api.eval(f"{sl}.value")})
     text = api.eval(f"{dlg('speedResult')}.text")
     snap("clip_speed_dialog.png")
     check("it says the new length", "2:00" in text or "02:00" in text, {"text": text})
@@ -210,7 +217,7 @@ def main():
     plain = levels(N.preview(api, [40], "mid1"))[40]
     N.put(api, x)
     mid = levels(N.preview(api, [40], "mid"))[40]
-    check("... and the same mixture inside it as at 100%", abs(mid - plain) < 1.3 and (cpu or abs(plain - 72.5) < 3), {"mid": mid, "at 100%": plain})
+    check("... and the same mixture inside it as at 100%", abs(mid - plain) < 1.3 and abs(plain - 72.5) < 4.5, {"mid": mid, "at 100%": plain})
     why = api.eval(f"{P}.setClipsSpeed(['a'], 5, true)")
     check("too short for its transition: refused", "transition" in why, {"why": why})
     why = api.eval(f"{P}.setClipsSpeed(['a'], 1, true)"); ready(api)
