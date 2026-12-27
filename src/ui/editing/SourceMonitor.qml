@@ -558,7 +558,7 @@ Rectangle {
         var isNested = c.clipKind === "timeline"
         var srcId = c.sourceItemId || ""
         var key = isNested ? c.timelineRef : srcId !== "" ? srcId : (c.itemPath || "")
-        var st = c.startTime, dur = c.durationSeconds, off = c.sourceOffset || 0
+        var st = c.startTime, dur = c.durationSeconds, off = c.sourceOffset || 0, sp = c.speed || 1, used = dur * sp
         var binIdx = srcId !== "" ? pm.indexFromItemId(srcId) : null
         var binOk = !!binIdx && binIdx.valid
         var itemType = binOk ? pm.data(binIdx, ProjectBinModel.TypeRole) : ""
@@ -582,7 +582,7 @@ Rectangle {
                 if (ok === key) {
                     var os = o.sourceOffset || 0
                     cands.push({ id: oid, link: o.linkedClipId || "", hv: !!o.hasVideo,
-                                 s: os, e: os + o.durationSeconds, ts: o.startTime })
+                                 s: os, e: os + o.durationSeconds * (o.speed || 1), ts: o.startTime })
                 }
             }
         }
@@ -591,7 +591,7 @@ Rectangle {
         // usage of the source: this clip + others, linked A/V pairs counted once
         var usage = [], others = []
         if (total > 0) {
-            usage.push({ s: off, e: Math.min(total, off + dur), self: true })
+            usage.push({ s: off, e: Math.min(total, off + used), self: true })
             for (var k = 0; k < cands.length; k++) {
                 var q = cands[k]
                 if (q.id === cid || q.id === linkedId) continue
@@ -607,7 +607,7 @@ Rectangle {
         }
         var usageTip = ""
         if (total > 0) {
-            usageTip = "Source length " + tc(total) + "\nThis clip: " + tc(off) + " - " + tc(off + dur)
+            usageTip = "Source length " + tc(total) + "\nThis clip: " + tc(off) + " - " + tc(off + used)
             if (others.length === 0) usageTip += "\nNo other use of this source on the timeline"
             else {
                 usageTip += "\nOther uses (" + others.length + "):"
@@ -663,20 +663,21 @@ Rectangle {
         trows.push({ l: "Track:", v: trackText })
         trows.push({ l: "Position:", v: tc(st) + " - " + tc(st + dur) })
         trows.push({ l: "Length:", v: tcSec(dur) })
+        if (c.speed && c.speed !== 1) trows.push({ l: "Speed:", v: tp.speedText(c.speed) })
         if (!isTitle) {
             if (isImage) trows.push({ l: "Used part:", v: "Still image (no length limit)" })
             else if (total > 0) {
-                trows.push({ l: "Used part:", v: tc(off) + " - " + tc(off + dur) + " of " + tc(total), bar: true })
-                var after = Math.max(0, total - (off + dur))
+                trows.push({ l: "Used part:", v: tc(off) + " - " + tc(off + used) + " of " + tc(total), bar: true })
+                var after = Math.max(0, total - (off + used))
                 trows.push({ l: "Handles:", v: tcSec(off) + " before, " + tcSec(after) + " after" })
-            } else trows.push({ l: "Used part:", v: tc(off) + " - " + tc(off + dur) + " of -" })
+            } else trows.push({ l: "Used part:", v: tc(off) + " - " + tc(off + used) + " of -" })
         }
         trows.push({ l: "Effects:", v: fxText })
         var trText = []
         if (tIn) trText.push("In: " + transitionLabel(tIn.type) + ", " + tIn.d.toFixed(1) + " s")
         if (tOut) trText.push("Out: " + transitionLabel(tOut.type) + ", " + tOut.d.toFixed(1) + " s")
         if (trText.length) trows.push({ l: "Transition:", v: trText.join("; ") })
-        var inside = isNested ? tp.workspace.timelineStore.nestedMissing(c.timelineRef, off, off + dur).length : 0
+        var inside = isNested ? tp.workspace.timelineStore.nestedMissing(c.timelineRef, off, off + used).length : 0
         if (inside > 0) trows.push({ l: "Warning:", v: inside + (inside === 1 ? " source file" : " source files") + " missing inside it", warn: true })
         if (c.mediaMissing) trows.push({ l: "Warning:", v: "Source media file is missing", warn: true })
         sections.push({ title: "On timeline", rows: trows })
@@ -684,8 +685,8 @@ Rectangle {
         function shortTc(v) { return tc(v).replace(/^00:00:/, "").replace(/^00:/, "") }
         var base = isTitle ? "Title" : localPath(c.itemPath).split("/").pop()
         var summary = base + " \u00b7 " + tc(st) + "-" + tc(st + dur)
-        if (!isTitle && !isImage) summary += " \u00b7 used " + shortTc(off) + "-" + shortTc(off + dur)
-        info = { summary: summary, track: c.trackId, start: st, end: st + dur, off: off, total: total,
+        if (!isTitle && !isImage) summary += " \u00b7 used " + shortTc(off) + "-" + shortTc(off + used)
+        info = { summary: summary, track: c.trackId, start: st, end: st + dur, off: off, speed: sp, total: total,
                  usage: usage, usageTip: usageTip, sections: sections }
     }
 
@@ -1321,7 +1322,7 @@ Rectangle {
                                                 width: 1; height: parent.height + 4; y: -2; z: 2
                                                 color: "white"
                                                 x: inside ? Math.max(0, Math.min(usageBar.width - 1,
-                                                    (usageBar.inf.off + usageBar.tpos - usageBar.inf.start) / usageBar.inf.total * usageBar.width)) : 0
+                                                    (usageBar.inf.off + (usageBar.tpos - usageBar.inf.start) * usageBar.inf.speed) / usageBar.inf.total * usageBar.width)) : 0
                                             }
                                             HoverHandler { id: usageHover }
                                             ToolTip.visible: usageHover.hovered && usageBar.inf !== null

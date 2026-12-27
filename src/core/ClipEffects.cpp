@@ -11,6 +11,7 @@
 #include <QVector>
 #include <QDebug>
 #include <cmath>
+#include "ClipBuilder.h"
 #include <gst/controller/gstinterpolationcontrolsource.h>
 #include <gst/video/video.h>
 #include <gst/pbutils/pbutils.h>
@@ -472,7 +473,11 @@ bool isFadeParam(const QString &name)
 void fillFadePoints(GstTimedValueControlSource *tv, GESClip *clip, double fadeInSec, double fadeOutSec)
 {
     GstClockTime inPoint = ges_timeline_element_get_inpoint(GES_TIMELINE_ELEMENT(clip));
-    GstClockTime duration = ges_timeline_element_get_duration(GES_TIMELINE_ELEMENT(clip));
+    // The source runs in media time; the fades' lengths are timeline seconds.
+    const double speed = ClipBuilder::speedOf(clip);
+    GstClockTime duration = GstClockTime(std::llround(ges_timeline_element_get_duration(GES_TIMELINE_ELEMENT(clip)) * speed));
+    fadeInSec *= speed;
+    fadeOutSec *= speed;
 
     if (fadeInSec > 0.0) {
         GstClockTime n = TimeConv::secToNs(fadeInSec);
@@ -1086,7 +1091,8 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
         // lower ones, so inserting each at index 0 makes array order ==
         // processing order (first array entry runs first), matching
         // MLT/Kdenlive filter order. Index -1 would reverse it.
-        if (!ges_clip_add_top_effect(clip, GES_BASE_EFFECT(effect), 0, &err)) {
+        // A clip's speed comes after its effects (ClipBuilder::applySpeed()).
+        if (!ges_clip_add_top_effect(clip, GES_BASE_EFFECT(effect), ClipBuilder::userEffectIndex(clip), &err)) {
             qWarning() << "ClipEffects: ges_clip_add_top_effect failed for" << type
                        << ":" << (err ? err->message : "unknown error");
             if (err) g_error_free(err);

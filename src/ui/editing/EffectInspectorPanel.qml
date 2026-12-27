@@ -601,8 +601,8 @@ Rectangle {
                                             var clipT = root.timelinePanel ? root.timelinePanel.clipTiming(root.selectedClipId) : null
                                             var mediaT = 0
                                             if (clipT && root.timelineEngine) {
-                                                mediaT = (root.timelineEngine.position / 1000) - clipT.startTime + clipT.sourceOffset
-                                                mediaT = Math.max(clipT.sourceOffset, Math.min(clipT.sourceOffset + clipT.durationSeconds, mediaT))
+                                                mediaT = ((root.timelineEngine.position / 1000) - clipT.startTime) * clipT.speed + clipT.sourceOffset
+                                                mediaT = Math.max(clipT.sourceOffset, Math.min(clipT.sourceOffset + clipT.durationSeconds * clipT.speed, mediaT))
                                             }
                                             var v = effectDelegate.effectData.params[paramItem.paramName]
                                             effects[effectDelegate.effectIndex].params[paramItem.paramName] = { kf: [{ t: mediaT, v: v }] }

@@ -259,6 +259,19 @@ Upstream 1.28.8 has it; no fix found by one web search (December 2026).
 
 Rebuild and install libges as described for va-enc-colorimetry.patch.
 
+## videorate-rate-base.patch  (gst-plugins-base, videorate)
+
+For clips with another speed. `videorate rate=2` in front of a part of a file that
+does not begin at 0 repeated its first picture for a while after every seek: one
+place counts the media time from the output's base time instead of the input's.
+Upstream main still has it (December 2026).
+
+Rebuild and install libgstvideorate.so as described for va-enc-colorimetry.patch.
+The sound of such clips needs the `pitch` element (soundtouch plugin of
+gst-plugins-bad, libsoundtouch-dev).
+
+Test: `tests/run_tests.sh clip-speed` (wrong pictures without the patch).
+
 ## whisper/own-vocabulary.patch  (whisper.cpp, not GStreamer)
 
 Applied by `scripts/build-whisper.sh`. whisper.cpp takes the numbers of its

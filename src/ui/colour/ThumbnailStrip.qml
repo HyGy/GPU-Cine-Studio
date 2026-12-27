@@ -132,6 +132,7 @@ Rectangle {
             required property real start
             required property real dur
             required property real offset
+            required property real speed
             required property string path
             required property string name
             required property string kind
@@ -147,7 +148,7 @@ Rectangle {
                 return px !== "" ? px : path
             }
             // middle of the used range, snapped to 100 ms (cache reuse)
-            readonly property int midMs: Math.round((offset + dur / 2) * 10) * 100
+            readonly property int midMs: Math.round((offset + dur * speed / 2) * 10) * 100
             width: root.thumbW
             height: root.cellH
 

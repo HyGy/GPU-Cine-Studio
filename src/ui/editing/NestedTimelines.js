@@ -280,7 +280,7 @@ function engineClips(items, id, above) {
         var o = {
             clipId: c.clipId, trackId: c.trackId, itemPath: c.itemPath || "",
             startTime: c.startTime, durationSeconds: c.durationSeconds, sourceOffset: c.sourceOffset || 0,
-            hasVideo: c.hasVideo || false, hasAudio: c.hasAudio || false,
+            speed: c.speed || 1, hasVideo: c.hasVideo || false, hasAudio: c.hasAudio || false,
             trackVolume: Math.min(10, (t ? t.volume : 1.0) * master), trackPan: t ? t.pan : 0.0,
             hasTransition: c.hasTransition || false, transitionDuration: c.transitionDuration || 0,
             transitionType: c.transitionType || "", transitionBorder: c.transitionBorder || 0,
@@ -302,8 +302,8 @@ function mediaPaths(clips, from, to) {
     clips.forEach(function(c) {
         var a = Math.max(from, c.startTime), b = Math.min(to, c.startTime + c.durationSeconds)
         if (b - a <= 1e-6 || c.clipKind === "title") return
-        var shift = (c.sourceOffset || 0) - c.startTime
-        if (isNested(c)) mediaPaths(c.nestedClips || [], a + shift, b + shift).forEach(add)
+        var media = function(t) { return (c.sourceOffset || 0) + (t - c.startTime) * (c.speed || 1) }
+        if (isNested(c)) mediaPaths(c.nestedClips || [], media(a), media(b)).forEach(add)
         else add(c.itemPath)
     })
     return out
@@ -318,7 +318,7 @@ function pictureAt(clips, t) {
         var track = parseInt(String(c.trackId).substring(1)) || 0
         // in a transition the clip that comes in
         if (track < bestTrack || (track === bestTrack && best && best.at > c.startTime)) return
-        var off = c.sourceOffset || 0, sec = off + Math.max(0, t - c.startTime)
+        var off = c.sourceOffset || 0, sec = off + Math.max(0, t - c.startTime) * (c.speed || 1)
         var p = isNested(c) ? pictureAt(c.nestedClips || [], sec) : c.itemPath ? { path: c.itemPath, seconds: sec, from: off } : null
         if (!p) return
         best = { path: p.path, seconds: p.seconds, from: p.from, at: c.startTime }

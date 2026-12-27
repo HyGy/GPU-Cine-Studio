@@ -301,7 +301,7 @@ Item {
         var it = timelineStore ? timelineStore.activeItem() : null
         // a keyframed grade: the still keeps what the picture shows (Resolve's default too)
         var g = id !== "" ? timelinePanel.clipGrade(id) : null
-        if (g && GK.has(g)) { var ct = timelinePanel.clipTiming(id); g = GK.resolveGrade(g, ct.sourceOffset + sec - ct.startTime) }
+        if (g && GK.has(g)) { var ct = timelinePanel.clipTiming(id); g = GK.resolveGrade(g, ct.sourceOffset + (sec - ct.startTime) * ct.speed) }
         return { clipName: row >= 0 ? timelinePanel.clipsModel.get(row).itemName : wholeTimeline ? "Timeline" : "", timeline: it ? it.name : "",
                  timecode: formatTimecode ? formatTimecode(sec * 1000) : "", grade: g }
     }

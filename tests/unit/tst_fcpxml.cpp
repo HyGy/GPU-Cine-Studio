@@ -4,6 +4,7 @@
 // to keep here).
 #include <QtTest>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 #include "core/FcpxmlFormat.h"
 
@@ -128,6 +129,28 @@ private slots:
         QCOMPARE(byName(clips(t[0]), "C")["transitionType"].toString(), QString("crossfade"));
     }
 
+    void clipSpeed()
+    {
+        // 200% dissolves into 80% (its beginning is no whole frame there), with sound; a slow one above
+        const double f = 0.04;
+        QJsonObject a = clip("A", "V1", 0, 100 * f, 31 * f), as = clip("A", "A1", 0, 100 * f, 31 * f),
+                    b = clip("B", "V1", 80 * f, 60 * f, 51 * f), bs = clip("B", "A1", 80 * f, 60 * f, 51 * f), c = clip("C", "V2", 90 * f, 30 * f, 7 * f);
+        as["clipId"] = "As"; bs["clipId"] = "Bs";
+        a["speed"] = as["speed"] = 2; b["speed"] = bs["speed"] = 0.8; c["speed"] = 0.5;
+        link(a, as); link(b, bs); join(a, b, 20 * f, 10 * f); join(as, bs, 20 * f, 10 * f);
+        QStringList notes;
+        const QString xml = write({timeline("25", {a, as, b, bs, c})}, "speed", &notes);
+        QCOMPARE(notes.size(), 0);
+        QCOMPARE(xml.count("<timeMap>"), 3);                      // A and B with their sound, C
+        const QJsonArray back = clips(readBack(xml)[0]);
+        QVERIFY(same(back, {a, as, b, bs, c}));
+        for (const QJsonObject &o : {a, b, c}) QCOMPARE(byName(back, o["itemName"].toString())["speed"].toDouble(), o["speed"].toDouble());
+        QCOMPARE(byName(back, "A", "A1")["speed"].toDouble(), 2.0);
+        // a frozen picture: normal speed, and a note
+        const QJsonObject r = FcpxmlFormat::read(QString(xml).replace(QRegularExpression("(<timept [^>]*value=\")[^\"]*"), "\\1 5s").toUtf8(), "/x");
+        QVERIFY2(r["ok"].toBool(), qPrintable(r["error"].toString()));
+        QVERIFY(QJsonDocument(r["notes"].toArray()).toJson().contains("normal speed"));
+    }
     void soundCutApart()
     {
         // the sound of A runs on under B (an L cut); B's own is on another track

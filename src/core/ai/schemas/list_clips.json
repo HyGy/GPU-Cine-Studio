@@ -46,6 +46,7 @@
             "end_s",
             "sourceIn_s",
             "sourceOut_s",
+            "speed",
             "startFrame",
             "durationFrames",
             "endFrame",
@@ -167,7 +168,11 @@
             },
             "sourceOut_s": {
               "type": "number",
-              "description": "Source out-point = sourceIn_s + duration_s."
+              "description": "Source out-point = sourceIn_s + duration_s * speed."
+            },
+            "speed": {
+              "type": "number",
+              "description": "How fast the media runs: 1 = as recorded, 2 = twice as fast. Keyframes and source times are in media time. Change it with set_clip_speed."
             },
             "startFrame": {
               "type": "integer",

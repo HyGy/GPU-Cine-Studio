@@ -130,6 +130,8 @@ public:
     // treated as unreadable. wholeDrive also marks every queued file on the
     // same mount point. Loading continues on a fresh loader thread.
     Q_INVOKABLE void skipStalledMedia(bool wholeDrive);
+    // "" or what this GStreamer lacks for a clip with another speed.
+    Q_INVOKABLE QString speedMissing(bool sound) const;
     // Drop the pending clip list and the queued loads and emit timelineReady()
     // so a waiting loading dialog closes. The in-flight load cannot be cancelled.
     Q_INVOKABLE void abortMediaLoad();

@@ -198,7 +198,7 @@ QString badState(const QJsonObject &timeline)
             return QStringLiteral("a track is not readable");
         tracks.insert(id);
     }
-    static const QStringList numbers{"startTime", "durationSeconds", "sourceOffset", "xPos", "transitionDuration", "transitionCutOffset",
+    static const QStringList numbers{"startTime", "durationSeconds", "sourceOffset", "speed", "xPos", "transitionDuration", "transitionCutOffset",
                                      "transitionOriginalStartB", "transitionAudioTrimA", "transitionBorder", "nestedLength", "nestedCut"};
     static const QStringList texts{"clipId", "trackId", "itemName", "itemPath", "transitionType", "transitionOriginalBId", "linkGroupId",
                                    "linkedClipId", "sourceItemId", "waveformPath", "effects", "clipKind", "titleParams", "timelineRef"};

@@ -586,6 +586,12 @@ Rectangle {
             onTriggered: timelineContainer.splitAtPlayhead()
         }
         MenuItem {
+            objectName: "menuClipSpeed"
+            text: "Clip Speed..."
+            enabled: clipContextMenu.editable && timelineContainer.speedClips(timelineContainer.menuClipId).length > 0
+            onTriggered: clipSpeedDialog.present(timelineContainer.speedClips(timelineContainer.menuClipId))
+        }
+        MenuItem {
             text: "Unlink Audio/Video"
             enabled: clipContextMenu.editable && timelineContainer.isClipLinked(timelineContainer.menuClipId)
             onTriggered: timelineContainer.unlinkClips(timelineContainer.menuClipId)
@@ -652,7 +658,7 @@ Rectangle {
         if (ref === "") return
         var c = clipsModel.get(findClipRowById(clipId))
         var inside = timelineEngine.position / 1000 - c.startTime
-        var at = inside >= 0 && inside < c.durationSeconds ? inside + (c.sourceOffset || 0) : -1
+        var at = inside >= 0 && inside < c.durationSeconds ? inside * (c.speed || 1) + (c.sourceOffset || 0) : -1
         Qt.callLater(workspace.openTimelineAt, ref, at)      // it ends the clip that was clicked
     }
 
@@ -1921,6 +1927,83 @@ Rectangle {
         y: mainWin ? mainWin.y + (mainWin.height - height) / 2 : 100
     }
 
+    // === SPEED ===
+    // Of a clip's media: 2 = twice as fast. startTime and durationSeconds are the
+    // timeline's, sourceOffset and every keyframe the media's own time.
+    readonly property real minClipSpeed: 0.1        // = ClipBuilder::kMinSpeed, kMaxSpeed
+    readonly property real maxClipSpeed: 10
+    function speedText(speed) { return parseFloat((speed * 100).toFixed(3)) + "%" }
+
+    // The clips the command is for: the selected ones when `clipId` is one of them.
+    function speedClips(clipId) {
+        var ids = selectedClipIds.indexOf(clipId) >= 0 ? selectedClipIds : [clipId]
+        return ids.filter(function(id) {
+            var row = findClipRowById(id)
+            return row >= 0 && clipsModel.get(row).clipKind !== "title"
+        })
+    }
+    // What a new speed changes: {ok, reason, text, ids: with the linked halves, changes: Map clipId -> {start, duration}}
+    function speedPlan(clipIds, speed, ripple) {
+        var no = function(why) { return { ok: false, reason: why, text: "", ids: [], changes: new Map() } }
+        if (!(speed >= minClipSpeed - 1e-9 && speed <= maxClipSpeed + 1e-9))
+            return no("The speed can be " + speedText(minClipSpeed) + " to " + speedText(maxClipSpeed) + ".")
+        var all = clipsArray(), byId = new Map(), ids = [], fps = projectFps()
+        all.forEach(function(c) { byId.set(c.clipId, c) })
+        clipIds.forEach(function(id) {
+            var c = byId.get(id)
+            if (!c) return
+            ;[id, c.isLinked ? c.linkedClipId : ""].forEach(function(x) { if (byId.has(x) && ids.indexOf(x) < 0) ids.push(x) })
+        })
+        if (ids.length === 0) return no("The clip is not there.")
+        var deltas = new Map(), was = 0, will = 0, first = byId.get(ids[0])
+        for (var i = 0; i < ids.length; i++) {
+            var c = byId.get(ids[i])
+            if (c.clipKind === "title") return no("A title has no speed.")
+            if (isClipLocked(ids[i])) return no("Track " + c.trackId + " is locked.")
+            var lacks = speed !== 1 && timelineEngine ? timelineEngine.speedMissing(c.hasAudio) : ""
+            if (lacks) return no(lacks)
+            // the same part of the media; never a frame beyond it
+            var d = Math.floor(c.durationSeconds * (c.speed || 1) / speed * fps + 0.02) / fps
+            if (d < 1 / fps) return no("The clip would be shorter than a frame.")
+            if (Math.abs(speed - (c.speed || 1)) < 1e-9) d = c.durationSeconds
+            if (Math.abs(d - c.durationSeconds) > 1e-6) deltas.set(ids[i], d - c.durationSeconds)
+            if (c === first) { was = c.durationSeconds; will = d }
+        }
+        var locked = tracksArray().filter(function(t) { return t.locked }).map(function(t) { return t.trackId })
+        var r = Planner.changeLengths(all, deltas, !ripple ? "off" : rippleAllTracks ? "all" : "track", locked, fps)
+        if (!r.ok) return no("Not possible: " + r.reason + "." + (ripple ? "" : " Ripple makes room for it."))
+        return { ok: true, reason: "", ids: ids, changes: r.changes, text: "Length: " + clipLengthText(was) + " \u2192 " + clipLengthText(will) }
+    }
+    // One undo step; the linked halves too. "" or why not.
+    function setClipsSpeed(clipIds, speed, ripple) {
+        var p = speedPlan(clipIds, speed, ripple === undefined ? rippleEditEnabled : ripple)
+        if (!p.ok) { showTimelineNotice(p.reason); return p.reason }
+        beginUndoableEdit()
+        p.ids.forEach(function(id) { clipsModel.setProperty(findClipRowById(id), "speed", speed) })
+        p.changes.forEach(function(ch, id) {
+            var row = findClipRowById(id), c = clipsModel.get(row), start = c.startTime, dur = c.durationSeconds
+            // the cut of a transition goes with the clip's end
+            if (c.hasTransition && c.transitionOriginalStartB)
+                clipsModel.setProperty(row, "transitionOriginalStartB", c.transitionOriginalStartB + ch.start + ch.duration - start - dur)
+            clipsModel.setProperty(row, "startTime", ch.start)
+            clipsModel.setProperty(row, "durationSeconds", ch.duration)
+        })
+        effectsRevision++                                   // the keyframe editors read the timing anew
+        if (updateTimelineEngine) updateTimelineEngine()
+        Qt.callLater(checkAllClipNeighbors)
+        commitUndoableEdit("Clip speed " + speedText(speed))
+        return ""
+    }
+    ClipSpeedDialog {
+        id: clipSpeedDialog
+        timeline: timelineContainer
+        readonly property var mainWin: timelineContainer.Window.window
+        transientParent: mainWin
+        x: mainWin ? mainWin.x + (mainWin.width - width) / 2 : 100
+        y: mainWin ? mainWin.y + (mainWin.height - height) / 2 : 100
+    }
+    readonly property alias speedDialog: clipSpeedDialog
+
     // === UNDO/REDO ===
     // A step stores the OPERATION: what the edit changed, both ways. No edit
     // describes its own inverse (the model's invariants are cross-row:
@@ -1989,6 +2072,7 @@ Rectangle {
         // another timeline as a clip (NestedTimelines.js)
         if (c.timelineRef) { o.timelineRef = c.timelineRef; o.nestedLength = c.nestedLength || 0 }
         if (c.nestedCut) o.nestedCut = c.nestedCut
+        if (c.speed && c.speed !== 1) o.speed = c.speed
         return o
     }
 
@@ -2141,11 +2225,11 @@ Rectangle {
     // if the clip no longer exists (e.g. deleted while its inspector
     // row was still open).
     function clipTiming(clipId) {
-        if (clipId === timelineGradeId) return { startTime: 0, durationSeconds: contentEndSeconds, sourceOffset: 0 }
+        if (clipId === timelineGradeId) return { startTime: 0, durationSeconds: contentEndSeconds, sourceOffset: 0, speed: 1 }
         var row = findClipRowById(clipId)
         if (row < 0) return null
         var c = clipsModel.get(row)
-        return { startTime: c.startTime, durationSeconds: c.durationSeconds, sourceOffset: c.sourceOffset || 0 }
+        return { startTime: c.startTime, durationSeconds: c.durationSeconds, sourceOffset: c.sourceOffset || 0, speed: c.speed || 1 }
     }
 
     // pushToEngine=true (default) also calls updateTimelineEngine() so GES
@@ -2984,7 +3068,7 @@ Rectangle {
             var id = sourceItemOf(c.clipId)
             var path = id !== "" ? m.data(m.indexFromItemId(id), ProjectBinModel.PathRole) : ""
             path = String(path || "").replace(/^file:\/\//, "")
-            if (path) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, itemId: id, path: path, track: track })
+            if (path) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, speed: c.speed || 1, itemId: id, path: path, track: track })
         }
         return out.sort(function(a, b) { return a.track - b.track || a.from - b.from })
     }
@@ -3385,7 +3469,7 @@ Rectangle {
                     clipId: c.clipId, trackId: c.trackId,
                     itemName: c.itemName, itemPath: c.itemPath,
                     startTime: c.startTime, durationSeconds: c.durationSeconds,
-                    sourceOffset: c.sourceOffset || 0,
+                    sourceOffset: c.sourceOffset || 0, speed: c.speed || 1,
                     hasVideo: c.hasVideo || false, hasAudio: c.hasAudio || false,
                     hasTransition: c.hasTransition || false,
                     transitionDuration: c.transitionDuration || 0,
@@ -4244,7 +4328,7 @@ Rectangle {
                     durationSeconds: secondPartDuration,
                     hasVideo: cd.hasVideo,
                     hasAudio: cd.hasAudio,
-                    sourceOffset: cd.sourceOffset + firstPartDuration,
+                    sourceOffset: cd.sourceOffset + firstPartDuration * (cd.speed || 1), speed: cd.speed || 1,
                     hasTransition: origHasTransition,
                     transitionDuration: origHasTransition ? origTransitionDuration : 0,
                     transitionType: origHasTransition ? origTransitionType : "",
@@ -4286,7 +4370,7 @@ Rectangle {
                     durationSeconds: secondPartDuration,
                     hasVideo: linkedClipData.hasVideo,
                     hasAudio: linkedClipData.hasAudio,
-                    sourceOffset: linkedClipData.sourceOffset + firstPartDuration,
+                    sourceOffset: linkedClipData.sourceOffset + firstPartDuration * (linkedClipData.speed || 1), speed: linkedClipData.speed || 1,
                     hasTransition: origLinkedHasTransition,
                     transitionDuration: origLinkedHasTransition ? origLinkedTransitionDuration : 0,
                     transitionType: origLinkedHasTransition ? origLinkedTransitionType : "",
@@ -4343,7 +4427,7 @@ Rectangle {
                     durationSeconds: secondPartDuration,
                     hasVideo: cd.hasVideo,
                     hasAudio: cd.hasAudio,
-                    sourceOffset: cd.sourceOffset + firstPartDuration,
+                    sourceOffset: cd.sourceOffset + firstPartDuration * (cd.speed || 1), speed: cd.speed || 1,
                     hasTransition: origHasTransition,
                     transitionDuration: origHasTransition ? origTransitionDuration : 0,
                     transitionType: origHasTransition ? origTransitionType : "",

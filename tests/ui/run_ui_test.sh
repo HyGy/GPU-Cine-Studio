@@ -31,6 +31,7 @@
 # null sink.
 #
 # Environment (all optional):
+#   GCS_GST_EXTRA_PLUGINS a folder of GStreamer plugins used before the installed ones
 #   GCS_BUILD_DIR         build dir holding gpu-cine-studio (default ./build)
 #   GCS_TEST_DISPLAY      virtual display number (default :97); refuses to
 #                         start if it is already in use
@@ -182,7 +183,7 @@ GST_PREFIX="${GCS_GST_PREFIX:-$REPO_ROOT/gstreamer/install}"
 for d in "$GST_PREFIX"/lib/*-linux-gnu "$GST_PREFIX/lib64" "$GST_PREFIX/lib"; do
     if [ -e "$d/libgstreamer-1.0.so.0" ]; then
         export GST_PLUGIN_SYSTEM_PATH_1_0="$d/gstreamer-1.0"
-        export GST_PLUGIN_PATH=
+        export GST_PLUGIN_PATH="${GCS_GST_EXTRA_PLUGINS:-}"      # a folder of plugins to try before the installed ones
         export LD_LIBRARY_PATH="$d"
         break
     fi

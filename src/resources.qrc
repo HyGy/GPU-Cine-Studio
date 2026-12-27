@@ -60,6 +60,7 @@
         <file>ui/editing/TimelineStore.qml</file>
         <file>ui/editing/ClipClipboard.qml</file>
         <file>ui/editing/PasteAttributesDialog.qml</file>
+        <file>ui/editing/ClipSpeedDialog.qml</file>
         <file>ui/editing/PushPlanner.js</file>
         <file>ui/editing/NestedTimelines.js</file>
         <file>ui/editing/TimelineClip.qml</file>

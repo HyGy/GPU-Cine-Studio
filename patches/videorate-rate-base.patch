@@ -1,0 +1,33 @@
+videorate with a rate that is not 1 (the speed of a clip) and a segment that does
+not begin at 0 (a clip that uses a later part of its file): gst_video_rate_past_buffer ()
+compares a position it counts from the OUTPUT base time with the time of an INPUT
+buffer. After a seek the first picture is then repeated until the two meet again.
+Everything after the base time belongs to the input side: it has to be counted from
+the input base time. Upstream main still has it (December 2026).
+
+--- a/subprojects/gst-plugins-base/gst/videorate/gstvideorate.c
++++ b/subprojects/gst-plugins-base/gst/videorate/gstvideorate.c
+@@ -1934,19 +1934,19 @@
+     next_ts =
+         MAX (0,
+         GST_CLOCK_DIFF (((videorate->base_output_ts -
+-                    next_ts) * videorate->rate), videorate->base_output_ts));
++                    next_ts) * videorate->rate), videorate->base_input_ts));
+     if (videorate->base_output_ts > next_end_ts) {
+       next_end_ts =
+           MAX (0,
+           GST_CLOCK_DIFF ((videorate->base_output_ts -
+-                  next_end_ts) * videorate->rate, videorate->base_output_ts));
++                  next_end_ts) * videorate->rate, videorate->base_input_ts));
+     } else {
+-      next_end_ts = videorate->base_output_ts;
++      next_end_ts = videorate->base_input_ts;
+     }
+ 
+     return next_end_ts >= videorate->prev_ts;
+   } else {
+-    next_ts = videorate->base_output_ts + ((videorate->next_output_ts -
++    next_ts = videorate->base_input_ts + ((videorate->next_output_ts -
+             videorate->base_output_ts) * videorate->rate);
+     return next_ts <= videorate->prev_ts;
+   }

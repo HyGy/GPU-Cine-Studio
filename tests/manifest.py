@@ -219,6 +219,9 @@ T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
 T("timeline-monitor", "timeline", "A timeline in the clip monitors",
   "own and linked, Editing and Logging: picture, play, In/Out, Clip Information; Half inside a nested one; the switching mark",
   [app("test_app_timeline_monitor.py")], modes=BOTH, needs=("numpy",))
+T("clip-speed", "timeline", "Clip speed",
+  "dialog, pictures and pitch at 2x, 0.5x, 1.25x, render = preview, trim, split, fades, keyframes, transitions, AI",
+  [app("test_app_clip_speed.py", env={"GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(226)))})], modes=BOTH, needs=("numpy",))
 T("nested-ui", "timeline", "Timelines dragged, pasted and opened with the mouse",
   "from the Timelines tab, copy and paste, double click, refusals, Automatic size",
   [app("test_app_nested_ui.py")], modes=BOTH, needs=("numpy",))

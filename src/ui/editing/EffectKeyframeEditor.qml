@@ -48,12 +48,12 @@ Item {
     // refresh) rather than new plumbing for a rare case.
     readonly property var timing: (root.clipId, root.timelinePanel ? root.timelinePanel.clipTiming(root.clipId) : null)
     readonly property real mediaStart: timing ? timing.sourceOffset : 0
-    readonly property real mediaSpan: timing && timing.durationSeconds > 0 ? timing.durationSeconds : 1
+    readonly property real mediaSpan: timing && timing.durationSeconds > 0 ? timing.durationSeconds * timing.speed : 1
 
     readonly property real fps: {
         var s = typeof Backend !== "undefined" ? Backend.getSetting("project/fps", "30") : "30"
         var f = (s === "auto") ? 30 : parseFloat(s)
-        return (f && f > 0) ? f : 30
+        return ((f && f > 0) ? f : 30) / (timing ? timing.speed : 1)      // frames of the timeline in a second of media
     }
 
     // The selection lives in the clipboard (by keyframe time): this editor is
@@ -184,7 +184,7 @@ Item {
 
     readonly property real playheadMedia: {
         if (!root.timelineEngine || !root.timing) return -1
-        return (root.timelineEngine.position / 1000) - root.timing.startTime + root.timing.sourceOffset
+        return ((root.timelineEngine.position / 1000) - root.timing.startTime) * root.timing.speed + root.timing.sourceOffset
     }
     readonly property bool playheadVisible:
         root.playheadMedia >= root.mediaStart && root.playheadMedia <= root.mediaStart + root.mediaSpan

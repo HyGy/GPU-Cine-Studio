@@ -331,6 +331,12 @@ static QJsonValue gradeJson(const QJsonObject &c)
 }
 
 
+// How fast the clip's media runs; stored only when it is not 1.
+static double speedOf(const QJsonObject &c)
+{
+    return c.value(QStringLiteral("speed")).toDouble(1.0);
+}
+
 // fields empty = all list fields; full = get_clip (effects with params + title).
 static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &m,
                             const QSet<QString> &fields, bool effectParams, bool full)
@@ -356,7 +362,8 @@ static QJsonObject clipJson(const QJsonObject &c, const TimelineQueries::Model &
     if (want("duration_s")) o.insert(QStringLiteral("duration_s"), d);
     if (want("end_s")) o.insert(QStringLiteral("end_s"), e);
     if (want("sourceIn_s")) o.insert(QStringLiteral("sourceIn_s"), in);
-    if (want("sourceOut_s")) o.insert(QStringLiteral("sourceOut_s"), in + d);
+    if (want("sourceOut_s")) o.insert(QStringLiteral("sourceOut_s"), in + d * speedOf(c));
+    if (want("speed")) o.insert(QStringLiteral("speed"), speedOf(c));
     if (want("startFrame")) o.insert(QStringLiteral("startFrame"), double(sf));
     if (want("durationFrames")) o.insert(QStringLiteral("durationFrames"), double(ef - sf));
     if (want("endFrame")) o.insert(QStringLiteral("endFrame"), double(ef));
@@ -854,7 +861,7 @@ using namespace TimelineCompact;
 // count} or, with `full`, {keyframes: [[timelineTime, value], ...]}, at any
 // depth (a grade's qualifier / windows / key). A keyframe that holds its value
 // (grade only) has a third element "hold".
-struct KeyRows { double start, src, fps; Unit unit; bool full; };
+struct KeyRows { double start, src, speed, fps; Unit unit; bool full; };
 
 QJsonValue compactKeys(const QJsonValue &v, const KeyRows &r)
 {
@@ -878,7 +885,7 @@ QJsonValue compactKeys(const QJsonValue &v, const KeyRows &r)
     });
     QJsonArray arr;
     for (const QJsonObject &p : std::as_const(pts)) {
-        QJsonArray row{timeValue(r.start + (p.value(QStringLiteral("t")).toDouble() - r.src), r.fps, r.unit),
+        QJsonArray row{timeValue(r.start + (p.value(QStringLiteral("t")).toDouble() - r.src) / r.speed, r.fps, r.unit),
                        p.value(QStringLiteral("v")).toDouble()};
         if (p.value(QStringLiteral("hold")).toBool()) row.append(QStringLiteral("hold"));
         arr.append(row);
@@ -891,7 +898,7 @@ QJsonArray compactEffects(const QJsonObject &c, double fps, Unit unit, bool full
 {
     const QString raw = str(c, "effects");
     if (raw.isEmpty()) return {};
-    const KeyRows rows{num(c, "startTime"), num(c, "sourceOffset"), fps, unit, full};
+    const KeyRows rows{num(c, "startTime"), num(c, "sourceOffset"), speedOf(c), fps, unit, full};
     QJsonArray out;
     for (const QJsonValue &v : parseArray(raw)) {
         if (ClipEffects::isGradeEntry(v)) continue;         // see compactGrade()
@@ -917,7 +924,7 @@ QJsonObject compactGrade(const QJsonObject &c, double fps, Unit unit, bool full)
         const QJsonObject n = nv.toObject();
         QJsonArray row{str(n, "id"), str(n, "type"), n.value(QStringLiteral("enabled")).toBool()};
         const QJsonObject p = compactKeys(n.value(QStringLiteral("params")),
-                                          {num(c, "startTime"), num(c, "sourceOffset"), fps, unit, full}).toObject();
+                                          {num(c, "startTime"), num(c, "sourceOffset"), speedOf(c), fps, unit, full}).toObject();
         if (!p.isEmpty()) row.append(p);
         nodes.append(row);
     }
@@ -1044,8 +1051,10 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
     QList<QList<int>> perTrack(nTracks);
     QList<int> trackTotal(nTracks, 0);
     double dur = 0;
+    bool speeds = false;        // any clip with another speed: a last column for it
     for (int i = 0; i < m.clips.size(); ++i) {
         const QJsonObject c = m.clips[i].toObject();
+        speeds = speeds || speedOf(c) != 1.0;
         dur = std::max(dur, m.end(c));
         const int ti = m.trackIndex.value(str(c, "trackId"), -1);
         if (ti < 0) continue;
@@ -1081,6 +1090,11 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
                                                        QStringLiteral("in"), QStringLiteral("src"), QStringLiteral("flags"),
                                                        QStringLiteral("link"), QStringLiteral("name")}},
     };
+    if (speeds) {
+        QJsonArray names = columns.value(QStringLiteral("clips")).toArray();
+        names.append(QStringLiteral("speed (none = 1; 2 = twice as fast, dur * speed of media is shown)"));
+        columns.insert(QStringLiteral("clips"), names);
+    }
     if (wantTrans)
         columns.insert(QStringLiteral("transitions"),
                        QJsonArray{QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("start"),
@@ -1219,6 +1233,7 @@ QJsonObject TimelineQueries::getTimeline(const QJsonObject &args) const
             flagString(c.value(QStringLiteral("hasVideo")).toBool(), c.value(QStringLiteral("hasAudio")).toBool(), title, missing),
             linked ? QJsonValue(str(c, "linkedClipId")) : QJsonValue(QJsonValue::Null), name})
             cells.append(v);
+        if (speedOf(c) != 1.0) cells.append(speedOf(c));
         QJsonArray row = trimRow(cells);
         qint64 cost = jsonSize(row) + 1;
 

@@ -47,6 +47,25 @@ function slid(clips, pairs, delta, ripple, locked) {
 }
 
 var cases = {
+    "speed: shorter and longer, with and without ripple": function() {
+        function run(clips, d, mode, locked) {
+            var r = changeLengths(clips, new Map(d), mode, locked || [], 25), out = []
+            if (!r.ok) return "!" + r.reason
+            r.changes.forEach(function(v, k) { out.push(k + " " + Math.round(v.start * 1000) / 1000 + " " + Math.round(v.duration * 1000) / 1000) })
+            return out.sort().join(", ")
+        }
+        var list = function() { return linked(clip("a", "V1", 0, 4), clip("as", "A1", 0, 4)).concat([clip("b", "V1", 4, 2), clip("c", "V2", 5, 2)]) }
+        var both = function(x) { return [["a", x], ["as", x]] }
+        return all([same(run(list(), both(-2), "off"), "a 0 2, as 0 2"),
+                    same(run(list(), both(-2), "track"), "a 0 2, as 0 2, b 2 2"),
+                    same(run(list(), both(-2), "all"), "a 0 2, as 0 2, b 2 2, c 3 2"),
+                    same(run(list(), both(4), "track"), "a 0 8, as 0 8, b 8 2"),
+                    same(run(list(), both(4), "off").charAt(0), "!"),
+                    same(run([clip("a", "V1", 0, 4), clip("b", "V1", 9, 2)], [["a", 4]], "off"), "a 0 8"),
+                    same(run(trans(clip("a", "V1", 0, 4), clip("b", "V1", 3, 3)), [["a", -2]], "track"), "a 0 2, b 1 3"),
+                    same(run(trans(clip("a", "V1", 0, 4), clip("b", "V1", 3, 3)), [["a", -3.2]], "track").charAt(0), "!"),
+                    same(run([clip("a", "V1", 0, 4), clip("b", "V1", 4, 4), clip("c", "V1", 8, 1)], [["a", -2], ["b", -2]], "track"), "a 0 2, b 2 2, c 4 1")])
+    },
     "slide: ripple decides about what is behind": function() {
         var c = [clip("a", "V1", 0, 5), clip("b", "V1", 5, 5), clip("c", "V1", 10, 5)]
                 .concat(linked(clip("d", "V1", 16, 5), clip("e", "A1", 16, 5))).concat([clip("f", "V2", 7, 1)])

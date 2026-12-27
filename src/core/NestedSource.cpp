@@ -405,10 +405,12 @@ GESClip *addClip(GESLayer *layer, const Clip &clip, GESTrackType type, const Con
     if (!in->end) return nullptr;
     GESClip *c = GES_CLIP(g_object_new(gcs_nested_clip_get_type(), "supported-formats", type, nullptr));
     setInner(c, in);
-    const TimeConv::Span span = TimeConv::span(clip.startTime, clip.durationSeconds);
+    const TimeConv::Span span = ClipBuilder::placedSpan(clip);
     g_object_set(c, "start", span.start, "in-point", TimeConv::secToNs(clip.sourceOffset),
                  "duration", span.duration, nullptr);
-    return ges_layer_add_clip(layer, c) ? c : nullptr;
+    if (!ges_layer_add_clip(layer, c)) return nullptr;
+    ClipBuilder::applySpeed(c, clip);
+    return c;
 }
 
 GESTimeline *audioTimeline(const QVariantList &clips, const Context &ctx)

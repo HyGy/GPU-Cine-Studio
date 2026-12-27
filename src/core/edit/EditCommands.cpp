@@ -993,6 +993,22 @@ QJsonObject EditCommands::splitClips(double atSeconds, const QStringList &clipId
     return res;
 }
 
+QJsonObject EditCommands::setClipSpeed(const QStringList &clipIds, double speed, std::optional<bool> ripple, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    if (clipIds.isEmpty()) return error(QStringLiteral("invalid_argument"), QStringLiteral("clipIds is empty."));
+    const Snapshot before = snapshot();
+    for (const QString &id : clipIds)
+        if (before.clip(id).isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(id));
+    if (const QJsonObject l = lockedError(before, clipIds); !l.isEmpty()) return l;
+    const bool move = ripple.value_or(m_panel->property("rippleEditEnabled").toBool());
+    QVariant why;
+    const QJsonObject res = run("setClipsSpeed", {toVariant(clipIds), speed, move}, ctx, before, &why);
+    if (!why.toString().isEmpty()) return error(QStringLiteral("invalid_argument"), why.toString());
+    return res;
+}
+
 QJsonObject EditCommands::trimToPlayhead(const QString &side, const EditContext &ctx)
 {
     QJsonObject g = guard();
@@ -2245,12 +2261,12 @@ QJsonObject effectOf(const QJsonObject &clip, const QString &effectId)
 
 // Timing of one clip on the timeline (all seconds).
 struct ClipTime {
-    double start = 0, dur = 0, src = 0;
+    double start = 0, dur = 0, src = 0, speed = 1;
     double fps = 30;
     qint64 startFrame() const { return TimeFmt::frameOf(start, fps); }
     qint64 endFrame() const { return TimeFmt::frameOf(start + dur, fps); }
-    double timelineOf(double mediaT) const { return start + (mediaT - src); }
-    double mediaOf(double timelineT) const { return src + (timelineT - start); }
+    double timelineOf(double mediaT) const { return start + (mediaT - src) / speed; }
+    double mediaOf(double timelineT) const { return src + (timelineT - start) * speed; }
     qint64 frameOfMedia(double mediaT) const { return TimeFmt::frameOf(timelineOf(mediaT), fps); }
 };
 
@@ -2260,6 +2276,7 @@ ClipTime clipTime(const QJsonObject &c, double fps)
     ct.start = c.value(QStringLiteral("startTime")).toDouble();
     ct.dur = c.value(QStringLiteral("durationSeconds")).toDouble();
     ct.src = c.value(QStringLiteral("sourceOffset")).toDouble();
+    ct.speed = c.value(QStringLiteral("speed")).toDouble(1.0);
     ct.fps = fps > 0 ? fps : 30;
     return ct;
 }

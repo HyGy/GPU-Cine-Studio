@@ -488,6 +488,7 @@ ApplicationWindow {
                 durationSeconds: clip.durationSeconds,
                 xPos: clip.xPos,
                 sourceOffset: clip.sourceOffset || 0,
+                speed: clip.speed || 1,
                 // RenderEngine::startRender() defaults both of these to
                 // true when absent (RenderEngine.cpp ~line 83-84), which
                 // made every row - including audio-only rows from a

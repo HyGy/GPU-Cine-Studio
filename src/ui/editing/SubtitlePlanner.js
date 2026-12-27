@@ -43,12 +43,12 @@ function make(clips, linesOf, fps) {
             ;(linesOf(c.path) || []).forEach(function(l) { all = all.concat(parts(l)) })
             cache.set(c.path, all)
         }
-        var end = c.off + c.to - c.from
+        var sp = c.speed || 1, end = c.off + (c.to - c.from) * sp
         cache.get(c.path).forEach(function(l) {
             var a = Math.max(l.s, c.off), b = Math.min(l.e, end)
             if (b - a < 1e-6) return
             var base = c.itemId + "@" + Math.round(l.start * 1000) + "." + l.part, was = last.get(base)
-            var s = c.from + a - c.off, e = c.from + b - c.off
+            var s = c.from + (a - c.off) / sp, e = c.from + (b - c.off) / sp
             // cut in two without a gap: still one line
             if (was && Math.abs(was.e - s) < 0.5 / fps && Math.abs(was.fileEnd - a) < 0.5 / fps) { was.e = e; was.fileEnd = b; was.heard += b - a; return }
             var line = { s: s, e: e, text: l.text, base: base, fileEnd: b, heard: b - a, whole: l.e - l.s }

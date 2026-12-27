@@ -66,7 +66,7 @@ Rectangle {
     readonly property int keyCount: keyframes ? keyframes.keysOf("", "").length : 0
 
     // ---- the stretch of the clip that is shown ----
-    readonly property real frame: keyframes ? 1 / keyframes.fps : 1
+    readonly property real frame: keyframes ? keyframes.speed / keyframes.fps : 1     // of the timeline, in media time
     readonly property real clipStart: keyframes ? keyframes.mediaStart : 0
     readonly property real span: Math.max(frame, keyframes ? keyframes.duration : 1)
     readonly property real maxZoom: Math.max(1, span / (12 * frame))
@@ -190,7 +190,7 @@ Rectangle {
                 clip: true
                 // a tick every 1, 2, 5 ... frames, then whole seconds: at least 84 px apart
                 readonly property int step: {
-                    var fps = Math.max(1, Math.round(1 / root.frame)), px = root.railW * root.frame / root.viewSpan
+                    var fps = Math.max(1, Math.round(root.keyframes ? root.keyframes.fps : 1)), px = root.railW * root.frame / root.viewSpan
                     var steps = [1, 2, 3, 5, 10, fps, 2 * fps, 5 * fps, 10 * fps, 30 * fps, 60 * fps, 300 * fps, 600 * fps, 3600 * fps]
                     for (var i = 0; i < steps.length; i++) if (steps[i] * px >= 84) return steps[i]
                     return steps[steps.length - 1]

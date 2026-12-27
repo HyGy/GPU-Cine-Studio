@@ -12,7 +12,8 @@ struct TimelineClip {
     QString trackId;
     double startTime = 0.0;
     double durationSeconds = 0.0;
-    double sourceOffset = 0.0;
+    double sourceOffset = 0.0;  // where its media begins, in the media's own time
+    double speed = 1.0;         // 2 = twice as fast: durationSeconds shows speed * durationSeconds of media
     bool hasVideo = true;
     bool hasAudio = true;
     double trackVolume = 1.0;   // linear track gain, 1.0 = unchanged

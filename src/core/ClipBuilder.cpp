@@ -5,6 +5,7 @@
 
 #include <QDebug>
 #include <algorithm>
+#include <cmath>
 
 namespace ClipBuilder {
 
@@ -17,6 +18,7 @@ Clip fromMap(const QVariantMap &m)
     c.startTime = m.value("startTime").toDouble();
     c.durationSeconds = m.value("durationSeconds").toDouble();
     c.sourceOffset = m.value("sourceOffset", 0.0).toDouble();
+    c.speed = speedOf(m);
     c.hasVideo = m.value("hasVideo", true).toBool();
     c.hasAudio = m.value("hasAudio", true).toBool();
     c.trackVolume = m.value("trackVolume", 1.0).toDouble();
@@ -31,6 +33,13 @@ Clip fromMap(const QVariantMap &m)
     c.titleParams = m.value("titleParams", "").toString();
     c.nestedClips = m.value("nestedClips").toList();
     return c;
+}
+
+double speedOf(const QVariantMap &clip)
+{
+    const double s = clip.value(QStringLiteral("speed"), 1.0).toDouble();
+    if (!(s > 0.0) || qAbs(s - 1.0) < 1e-6) return 1.0;
+    return qBound(kMinSpeed, s, kMaxSpeed);
 }
 
 QList<Clip> fromList(const QVariantList &clips)
@@ -121,10 +130,77 @@ bool trackTypeOf(const Clip &clip, GESTrackType *type)
     return true;
 }
 
+static const char *kSpeedMeta = "gcs-speed";
+static const char *kSpeedEffectsMeta = "gcs-speed-effects";
+
+TimeConv::Span placedSpan(const Clip &clip)
+{
+    TimeConv::Span span = TimeConv::span(clip.startTime, clip.durationSeconds);
+    if (clip.speed < 1.0) span.duration = qMax<GstClockTime>(1, GstClockTime(std::llround(double(span.duration) * clip.speed)));
+    return span;
+}
+
+double speedOf(GESClip *gesClip)
+{
+    gdouble s = 1.0;
+    return ges_meta_container_get_double(GES_META_CONTAINER(gesClip), kSpeedMeta, &s) ? s : 1.0;
+}
+
+int userEffectIndex(GESClip *gesClip)
+{
+    gint n = 0;
+    return ges_meta_container_get_int(GES_META_CONTAINER(gesClip), kSpeedEffectsMeta, &n) ? n : 0;
+}
+
+bool applySpeed(GESClip *gesClip, const Clip &clip)
+{
+    if (qFuzzyCompare(clip.speed, 1.0)) return true;
+    // GES's own "time effects": it knows what these two properties do to a clip's
+    // length and to the media time (ges_effect_class_register_rate_property()).
+    int added = 0;
+    bool ok = true;
+    const GESTrackType types = ges_clip_get_supported_formats(gesClip);
+    for (const GESTrackType type : {GES_TRACK_TYPE_VIDEO, GES_TRACK_TYPE_AUDIO}) {
+        if (!(types & type)) continue;
+        GList *sources = ges_clip_find_track_elements(gesClip, nullptr, type, GES_TYPE_SOURCE);
+        const bool there = sources != nullptr;
+        g_list_free_full(sources, gst_object_unref);
+        if (!there) continue;
+        const bool video = type == GES_TRACK_TYPE_VIDEO;
+        GESEffect *fx = ges_effect_new(video ? "videorate" : "pitch");
+        if (!fx) {
+            qWarning() << "ClipBuilder: no element for the speed of" << (video ? "the picture" : "the sound (soundtouch plugin)");
+            ok = false;
+            continue;
+        }
+        if (video) ges_timeline_element_set_child_properties(GES_TIMELINE_ELEMENT(fx), "rate", clip.speed, nullptr);
+        else ges_timeline_element_set_child_properties(GES_TIMELINE_ELEMENT(fx), "tempo", gfloat(clip.speed), nullptr);
+        GError *err = nullptr;
+        if (!ges_clip_add_top_effect(gesClip, GES_BASE_EFFECT(fx), 0, &err)) {
+            // fx is already finalized by GES here: see TimelineEngine::addMeterEffect().
+            qWarning() << "ClipBuilder: the speed could not be set:" << clip.clipId << (err ? err->message : "unknown error");
+            if (err) g_error_free(err);
+            ok = false;
+            continue;
+        }
+        ++added;    // GES has sunk the floating ref
+    }
+    ges_meta_container_set_double(GES_META_CONTAINER(gesClip), kSpeedMeta, clip.speed);
+    ges_meta_container_set_int(GES_META_CONTAINER(gesClip), kSpeedEffectsMeta, added);
+    if (clip.speed < 1.0) {
+        const GstClockTime want = TimeConv::span(clip.startTime, clip.durationSeconds).duration;
+        if (!ges_timeline_element_set_duration(GES_TIMELINE_ELEMENT(gesClip), want))
+            qWarning() << "ClipBuilder: a slowed clip is shorter than wanted:" << clip.clipId;
+    }
+    return ok;
+}
+
 GESClip *addMedia(GESLayer *layer, GESAsset *asset, const Clip &clip, GESTrackType type)
 {
-    const TimeConv::Span span = TimeConv::span(clip.startTime, clip.durationSeconds);
-    return ges_layer_add_asset(layer, asset, span.start, TimeConv::secToNs(clip.sourceOffset), span.duration, type);
+    const TimeConv::Span span = placedSpan(clip);
+    GESClip *added = ges_layer_add_asset(layer, asset, span.start, TimeConv::secToNs(clip.sourceOffset), span.duration, type);
+    if (added) applySpeed(added, clip);
+    return added;
 }
 
 void applyTrackAudio(GESClip *gesClip, const Clip &clip)

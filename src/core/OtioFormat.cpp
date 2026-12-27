@@ -40,6 +40,11 @@ QJsonObject item(const char *schema, const QString &name)
 QJsonObject ours(const QJsonObject &o) { return {{kMeta, o}}; }
 
 struct Placed { QJsonObject clip; qint64 s = 0, e = 0, src = 0; };
+double speedOf(const QJsonObject &clip)
+{
+    const double v = clip.value("speed").toDouble(1.0);
+    return v > 0.0 ? v : 1.0;
+}
 
 // ---- reading -------------------------------------------------------------
 
@@ -85,7 +90,8 @@ struct Reader {
 struct InClip {
     QJsonObject o;          // the finished clip record
     double start = 0, dur = 0, src = 0;
-    double head = 0;        // media before src
+    double speed = 1;
+    double head = 0;        // media before src, as long as it plays
     double tail = 0;        // media after the end; infinity = unknown
 };
 
@@ -127,6 +133,23 @@ QJsonObject blankClip()
 }
 
 QString readInner(Reader &r, const QJsonObject &nested, double fps, const QJsonObject &outerSettings, double &length);
+
+// The speed the effects of a clip ask for (LinearTimeWarp: its length in the track stays, the media it shows
+// is that x time_scalar); what cannot be played here is noted.
+double readSpeed(Reader &r, const QJsonObject &c)
+{
+    double speed = 1.0;
+    const QString name = c.value("name").toString();
+    for (const QJsonValue &v : c.value("effects").toArray()) {
+        const QJsonObject e = v.toObject();
+        if (isKind(e, "LinearTimeWarp")) speed *= e.value("time_scalar").toDouble(1.0);
+        else if (isKind(e, "FreezeFrame") || isKind(e, "TimeEffect")) r.note(QStringLiteral("Frozen pictures and changing speeds are not supported: \"%1\" plays at normal speed.").arg(name));
+        else r.note(QStringLiteral("Effects of other programs were left out."));
+    }
+    if (speed >= 0.1 - 1e-9 && speed <= 10.0 + 1e-9) return speed;
+    r.note(QStringLiteral("\"%1\" plays at normal speed: only 10% - 1000% forwards is supported.").arg(name));
+    return 1.0;
+}
 
 QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &trackId, bool audio, double fps,
                           const QJsonObject &settings)
@@ -182,17 +205,15 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
             if (t.valid && t.frames / t.rate <= s + 0.5 / fps) origin = t.frames / t.rate;
         }
         k.src = std::max(0.0, s - origin);
-        k.head = k.src;
+        k.speed = readSpeed(r, c);
+        k.head = k.src / k.speed;
         const double media = nested ? innerLength : seconds(avail.value("duration"));
-        k.tail = media > 0.0 ? std::max(0.0, media - k.src - dur) : std::numeric_limits<double>::infinity();
+        k.tail = media > 0.0 ? std::max(0.0, (media - k.src) / k.speed - dur) : std::numeric_limits<double>::infinity();
         if (path.isEmpty() && !nested) { k.head = std::numeric_limits<double>::infinity(); k.tail = k.head; }
         k.start = cursor;
         k.dur = dur;
-        if (mine.isEmpty())
-            for (const QJsonValue &e : c.value("effects").toArray())
-                r.note(isKind(e.toObject(), "LinearTimeWarp") || isKind(e.toObject(), "FreezeFrame")
-                       ? QStringLiteral("Clip speed is not supported: \"%1\" plays at normal speed.").arg(c.value("name").toString())
-                       : QStringLiteral("Effects of other programs were left out."));
+        k.o.remove("speed");
+        if (std::fabs(k.speed - 1.0) > 1e-6) k.o["speed"] = k.speed;
 
         k.o["clipId"] = Reader::newId("clip_");
         k.o["trackId"] = trackId;
@@ -228,7 +249,7 @@ QVector<InClip> readTrack(Reader &r, const QJsonObject &track, const QString &tr
                 a.dur += o;
                 a.tail -= o;
                 k.start -= i;
-                k.src -= i;
+                k.src -= i * k.speed;
                 k.dur += i;
                 k.head -= i;
                 const QJsonObject tm = pending.value("metadata").toObject().value(kMeta).toObject();
@@ -502,7 +523,7 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                     }
                     const qint64 cut = std::clamp(start + fr(cutOffset), lo, hi);
                     p.e = cut;
-                    b.src += cut - start;
+                    b.src += std::llround((cut - start) * speedOf(b.clip));
                     b.s = cut;
                     if (p.clip.value("hasTransition").toBool()) {
                         const QString type = p.clip.value("transitionType").toString();
@@ -556,9 +577,12 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                            {"target_url", path},      // DaVinci Resolve does not find file:// URLs
                            {"available_range", QJsonValue::Null}};
                     // the real length may be a fraction shorter than the clip's own rounding
-                    if (len > 0.0) ref["available_range"] = range(origin, std::max(fr(len), p.src + p.e - p.s), fps);
+                    if (len > 0.0) ref["available_range"] = range(origin, std::max(fr(len), p.src + qint64(std::llround((p.e - p.s) * speedOf(c)))), fps);
                 }
                 clip["source_range"] = range(origin + p.src, p.e - p.s, fps);
+                if (const double speed = speedOf(c); speed != 1.0)
+                    clip["effects"] = QJsonArray{QJsonObject{{kSchema, "LinearTimeWarp.1"}, {"name", "Speed"}, {"effect_name", "LinearTimeWarp"},
+                                                             {"metadata", QJsonObject()}, {"enabled", true}, {"time_scalar", speed}}};
                 if (inner.isEmpty()) {
                     clip["media_references"] = QJsonObject{{"DEFAULT_MEDIA", ref}};
                     clip["active_media_reference_key"] = "DEFAULT_MEDIA";
@@ -568,7 +592,7 @@ QJsonObject OtioFormat::write(const QJsonArray &timelines, const QJsonObject &me
                                       "sourceItemId", "waveformPath", "linkedClipId", "isLinked", "hasTransition",
                                       "transitionDuration", "transitionType", "transitionCutOffset", "transitionOriginalBId",
                                       "transitionOriginalStartB", "transitionAudioTrimA", "transitionBorder", "transitionInvert",
-                                      "timelineRef", "nestedLength"})
+                                      "timelineRef", "nestedLength", "speed"})
                     keep.remove(QLatin1String(k));
                 QJsonObject meta{{"clip", keep}};
                 if (!inner.isEmpty()) meta["timeline"] = innerMeta;

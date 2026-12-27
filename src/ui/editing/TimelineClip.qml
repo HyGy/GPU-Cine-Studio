@@ -286,11 +286,14 @@ Item {
     property real trimPreviewSourceOffset: 0
     property real trimPreviewDuration: 0
 
+    // how fast its media runs: sourceOffset is media time, startTime and durationSeconds are the timeline's
+    readonly property real speed: model.speed || 1
+
     property var waveformData: {
         if (!timeline || !waveformPath || waveformPath.length === 0) return []
         if (timeline.getTrackType(model.trackId) !== "audio") return []
         var off = trimPreviewActive ? trimPreviewSourceOffset : (model.sourceOffset || 0)
-        var dur = trimPreviewActive ? trimPreviewDuration : model.durationSeconds
+        var dur = (trimPreviewActive ? trimPreviewDuration : model.durationSeconds) * speed
         return Backend.waveformGenerator.loadWaveformSlice(waveformPath, off, dur) || []
     }
 
@@ -307,6 +310,7 @@ Item {
         return px !== "" ? px : p
     }
     readonly property string lengthLabel: timeline.clipLengthText(model.durationSeconds)
+                                          + (Math.abs(speed - 1) > 1e-6 ? "  " + timeline.speedText(speed) : "")
     readonly property real canvasAspect: (timeline.timelineEngine && timeline.timelineEngine.canvasWidth > 0
                                           && timeline.timelineEngine.canvasHeight > 0)
         ? timeline.timelineEngine.canvasHeight / timeline.timelineEngine.canvasWidth : 9 / 16
@@ -344,7 +348,7 @@ Item {
         return store.nestedClipsOf(model.timelineRef)
     }
     readonly property var nestedMissing: isNested && nestedName !== ""
-        ? timeline.workspace.timelineStore.nestedMissing(model.timelineRef, model.sourceOffset || 0, (model.sourceOffset || 0) + model.durationSeconds) : []
+        ? timeline.workspace.timelineStore.nestedMissing(model.timelineRef, model.sourceOffset || 0, (model.sourceOffset || 0) + model.durationSeconds * speed) : []
     function nestedPicture(seconds) {
         var p = Nested.pictureAt(nestedClips, seconds)
         if (p) p.path = playedPath(p.path)
@@ -444,7 +448,7 @@ Item {
             // waveformData is already THIS clip's own slice (loadWaveformSlice()),
             // not the full source file anymore - no further offset needed.
             sourceOffset: 0
-            clipDuration: clipItem.trimPreviewActive ? clipItem.trimPreviewDuration : model.durationSeconds
+            clipDuration: (clipItem.trimPreviewActive ? clipItem.trimPreviewDuration : model.durationSeconds) * clipItem.speed
         }
 
         ClipFilmstrip {
@@ -457,7 +461,8 @@ Item {
             mediaPath: clipItem.filmstripMode ? clipItem.filmMediaPath : ""
             pictureAt: clipItem.filmstripMode && clipItem.isNested ? clipItem.nestedPicture : null
             srcStart: (clipItem.trimPreviewActive ? clipItem.trimPreviewSourceOffset : (model.sourceOffset || 0))
-                      + (clipItem.overlapAmount > 0 ? clipItem.incomingCutOffset : 0)
+                      + (clipItem.overlapAmount > 0 ? clipItem.incomingCutOffset : 0) * clipItem.speed
+            speed: clipItem.speed
             durationSeconds: clipItem.width / Math.max(1e-6, timeline.pixelsPerSecond)
             pps: timeline.pixelsPerSecond
             flick: clipItem.flickable
@@ -1887,7 +1892,7 @@ Item {
                 // the linked partner's track), can't reveal source media
                 // before its own start (sourceOffset < 0), can't shrink
                 // the clip below the minimum duration.
-                var minStart = Math.max(leftTrimHandle.leftWallSeconds, leftTrimHandle.origStartTime - leftTrimHandle.origSourceOffset)
+                var minStart = Math.max(leftTrimHandle.leftWallSeconds, leftTrimHandle.origStartTime - leftTrimHandle.origSourceOffset / clipItem.speed)
                 if (leftTrimHandle.hasLinked) {
                     // Translated into this clip's coordinate space: the
                     // delta (newStartTime - origStartTime) must keep the
@@ -1899,7 +1904,7 @@ Item {
                 newStartTime = Math.max(minStart, Math.min(newStartTime, maxStart))
 
                 var newDuration = leftTrimHandle.origStartTime + leftTrimHandle.origDuration - newStartTime
-                var newSourceOffset = leftTrimHandle.origSourceOffset + (newStartTime - leftTrimHandle.origStartTime)
+                var newSourceOffset = leftTrimHandle.origSourceOffset + (newStartTime - leftTrimHandle.origStartTime) * clipItem.speed
 
                 clipItem.x = newStartTime * timeline.pixelsPerSecond
                 clipItem.width = newDuration * timeline.pixelsPerSecond

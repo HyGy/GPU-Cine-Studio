@@ -20,6 +20,7 @@ Item {
     property var pictureAt: null
     property real srcStart: 0          // source seconds at the clip's left edge
     property real durationSeconds: 0
+    property real speed: 1             // source seconds in one second of the timeline
     property real pps: 100
     property var flick: null           // timeline Flickable (contentX / width)
     property real clipX: 0             // clip item x inside the flickable content
@@ -57,7 +58,7 @@ Item {
     // Source time step of a tile, a power-of-two multiple of 100 ms: tiles of
     // different zoom levels share cache entries.
     readonly property int stepMs: {
-        var tileMs = tileW / Math.max(1e-6, pps) * 1000
+        var tileMs = tileW / Math.max(1e-6, pps) * 1000 * speed
         return 100 * Math.pow(2, Math.max(0, Math.floor(Math.log(Math.max(1, tileMs / 100)) / Math.LN2)))
     }
     property bool settled: true
@@ -66,8 +67,8 @@ Item {
     property bool hasText: false
 
     function tileUrl(i) {
-        var t = srcStart + (i * tileW + Math.min(tileW, width - i * tileW) / 2) / Math.max(1e-6, pps)
-        t = Math.max(0, Math.min(t, srcStart + durationSeconds - 0.04))
+        var t = srcStart + (i * tileW + Math.min(tileW, width - i * tileW) / 2) / Math.max(1e-6, pps) * speed
+        t = Math.max(0, Math.min(t, srcStart + durationSeconds * speed - 0.04))
         var path = mediaPath, from = 0
         if (pictureAt) {
             var p = pictureAt(t)

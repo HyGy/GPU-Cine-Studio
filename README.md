@@ -210,7 +210,8 @@ seconds of them whatever their size.
 
 ## Known limitations
 
-- No clip speed change, reverse playback or J/K/L shuttle.
+- Clips play at one speed from start to end (10% - 1000%, forwards): no changing
+  speed, no freeze frame, no reverse playback; no J/K/L shuttle.
 - The AppImage contains no patent-encumbered software codecs; H.264/H.265
   software decoding and AAC audio need your distribution's codec packages
   (see [Codecs](#codecs)).
@@ -245,7 +246,7 @@ seconds of them whatever their size.
        libx11-xcb-dev libgl-dev libegl-dev libgles-dev libgbm-dev libdrm-dev libwayland-dev \
        wayland-protocols libxkbcommon-dev libva-dev libvulkan-dev libpulse-dev libasound2-dev \
        libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libjpeg-dev libpng-dev libwebp-dev \
-       libsoup-3.0-dev libcurl4-openssl-dev libbz2-dev zlib1g-dev libmpg123-dev \
+       libsoup-3.0-dev libcurl4-openssl-dev libbz2-dev zlib1g-dev libmpg123-dev libsoundtouch-dev \
        qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-declarative-private-dev \
        qt6-shadertools-dev qt6-tools-dev-tools qt6-multimedia-dev qt6-wayland-dev \
        qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \

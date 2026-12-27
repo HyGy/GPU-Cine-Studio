@@ -457,6 +457,7 @@ class Run:
             "XDG_CONFIG_HOME": os.path.join(home, ".config"), "XDG_SESSION_TYPE": "x11",
             "PULSE_SINK": "gcs_null", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "GCS_CRASH_NO_CORE": "1", "GCS_GST_PREFIX": self.machine.gst,
+            "GCS_GST_EXTRA_PLUGINS": os.environ.get("GCS_GST_EXTRA_PLUGINS", ""),
             "GCS_BUILD_DIR": os.path.join(self.work, "bin"),
             "GCS_TEST_OUT_DIR": os.path.join(jobdir, "out"),
             "GCS_RENDER_EQUIV_OUT": os.path.join(jobdir, "out"),

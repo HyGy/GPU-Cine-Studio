@@ -234,7 +234,8 @@ function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
     var todo = []
     now.forEach(function(c) {
         if (c.clipKind !== "timeline" || !(c.nestedLength > 0)) return
-        var len = lengthOf(c.timelineRef), offset = c.sourceOffset || 0, end = offset + c.durationSeconds
+        var len = lengthOf(c.timelineRef), offset = c.sourceOffset || 0, sp = c.speed || 1
+        var end = offset + c.durationSeconds * sp      // where it ends in the inner timeline
         // nothing left of it (or no such timeline): kept, it may come back
         if (!(len - offset >= frame - EPS) || Math.abs(len - c.nestedLength) <= EPS) return
         var follows = Math.abs(end - c.nestedLength) <= tol
@@ -248,7 +249,7 @@ function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
         var cut = !follows ? end : c.nestedCut > end - tol ? c.nestedCut : 0
         var target = cut > 0 ? Math.min(len, cut) : len
         if (Math.abs(target - end) <= EPS) { out.lengths.set(c.clipId, len); return }
-        todo.push({ c: c, len: len, delta: target - end, cut: cut > len - tol ? cut : 0 })
+        todo.push({ c: c, len: len, delta: (target - end) / sp, cut: cut > len - tol ? cut : 0 })
     })
     while (todo.length > 0) {
         // those that end together change together (picture and sound)
@@ -267,6 +268,31 @@ function followLengths(clips, lengthOf, lockedTracks, mode, fps) {
             out.changes.set(c.clipId, { start: c.startTime, duration: c.durationSeconds, cut: c.nestedCut || 0 })
     })
     return out
+}
+
+// Clips that get another length at their own start (a new speed). deltas: Map
+// clipId -> seconds longer (+) or shorter (-); ripple: "all" / "track" = what is
+// behind comes along, on every track / on the tracks of these clips; "off" = it stays.
+// -> {ok, reason, changes: Map clipId -> {start, duration}}
+function changeLengths(clips, deltas, ripple, lockedTracks, fps) {
+    var rate = fps > 0 ? fps : 25, tol = 0.5 / rate, frame = 1 / rate, changes = new Map()
+    var now = clips.map(function(c) { return Object.assign({}, c) })
+    var locked = new Set(lockedTracks || [])
+    var todo = now.filter(function(c) { return deltas.has(c.clipId) }).map(function(c) { return { c: c, delta: deltas.get(c.clipId) } })
+    while (todo.length > 0) {
+        // from the right: what moves then has its new length already; those that end together change together
+        var end = -Infinity
+        todo.forEach(function(t) { end = Math.max(end, endOf(t.c)) })
+        var group = todo.filter(function(t) { return endOf(t.c) >= end - tol })
+        todo = todo.filter(function(t) { return group.indexOf(t) < 0 })
+        var why = followOne(now, group, locked, ripple === "all" ? "all" : ripple === "track" ? "track" : "none", tol, frame)
+        if (why !== "") return { ok: false, reason: why, changes: changes }
+    }
+    now.forEach(function(c, i) {
+        if (Math.abs(c.startTime - clips[i].startTime) > EPS || Math.abs(c.durationSeconds - clips[i].durationSeconds) > EPS)
+            changes.set(c.clipId, { start: c.startTime, duration: c.durationSeconds })
+    })
+    return { ok: true, reason: "", changes: changes }
 }
 
 // One group of followLengths(); writes into `now` only when it returns "".
@@ -291,8 +317,12 @@ function followOne(now, group, locked, mode, tol, frame) {
     var units = buildUnits(now.filter(function(c) { return !grown.has(c.clipId) }), locked)
     var shifts = new Map()
     function shift(u, d) { u.clips.forEach(function(c) { shifts.set(c.clipId, d) }) }
-    if (mode !== "next") {
+    var tracks = new Set(group.map(function(t) { return t.c.trackId }))
+    if (mode === "none") {
+        // what is behind stays
+    } else if (mode !== "next") {
         units.forEach(function(u) {
+            if (mode === "track" && !u.clips.some(function(c) { return tracks.has(c.trackId) })) return
             if (!u.locked && u.clips.every(function(c) { return c.startTime >= T - tol })) shift(u, delta)
         })
     } else {

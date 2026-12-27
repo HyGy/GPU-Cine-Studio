@@ -216,9 +216,9 @@ QtObject {
         var timing = timeline.clipTiming(kfTarget.clipId)
         if (!timing) return false
         var fps = timeline.projectFps()
-        var at = timeline.timelineEngine.position / 1000.0 - timing.startTime + timing.sourceOffset
+        var at = (timeline.timelineEngine.position / 1000.0 - timing.startTime) * timing.speed + timing.sourceOffset
         at = Math.round(at * fps) / fps
-        var lo = timing.sourceOffset, hi = timing.sourceOffset + timing.durationSeconds
+        var lo = timing.sourceOffset, hi = timing.sourceOffset + timing.durationSeconds * timing.speed
         var last = at + data.keys[data.keys.length - 1].t - data.keys[0].t
         if (at < lo - 0.5 / fps || last > hi + 0.5 / fps) {
             timeline.showTimelineNotice("Cannot paste: the keyframes would fall outside the clip. Move the playhead.")

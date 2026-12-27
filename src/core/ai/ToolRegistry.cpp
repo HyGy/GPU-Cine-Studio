@@ -384,6 +384,10 @@ void ToolRegistry::registerEditTools()
         return m_edit->deleteClips(strList(a.value(S("clipIds"))), optBool(a, "ripple"), optBool(a, "rippleAllTracks"),
                                    editContext(c));
     });
+    reg("set_clip_speed", [this, noEdit](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        return m_edit->setClipSpeed(strList(a.value(S("clipIds"))), a.value(S("speed")).toDouble(), optBool(a, "ripple"), editContext(c));
+    });
     const auto transitionArgs = [](const QJsonObject &a, QJsonObject *o) -> QJsonObject {
         for (const char *k : {"type", "border", "invert"})
             if (a.contains(S(k))) o->insert(S(k), a.value(S(k)));
@@ -763,8 +767,8 @@ void ToolRegistry::registerGalleryTools()
             const QJsonObject clip = clipForStill(state, wanted, TimeFmt::secondsOfFrame(frame, fps));
             const QJsonArray fx = QJsonDocument::fromJson(clip.value(S("effects")).toString().toUtf8()).array();
             // a keyframed grade: the still keeps what the picture shows
-            const double media = clip.value(S("sourceOffset")).toDouble() + TimeFmt::secondsOfFrame(frame, fps)
-                                 - clip.value(S("startTime")).toDouble();
+            const double media = clip.value(S("sourceOffset")).toDouble()
+                                 + (TimeFmt::secondsOfFrame(frame, fps) - clip.value(S("startTime")).toDouble()) * clip.value(S("speed")).toDouble(1.0);
             *id = m_gallery->add(img, {{S("name"), name}, {S("clipName"), clip.value(S("itemName")).toString()},
                                        {S("timeline"), timeline}, {S("timecode"), TimeFmt::timecodeOfFrame(frame, fps)},
                                        {S("grade"), GradeKeys::at(ClipEffects::gradeOf(fx), media).toVariantMap()}});

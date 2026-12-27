@@ -92,6 +92,7 @@ struct Time {
         const qint64 l = std::lcm(d, o.d);
         return {n * (l / d) + o.n * (l / o.d), l};
     }
+    Time scaled(qint64 k) const { return {n * k, d}; }
     QString text() const { return d == 1 ? QStringLiteral("%1s").arg(n) : QStringLiteral("%1/%2s").arg(n).arg(d); }
 };
 
@@ -105,7 +106,8 @@ struct Rate {
 // A clip as it is written: frames of its timeline, cut in the middle of a transition.
 struct Placed {
     QJsonObject clip;
-    qint64 s = 0, e = 0, src = 0;
+    qint64 s = 0, e = 0, src = 0;       // src: of the media
+    double speed() const { const double v = clip.value("speed").toDouble(1.0); return v > 0.0 ? v : 1.0; }
     bool blend = false;                 // a dissolve to the next one:
     qint64 in = 0, out = 0;             // frames before / after the cut
     bool off = false;                   // on a hidden or muted track
@@ -330,7 +332,7 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
                 }
                 const qint64 cut = std::clamp(start + rate.count(cutOffset), lo, hi);
                 p.e = cut;
-                b.src += cut - start;
+                b.src += std::llround((cut - start) * b.speed());
                 b.s = cut;
                 if (p.clip.value("hasTransition").toBool() && !b.clip.isEmpty()) {
                     p.blend = true;
@@ -365,7 +367,7 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
             const int i = byClip.value(str(v.clip, "linkedClipId"), -1);
             if (i < 0) continue;
             const Placed &a = as[i];
-            if (a.s == v.s && a.e == v.e && a.src == v.src && a.off == v.off && a.blend == v.blend && a.in == v.in && a.out == v.out
+            if (a.s == v.s && a.e == v.e && a.src == v.src && a.speed() == v.speed() && a.off == v.off && a.blend == v.blend && a.in == v.in && a.out == v.out
                 && str(a.clip, "itemPath") == str(v.clip, "itemPath") && str(a.clip, "timelineRef") == str(v.clip, "timelineRef"))
                 v.partner = i;
         }
@@ -404,9 +406,23 @@ void Writer::sequence(Node &parent, const QJsonObject &timeline, const QStringLi
             n->set("ref", r);
             origin = still ? Time(3600) : starts.value(plainLocalPath(path));     // a still has no time of its own
         }
+        // With another speed the clip's own time is the retimed one; timeMap: that time -> the time of the media.
+        // The clip begins on a whole frame, so the map may begin a part of a frame after the media's origin.
+        qint64 at = p.src;
+        if (const double speed = p.speed(); speed != 1.0) {
+            const qint64 S = std::llround(speed * 10000);
+            const auto slowed = [&](qint64 f) { return Time(f * 10000, S * rate.num) .scaled(rate.den); };
+            at = qint64(std::ceil(p.src * 10000.0 / S - 1e-9));
+            const Time head = origin + rate.frames(at) + slowed(-p.src);
+            const double known = inner.isEmpty() ? media.value(path).toObject().value("duration").toDouble() : 0.0;
+            const qint64 len = std::max(rate.count(known), p.src + qint64(std::ceil((p.e - p.s + p.out) * speed)));
+            Node &map = *n->add("timeMap");
+            map.add("timept")->set("time", head.text()).set("value", origin.text()).set("interp", "linear");
+            map.add("timept")->set("time", (head + slowed(len)).text()).set("value", (origin + rate.frames(len)).text()).set("interp", "linear");
+        }
         QString name = str(p.clip, "itemName");
         if (audio && name.endsWith(QLatin1String(" (Audio)"))) name.chop(8);      // our own mark
-        n->set("name", name).set("start", (origin + rate.frames(p.src)).text()).set("duration", rate.frames(p.e - p.s).text());
+        n->set("name", name).set("start", (origin + rate.frames(at)).text()).set("duration", rate.frames(p.e - p.s).text());
         if (p.off) n->set("enabled", "0");
         if (n->name != QLatin1String("video") && p.partner < 0) n->set("srcEnable", audio ? "audio" : "video");
         if (!audio) place(*n, p.clip, width, height);
@@ -529,7 +545,8 @@ struct InClip {
     int lane = 0;                       // of a picture; a sound: of its picture, or its own
     bool own = false;                   // a sound that is not part of a picture's element
     double start = 0, dur = 0, src = 0;
-    double head = 0, tail = kUnknown;   // media before / after
+    double head = 0, tail = kUnknown;   // media before / after, as long as it plays
+    double speed = 1;
     int chain = -1;                     // clips joined by a dissolve stay on one track
     int track = 0;
     double w = 0, h = 0;                // size of the picture, 0 = not known
@@ -621,6 +638,28 @@ struct Walk {
             {"params", QJsonObject{{"fposx", r2(x)}, {"fposy", r2(y)}, {"fwidth", r2(w)}, {"fheight", r2(h)}}}}}).toJson(QJsonDocument::Compact));
     }
 
+    // The speed of a timeMap, which begins at the point from -> to. A changing one: its average.
+    double speedOf(const Node &n, double &from, double &to)
+    {
+        QVector<QPair<double, double>> p;
+        for (const auto &x : n.child("timeMap")->children)
+            if (x->name == QLatin1String("timept")) p.append({seconds(x->get("time")), seconds(x->get("value"))});
+        const double t = p.isEmpty() ? 0.0 : p.last().first - p.first().first;
+        const double v = t > 1e-6 ? (p.last().second - p.first().second) / t : 0.0;
+        if (v < 0.1 - 1e-6 || v > 10.0 + 1e-6) {
+            r.note(QStringLiteral("A clip plays at normal speed: only 10% - 1000% forwards is supported (no frozen or reversed pictures)."));
+            return 1.0;
+        }
+        for (const auto &q : p)
+            if (std::fabs(p.first().second + (q.first - p.first().first) * v - q.second) > 0.5 / fps) {
+                r.note(QStringLiteral("Changing speeds are not supported: such a clip plays at its average speed."));
+                break;
+            }
+        from = p.first().first;
+        to = p.first().second;
+        return std::round(v * 1e4) / 1e4;
+    }
+
     double snap(double s) const { return std::round(s * fps) / fps; }
 
     void add(InClip c, const Node &n, const QString &path, const QString &innerKey, double lo, double hi)
@@ -628,17 +667,18 @@ struct Walk {
         // inside a container only what its window shows
         const double cutHead = std::max(0.0, lo - c.start), end = std::min(hi, c.start + c.dur);
         c.start += cutHead;
-        c.src += cutHead;
+        c.src += cutHead * c.speed;
         c.dur = snap(end) - snap(c.start);
         c.start = snap(c.start);
         if (c.dur < 0.5 / fps) return;
         c.src = std::max(0.0, c.src);
-        c.head = isImage(path) ? kUnknown : c.src;
+        c.head = isImage(path) ? kUnknown : c.src / c.speed;
         c.o = {{"hasTransition", false}, {"transitionDuration", 0}, {"transitionType", ""}, {"transitionCutOffset", 0}, {"transitionOriginalBId", ""},
                {"transitionOriginalStartB", 0}, {"transitionAudioTrimA", 0}, {"linkGroupId", ""}, {"linkedClipId", ""}, {"isLinked", false},
                {"sourceItemId", ""}, {"waveformPath", ""}, {"effects", ""}, {"clipKind", ""}, {"titleParams", ""}, {"itemPath", path},
                {"clipId", newId("clip_")}, {"hasVideo", !c.audio}, {"hasAudio", c.audio},
                {"itemName", n.get("name").isEmpty() ? QFileInfo(path).fileName() : n.get("name")}};
+        if (std::fabs(c.speed - 1.0) > 1e-6 && !isImage(path)) c.o["speed"] = c.speed;
         if (!innerKey.isEmpty()) {
             c.o["clipKind"] = "timeline";
             c.o["timelineRef"] = innerKey;
@@ -676,7 +716,11 @@ struct Walk {
         c.start = at;
         c.lane = lane;
         c.off = off;
-        if (n.child("timeMap")) r.note(QStringLiteral("Clip speed is not supported: such clips play at normal speed."));
+        const bool retimed = n.child("timeMap") && kind != QLatin1String("clip") && kind != QLatin1String("sync-clip");
+        double from = 0.0, to = 0.0;                    // the map: this time of the clip is this time of the media
+        if (retimed) c.speed = speedOf(n, from, to);
+        else if (n.child("timeMap")) r.note(QStringLiteral("The speed of a clip with several things in it is not supported: it plays at normal speed."));
+        const auto inMedia = [&](double t) { return retimed && (from != 0.0 || to != 0.0 || c.speed != 1.0) ? to + (t - from) * c.speed : t; };
         for (const auto &x : n.children)
             if (x->name.startsWith(QLatin1String("filter-")) || (x->name.startsWith(QLatin1String("adjust-")) && x->name != QLatin1String("adjust-volume")
                                                                  && x->name != QLatin1String("adjust-transform") && x->name != QLatin1String("adjust-conform")))
@@ -699,8 +743,8 @@ struct Walk {
                 const bool hasV = said ? a->get("hasVideo") == QLatin1String("1") : !isSound(path);
                 const bool hasA = said ? a->get("hasAudio") == QLatin1String("1") : !isImage(path);
                 c.dur = dur;
-                c.src = isImage(path) ? 0.0 : start - origin;
-                const auto tail = [&](double src, double d) { return length > 0.0 && !isImage(path) ? std::max(0.0, length - src - d) : kUnknown; };
+                c.src = isImage(path) ? 0.0 : inMedia(start) - origin;
+                const auto tail = [&](double src, double d) { return length > 0.0 && !isImage(path) ? std::max(0.0, (length - src) / c.speed - d) : kUnknown; };
                 c.tail = tail(c.src, dur);
                 double unused = 0;
                 const QJsonObject size = settingsOf(r.formats.value(a->get("format")), unused);
@@ -716,7 +760,7 @@ struct Walk {
                         if (n.has("audioStart") || n.has("audioDuration")) {     // the sound is cut elsewhere (J / L cut)
                             const double s = seconds(n.get("audioStart"), start);
                             c.start = at + s - start;
-                            c.src = s - origin;
+                            c.src = inMedia(s) - origin;
                             c.dur = seconds(n.get("audioDuration"), dur);
                             c.tail = tail(c.src, c.dur);
                         }
@@ -731,9 +775,9 @@ struct Walk {
                 const Node *seq = r.compounds.value(n.get("ref"))->child("sequence");
                 const double origin = seconds(seq->get("tcStart"));
                 if (!n.has("start")) start = origin;
-                c.src = start - origin;
+                c.src = inMedia(start) - origin;
                 c.dur = dur;
-                c.tail = std::max(0.0, r.lengths.value(key) - c.src - dur);
+                c.tail = std::max(0.0, (r.lengths.value(key) - c.src) / c.speed - dur);
                 bool hasV = false, hasA = false;
                 for (const QJsonValue &t : r.inner)
                     if (str(t.toObject(), "key") == key)
@@ -851,7 +895,7 @@ struct Walk {
             a.dur += o;
             a.tail -= o;
             b.start -= i;
-            b.src -= i;
+            b.src -= i * b.speed;
             b.dur += i;
             b.head -= i;
         }

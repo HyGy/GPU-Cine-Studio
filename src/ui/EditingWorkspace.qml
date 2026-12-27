@@ -148,6 +148,7 @@ Item {
                 durationSeconds: clip.durationSeconds,
                 xPos: clip.xPos,
                 sourceOffset: clip.sourceOffset || 0,
+                speed: clip.speed || 1,
                 hasVideo: clip.hasVideo || false,
                 hasAudio: clip.hasAudio || false,
                 hasTransition: clip.hasTransition || false,
@@ -234,6 +235,7 @@ Item {
                 clipKind: clip.clipKind || "",
                 titleParams: clip.titleParams || ""
             })
+            if (clip.speed && clip.speed !== 1) clips[clips.length - 1].speed = clip.speed
             if (clip.timelineRef) {     // another timeline as a clip
                 clips[clips.length - 1].timelineRef = clip.timelineRef
                 clips[clips.length - 1].nestedLength = clip.nestedLength || 0
@@ -338,6 +340,7 @@ Item {
                         durationSeconds: clip.durationSeconds,
                         xPos: clip.xPos,
                         sourceOffset: clip.sourceOffset || 0,
+                        speed: clip.speed || 1,
                         hasVideo: clip.hasVideo,
                         hasAudio: clip.hasAudio,
                         hasTransition: clip.hasTransition || false,
@@ -1149,7 +1152,7 @@ Item {
         root.currentWorkspace = "Editing"
         clipMonSlot.setCollapsed(false)
         sourceMonitor.openSource(itemId, m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole),
-                                 c.sourceOffset || 0, c.durationSeconds)
+                                 c.sourceOffset || 0, c.durationSeconds * (c.speed || 1))
     }
 
     // "Virtual > Timeline clips" mirrors the timelines: one update after the

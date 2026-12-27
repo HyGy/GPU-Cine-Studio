@@ -44,7 +44,8 @@ QtObject {
         var f = p.length === 2 ? parseFloat(p[0]) / parseFloat(p[1]) : parseFloat(s)
         return f > 0 ? f : 30
     }
-    readonly property real eps: 0.5 / fps
+    readonly property real speed: timing ? timing.speed : 1
+    readonly property real eps: 0.5 / fps * speed        // half a frame of the timeline, in media time
 
     readonly property var timing: {
         timelinePanel ? timelinePanel.effectsRevision : 0
@@ -53,7 +54,7 @@ QtObject {
     }
     property int timingRev: 0
     readonly property real mediaStart: timing ? timing.sourceOffset : 0
-    readonly property real duration: timing ? timing.durationSeconds : 0
+    readonly property real duration: timing ? timing.durationSeconds * speed : 0
 
     // Media time under the playhead; while playing refreshed ten times a second.
     property real time: 0
@@ -61,9 +62,9 @@ QtObject {
         if (!timing) return 0
         var frame = Math.round((sec - timing.startTime) * fps)
         var last = Math.max(0, Math.round(timing.durationSeconds * fps) - 1)
-        return timing.sourceOffset + Math.max(0, Math.min(last, frame)) / fps
+        return timing.sourceOffset + Math.max(0, Math.min(last, frame)) / fps * timing.speed
     }
-    function timelineAt(media) { return timing ? timing.startTime + (media - timing.sourceOffset) : 0 }
+    function timelineAt(media) { return timing ? timing.startTime + (media - timing.sourceOffset) / timing.speed : 0 }
     function refresh() { time = mediaAt(timelineEngine ? timelineEngine.position / 1000 : 0) }
     onTimingChanged: refresh()
     onActiveChanged: { timingRev++; refresh() }

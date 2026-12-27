@@ -111,7 +111,8 @@ function splitAtPlayhead(timelineEngine, clipsModel, updateTimelineEngine, check
             durationSeconds: secondPartDuration,
             hasVideo: cd.hasVideo,
             hasAudio: cd.hasAudio,
-            sourceOffset: cd.sourceOffset + firstPartDuration,
+            sourceOffset: cd.sourceOffset + firstPartDuration * (cd.speed || 1),
+            speed: cd.speed || 1,
             hasTransition: false
         })
     }

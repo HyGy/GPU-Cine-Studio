@@ -441,15 +441,17 @@ namespace {
 
 // Where the first sample is on the timeline (or in the file) and in the source.
 struct Place {
-    double start = 0, source = 0, fps = 30;
+    double start = 0, source = 0, fps = 30;     // measured times t are media seconds after `source`
+    double speed = 1;
     bool clip = false;
 
+    double at(double t) const { return start + t / speed; }
     void put(QJsonObject *o, const char *name, double t) const
     {
         const QString n = S(name);
-        o->insert(n + S("_s"), TimeFmt::round6(start + t));
-        o->insert(n + S("_tc"), TimeFmt::timecode(start + t, fps));
-        o->insert(n + S("_frame"), double(TimeFmt::frameOf(start + t, fps)));
+        o->insert(n + S("_s"), TimeFmt::round6(at(t)));
+        o->insert(n + S("_tc"), TimeFmt::timecode(at(t), fps));
+        o->insert(n + S("_frame"), double(TimeFmt::frameOf(at(t), fps)));
         if (clip) o->insert(n == S("start") ? S("sourceStart_s") : S("sourceEnd_s"), TimeFmt::round6(source + t));
     }
 };
@@ -465,7 +467,7 @@ QJsonObject pagedSpans(const QJsonArray &rows, const Place &at, int offset, int 
         QJsonObject o;
         at.put(&o, "start", a);
         at.put(&o, "end", b);
-        o.insert(S("duration_s"), TimeFmt::round6(b - a));
+        o.insert(S("duration_s"), TimeFmt::round6((b - a) / at.speed));
         if (levels) {
             o.insert(S("peak_dBFS"), r.at(2));
             QJsonArray ch;
@@ -572,9 +574,10 @@ void AudioTools::analyze(const QJsonObject &a, const CallContext &ctx, Done done
         }
         place.clip = true;
         place.start = a0;
-        place.source = c.value(S("sourceOffset")).toDouble() + a0 - start;
+        place.speed = c.value(S("speed")).toDouble(1.0);
+        place.source = c.value(S("sourceOffset")).toDouble() + (a0 - start) * place.speed;
         job->from = place.source;
-        job->to = place.source + b0 - a0;
+        job->to = place.source + (b0 - a0) * place.speed;
         target = {{S("kind"), S("clip")}, {S("clipId"), clipId}, {S("audioClipId"), c.value(S("clipId"))},
                   {S("trackId"), c.value(S("trackId"))}, {S("name"), c.value(S("itemName"))}};
         if (c.value(S("clipKind")).toString() == S("timeline")) {
@@ -642,7 +645,7 @@ void AudioTools::analyze(const QJsonObject &a, const CallContext &ctx, Done done
         QJsonObject range;
         place.put(&range, "start", 0);
         place.put(&range, "end", len);
-        range.insert(S("duration_s"), TimeFmt::round6(len));
+        range.insert(S("duration_s"), TimeFmt::round6(len / place.speed));
         QJsonObject out{{S("ok"), true}, {S("target"), target}, {S("measured"), isMix && !place.clip ? S("mix") : S("source")},
                         {S("range"), range}, {S("fps"), fps}, {S("fpsText"), fpsText(fps)}, {S("sampleRate"), raw.value(S("rate"))},
                         {S("channels"), channels}, {S("offset"), offset}, {S("limit"), limit}, {S("revision"), revision},
@@ -654,7 +657,7 @@ void AudioTools::analyze(const QJsonObject &a, const CallContext &ctx, Done done
                           {S("truePeak_dBTP"), l.value(S("truePeak"))}, {S("samplePeak_dBFS"), l.value(S("samplePeak"))},
                           {S("maxShortTerm_LUFS"), l.value(S("maxShortTerm"))}, {S("maxMomentary_LUFS"), l.value(S("maxMomentary"))}};
             if (opt.curvePoints > 0)
-                o.insert(S("curve"), QJsonObject{{S("start_s"), TimeFmt::round6(place.start)}, {S("step_s"), TimeFmt::round6(l.value(S("curveStep")).toDouble())},
+                o.insert(S("curve"), QJsonObject{{S("start_s"), TimeFmt::round6(place.start)}, {S("step_s"), TimeFmt::round6(l.value(S("curveStep")).toDouble() / place.speed)},
                                                  {S("values_LUFS"), l.value(S("curve"))}});
             out.insert(S("loudness"), o);
         }
@@ -679,13 +682,13 @@ void AudioTools::analyze(const QJsonObject &a, const CallContext &ctx, Done done
             const QJsonArray all = r.value(S("times")).toArray();
             QJsonArray t, f, src;
             for (int i = offset; i < all.size() && t.size() < limit; ++i) {
-                t.append(TimeFmt::round6(place.start + all.at(i).toDouble()));
-                f.append(double(TimeFmt::frameOf(place.start + all.at(i).toDouble(), fps)));
+                t.append(TimeFmt::round6(place.at(all.at(i).toDouble())));
+                f.append(double(TimeFmt::frameOf(place.at(all.at(i).toDouble()), fps)));
                 src.append(TimeFmt::round6(place.source + all.at(i).toDouble()));
             }
             const int next = offset + int(t.size());
             QJsonObject o{{S("reliable"), reliable}, {S("confidence"), r.value(S("confidence"))},
-                          {S("tempo_BPM"), reliable ? r.value(S("tempo")) : QJsonValue(QJsonValue::Null)}, {S("total"), int(all.size())},
+                          {S("tempo_BPM"), reliable ? QJsonValue(r.value(S("tempo")).toDouble() * place.speed) : QJsonValue(QJsonValue::Null)}, {S("total"), int(all.size())},
                           {S("times_s"), t}, {S("frames"), f}, {S("downbeats"), QJsonValue(QJsonValue::Null)},
                           {S("nextOffset"), next < all.size() ? QJsonValue(next) : QJsonValue(QJsonValue::Null)}};
             if (place.clip) o.insert(S("sourceTimes_s"), src);

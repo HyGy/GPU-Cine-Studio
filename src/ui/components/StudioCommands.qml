@@ -84,10 +84,10 @@ QtObject {
                                                                                  : no("conflict", "There is no track to remove, or the node / its track is locked.")
         var m = trackTask.media(o.clipId)
         if (m.why) return no("invalid_argument", m.why)
-        var end = m.start + m.to - m.from, now = trackTask.timelinePanel.timelineEngine.position / 1000
+        var end = m.start + (m.to - m.from) / m.speed, now = trackTask.timelinePanel.timelineEngine.position / 1000
         var s = o.time_s !== undefined ? o.time_s : now >= m.start && now < end ? now : m.start
         if (s < m.start - 0.0005 || s >= end) return no("invalid_argument", "time_s is not in the clip: " + m.start + " - " + end + ".")
-        return trackTask.start({ clipId: o.clipId, nodeId: o.nodeId, window: i, at: m.from + s - m.start, direction: o.direction || "both",
+        return trackTask.start({ clipId: o.clipId, nodeId: o.nodeId, window: i, at: m.from + (s - m.start) * m.speed, direction: o.direction || "both",
                                  pan: o.pan, tilt: o.tilt, zoom: o.zoom, rotate: o.rotate })
     }
 

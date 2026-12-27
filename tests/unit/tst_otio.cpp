@@ -103,6 +103,34 @@ private slots:
         QCOMPARE(byName(st, "V")["linkedClipId"], byName(st, "S")["clipId"]);
         QVERIFY(byName(st, "S")["isLinked"].toBool());
     }
+    void clipSpeed()
+    {
+        // A at 200% dissolves into B at 50%; the cut is 8 frames into the overlap
+        const double f = 0.04;
+        QJsonObject a = clip("A", "V1", 0, 100 * f, 30 * f), b = clip("B", "V1", 80 * f, 60 * f, 50 * f);
+        a["speed"] = 2; b["speed"] = 0.5;
+        a["hasTransition"] = true; a["transitionDuration"] = 20 * f; a["transitionCutOffset"] = 8 * f;
+        a["transitionType"] = "crossfade"; a["transitionOriginalBId"] = "B";
+        const QJsonObject w = OtioFormat::write({timeline("25", {a, b})}, {{"/m/a b#1.mov", QJsonObject{{"duration", 400 * f}}}}, "p", 30);
+        QVERIFY2(w["ok"].toBool(), qPrintable(w["error"].toString()));
+        dump(w, "speed.otio");
+        const QJsonArray k = parse(w)["tracks"].toObject()["children"].toArray()[0].toObject()["children"].toArray();
+        QCOMPARE(k[0].toObject()["effects"].toArray()[0].toObject()["time_scalar"].toDouble(), 2.0);
+        QCOMPARE(k[2].toObject()["source_range"].toObject()["start_time"].toObject()["value"].toDouble(), 54.0);   // 8 frames at 50%
+        const auto check = [&](const QByteArray &json) {
+            const QJsonObject st = OtioFormat::read(json, "/x")["timelines"].toArray()[0].toObject()["state"].toObject();
+            for (const QJsonObject &o : {a, b}) {
+                const QJsonObject n = byName(st, o["itemName"].toString());
+                for (const char *key : {"startTime", "durationSeconds", "sourceOffset", "speed"})
+                    QVERIFY2(qAbs(n[key].toDouble() - o[key].toDouble()) < 1e-6, qPrintable(o["itemName"].toString() + " " + key));
+            }
+        };
+        const QByteArray json = w["json"].toString().toUtf8();
+        check(json);
+        check(QByteArray(json).replace("gpu-cine-studio", "another"));          // without what only we know
+        QJsonObject r = OtioFormat::read(QByteArray(json).replace("\"time_scalar\": 2", "\"time_scalar\": -1").replace("\"time_scalar\":2", "\"time_scalar\":-1"), "/x");
+        QVERIFY(QJsonDocument(r["notes"].toArray()).toJson().contains("normal speed"));
+    }
     void mediaUrls()
     {
         for (const char *url : {"file:///m/a%20%C3%A9.mov", "file://localhost/m/a%20%C3%A9.mov", "/m/a \xc3\xa9.mov"}) {

@@ -942,6 +942,7 @@ void TimelineEngine::addNestedClip(const TimelineClip &c, const QVariantMap &cli
     applied["startTime"] = c.startTime;
     applied["durationSeconds"] = c.durationSeconds;
     applied["sourceOffset"] = c.sourceOffset;
+    applied["speed"] = c.speed;
     applied["hasVideo"] = c.hasVideo;
     applied["hasAudio"] = c.hasAudio;
     applied["effects"] = c.effects;
@@ -955,6 +956,12 @@ void TimelineEngine::addNestedClip(const TimelineClip &c, const QVariantMap &cli
         if (!qEnvironmentVariableIsSet("GCS_DISABLE_PAN")) addPanEffect(added, c.clipId);
         if (!qEnvironmentVariableIsSet("GCS_DISABLE_METER")) addMeterEffect(added, c.clipId);
     }
+}
+
+// How much media a clip of this length shows (up to the next nanosecond).
+static GstClockTime mediaLength(GstClockTime duration, double speed)
+{
+    return speed == 1.0 ? duration : GstClockTime(std::ceil(double(duration) * speed));
 }
 
 void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuration)
@@ -1122,7 +1129,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                 double shortfall = requestedDuration - actualDurationSec;
                 if (shortfall > 0.001) {
                     if (shortfall <= 0.5) {
-                        GstClockTime reqEnd = TimeConv::secToNs(inPoint) + clipSpan.duration;
+                        GstClockTime reqEnd = TimeConv::secToNs(inPoint) + mediaLength(clipSpan.duration, c.speed);
                         ges_timeline_element_set_max_duration(GES_TIMELINE_ELEMENT(addedClip), reqEnd);
                         ges_timeline_element_set_duration(GES_TIMELINE_ELEMENT(addedClip), clipSpan.duration);
                         actualDuration = ges_timeline_element_get_duration(GES_TIMELINE_ELEMENT(addedClip));
@@ -1153,6 +1160,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                     appliedFields["startTime"] = start;
                     appliedFields["durationSeconds"] = duration;
                     appliedFields["sourceOffset"] = inPoint;
+                    appliedFields["speed"] = c.speed;
                     appliedFields["hasVideo"] = hasVideo;
                     appliedFields["hasAudio"] = hasAudio;
                     const QString &effectsJson = c.effects;
@@ -1364,6 +1372,18 @@ void TimelineEngine::checkMediaStall()
         if (m_assetLoader->isIdle() && m_assetLoader->cacheLockFree() && !m_assetLoader->proxyPassActive())
             m_mediaStallTimer->stop();
     }
+}
+
+QString TimelineEngine::speedMissing(bool sound) const
+{
+    const auto there = [](const char *name) {
+        GstElementFactory *f = gst_element_factory_find(name);
+        if (f) gst_object_unref(f);
+        return f != nullptr;
+    };
+    if (!there("videorate")) return QStringLiteral("The videorate plugin of GStreamer is missing.");
+    if (sound && !there("pitch")) return QStringLiteral("The sound needs GStreamer's soundtouch plugin, which is missing.");
+    return {};
 }
 
 void TimelineEngine::skipStalledMedia(bool wholeDrive)
@@ -1849,6 +1869,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                         // Same defaults as addClipToGES() (missing = true).
                         applied.value("hasVideo").toBool() != m.value("hasVideo", true).toBool() ||
                         applied.value("hasAudio").toBool() != m.value("hasAudio", true).toBool() ||
+                        // The speed elements take a new rate only while they are stopped.
+                        qAbs(applied.value("speed", 1.0).toDouble() - ClipBuilder::speedOf(m)) > 1e-9 ||
                         applied.value("effects").toString() != m.value("effects", "").toString() ||
                         // titleParams/clipKind for exactly the same reason
                         // as effects above: the fast path never re-applies
@@ -2212,7 +2234,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                     double requestedNewDuration = newDuration;
                     const TimeConv::Span newSpan = TimeConv::span(newStart, newDuration);
                     const GstClockTime newInPointNs = TimeConv::secToNs(newInPoint);
-                    ges_timeline_element_set_max_duration(elem, newInPointNs + newSpan.duration);
+                    const GstClockTime newMediaEnd = newInPointNs + mediaLength(newSpan.duration, applied.value("speed", 1.0).toDouble());
+                    ges_timeline_element_set_max_duration(elem, newMediaEnd);
 
                     qDebug() << "setClips: [fast path] in-place timing update for clipId" << cid
                              << "start" << applied.value("startTime").toDouble() << "->" << newStart
@@ -2280,7 +2303,7 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                     double shortfall = requestedNewDuration - actualDurationSec;
                     if (shortfall > 0.001) {
                         if (shortfall <= 0.5) {
-                            ges_timeline_element_set_max_duration(elem, newInPointNs + newSpan.duration);
+                            ges_timeline_element_set_max_duration(elem, newMediaEnd);
                             ges_timeline_element_set_duration(elem, newSpan.duration);
                             actualDuration = ges_timeline_element_get_duration(elem);
                             actualDurationSec = (double)actualDuration / GST_SECOND;

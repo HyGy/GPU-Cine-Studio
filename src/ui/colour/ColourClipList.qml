@@ -39,7 +39,7 @@ Item {
             if (e > end) end = e
             items.push({
                 clipId: c.clipId, trackId: c.trackId, trackRow: rows[c.trackId],
-                start: c.startTime, dur: c.durationSeconds, offset: c.sourceOffset || 0,
+                start: c.startTime, dur: c.durationSeconds, offset: c.sourceOffset || 0, speed: c.speed || 1,
                 path: c.itemPath || "", name: c.itemName || "", kind: kind,
                 graded: timelinePanel.hasActiveGrade(c.effects || ""), fx: timelinePanel.hasListEffects(c.effects || ""), missing: !!c.mediaMissing
             })

@@ -1,6 +1,7 @@
 #ifndef CLIPBUILDER_H
 #define CLIPBUILDER_H
 
+#include "TimeConv.h"
 #include "TimelineClip.h"
 #include <QList>
 #include <QMap>
@@ -49,7 +50,24 @@ GESClip *addTitle(GESLayer *layer, GESAsset *asset, const Clip &clip);
 
 // False when the clip has neither picture nor sound.
 bool trackTypeOf(const Clip &clip, GESTrackType *type);
-// Places a file-backed clip; null when the layer refuses it.
+// A clip's playing speed as the project file has it: 1 = as recorded.
+constexpr double kMinSpeed = 0.1, kMaxSpeed = 10.0;
+double speedOf(const QVariantMap &clip);
+
+// The clip as it goes into a layer first: a slowed clip is longer than its media
+// allows until its speed is set.
+TimeConv::Span placedSpan(const Clip &clip);
+// Sets the speed of a clip just placed with placedSpan() and gives it its length.
+// The speed runs after the clip's effects, which therefore see the media frame by
+// frame, in the media's own time (their keyframes need no conversion); track volume,
+// pan and meters come after it. Sound keeps its pitch.
+bool applySpeed(GESClip *gesClip, const Clip &clip);
+// Of a clip in a timeline: its speed, and the index at which an effect of the
+// user goes in (ges_clip_add_top_effect(); before the speed).
+double speedOf(GESClip *gesClip);
+int userEffectIndex(GESClip *gesClip);
+
+// Places a file-backed clip, with its speed; null when the layer refuses it.
 GESClip *addMedia(GESLayer *layer, GESAsset *asset, const Clip &clip, GESTrackType type);
 
 // The track's volume and pan, fixed on the clip (the preview sets them live on

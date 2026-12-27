@@ -27,7 +27,7 @@ Item {
     }
     readonly property var track: stored && stored.track ? stored.track : null
     readonly property var media: task && task.timelinePanel && clipId !== "" ? (task.timelinePanel.effectsRevision, task.media(clipId)) : ({ why: "" })
-    readonly property real clipPosition: timelineEngine && media.path ? timelineEngine.position / 1000 - media.start + media.from : 0
+    readonly property real clipPosition: timelineEngine && media.path ? (timelineEngine.position / 1000 - media.start) * media.speed + media.from : 0
     readonly property bool inClip: !!media.path && clipPosition >= media.from - 0.001 && clipPosition < media.to
     readonly property bool ready: !!task && !task.running && !!stored && inClip
     property string note: ""
@@ -163,7 +163,7 @@ Item {
                 enabled: !!root.media.path
                 function go(x) {
                     var m = root.media, s = m.from + Math.max(0, Math.min(1, x / width)) * (m.to - m.from)
-                    root.timelineEngine.seek(Math.round((m.start + Math.min(s, m.to - 0.02) - m.from) * 1000), true)
+                    root.timelineEngine.seek(Math.round((m.start + (Math.min(s, m.to - 0.02) - m.from) / m.speed) * 1000), true)
                 }
                 onPressed: function(e) { go(e.x) }
                 onPositionChanged: function(e) { if (pressed) go(e.x) }

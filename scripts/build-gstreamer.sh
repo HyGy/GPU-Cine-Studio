@@ -69,7 +69,7 @@ libgl-dev libegl-dev libgles-dev libgbm-dev libdrm-dev libwayland-dev wayland-pr
 libva-dev libvulkan-dev glslc
 libpulse-dev libasound2-dev libjack-jackd2-dev
 libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libjpeg-dev libpng-dev libwebp-dev libsoup-3.0-dev libssl-dev libcurl4-openssl-dev
-libopus-dev libogg-dev libvorbis-dev libflac-dev libmp3lame-dev libmpg123-dev libvpx-dev libbz2-dev zlib1g-dev
+libopus-dev libogg-dev libvorbis-dev libflac-dev libmp3lame-dev libmpg123-dev libsoundtouch-dev libvpx-dev libbz2-dev zlib1g-dev
 qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-declarative-private-dev qt6-shadertools-dev qt6-tools-dev-tools qt6-wayland-dev"
 
 missing=()
@@ -153,6 +153,7 @@ MESON_ARGS=(
     -Dgst-plugins-bad:nvcodec=auto -Dgst-plugins-bad:va=auto
     -Dgst-plugins-bad:frei0r=auto  # frei0r wrapper (colour key effect)
     -Dgst-plugins-good:mpg123=enabled  # MP3 decoder (patent-free); a missing libmpg123-dev fails loudly
+    -Dgst-plugins-bad:soundtouch=enabled  # pitch: the sound of clips with another speed
     -Ddoc=disabled -Dgtk_doc=disabled -Dorc:hotdoc=disabled
     -Dtests=disabled -Dexamples=disabled -Dgst-examples=disabled
     # Not used by the app; keeps the build shorter and the AppImage smaller.

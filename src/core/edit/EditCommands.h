@@ -101,6 +101,9 @@ public:
     QJsonObject transcripts(const QJsonObject &o) const;
     // Q ("start") / W ("end") exactly as the keys: at the playhead, on the
     // active track or all tracks (Split All mode), current ripple mode.
+    // How fast the clips' media runs (1 = as recorded), their linked halves too; ripple:
+    // the clips behind move (not given: the toolbar's setting).
+    QJsonObject setClipSpeed(const QStringList &clipIds, double speed, std::optional<bool> ripple, const EditContext &ctx = {});
     QJsonObject trimToPlayhead(const QString &side, const EditContext &ctx = {});
 
     // Places a Project Bin item on EMPTY timeline space as ONE undo step

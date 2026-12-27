@@ -22,7 +22,7 @@ QtObject {
             if (!c.hasAudio || c.hasVideo || c.clipKind === "title" || c.clipKind === "timeline" || track === undefined || muted[track]) continue
             var id = panel.sourceItemOf(c.clipId)
             var path = id !== "" ? m.data(m.indexFromItemId(id), ProjectBinModel.PathRole) : ""
-            if (path && store.of(path)) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, path: path, track: track })
+            if (path && store.of(path)) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, speed: c.speed || 1, path: path, track: track })
         }
         return out.sort(function(a, b) { return a.track - b.track || a.from - b.from })
     }
@@ -31,7 +31,7 @@ QtObject {
         for (var i = 0; i < heard.length && out.length < 2; i++) {
             var h = heard[i]
             if (s < h.from || s >= h.to) continue
-            var l = store.textAt(h.path, s - h.from + h.off)
+            var l = store.textAt(h.path, (s - h.from) * h.speed + h.off)
             if (l !== "" && out.indexOf(l) < 0) out.push(l)
         }
         return out.join("\n")
