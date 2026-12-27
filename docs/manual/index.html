@@ -103,6 +103,7 @@
 <li><a href="#troubleshooting">12. Limits and troubleshooting</a><ol>
 <li><a href="#limits">What does not work yet</a></li>
 <li><a href="#problems">If something goes wrong</a></li>
+<li><a href="#report">Reporting a problem</a></li>
 <li><a href="#licence">Licence</a></li>
 </ol></li>
 </ol>
@@ -126,6 +127,8 @@
 <li>Make it executable: right-click it in your file manager and look in its properties, or type <code>chmod +x</code> and the file name in a terminal.</li>
 <li>Double-click it.</li>
 </ol>
+<h4>Ubuntu 24.04 and Linux Mint 22: .deb package</h4>
+<p>Double-click the file <code>gpu-cine-studio_…_amd64.deb</code>, or type <code>sudo apt install ./</code> and the file name in a terminal. The program is then in the menu.</p>
 <h4>From source</h4>
 <p>The <code>README.md</code> of the project lists the packages to install first (Ubuntu 24.04 and Linux Mint 22). Then, in the project's folder:</p>
 <pre>scripts/build-gstreamer.sh --enable-patented
@@ -607,8 +610,8 @@
 <tr><td>Color Balance</td><td>Brightness, contrast, hue and saturation.</td></tr>
 <tr><td>Gamma</td><td>Makes the middle tones lighter or darker.</td></tr>
 <tr><td>3D LUT (GPU)</td><td>A look from a <code>.cube</code> file, with its strength.</td></tr>
-<tr><td>Brightness (frei0r)</td><td>Brightness; 0.5 changes nothing.</td></tr>
-<tr><td>Contrast (frei0r)</td><td>Contrast; 0.5 changes nothing.</td></tr>
+<tr><td>Brightness</td><td>Brightness; 0.5 changes nothing.</td></tr>
+<tr><td>Contrast</td><td>Contrast; 0.5 changes nothing.</td></tr>
 <tr><td>Curves</td><td>A curve for all colours (RGB) and one for each of R, G and B.</td></tr>
 <tr><td>Image Overlay</td><td>Puts a picture, such as a logo, over the clip.</td></tr>
 <tr><td>Chroma Key: Advanced (Colour Selection)</td><td>Makes a colour transparent, for example a green wall. <b class="ui">Pick Color...</b> chooses it. The clip on the track below shows through.</td></tr>
@@ -617,7 +620,7 @@
 <tr><td>Volume</td><td>Loudness of a sound clip. 1.0 changes nothing.</td></tr>
 <tr><td>Title</td><td>Not an effect but a <a href="#titles">title</a>: drag it onto a video track.</td></tr>
 </tbody></table>
-<p>In CPU mode the two effects marked frei0r and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
+<p>In CPU mode Brightness, Contrast and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
 <h3 id="effect-stack">The Effect Stack</h3>
 <figure><img src="images/effect-stack.jpg" alt="An effect card with keyframes"><figcaption>Color Balance with three keyframes for the brightness.</figcaption></figure>
 <table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
@@ -635,7 +638,7 @@
 <tr><td>No scaling (100%)</td><td>Keeps the size of the file.</td></tr>
 <tr><td>Stretch (distort)</td><td>Fills the frame and changes the proportions.</td></tr>
 </tbody></table>
-<p>The nine <b class="ui">Anchor</b> fields say which part stays in place. Below, <code>fposx</code> and <code>fposy</code> are the position of the left upper corner, <code>fwidth</code> and <code>fheight</code> the size, in points of the picture. ↺ goes back to the normal fit.</p>
+<p>The nine <b class="ui">Anchor</b> fields say which part stays in place. Below, <b class="ui">Position X</b> and <b class="ui">Position Y</b> are the place of the left upper corner, <b class="ui">Width</b> and <b class="ui">Height</b> the size, in points of the picture. ↺ goes back to the normal fit.</p>
 <h4>Curves</h4>
 <figure><img src="images/effect-curves.jpg" alt="The Curves effect"><figcaption>The Curves effect.</figcaption></figure>
 <p>Left is dark, right is bright. Pull the curve up to make these tones lighter, down to make them darker.</p>
@@ -1127,12 +1130,19 @@
 <tr><td>My keys do nothing</td><td>Click the timeline first; you may be in a text field.</td></tr>
 <tr><td>Keys I / O do nothing</td><td>They work in Editing, for the clip in the Clip Monitor.</td></tr>
 <tr><td>Chroma key, Brightness or Contrast do nothing</td><td>In CPU mode they need the package <code>frei0r-plugins</code>.</td></tr>
-<tr><td>The program crashed</td><td>Start it again and open the project. Choose <b class="ui">Restore</b>.</td></tr>
+<tr><td>The program crashed</td><td>Start it again and open the project. Choose <b class="ui">Restore</b>. Please <a href="#report">report it</a>.</td></tr>
 </tbody></table>
-<!-- ======================================================================
-     PLACEHOLDER: "Reporting a problem" (Help > Report a Problem) goes here
-     when that feature has been merged. Add it to the contents list too.
-     ====================================================================== -->
+<h3 id="report">Reporting a problem</h3>
+<p>If the program closed by itself or stopped responding, a window opens at the next start. You can also open it at any time with <b class="ui">Help &gt; Report a Problem...</b></p>
+<figure><img src="images/report-problem.jpg" alt="The window Report a Problem"><figcaption>Every file can be read and left out before you save.</figcaption></figure>
+<ol class="steps">
+<li>Write what you were doing.</li>
+<li>Click a file in the list to read it. Take out the tick of what you do not want to send.</li>
+<li>Tick <b class="ui">Add the open project</b> only if the project has to do with the problem. Media files are never added.</li>
+<li>Click <b class="ui">Save Report...</b> and choose a place for the .zip file.</li>
+<li>Click <b class="ui">Open GitHub Page</b> and drag the .zip file into the text there. You need a GitHub account, and everybody can read the page.</li>
+</ol>
+<p>The program sends nothing by itself. Your user name, home folder, keys, passwords and e-mail addresses are taken out. Names of media files and projects can be in the report.</p>
 <h3 id="licence">Licence</h3>
 <p>GPU Cine Studio is free software under the GNU General Public License, version 3 or later. It comes without any warranty. The pictures in this manual were made with drawn demo footage.</p>
 
