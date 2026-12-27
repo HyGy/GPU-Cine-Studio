@@ -87,7 +87,8 @@ QString ProblemReport::systemText() const
     auto add = [&l](const QString &name, const QString &value) { if (!value.isEmpty()) l << name + QStringLiteral(": ") + value; };
     add(QStringLiteral("GPU Cine Studio"), m_backend->appVersion());
     add(QStringLiteral("Build"), QString::fromLatin1(RunLog::buildId()));
-    add(QStringLiteral("Package"), qEnvironmentVariableIsSet("APPIMAGE") ? QStringLiteral("AppImage") : QStringLiteral("own build"));
+    add(QStringLiteral("Package"), qEnvironmentVariableIsSet("APPIMAGE") ? QStringLiteral("AppImage")
+                                    : qEnvironmentVariableIsSet("GCS_APPIMAGE") ? QStringLiteral(".deb or unpacked AppImage") : QStringLiteral("own build"));
     add(QStringLiteral("System"), QSysInfo::prettyProductName() + QStringLiteral(", kernel ") + QSysInfo::kernelVersion());
     add(QStringLiteral("Desktop"), qEnvironmentVariable("XDG_CURRENT_DESKTOP") + QStringLiteral(", ") + qEnvironmentVariable("XDG_SESSION_TYPE")
                                        + QStringLiteral(", Qt platform ") + QGuiApplication::platformName());

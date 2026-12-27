@@ -93,6 +93,7 @@ set(SOURCES
     src/core/LinkedProxies.cpp
     src/core/HangWatchdog.cpp
     src/core/RunLog.cpp
+    src/core/DesktopPortal.cpp
     src/core/ReportFiles.cpp
     src/core/ProblemReport.cpp
     src/core/ShortcutManager.cpp
@@ -197,6 +198,7 @@ set(HEADERS
     src/core/LinkedProxies.h
     src/core/HangWatchdog.h
     src/core/RunLog.h
+    src/core/DesktopPortal.h
     src/core/ReportFiles.h
     src/core/ProblemReport.h
     src/core/ShortcutManager.h

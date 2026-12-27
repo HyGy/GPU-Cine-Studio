@@ -93,7 +93,7 @@ ColumnLayout {
         font.pixelSize: 11
         text: "Installed but not loadable by the bundled GStreamer " + Codecs.gstreamerVersion + ":\n• "
               + Codecs.incompatiblePlugins.join("\n• ")
-              + "\nA newer AppImage (built with a newer GStreamer) is needed for these."
+              + "\nA newer version of GPU Cine Studio (built with a newer GStreamer) is needed for these."
     }
 
     Label {

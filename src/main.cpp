@@ -1,5 +1,6 @@
 #include "core/X11ThreadInit.h"
 #include "core/AppPaths.h"
+#include <QFont>
 #include <QGuiApplication>
 #include <QLibraryInfo>
 #include <QQmlApplicationEngine>
@@ -53,6 +54,7 @@
 #include "core/HangWatchdog.h"
 #include "core/ProblemReport.h"
 #include "core/RunLog.h"
+#include "core/DesktopPortal.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
 #include "core/gl/gstglgrade.h"
@@ -394,7 +396,10 @@ int main(int argc, char *argv[]) {
     // this empty makes BOTH packaging forms resolve colors purely from
     // our own QPalette below, deterministically, regardless of the
     // host desktop's theme.
-    qputenv("QT_QPA_PLATFORMTHEME", QByteArray());
+    // One thing does have to come from the desktop: its file dialogs. A package
+    // without the theme plugins asks the desktop for them through its portal; where
+    // there is none, Qt Quick draws them (see setExtraFileSelectors below).
+    qputenv("QT_QPA_PLATFORMTHEME", qEnvironmentVariableIsSet("GCS_APPIMAGE") && portalHasFileDialogs() ? QByteArray("xdgdesktopportal") : QByteArray());
 
     // Partial custom Qt Quick Controls style (src/ui/styles/GCSStyle/):
     // only the control types that have a .qml file there (the MenuBar /
@@ -552,6 +557,11 @@ int main(int argc, char *argv[]) {
     // this exact instance with QML further down.
     Theme theme;
     app.setPalette(theme.palette());
+    // The same for the font: it came from the desktop's theme plugin, which the
+    // AppImage does not have, so its texts were smaller than in a build of our own.
+    QFont font(QStringLiteral("Sans"));
+    font.setPixelSize(13);
+    app.setFont(font);
 
     // Portal-based system light/dark detection (see ColorSchemeWatcher.h).
     // Not wired to Theme's mode yet - this phase only proves the
@@ -681,6 +691,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<AiControl>("VideoEditor", 1, 0, "AiControl", &aiControl);
 
     QQmlApplicationEngine engine;
+    // Qt Quick's own file dialogs come in one look per style. For a style of our own
+    // it takes the plain one, whose path bar is white under our white text.
+    engine.setExtraFileSelectors({QStringLiteral("Fusion")});
     engine.addImageProvider(QStringLiteral("clipthumb"), clipThumbs.createProvider());
     engine.addImageProvider(QStringLiteral("still"), stillGallery.createProvider());
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());

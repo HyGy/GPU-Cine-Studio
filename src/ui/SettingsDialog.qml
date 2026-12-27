@@ -1129,7 +1129,7 @@ Window {
                                 font.pixelSize: 11
                                 text: Codecs.pluginMode === "native"
                                       ? "GStreamer " + Codecs.gstreamerVersion + ". Software H.264/H.265/AAC codecs come from the GStreamer installation this build runs against."
-                                      : "GStreamer " + Codecs.gstreamerVersion + " (bundled). The AppImage does not include patent-encumbered software codecs (H.264/H.265/AAC); it uses the ones your distribution provides (gst-libav, x264, OpenH264, ...). GPU decoding/encoding (NVDEC/NVENC, VA-API) is bundled."
+                                      : "GStreamer " + Codecs.gstreamerVersion + " (bundled). This package does not include patent-encumbered software codecs (H.264/H.265/AAC); it uses the ones your distribution provides (gst-libav, x264, OpenH264, ...). GPU decoding/encoding (NVDEC/NVENC, VA-API) is bundled."
                             }
 
                             CodecStatusList {

@@ -112,7 +112,7 @@ void SharedStorage::refresh()
             folders("models", QStringLiteral("AI models"), AiStore::modelsDir(), names, true),
             folders("runtimes", QStringLiteral("What runs the AI models"), AiStore::runtimesDir(), {}, false),
             entry("qml", QStringLiteral("Prepared user interface"), cacheRoot() + QStringLiteral("/gpu-cine-studio/qmlcache"), qml, true),
-            entry("plugins", QStringLiteral("Media plugin lists (AppImage)"), cacheRoot(), {qMax<qint64>(0, plugins.bytes - qml.bytes), qMax<qint64>(0, plugins.files - qml.files)}, false),
+            entry("plugins", QStringLiteral("Media plugin lists (AppImage, .deb)"), cacheRoot(), {qMax<qint64>(0, plugins.bytes - qml.bytes), qMax<qint64>(0, plugins.files - qml.files)}, false),
             entry("programlog", QStringLiteral("Messages of the program (last 10 starts)"), RunLog::folder(), sizeOf(RunLog::folder()), true),
             entry("log", QStringLiteral("Action log"), logs().first(), sum(logs()), true),
             entry("reports", QStringLiteral("Crash and freeze reports"), config.path(), sum(reports()), true),

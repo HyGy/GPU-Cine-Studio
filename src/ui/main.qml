@@ -2251,7 +2251,7 @@ ApplicationWindow {
                 font.pixelSize: 13
                 text: Codecs.pluginMode === "native"
                       ? "Some codecs are not available in the GStreamer installation this build uses. These features won't work:"
-                      : "This AppImage does not bundle the patent-encumbered H.264/H.265/AAC software codecs - it uses the ones your distribution provides, and some are not installed. These features won't work:"
+                      : "This package does not contain the patent-encumbered H.264/H.265/AAC software codecs - it uses the ones your distribution provides, and some are not installed. These features won't work:"
             }
             CodecStatusList {
                 Layout.fillWidth: true

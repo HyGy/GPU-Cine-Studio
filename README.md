@@ -322,6 +322,19 @@ host. Patent-encumbered software codecs are never bundled, even from a prefix
 built with `--enable-patented` - the AppImage uses the host's instead (see
 [Codecs](#codecs)).
 
+## .deb
+
+```bash
+./build_appimage.sh [VERSION] && ./build_deb.sh [VERSION]
+```
+
+Makes a package for Ubuntu 24.04, Linux Mint 22 and others with the same Qt from the
+same files. Our GStreamer goes to `/usr/lib/gpu-cine-studio` and is used only by this
+program; Qt comes from the distribution.
+
+`tests/packages/try_packages.sh OUT_DIR` tries both packages in fresh containers
+(Docker), `tests/look/compare_look.sh PACKAGE` compares their look with a normal build.
+
 ## Codecs
 
 The app contains no codec implementations of its own; everything goes through

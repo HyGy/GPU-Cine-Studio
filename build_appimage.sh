@@ -123,6 +123,8 @@ if [ ! -f "$STAMP" ]; then
     cp -a "$GST_LIBDIR"/gstreamer-1.0/*.so "$APPDIR/usr/lib/gstreamer-1.0/"
     cp -a "$GST_SCANNER" "$APPDIR/usr/libexec/gstreamer-1.0/"
     # Development-only leftovers.
+    # (and copies of earlier builds that somebody kept next to a library)
+    find "$APPDIR/usr/lib" -maxdepth 2 \( -name '*.so*.pre-*' -o -name '*.so*.old' -o -name '*.so*.before-*' \) -delete
     find "$APPDIR/usr/lib" -maxdepth 1 \( -name '*.a' -o -name 'lib*-test-*' -o -name 'libgstcheck-*' \) -delete
 
     # Software H.264/H.265/AAC codec plugins are patent-encumbered (MPEG-LA/
@@ -222,6 +224,18 @@ if [ ! -f "$STAMP" ]; then
         [ -e "$APPDIR/usr/plugins/$f" ] || { echo "FAIL: $f missing from the AppDir (needed for native Wayland; install qt6-wayland)." >&2; exit 1; }
     done
 
+    # The desktop's own file dialogs, through its portal (src/main.cpp): Ubuntu has
+    # the plugin in a package of its own, which need not be installed for this.
+    PORTAL_PLUGIN="$QT_PLUGIN_DIR/platformthemes/libqxdgdesktopportal.so"
+    if [ ! -e "$PORTAL_PLUGIN" ]; then
+        mkdir -p "$BUILD_DIR/portal-plugin"
+        (cd "$BUILD_DIR/portal-plugin" && rm -f ./*.deb && apt-get download qt6-xdgdesktopportal-platformtheme && dpkg-deb -x ./*.deb x)
+        PORTAL_PLUGIN="$(find "$BUILD_DIR/portal-plugin/x" -name libqxdgdesktopportal.so)"
+    fi
+    [ -n "$PORTAL_PLUGIN" ] || { echo "FAIL: Qt's plugin for the desktop portal is missing" >&2; exit 1; }
+    mkdir -p "$APPDIR/usr/plugins/platformthemes"
+    cp "$PORTAL_PLUGIN" "$APPDIR/usr/plugins/platformthemes/"
+
     [ ! -d "$BUILD_DIR/whisper-aside" ] || mv "$BUILD_DIR/whisper-aside" "$WHISPER_DIR"
     echo "$GST_PREFIX" > "$STAMP"
 else
@@ -263,6 +277,12 @@ for pattern in "${DRIVER_LIB_PATTERNS[@]}"; do
     done < <(find "$APPDIR/usr/lib" -maxdepth 2 -iname "$pattern" -print0 2>/dev/null)
 done
 echo "  Removed $REMOVED host-only driver lib(s) from the bundle."
+# libGLESv2.so.2 is only a thin distributor to the driver, but the preview (libgstqml6)
+# is linked to it and not every host has it: kept aside, AppRun uses it when it must.
+GLES="$(/sbin/ldconfig -p | awk '$1 == "libGLESv2.so.2" && /x86-64/ && !f { print $NF; f = 1 }')"
+[ -n "$GLES" ] || { echo "FAIL: libGLESv2.so.2 not found here (package libgles2)" >&2; exit 1; }
+mkdir -p "$APPDIR/usr/lib/if-missing"
+cp -L "$GLES" "$APPDIR/usr/lib/if-missing/libGLESv2.so.2"
 
 # Backstop: nothing of the host-provided codec set may end up in the bundle
 # (it would also shadow the host's copy - same plugin name / soname).
@@ -282,134 +302,8 @@ echo "Writing custom AppRun (GStreamer/Qt search paths)..."
 # linuxdeploy leaves AppRun as a SYMLINK to usr/bin/gpu-cine-studio - "cat >
 # AppRun" would follow it and overwrite the real binary, so unlink it first.
 rm -f "$APPDIR/AppRun"
-cat > "$APPDIR/AppRun" << 'APPRUN_EOF'
-#!/bin/bash
-SELF=$(readlink -f "$0")
-HERE=${SELF%/*}
-
-# `--mcp`: the stdio MCP relay for AI clients (src/core/ai/McpRelay.h). It is
-# Qt Core/Network only - skip all GStreamer/codec setup and its probing below,
-# and never print anything: stdout carries the MCP protocol.
-if [ "${1:-}" = "--mcp" ]; then
-    export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    exec "$HERE/usr/bin/gpu-cine-studio" "$@"
-fi
-
-# The bundled GStreamer plugins, never the host's whole plugin directory
-# (the host has its own copies of core/base/good/... with the same plugin
-# names, built for another GStreamer version).
-export GST_PLUGIN_SYSTEM_PATH_1_0="$HERE/usr/lib/gstreamer-1.0"
-export GST_PLUGIN_SYSTEM_PATH="$HERE/usr/lib/gstreamer-1.0"
-unset GST_PLUGIN_PATH GST_PLUGIN_PATH_1_0
-export GST_PLUGIN_SCANNER_1_0="$HERE/usr/libexec/gstreamer-1.0/gst-plugin-scanner"
-export GST_PLUGIN_SCANNER="$GST_PLUGIN_SCANNER_1_0"
-GCS_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/gpu-cine-studio"
-mkdir -p "$GCS_CACHE" 2>/dev/null
-
-# Patent-encumbered software codecs (H.264/H.265/AAC) are not bundled; they
-# come from the host distribution's own GStreamer codec packages. Only this
-# whitelist of plugin FILES is exposed, symlinked into a private directory -
-# these plugin names are excluded from the bundle, so nothing is duplicated.
-# A host plugin built for a NEWER GStreamer minor than the bundled one is
-# rejected by GStreamer itself (the in-app codec check reports it as
-# "installed but incompatible"). GCS_NO_HOST_CODECS=1 disables all of this
-# (bundled plugins only). The app re-does the same linking when the user
-# presses "Re-check" in Settings > Codecs - keep both lists in sync
-# (src/core/CodecCheck.cpp).
-export GCS_APPIMAGE=1
-export GCS_HOST_GST_PLUGINS="libgstlibav.so libgstx264.so libgstx265.so libgstopenh264.so libgstfdkaac.so libgstfaad.so libgstlame.so"
-export GCS_HOST_GST_SEARCH_DIRS="/usr/lib/x86_64-linux-gnu/gstreamer-1.0:/usr/lib64/gstreamer-1.0:/usr/lib/gstreamer-1.0"
-HOST_LIB_DIR=""
-if [ -z "${GCS_NO_HOST_CODECS:-}" ] || [ "${GCS_NO_HOST_CODECS}" = "0" ]; then
-    IFS=: read -r -a GCS_DIRS <<< "$GCS_HOST_GST_SEARCH_DIRS"
-    FOUND_PLUGINS=()
-    for plugin in $GCS_HOST_GST_PLUGINS; do
-        for dir in "${GCS_DIRS[@]}"; do
-            if [ -f "$dir/$plugin" ]; then FOUND_PLUGINS+=("$dir/$plugin"); break; fi
-        done
-    done
-    # "soname /host/path" of everything the host plugins link, resolved the
-    # way the host itself resolves it (without our or the caller's
-    # LD_LIBRARY_PATH).
-    HOST_DEPS="$(
-        for f in "${FOUND_PLUGINS[@]}"; do
-            env -u LD_LIBRARY_PATH ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $1 " " $3 }'
-        done | sort -u
-    )"
-    # A library the host codec stack needs that the bundle ALSO contains
-    # (e.g. libmpg123, needed by Arch's ffmpeg via libopenmpt) would resolve
-    # to the bundled copy, which may be older than what the host's libraries
-    # were built against ("undefined symbol" -> plugin not loadable). Those
-    # are taken from the host instead, via an override directory in front of
-    # the bundle - but only when the host copy is at least as new as the
-    # bundled one (usr/lib/.gcs-lib-versions, written at build time), and
-    # never for GStreamer/GLib themselves: our GStreamer 1.28 core must win.
-    HOST_LIB_OVERRIDES=()
-    while read -r soname path; do
-        [ -n "$soname" ] && [ -e "$HERE/usr/lib/$soname" ] || continue
-        case "$soname" in
-            libgst*|libges-*|libglib-2.0.*|libgobject-2.0.*|libgio-2.0.*|libgmodule-2.0.*|libgthread-2.0.*|liborc-0.4.*|libffi.*|libpcre2-8.*) continue ;;
-        esac
-        host_real="$(basename "$(readlink -f "$path")")"
-        bundled_real="$(awk -v s="$soname" '$1 == s { print $2 }' "$HERE/usr/lib/.gcs-lib-versions" 2>/dev/null)"
-        [ -n "$bundled_real" ] || bundled_real="$soname"
-        if [ "$(printf '%s\n%s\n' "$bundled_real" "$host_real" | sort -V | tail -n 1)" = "$host_real" ]; then
-            HOST_LIB_OVERRIDES+=("$soname $path")
-        fi
-    done <<< "$HOST_DEPS"
-    # The registry caches a plugin's element list - and a failed load - by
-    # the plugin file's path and mtime. Swapping the codec LIBRARY underneath
-    # an unchanged plugin file (Fedora: "dnf swap ffmpeg-free ffmpeg" adds
-    # avdec_h264 to the same libgstlibav.so), or a new AppImage resolving a
-    # previous load failure, would otherwise keep the stale entry forever.
-    # So the symlink directory is named after a fingerprint of the plugins,
-    # the libraries they resolve to, the overrides and the bundle's library
-    # manifest: any change gives new paths, which GStreamer rescans.
-    FINGERPRINT="$(
-        {
-            printf '%s\n' "${FOUND_PLUGINS[@]}" "${HOST_LIB_OVERRIDES[@]}"
-            printf '%s\n' "$HOST_DEPS" | awk '{ print $2 }' | while read -r lib; do stat -L -c '%n %s %Y' "$lib" 2>/dev/null; done
-            for f in "${FOUND_PLUGINS[@]}"; do stat -L -c '%n %s %Y' "$f"; done
-            cat "$HERE/usr/lib/.gcs-lib-versions" 2>/dev/null
-        } | cksum | cut -d' ' -f1
-    )"
-    HOST_PLUGIN_ROOT="$GCS_CACHE/host-gst-plugins"
-    HOST_PLUGIN_DIR="$HOST_PLUGIN_ROOT/$FINGERPRINT"
-    # Not inside HOST_PLUGIN_DIR: GStreamer scans that recursively for *.so.
-    HOST_LIB_DIR="$HOST_PLUGIN_ROOT/$FINGERPRINT.lib"
-    if [ ! -d "$HOST_PLUGIN_DIR" ]; then
-        # Only symlinks live here; old fingerprints are just dropped.
-        rm -rf "$HOST_PLUGIN_ROOT" 2>/dev/null
-        TMP="$HOST_PLUGIN_DIR.tmp$$"
-        mkdir -p "$TMP" "$HOST_LIB_DIR" 2>/dev/null
-        for o in "${HOST_LIB_OVERRIDES[@]}"; do ln -sfn "${o#* }" "$HOST_LIB_DIR/${o%% *}"; done
-        for f in "${FOUND_PLUGINS[@]}"; do ln -sfn "$f" "$TMP/${f##*/}"; done
-        mv -T "$TMP" "$HOST_PLUGIN_DIR" 2>/dev/null || rm -rf "$TMP"
-    fi
-    export GCS_HOST_GST_PLUGIN_DIR="$HOST_PLUGIN_DIR"
-    export GST_PLUGIN_PATH_1_0="$HOST_PLUGIN_DIR"
-    export GST_PLUGIN_PATH="$HOST_PLUGIN_DIR"
-    REGISTRY_NAME="gstreamer-registry-appimage.bin"
-else
-    unset GCS_HOST_GST_PLUGIN_DIR
-    REGISTRY_NAME="gstreamer-registry-appimage-nohost.bin"
-fi
-# Own registry file, so the host GStreamer's registry is never read or
-# overwritten with paths into this (temporary) AppImage mount.
-export GST_REGISTRY_1_0="$GCS_CACHE/$REGISTRY_NAME"
-export GST_REGISTRY="$GST_REGISTRY_1_0"
-# Bundled libraries before the host's: our GStreamer 1.28 core libs
-# (libgstreamer, libgstaudio, libgstvideo, ...) must win when a host plugin is
-# loaded. Only the host-lib overrides above come first. The host plugins' own
-# codec libraries (libavcodec, libx264, ...) are not in the bundle and
-# resolve from the host's default library path.
-export LD_LIBRARY_PATH="${HOST_LIB_DIR:+$HOST_LIB_DIR:}$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export QT_PLUGIN_PATH="$HERE/usr/plugins"
-export QML2_IMPORT_PATH="$HERE/usr/qml"
-export QML_IMPORT_PATH="$HERE/usr/qml"
-
-exec "$HERE/usr/bin/gpu-cine-studio" "$@"
-APPRUN_EOF
+# (one file for the AppImage and the .deb)
+cp "$PROJECT_ROOT/packaging/AppRun" "$APPDIR/AppRun"
 chmod +x "$APPDIR/AppRun"
 
 # Speech recognition (Transcript tab): scripts/build-whisper.sh puts it where
