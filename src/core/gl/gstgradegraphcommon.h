@@ -725,7 +725,7 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
     m->win = g_new0 (GgWin, MAX (ws->n, 1));
     for (guint i = 0; i < ws->n; i++) {
       const GjVal *w = ws->items[i];
-      const GjVal *tv = gj_get (w, "type"), *pv = gj_get (w, "points");
+      const GjVal *tv = gj_get (w, "type"), *pv = gj_get (w, "points"), *tr;
       const gchar *ts = tv && tv->k == GJ_STR ? tv->str : "linear";
       GgWin *o;
       gint type, np = 0;
@@ -741,11 +741,12 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
           : strcmp (ts, "curve") == 0 ? 3 : strcmp (ts, "gradient") == 0 ? 4
           : 0;
       o = &m->win[m->n_win];
+      tr = gj_get (w, "track");
       a = pow (2.0, (gg_num (w, "aspect", 50) - 50.0) / 25.0);
-      hs = 0.25 * gg_num (w, "size", 50) / 50.0;
+      hs = 0.25 * gg_num (w, "size", 50) / 50.0 * gg_num (tr, "s", 1);
       hw = hs * a;
       hh = hs / a;
-      rot = gg_num (w, "rotate", 0) * G_PI / 180.0;
+      rot = (gg_num (w, "rotate", 0) + gg_num (tr, "r", 0)) * G_PI / 180.0;
       if (type == 2 || type == 3) {
         gdouble raw[GG_MAX_WINDOW_POINTS][2];
         gint nr = 0;
@@ -818,8 +819,10 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
           o->t[12] = (gfloat) gg_soft (w, "inside");
         }
       }
-      o->t[4] = (gfloat) (gg_num (w, "pan", 50) / 100.0);
-      o->t[5] = (gfloat) (1.0 - gg_num (w, "tilt", 50) / 100.0);
+      o->t[4] = (gfloat) ((gg_num (w, "pan", 50) + gg_num (tr, "x", 0))
+          / 100.0);
+      o->t[5] = (gfloat) (1.0 - (gg_num (w, "tilt", 50) + gg_num (tr, "y",
+                  0)) / 100.0);
       o->t[6] = (gfloat) hw;
       o->t[7] = (gfloat) hh;
       o->t[8] = (gfloat) cos (rot);

@@ -119,7 +119,7 @@ Item {
         objectName: "windowOverlay"
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         anchors.fill: parent
-        visible: root.active && root.middleShown === "window" && curvesInspector.nodeType === "corrector"
+        visible: root.active && (root.middleShown === "window" || root.middleShown === "tracker") && curvesInspector.nodeType === "corrector"
         enabled: visible && root.lockedTrack === ""
         store: staticStore
         clipId: root.clipId
@@ -431,6 +431,14 @@ Item {
         onPictureTaken: if (root.probeWanted) Matte.setProbe(root.clipId, root.probeNode)
     }
 
+    // the Tracker palette's work, for any clip (also the tool track_window)
+    property alias trackTask: trackTask
+    WindowTrackTask {
+        id: trackTask
+        timelinePanel: root.timelinePanel
+        store: staticStore
+    }
+
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
     Row {
         objectName: "highlightButtons"
@@ -633,6 +641,7 @@ Item {
                 var n = ops.node(nodeEditor.selectedNodeId), t = GG.tools(n), id = nodeEditor.selectedNodeId
                 return { primaries: t.wheels, lut: t.lut || (!!n && n.type === "lut3d"), curves: t.curves, mixer: t.mixer,
                          qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
+                         tracker: !!n && staticStore.windows(root.clipId, id).some(function(w) { return !!w.track }),
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
             onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
@@ -669,10 +678,11 @@ Item {
                 objectName: "curvesInspector"
                 visible: !root.wideRight || root.wideShowsMiddle
                 enabled: root.lockedTrack === ""
-                // RGB Mixer / Curves / Qualifier / Window / Key / LUT, the last one shown is remembered
-                paletteKind: ["mixer", "curves", "qualifier", "window", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
+                // RGB Mixer / Curves / Qualifier / Window / Tracker / Key / LUT, the last one shown is remembered
+                paletteKind: ["mixer", "curves", "qualifier", "window", "tracker", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
+                trackTask: trackTask
                 keys: gradeKeyframes
                 SplitView.minimumWidth: 260
                 SplitView.preferredWidth: root.wideRight ? (root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)) : root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)

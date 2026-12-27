@@ -26,6 +26,7 @@
 #include "core/LutLibrary.h"
 #include "core/ml/AutoColour.h"
 #include "core/ColourMatte.h"
+#include "core/WindowTracker.h"
 #include "core/ProjectBinModel.h"
 #include "core/BinSectionModel.h"
 #include "core/UpdateChecker.h"
@@ -630,6 +631,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<StillGallery>("VideoEditor", 1, 0, "Stills", &stillGallery);
     QObject::connect(&stillGallery, &StillGallery::compareChanged, &scopeEngine,
                      [&] { scopeEngine.setOverlay(stillGallery.overlay()); });
+    // Colour tab, Tracker palette (src/core/WindowTracker.h)
+    WindowTracker windowTracker;
+    qmlRegisterSingletonInstance<WindowTracker>("VideoEditor", 1, 0, "Tracker", &windowTracker);
     // Colour tab qualifier picker + Highlight view (src/core/ColourMatte.h), image://matte/<rev>.
     ColourMatte colourMatte;
     qmlRegisterSingletonInstance<ColourMatte>("VideoEditor", 1, 0, "Matte", &colourMatte);
@@ -700,6 +704,7 @@ int main(int argc, char *argv[]) {
     {
         const int backendId = qmlTypeId("VideoEditor", 1, 0, "Backend");
         auto *backend = backendId >= 0 ? engine.singletonInstance<BackendManager *>(backendId) : nullptr;
+        windowTracker.setBackend(backend);
         if (backend) {
             auto apply = [backend, &clipThumbs]() {
                 clipThumbs.setDecodePolicy(backend->thumbnailDecodeEffective(), backend->thumbnailDecodeElements());

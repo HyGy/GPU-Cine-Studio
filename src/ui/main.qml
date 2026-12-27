@@ -1066,7 +1066,7 @@ ApplicationWindow {
         Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
     }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
-    StudioCommands { id: studioCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
+    StudioCommands { id: studioCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; trackTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.trackTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
     function studioCommand(json) { return JSON.stringify(studioCommands.run(JSON.parse(json))) }
 
     // The undo histories go with the project file just written.

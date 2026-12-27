@@ -1214,7 +1214,7 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
                                       QStringLiteral("size"), QStringLiteral("aspect"), QStringLiteral("pan"), QStringLiteral("tilt"),
                                       QStringLiteral("rotate"), QStringLiteral("opacity"), QStringLiteral("soft1"), QStringLiteral("soft2"),
                                       QStringLiteral("soft3"), QStringLiteral("soft4"), QStringLiteral("inside"), QStringLiteral("outside"),
-                                      QStringLiteral("softSides"), QStringLiteral("points")};
+                                      QStringLiteral("softSides"), QStringLiteral("points"), QStringLiteral("track")};
         if (!(e = known(w, where, kWin)).isEmpty()) return e;
         static const QStringList kTypes{QStringLiteral("linear"), QStringLiteral("circle"), QStringLiteral("polygon"),
                                         QStringLiteral("curve"), QStringLiteral("gradient")};
@@ -1232,6 +1232,15 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
             {"inside", 0, 100}, {"outside", 0, 100}};
         for (const auto &r : ranges)
             if (!(e = num(w, where, QLatin1String(r.k), r.lo, r.hi)).isEmpty()) return e;
+        if (w.contains(QStringLiteral("track"))) {
+            if (!w.value(QStringLiteral("track")).isObject()) return QStringLiteral("node %1: %2.track must be an object {x, y, s, r}.").arg(id, where);
+            const QJsonObject t = w.value(QStringLiteral("track")).toObject();
+            const QString at = where + QStringLiteral(".track");
+            if (!(e = known(t, at, {QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("s"), QStringLiteral("r")})).isEmpty()) return e;
+            const struct { const char *k; double lo, hi; } tr[] = {{"x", -10000, 10000}, {"y", -10000, 10000}, {"s", 0, 1000}, {"r", -360000, 360000}};
+            for (const auto &r : tr)
+                if (!(e = num(t, at, QLatin1String(r.k), r.lo, r.hi)).isEmpty()) return e;
+        }
         if (w.contains(QStringLiteral("points"))) {
             const QJsonValue pv = w.value(QStringLiteral("points"));
             if (!pv.isArray()) return QStringLiteral("node %1: %2.points must be an array of [x, y].").arg(id, where);

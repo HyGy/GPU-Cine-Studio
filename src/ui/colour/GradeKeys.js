@@ -75,7 +75,7 @@ function eachNumber(params, track, fn) {
     function walk(o, path) {
         for (var k in o) {
             var p = path.concat([Array.isArray(o) ? parseInt(k) : k])
-            if (k === "points" || k === "strokes" || isSwitch(k)) continue
+            if (k === "points" || k === "strokes" || k === "track" || isSwitch(k)) continue
             if (p.length > 1 || (k !== "windows" && k !== "qualifier" && k !== "key"))
                 if ((typeof o[k] === "number" || isKf(o[k]))) {
                     if (!track || trackOf(p) === track) fn(o, k, p)
@@ -192,6 +192,7 @@ function write(params, changes, when, known) {
         return put(old, tr.t, x, i >= 0 ? sorted(old)[i].hold : false, when.eps)
     }
     function fold(old, x, path, def) {
+        if (path[path.length - 1] === "track") return old === undefined ? x : old      // only WindowTrackTask writes it
         if (["points", "strokes"].indexOf(path[path.length - 1]) >= 0) return x
         if (typeof x === "number" && !isSwitch(path[0])) return number(old, x, path, def)
         if (isKf(x) || !x || typeof x !== "object") return x

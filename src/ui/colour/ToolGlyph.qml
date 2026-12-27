@@ -87,6 +87,19 @@ Canvas {
         } else if (kind === "modeRgb") {                       // three dots
             var dp = [[6, 3.2], [3.3, 8], [8.7, 8]]
             for (var j = 0; j < 3; j++) { c.beginPath(); c.arc(dp[j][0], dp[j][1], 2.4, 0, Math.PI * 2); c.fill() }
+        } else if (kind === "tracker") {                       // a cross in a ring
+            c.lineWidth = 1.1
+            c.beginPath(); c.arc(6, 6, 3.6, 0, Math.PI * 2); c.stroke()
+            c.beginPath(); c.moveTo(6, 0.5); c.lineTo(6, 4.4); c.moveTo(6, 7.6); c.lineTo(6, 11.5)
+            c.moveTo(0.5, 6); c.lineTo(4.4, 6); c.moveTo(7.6, 6); c.lineTo(11.5, 6); c.stroke()
+        } else if (/^track/.test(kind)) {                      // the Tracker's buttons
+            var tri = function(x, d) { c.beginPath(); c.moveTo(x, 2); c.lineTo(x + d, 6); c.lineTo(x, 10); c.closePath(); c.fill() }
+            if (kind === "trackForward") tri(3, 7)
+            else if (kind === "trackReverse") tri(9, -7)
+            else if (kind === "trackNext") { c.fillRect(1.5, 2, 1.6, 8); tri(4.5, 6) }
+            else if (kind === "trackPrevious") { c.fillRect(8.9, 2, 1.6, 8); tri(7.5, -6) }
+            else if (kind === "trackBoth") { tri(5, -5); tri(7, 5) }
+            else c.fillRect(2.5, 2.5, 7, 7)
         } else if (kind === "modeLum") {                       // half filled circle
             c.lineWidth = 1.1
             c.beginPath(); c.arc(6, 6, 4.8, 0, Math.PI * 2); c.stroke()

@@ -106,6 +106,8 @@ set(SOURCES
     src/core/SubtitlePainter.cpp
     src/core/LutLibrary.cpp
     src/core/ColourMatte.cpp
+    src/core/TrackMath.cpp
+    src/core/WindowTracker.cpp
     src/core/MediaAvailability.cpp
     src/core/GpuLoadMonitor.cpp
     src/core/ClipBuilder.cpp
@@ -203,6 +205,8 @@ set(HEADERS
     src/core/SubtitlePainter.h
     src/core/LutLibrary.h
     src/core/ColourMatte.h
+    src/core/TrackMath.h
+    src/core/WindowTracker.h
     src/core/MediaAvailability.h
     src/core/GpuLoadMonitor.h
     src/core/ClipBuilder.h
@@ -319,7 +323,7 @@ if(NOT MSVC)
     set_source_files_properties(src/core/StillGallery.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/AudioAnalysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ml/AutoLutMath.cpp PROPERTIES COMPILE_OPTIONS "-O2")
-    set_source_files_properties(src/core/ColourMatte.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/ColourMatte.cpp src/core/TrackMath.cpp src/core/WindowTracker.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
     set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")
 endif()

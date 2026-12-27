@@ -70,7 +70,7 @@ EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_pa
               "save_still", "apply_still", "delete_still",
               "add_transition", "set_transition", "remove_transition",
               "transcribe", "create_subtitles", "edit_subtitles", "delete_subtitle_track",
-              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour"}
+              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window"}
 
 
 def check(cond, what):

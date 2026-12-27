@@ -67,7 +67,7 @@ void collect(const QString &path, const QJsonValue &v, QJsonObject *out)
     } else if (v.isObject()) {
         const QJsonObject o = v.toObject();
         for (auto it = o.begin(); it != o.end(); ++it)
-            if (it.key() != QLatin1String("points"))
+            if (it.key() != QLatin1String("points") && it.key() != QLatin1String("strokes") && it.key() != QLatin1String("track"))
                 collect(path + (path.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral(".")) + it.key(), it.value(), out);
     } else if (v.isArray()) {
         const QJsonArray a = v.toArray();
@@ -95,6 +95,8 @@ QString put(QJsonValue *at, const QStringList &parts, int i, const QJsonValue &v
         *at = a;
         return {};
     }
+    if (p == QLatin1String("track")) return QStringLiteral("cannot be keyframed: the tracker writes it (track_window); the window's own pan, tilt, size and rotate come on top");
+    if (p == QLatin1String("strokes")) return QStringLiteral("cannot be keyframed (the picked colours are constant)");
     if (p == QLatin1String("points")) return QStringLiteral("cannot be keyframed (window points are constant)");
     if (!at->isUndefined() && (!at->isObject() || isAnimated(*at))) return QStringLiteral("is not a number of this node");
     QJsonObject o = at->toObject();

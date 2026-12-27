@@ -258,6 +258,14 @@ def node_lut(path, intensity=1.0, nid="n1"):
     return n
 
 
+def q3(strokes, **d):
+    """The 3D qualifier (gstgradeq3.h): strokes = [(colours, subtracts), ...]."""
+    return qual("3d", d3=dict(d, strokes=[{"colors": c, "sub": s} for c, s in strokes]))
+
+
+SKIN, SKY, GREY = [[0.8, 0.55, 0.42], [0.6, 0.4, 0.3]], [[0.2, 0.4, 0.8]], [[0.5, 0.5, 0.5]]
+
+
 def matte_graphs(cube=None):
     """(name, graph): corrector mattes (qualifier x windows), GPU vs CPU."""
     G = dict(C1, **{"gain-master": 1.6, "saturation": 0.3})
@@ -271,6 +279,14 @@ def matte_graphs(cube=None):
     one("qualifier rgb", qualifier=qual("rgb", red={"low": 30, "high": 100, "lsoft": 10, "hsoft": 0},
         blue={"low": 0, "high": 50, "lsoft": 0, "hsoft": 15}))
     one("qualifier lum mode + clip", qualifier=qual("lum", black=20, white=70, lum={"low": 30, "high": 70, "lsoft": 20, "hsoft": 20}))
+    one("3d flat", qualifier=q3([(SKIN, False)]))
+    one("3d soft, no adaptive softness", qualifier=q3([(SKIN, False), (SKY, False)], kind="soft", soft=50, adaptive=False))
+    one("3d hard tight, inverted", qualifier=dict(q3([(SKIN + SKY, False)], kind="tight", tol=60, low=80, high=80), invert=True))
+    one("3d luma", qualifier=q3([(GREY, False)], kind="luma", low=10, high=15, lsoft=20, hsoft=10))
+    one("3d with a subtracted colour, moved and turned", qualifier=q3([(SKIN, False), (SKY, False), (GREY, True)], tol=35, soft=30,
+        x=5, y=-8, angle=20))
+    one("3d, 128 colours", qualifier=q3([([[i / 127, 0.3, 1 - i / 127] for i in range(128)], False)], tol=8, soft=10))
+    one("3d x window", qualifier=q3([(SKY, False)], tol=40), windows=[win("circle", size=70, soft1=15)])
     one("window linear soft rotated", windows=[win("linear", size=40, aspect=70, pan=40, tilt=60, rotate=25, soft1=8)])
     one("window linear, four softnesses", windows=[win("linear", size=40, aspect=60, rotate=20, soft1=30, soft2=0, soft3=12, soft4=4,
         softSides=True)])
@@ -281,6 +297,7 @@ def matte_graphs(cube=None):
     one("window circle inverted, opacity", windows=[win("circle", size=60, aspect=35, invert=True, opacity=70, soft1=12)])
     one("window gradient", windows=[win("gradient", rotate=-30, soft1=20, pan=55, tilt=45)])
     one("window polygon star", windows=[win("polygon", size=70, rotate=10, soft1=6, points=STAR)])
+    one("window with a track", windows=[dict(win("circle", size=40, aspect=60, pan=30, tilt=60, soft1=8), track={"x": 12, "y": -9, "s": 1.6, "r": 25})])
     one("window curve", windows=[win("curve", size=60, aspect=60, soft1=10, points=STAR)])
     one("windows union of three", windows=[win("circle", pan=25, size=30, soft1=6), win("linear", pan=75, size=30, soft1=4),
         win("polygon", tilt=80, size=40, points=SQUARE, soft1=3)])
@@ -321,6 +338,7 @@ def key_graphs(cube=None):
         if windows: p["windows"] = windows
         m.append(("key: " + name, {"nodes": [corr("n1", p)]}))
     one("pre-filter", preFilter=60)
+    m.append(("key: 3d with finesse", {"nodes": [corr("n1", dict(G, windows=W, qualifier=fin(q3([(SKIN, False)], tol=30), denoise=40, blurRadius=10)))]}))
     one("denoise 1 median", denoise=20)
     one("denoise 4 medians", denoise=100)
     one("clean black", cleanBlack=70)
@@ -392,6 +410,7 @@ def run_matte_where(backend, cube=None):
            point({"nodes": [corr("n1", dict(G, windows=[win("circle", pan=25, tilt=75, size=20, soft1=0,
                                                                 invert=True)]))]}),
            point({"nodes": [corr("n1", dict(G, qualifier=qual("lum", lum={"low": 0, "high": 30})))]})]
+    tracked = len(pts) + (0 if "gles" in backend else 4)
     gles = "gles" in backend            # no 3D textures there
     if not gles:
         w = [win("circle", pan=25, tilt=75, size=20, soft1=0)]
@@ -399,6 +418,9 @@ def run_matte_where(backend, cube=None):
         pts += [point({"nodes": [corr("n1", {"windows": w}), node_lut(cube)]}),
                 point({"nodes": [corr("n1", G), node_lut(cube)]}), point({"nodes": [corr("n1", G), plain]}),
                 point({"nodes": [corr("n1", dict(G, windows=w)), node_lut(cube)]})]
+    # the first window, brought to its place by its track
+    pts.append(point({"nodes": [corr("n1", dict(G, windows=[dict(win("circle", pan=40, tilt=55, size=10, soft1=0),
+                                                                track={"x": -15, "y": 20, "s": 2, "r": 30})]))]}))
     W, H = 640, 360
     with tempfile.TemporaryDirectory(prefix="gg-where-") as d:
         if dump_run(backend, pts, f"pattern:{W}x{H}", d):
@@ -424,7 +446,8 @@ def run_matte_where(backend, cube=None):
                    ("window inverted: inside unchanged", d2[inside].max() == 0),
                    ("window inverted: outside changed", d2[outside].mean() > 0.05),
                    ("qualifier: dark pixels changed", d3[dark].mean() > 0.05),
-                   ("qualifier: light pixels unchanged", d3[light].max() == 0)]
+                   ("qualifier: light pixels unchanged", d3[light].max() == 0),
+                   ("track: moves and sizes the window", np.abs(img(path, tracked) - img(path, 1))[inside | outside].max() <= 1.01 / 255)]
             if not gles:
                 d4 = np.abs(img(path, 4) - inp).mean(axis=2)
                 d7 = np.abs(img(path, 7) - inp).mean(axis=2)

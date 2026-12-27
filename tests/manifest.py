@@ -97,6 +97,7 @@ for _id, _prog, _title, _desc in (
         ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-ai-models", "tst_aimodels", "AI models: list, worker messages, archives", "broken lists, messages and archives are refused"),
         ("unit-speech-lines", "tst_speechlines", "Transcripts: lines and subtitle files", "sentences, pauses, long lines, .srt and .vtt"),
+        ("unit-track-maths", "tst_trackmath", "Window tracker: the measuring", "moves, zooms and turns with known answers, partly covered, nothing to follow"),
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
@@ -209,6 +210,9 @@ for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, men
                ("ai", "set / list / remove_keyframes on the grade, refusals")):
     T("grade-keyframes-" + _p, "colour", "Keyframes in a grade: " + _p, _w,
       [app("test_app_grade_keyframes.py", env={"GKF_PART": _p, "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(170, 250)))})], modes=BOTH, needs=("numpy",))
+T("tracker", "colour", "Colour tab: window tracker",
+  "both ways, one frame, in parts, moved after it, saved, nothing to follow, AI",
+  [app("test_app_tracker.py")], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",
   [app("test_app_timeline_grade.py", env={"GCS_RENDER_TAP_FRAMES": "12,40,77,100,137,180,205"})], modes=BOTH, needs=("numpy",))

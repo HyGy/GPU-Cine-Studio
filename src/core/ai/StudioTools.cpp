@@ -76,8 +76,24 @@ void StudioTools::registerTools(ToolRegistry *registry)
         if (const QJsonObject g = m_edit ? m_edit->readyError() : QJsonObject(); !g.isEmpty()) { done(g); return; }
         const QJsonObject r = run(a, "autoColour");
         if (!r.value(S("ok")).toBool()) { done(r); return; }
-        waitAutoColour(c, std::move(done));
+        waitResult("autoColourResult", nullptr, c, std::move(done));
     }, 180000);
+    registry->registerAsyncTool(spec("track_window"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        if (const QJsonObject g = m_edit ? m_edit->readyError() : QJsonObject(); !g.isEmpty()) { done(g); return; }
+        UndoStack *history = m_edit ? m_edit->undoStack() : nullptr;
+        if (history) history->setAttribution(S("ai"), c.clientName);
+        QJsonObject r = run(a, "trackWindow");
+        if (history) history->setAttribution(S("user"), QString());
+        if (!r.contains(S("started"))) {                // refused, or the track was removed
+            if (r.value(S("ok")).toBool()) {
+                r.insert(S("undoable"), true);
+                r.insert(S("revision"), double(m_edit ? m_edit->revision() : 0));
+            }
+            done(r);
+            return;
+        }
+        waitResult("trackWindowResult", "trackWindowStop", c, std::move(done));
+    }, 600000);
     // wait_s: until nothing asked about is running any more
     registry->registerAsyncTool(spec("get_render_jobs"), Mode::Read, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
         QJsonObject q = a;
@@ -88,15 +104,20 @@ void StudioTools::registerTools(ToolRegistry *registry)
 
 // The clip gets the LUT as one undo step named after the client. A call that was
 // cancelled leaves the LUT in the list only.
-void StudioTools::waitAutoColour(const CallContext &ctx, Done done)
+void StudioTools::waitResult(const char *what, const char *stop, const CallContext &ctx, Done done)
 {
-    if (ctx.cancelled && *ctx.cancelled) { done(EditCommands::error(S("cancelled"), S("Cancelled."))); return; }
+    if (ctx.cancelled && *ctx.cancelled) {
+        if (stop) run({}, stop);
+        done(EditCommands::error(S("cancelled"), S("Cancelled.")));
+        return;
+    }
     UndoStack *history = m_edit ? m_edit->undoStack() : nullptr;
     if (history) history->setAttribution(S("ai"), ctx.clientName);
-    QJsonObject r = run({}, "autoColourResult");
+    QJsonObject r = run({}, what);
     if (history) history->setAttribution(S("user"), QString());
     if (r.value(S("working")).toBool()) {
-        QTimer::singleShot(100, this, [this, ctx, done = std::move(done)] { waitAutoColour(ctx, done); });
+        if (ctx.progress && r.contains(S("progress"))) ctx.progress(r.value(S("progress")).toDouble(), QString());
+        QTimer::singleShot(100, this, [this, what, stop, ctx, done = std::move(done)] { waitResult(what, stop, ctx, done); });
         return;
     }
     if (r.value(S("ok")).toBool()) {

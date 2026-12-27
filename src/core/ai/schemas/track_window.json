@@ -1,0 +1,129 @@
+{
+  "name": "track_window",
+  "title": "Track a window",
+  "description": "Follows what is inside a window (Power Window) of a corrector node through the clip and makes the window move with it: position, size and rotation (Colour tab, Tracker palette). First make the window around the object on one frame (set_clip_grade), then call this with that frame's time. The track is kept in the window's `track` and comes on top of its own pan / tilt / size / rotate, which can still be changed. Works on the clip's media file, takes from seconds up to minutes for a long 4K clip. When the object is lost (covered, out of the picture) the track ends there: `lost_s`; track on from a later frame, the parts are joined. One undo step. Look at the result with preview_frame. Not for titles, timelines used as clips and the grade of the whole timeline.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "A clip with a picture (list_clips)."
+      },
+      "nodeId": {
+        "type": "string",
+        "description": "The corrector node that has the window (get_clip)."
+      },
+      "window": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Which of the node's windows, from 0 (default)."
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "track",
+          "clear"
+        ],
+        "description": "track (default), or clear: removes the window's track."
+      },
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Timeline time of the frame on which the window is on the object; default: the playhead when it is in the clip, else the clip's start."
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "forward",
+          "reverse",
+          "both"
+        ],
+        "description": "From there to the clip's end, to its start, or both (default)."
+      },
+      "pan": {
+        "type": "boolean",
+        "description": "Follow left - right (default true)."
+      },
+      "tilt": {
+        "type": "boolean",
+        "description": "Follow up - down (default true)."
+      },
+      "zoom": {
+        "type": "boolean",
+        "description": "Follow the size (default true)."
+      },
+      "rotate": {
+        "type": "boolean",
+        "description": "Follow the rotation (default true)."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "clipId",
+      "nodeId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "clipId": {
+        "type": "string"
+      },
+      "nodeId": {
+        "type": "string"
+      },
+      "window": {
+        "type": "integer"
+      },
+      "from_s": {
+        "type": "number",
+        "description": "The track begins here (timeline time)."
+      },
+      "to_s": {
+        "type": "number",
+        "description": "The track ends here."
+      },
+      "frames": {
+        "type": "integer",
+        "description": "Frames followed."
+      },
+      "lost_s": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "description": "Where the object was lost."
+      },
+      "note": {
+        "type": "string"
+      },
+      "cleared": {
+        "type": "boolean"
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

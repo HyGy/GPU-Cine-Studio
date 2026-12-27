@@ -1,4 +1,5 @@
 import QtQuick
+import "WindowTrack.js" as WT
 
 // The node's windows drawn over the monitor picture (Resolve: the window
 // outlines on the viewer). `pic` is the picture rectangle in
@@ -13,7 +14,8 @@ Item {
     property string nodeId: ""
     property rect pic: Qt.rect(0, 0, width, height)
 
-    readonly property var wins: store && nodeId !== "" ? (store.revision, store.windows(clipId, nodeId)) : []
+    readonly property var ownWins: store && nodeId !== "" ? (store.revision, store.windows(clipId, nodeId)) : []
+    readonly property var wins: ownWins.map(WT.shown)         // where the tracker has them now
     readonly property int sel: store && nodeId !== "" ? (store.revision, store.selectedWindow(clipId, nodeId)) : -1
 
     // geometry of window w in item pixels: centre, half extents, rotation (radians)
@@ -199,7 +201,7 @@ Item {
                 if (inside) mode = "move"
             }
             if (mode === "") { m.accepted = false; return }
-            w0 = JSON.parse(JSON.stringify(w)); g0 = g; x0 = m.x; y0 = m.y
+            w0 = JSON.parse(JSON.stringify(root.ownWins[root.sel])); g0 = g; x0 = m.x; y0 = m.y
         }
         onPositionChanged: function(m) {
             if (!pressed || mode === "") return
@@ -217,7 +219,7 @@ Item {
                 st.setWindow(ci, ni, i, "size", Math.max(1, Math.min(100, Math.round(w0.size * Math.max(1, l.x) / d0 * 100) / 100)))
             } else if (mode === "rotate") {
                 var ang = Math.atan2(m.x - g0.cx, -(m.y - g0.cy)) * 180 / Math.PI
-                st.setWindow(ci, ni, i, "rotate", Math.round(-ang * 100) / 100)
+                st.setWindow(ci, ni, i, "rotate", Math.round((-ang - (w0.track ? w0.track.r || 0 : 0)) * 100) / 100)
             }
         }
         onReleased: mode = ""

@@ -98,6 +98,9 @@ Params parse(const QVariantMap &q, const QVariantList &windows)
         x.pan = num(w.value("pan"), 50); x.tilt = num(w.value("tilt"), 50);
         x.size = num(w.value("size"), 50); x.aspect = num(w.value("aspect"), 50);
         x.rotate = num(w.value("rotate"), 0); x.opacity = num(w.value("opacity"), 100);
+        const QVariantMap tr = w.value("track").toMap();       // on top of its own values (WindowTrack.js)
+        x.pan += num(tr.value("x"), 0); x.tilt += num(tr.value("y"), 0);
+        x.size *= num(tr.value("s"), 1); x.rotate += num(tr.value("r"), 0);
         x.soft = num(w.value("soft1"), 0);
         const bool own = w.value("softSides").toBool();
         const char *side[4] = {"soft1", "soft2", "soft3", "soft4"};    // top, bottom, left, right
