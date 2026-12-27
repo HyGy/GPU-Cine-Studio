@@ -192,6 +192,18 @@ def is_sw_decoder(name):
     return not name.startswith(HW_PREFIXES)
 
 
+def saved(path):
+    """Waits until grabToImage has written the whole picture (the file is there before its content)."""
+    from PIL import Image
+    for _ in range(100):
+        try:
+            Image.open(path).load()
+            return True
+        except OSError:
+            settle()
+    return False
+
+
 def check_thumb_device(api, t, project_path):
     """Thumbnail decoding device setting: listing, persistence, decoder choice."""
     devs = api.eval("Backend.gpuDevices")
@@ -1822,10 +1834,7 @@ def check_key_ui(api, t, NE):
     if os.path.exists(path):
         os.remove(path)
     t.js(f"{img}.grabToImage(function(r){{ r.saveToFile('{path}') }}); return true")
-    for _ in range(40):
-        if os.path.exists(path):
-            break
-        settle()
+    saved(path)
     mid = None
     if os.path.exists(path):
         from PIL import Image
@@ -1837,10 +1846,7 @@ def check_key_ui(api, t, NE):
     api.wait_for("Matte.mode === 'bw' && Matte.usingProbe()"); settle(True); settle(True)
     hp = os.path.join(WORK, "gcs_key_highlight.png")
     api.eval(f"{CL}.highlightImage.grabToImage(function(r){{ r.saveToFile('{hp}') }})")
-    for _ in range(40):
-        if os.path.exists(hp):
-            break
-        settle()
+    saved(hp)
     hm = None
     if os.path.exists(hp):
         from PIL import Image
@@ -2023,7 +2029,7 @@ def check_picker_highlight(api, t, NE):
     hv = api.eval(f"{CL}.highlightImage.visible")
     path = os.path.join(WORK, "gcs_matte_bw.png")
     ok = api.eval(f"{CL}.highlightImage.grabToImage(function(r){{ r.saveToFile('{path}') }})")
-    settle(True)
+    saved(path)
     stats = None
     try:
         from PIL import Image
