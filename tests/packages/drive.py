@@ -61,6 +61,12 @@ b = api.eval(f"{E}.position")
 api.exec(f"{E}.pause(); return true;"); settle()
 check("it plays", b != a, f"{a} -> {b}")
 snap("played")
+for enc, name in (("x264enc", "render.mp4"), ("x264enc", "render.mkv")):
+    T.R.start_render(api, "/out/" + name, enc)
+    f = os.path.join(out, name)
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "csv=p=0", f], capture_output=True, text=True)
+    err = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "null", "-"], capture_output=True, text=True).stderr
+    check("it renders " + name, r.returncode == 0 and "h264" in r.stdout and not err, r.stdout.replace("\n", " ") + r.stderr + err[:200])
 check("speech recognition is there", api.eval("Speech.available") is True)
 check("clips with another speed can be played", api.eval(f"{E}.speedMissing(true)") == "", api.eval(f"{E}.speedMissing(true)"))
 print("PASS" if not fails else "FAIL " + ", ".join(fails))
