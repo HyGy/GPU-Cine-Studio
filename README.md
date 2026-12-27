@@ -296,6 +296,21 @@ seconds of them whatever their size.
    `GCS_GST_PREFIX` and `GCS_BUILD_DIR` override the GStreamer prefix and the
    build directory. `GCS_GL_TIMELINE=0` turns the GPU (GL) timeline mode off.
 
+## Reporting a problem
+
+Help > Report a Problem... puts what is needed to find a fault into one .zip: the
+messages of the last starts, where a crash or a freeze happened, version, system and
+graphics card, settings and, if you tick it, the project (no media). You see every file
+before it is saved. User name, home folder, keys, passwords and e-mail addresses are
+taken out; names of media files and projects can be in it. The program sends nothing by
+itself: add the file to an [issue](https://github.com/HyGy/GPU-Cine-Studio/issues), which
+is public. After a crash the same window opens at the next start.
+
+The messages are in `~/.config/gpu-cine-studio/logs`, one file for each of the last 10
+starts (`GCS_RUN_LOG=0` turns them off). For developers: `scripts/read-crash-report.sh
+REPORT.zip` turns the addresses of a crash into source lines, with the debug data that
+`build_appimage.sh` keeps in `build-appimage/debug/`.
+
 ## AppImage
 
 ```bash

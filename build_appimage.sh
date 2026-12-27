@@ -72,8 +72,18 @@ echo "GStreamer prefix: $GST_PREFIX ($("$GST_PREFIX/bin/gst-launch-1.0" --versio
 
 echo "Step 1/7: Building application..."
 cmake -S "$PROJECT_ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DGCS_GST_PREFIX="$GST_PREFIX" "${CMAKE_VERSION_ARG[@]}"
+    -DGCS_GST_PREFIX="$GST_PREFIX" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g1" -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g1" "${CMAKE_VERSION_ARG[@]}"
 cmake --build "$BUILD_DIR" -j"$(nproc)"
+
+# What turns the addresses in a crash report into source lines stays here, one
+# folder per build (scripts/read-crash-report.sh). Keep it for every release.
+BUILD_ID="$(readelf -n "$BUILD_DIR/gpu-cine-studio" | sed -n 's/.*Build ID: //p' | head -1)"
+[ -n "$BUILD_ID" ] || { echo "FAIL: the program has no build id" >&2; exit 1; }
+DEBUG_DIR="$BUILD_DIR/debug/$BUILD_ID"
+mkdir -p "$DEBUG_DIR"
+objcopy --only-keep-debug --compress-debug-sections "$BUILD_DIR/gpu-cine-studio" "$DEBUG_DIR/gpu-cine-studio.debug"
+git -C "$PROJECT_ROOT" rev-parse HEAD > "$DEBUG_DIR/commit" 2>/dev/null || true
+echo "Debug data: $DEBUG_DIR"
 
 echo "Step 2/7: Creating AppDir..."
 APPDIR="$BUILD_DIR/AppDir"

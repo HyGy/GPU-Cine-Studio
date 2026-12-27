@@ -56,6 +56,7 @@ Window {
     // Emitted when the Autosave settings change, so main.qml can refresh
     // root.autosaveEnabled / root.autosaveIntervalSec immediately.
     signal autosaveSettingsChanged()
+    signal reportProblem()
 
     // Opens the dialog on the Codecs page.
     function showCodecsPage() {
@@ -330,6 +331,37 @@ Window {
                                     Backend.clearOperationLog()
                                     settingsWindow.refreshLogInfo()
                                 }
+                            }
+                        }
+
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: 8; Layout.bottomMargin: 8; color: settingsWindow.colorPanel }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "The messages of the program are kept for the last 10 starts:"
+                            color: settingsWindow.colorText
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            objectName: "settingsLogFolder"
+                            Layout.fillWidth: true
+                            text: ProblemReport.logFolder
+                            color: settingsWindow.colorSubText
+                            font.pixelSize: 11
+                            font.family: "Monospace"
+                            elide: Text.ElideMiddle
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Button {
+                                text: "Open Folder"
+                                onClicked: Qt.openUrlExternally("file://" + ProblemReport.logFolder.split("/").map(encodeURIComponent).join("/"))
+                            }
+                            Button {
+                                objectName: "settingsReportProblem"
+                                text: "Report a Problem..."
+                                onClicked: settingsWindow.reportProblem()
                             }
                         }
                     }

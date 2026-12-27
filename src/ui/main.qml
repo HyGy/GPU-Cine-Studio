@@ -864,6 +864,23 @@ ApplicationWindow {
         }
     }
 
+    // The program ended unexpectedly the last time: said once this window is on
+    // the screen (a window shown before it stays hidden).
+    property bool lastStopTold: ProblemReport.lastStop === ""
+    Connections {
+        target: root
+        enabled: !root.lastStopTold
+        function onAfterAnimating() {
+            root.lastStopTold = true
+            Qt.callLater(root.reportProblem, true)
+        }
+    }
+    function reportProblem(afterStop) {
+        var path = currentProjectFilePath()
+        reportDialog.projectFile = path !== "" && Backend.fileExists(path) ? path : ""
+        reportDialog.present(afterStop)
+    }
+
     // Ends in-place text editing (shared by the fields' Enter/Esc handlers).
     function releaseTextFocus() { Backend.shortcuts.releaseTextFocus() }
 
@@ -1431,6 +1448,7 @@ ApplicationWindow {
     About { id: aboutWindow; transientParent: root }
     GPUInfoDialog { id: gpuInfoDialog; transientParent: root }
     UpdateDialog { id: updateDialog; transientParent: root }
+    ReportDialog { id: reportDialog; transientParent: root; }
     TimelineExportDialog { id: timelineExportDialog; transientParent: root; store: root.timelineStoreRef }
     TimelineImportDialog {
         id: timelineImportDialog
@@ -1595,6 +1613,7 @@ ApplicationWindow {
     SettingsDialog {
         transientParent: root
         id: settingsWindow
+        onReportProblem: { close(); root.reportProblem(false) }
         onAutosaveSettingsChanged: {
             var av = Backend.getSetting("autosave/enabled", true)
             root.autosaveEnabled = (av === true || String(av) === "true")
@@ -2998,6 +3017,12 @@ ApplicationWindow {
                 objectName: "menuCheckUpdates"
                 text: "Check for Updates..."
                 onTriggered: updateDialog.present(true)
+            }
+
+            MenuItem {
+                objectName: "menuReportProblem"
+                text: "Report a Problem..."
+                onTriggered: root.reportProblem(false)
             }
         }
     }

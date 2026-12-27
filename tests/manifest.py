@@ -94,6 +94,7 @@ for _id, _prog, _title, _desc in (
         ("unit-otio", "tst_otio", "OpenTimelineIO export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-fcpxml", "tst_fcpxml", "Final Cut Pro XML export and import", "our timelines there and back, other programs' files, broken files"),
         ("unit-timeline-file", "tst_timelinefile", "Own timeline file and import from projects", "there and back, new ids, bin folders, moved files, damaged and newer files"),
+        ("unit-report-files", "tst_reportfiles", "Problem report: private data and the .zip", "names, keys, passwords, addresses taken out; what stays; the zip read by another program"),
         ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-ai-models", "tst_aimodels", "AI models: list, worker messages, archives", "broken lists, messages and archives are refused"),
         ("unit-speech-lines", "tst_speechlines", "Transcripts: lines and subtitle files", "sentences, pauses, long lines, .srt and .vtt"),
@@ -280,6 +281,9 @@ T("transcript", "timeline", "Transcript tab under the Clip Monitors (a stand-in 
 T("subtitles", "timeline", "Subtitle tracks",
   "made from transcripts, mouse edits, update after a cut, undo, .srt, save and load, the monitor",
   [app("test_app_subtitles.py")], modes=BOTH)
+T("problem-report", "windows", "Report a Problem, and the notice after a crash",
+  "log of each start, a crash, a kill and an orderly end, the window, private data out, zip, project, log folder",
+  [app("test_app_problem_report.py")])
 T("saved-settings", "timeline", "Settings after a restart",
   "read back in the type expected, the height of the Colour page's palettes",
   [app("test_app_saved_settings.py")])

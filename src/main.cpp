@@ -51,6 +51,8 @@
 #include "core/speech/Speech.h"
 #include "core/speech/SpeechWorker.h"
 #include "core/HangWatchdog.h"
+#include "core/ProblemReport.h"
+#include "core/RunLog.h"
 #include "core/gl/gstgllut3d.h"
 #include "core/gl/gstglcurves.h"
 #include "core/gl/gstglgrade.h"
@@ -84,6 +86,7 @@ namespace {
 // Written once at startup so the signal handler never has to allocate.
 char g_crashLogPath[1024] = {0};
 char g_programPath[1024] = {0};
+char g_crashStack[128 * 1024];   // a stack of its own: the crash may be a full stack
 // GCS_CRASH_NO_CORE=1 (test harnesses): exit without a core dump. systemd-
 // coredump stores cores even under `ulimit -c 0`, and a crash canary or stress
 // run would otherwise fill /var/lib/systemd/coredump with tens of MB per crash.
@@ -114,11 +117,14 @@ void crashSignalHandler(int sig) {
         int fd = open(g_crashLogPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
         if (fd >= 0) {
             dprintf(fd, "\n=== GPU Cine Studio crashed: %s ===\n", name);
+            dprintf(fd, "version %s, build %s, time %ld\n", APP_VERSION, RunLog::buildId(), long(time(nullptr)));
             backtrace_symbols_fd(frames, frameCount, fd);
             dprintf(fd, "=== end of backtrace (%d frames) ===\n", frameCount);
             close(fd);
         }
     }
+
+    RunLog::echoFromSignal();
 
     if (g_crashNoCore)
         _exit(128 + sig);
@@ -136,11 +142,20 @@ void installCrashHandler(const char *programPath) {
     snprintf(g_programPath, sizeof(g_programPath), "%s", programPath);
     g_crashNoCore = qEnvironmentVariableIntValue("GCS_CRASH_NO_CORE") == 1;
 
-    signal(SIGSEGV, crashSignalHandler);
-    signal(SIGABRT, crashSignalHandler);
-    signal(SIGFPE, crashSignalHandler);
-    signal(SIGILL, crashSignalHandler);
-    signal(SIGBUS, crashSignalHandler);
+    // The first backtrace() loads a library: not in the handler.
+    void *frame[1];
+    backtrace(frame, 1);
+
+    stack_t stack = {};
+    stack.ss_sp = g_crashStack;
+    stack.ss_size = sizeof(g_crashStack);
+    sigaltstack(&stack, nullptr);
+    struct sigaction action = {};
+    action.sa_handler = crashSignalHandler;
+    action.sa_flags = SA_ONSTACK;
+    sigemptyset(&action.sa_mask);
+    for (int sig : {SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS})
+        sigaction(sig, &action, nullptr);
 }
 
 // Ctrl+C in the launching terminal (SIGINT) previously fell through to
@@ -265,12 +280,18 @@ int main(int argc, char *argv[]) {
     // disabling it did not actually fix that issue when tested live).
     gcsInitXThreads();
 
+    RunLog::start();
     installCrashHandler(argv[0]);
     installSigintHandler();
     validateFontCache();
 
     // Initialize GStreamer
     gst_init(&argc, &argv);
+    // Errors of GStreamer belong into the program's log, unless the user asked for something else.
+    if (qEnvironmentVariableIsEmpty("GST_DEBUG")) {
+        gst_debug_set_color_mode(GST_DEBUG_COLOR_MODE_OFF);
+        gst_debug_set_default_threshold(GST_LEVEL_ERROR);
+    }
 
     // Register our own "gcclut3d" 3D LUT GL filter (ClipEffects.cpp's
     // "lut3d" registry entry) into the default registry - this app is
@@ -574,6 +595,12 @@ int main(int argc, char *argv[]) {
         }
     );
 
+    qmlRegisterSingletonType<ProblemReport>("VideoEditor", 1, 0, "ProblemReport",
+        [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+            return new ProblemReport(engine->singletonInstance<BackendManager *>(qmlTypeId("VideoEditor", 1, 0, "Backend")));
+        }
+    );
+
     // Register GpuLoadMonitor as QML singleton
     qmlRegisterSingletonType<GpuLoadMonitor>("VideoEditor", 1, 0, "GpuMonitor",
         [](QQmlEngine *engine, QJSEngine *scriptEngine) -> QObject * {
@@ -705,6 +732,8 @@ int main(int argc, char *argv[]) {
         const int backendId = qmlTypeId("VideoEditor", 1, 0, "Backend");
         auto *backend = backendId >= 0 ? engine.singletonInstance<BackendManager *>(backendId) : nullptr;
         windowTracker.setBackend(backend);
+        // At the top of the log: what it runs on, should it crash later.
+        if (backend) qInfo().noquote() << "System:\n" + ProblemReport(backend).systemText();
         if (backend) {
             auto apply = [backend, &clipThumbs]() {
                 clipThumbs.setDecodePolicy(backend->thumbnailDecodeEffective(), backend->thumbnailDecodeElements());

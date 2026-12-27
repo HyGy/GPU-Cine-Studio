@@ -1,4 +1,5 @@
 #include "BackendManager.h"
+#include "RunLog.h"
 #include "AppPaths.h"
 #include "TitleClips.h"
 #include "KdenliveImporter.h"
@@ -1258,6 +1259,7 @@ void BackendManager::forceQuit()
     // source-ok (bus watch, timeout) tartják életben az event loop-ot.
     // Mivel a cleanup már megtörtént (QML loaderek leálltak, engine-ek
     // megsemmisültek), a közvetlen process exit biztonságos.
+    RunLog::end();
     ::_exit(0);
 }
 

@@ -106,3 +106,10 @@ target_link_libraries(tst_trackmath PRIVATE Qt6::Test)
 target_compile_options(tst_trackmath PRIVATE -O2)
 set_target_properties(tst_trackmath PROPERTIES AUTOMOC ON)
 add_test(NAME tst_trackmath COMMAND tst_trackmath)
+
+# ReportFiles: what is taken out of a problem report, and its .zip (Qt Core only).
+add_executable(tst_reportfiles tst_reportfiles.cpp ${CMAKE_SOURCE_DIR}/src/core/ReportFiles.cpp)
+target_include_directories(tst_reportfiles PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_reportfiles PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_reportfiles PROPERTIES AUTOMOC ON)
+add_test(NAME tst_reportfiles COMMAND tst_reportfiles)

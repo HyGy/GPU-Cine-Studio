@@ -1,5 +1,6 @@
 #include "SharedStorage.h"
 #include "AppPaths.h"
+#include "RunLog.h"
 #include "ai/McpCommon.h"
 #include "ml/AiModels.h"
 #include "ml/AiStore.h"
@@ -112,6 +113,7 @@ void SharedStorage::refresh()
             folders("runtimes", QStringLiteral("What runs the AI models"), AiStore::runtimesDir(), {}, false),
             entry("qml", QStringLiteral("Prepared user interface"), cacheRoot() + QStringLiteral("/gpu-cine-studio/qmlcache"), qml, true),
             entry("plugins", QStringLiteral("Media plugin lists (AppImage)"), cacheRoot(), {qMax<qint64>(0, plugins.bytes - qml.bytes), qMax<qint64>(0, plugins.files - qml.files)}, false),
+            entry("programlog", QStringLiteral("Messages of the program (last 10 starts)"), RunLog::folder(), sizeOf(RunLog::folder()), true),
             entry("log", QStringLiteral("Action log"), logs().first(), sum(logs()), true),
             entry("reports", QStringLiteral("Crash and freeze reports"), config.path(), sum(reports()), true),
             fileList("settings", QStringLiteral("Settings"), config.path(), settings),
@@ -175,6 +177,8 @@ bool SharedStorage::empty(const QString &kind, const QString &key)
         QFile f(logs().first());
         ok = !f.exists() || f.open(QIODevice::WriteOnly | QIODevice::Truncate);
         remove({logs().last()});
+    } else if (kind == QLatin1String("programlog")) {
+        for (const QString &f : RunLog::files()) if (!RunLog::inUse(f)) remove({f});
     } else if (kind == QLatin1String("reports")) {
         remove(reports());
     } else {

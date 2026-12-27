@@ -92,6 +92,9 @@ set(SOURCES
     src/core/CacheManager.cpp
     src/core/LinkedProxies.cpp
     src/core/HangWatchdog.cpp
+    src/core/RunLog.cpp
+    src/core/ReportFiles.cpp
+    src/core/ProblemReport.cpp
     src/core/ShortcutManager.cpp
     src/core/ScrubAudio.cpp
     src/core/WaveformGenerator.cpp
@@ -193,6 +196,9 @@ set(HEADERS
     src/core/CacheManager.h
     src/core/LinkedProxies.h
     src/core/HangWatchdog.h
+    src/core/RunLog.h
+    src/core/ReportFiles.h
+    src/core/ProblemReport.h
     src/core/ShortcutManager.h
     src/core/ScrubAudio.h
     src/core/WaveformGenerator.h
