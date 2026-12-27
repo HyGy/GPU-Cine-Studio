@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU Cine Studio - User manual</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page front"><header class="cover">
+<h1>GPU Cine Studio</h1>
+<p class="sub">User manual</p>
+<figure><img src="images/cover.jpg" alt="The Colour workspace of GPU Cine Studio"></figure>
+<p class="note">For the alpha version of December 2026. Menus and buttons are written <b class="ui">like this</b>, keys <kbd>like this</kbd>. <b class="ui">File &gt; Save</b> means: open the File menu and click Save.</p>
+</header>
+</div>
+<nav aria-label="Contents">
+<h2>Contents</h2>
+<ol>
+<li><a href="#welcome">1. Welcome</a><ol>
+<li><a href="#requirements">What you need</a></li>
+<li><a href="#starting">Starting the program</a></li>
+<li><a href="#startpage">The start page</a></li>
+<li><a href="#gpu-cpu">GPU or CPU</a></li>
+<li><a href="#codecs">Codecs</a></li>
+</ol></li>
+<li><a href="#quickstart">2. Quick start</a><ol>
+<li><a href="#qs-new">Step 1: make a project</a></li>
+<li><a href="#qs-import">Step 2: bring in your footage</a></li>
+<li><a href="#qs-cut">Step 3: cut</a></li>
+<li><a href="#qs-transition">Step 4: add a transition</a></li>
+<li><a href="#qs-colour">Step 5: improve the colours</a></li>
+<li><a href="#qs-render">Step 6: render</a></li>
+</ol></li>
+<li><a href="#window">3. The window</a><ol>
+<li><a href="#workspaces">Workspaces</a></li>
+<li><a href="#menus">Menus</a></li>
+<li><a href="#undo">Undo, redo and History</a></li>
+</ol></li>
+<li><a href="#logging">4. Logging</a><ol>
+<li><a href="#media-browser">Media Browser</a></li>
+<li><a href="#logging-monitor">Clip Monitor</a></li>
+</ol></li>
+<li><a href="#editing">5. Editing</a><ol>
+<li><a href="#bin">Project Bin</a></li>
+<li><a href="#clip-monitor">Clip Monitor</a></li>
+<li><a href="#project-monitor">Project Monitor</a></li>
+<li><a href="#timeline">The timeline</a></li>
+<li><a href="#tracks">Tracks</a></li>
+<li><a href="#clips">Working with clips</a></li>
+<li><a href="#ripple-push">Ripple and Push</a></li>
+<li><a href="#transitions">Transitions</a></li>
+<li><a href="#speed">Clip speed</a></li>
+<li><a href="#paste-attributes">Paste Attributes</a></li>
+<li><a href="#mixer">Audio Mixer</a></li>
+<li><a href="#titles">Titles</a></li>
+<li><a href="#transcripts">Transcripts</a></li>
+<li><a href="#subtitles">Subtitles</a></li>
+<li><a href="#timelines">Several timelines</a></li>
+</ol></li>
+<li><a href="#effects">6. Effects</a><ol>
+<li><a href="#add-effect">Add an effect</a></li>
+<li><a href="#effect-list">All effects</a></li>
+<li><a href="#effect-stack">The Effect Stack</a></li>
+<li><a href="#effect-keyframes">Let a value change over time</a></li>
+</ol></li>
+<li><a href="#colour">7. Colour</a><ol>
+<li><a href="#grade-clip">Grade a clip</a></li>
+<li><a href="#nodes">Nodes</a></li>
+<li><a href="#primaries">Primaries</a></li>
+<li><a href="#rgb-mixer">RGB Mixer</a></li>
+<li><a href="#curves">Curves</a></li>
+<li><a href="#qualifier">Qualifier: select by colour</a></li>
+<li><a href="#windows">Window: select by shape</a></li>
+<li><a href="#tracker">Tracker: let a window follow</a></li>
+<li><a href="#key">Key</a></li>
+<li><a href="#luts">LUT</a></li>
+<li><a href="#gallery">Gallery</a></li>
+<li><a href="#grade-keyframes">Keyframes</a></li>
+<li><a href="#scopes">Scopes</a></li>
+</ol></li>
+<li><a href="#render">8. Render &amp; Jobs</a><ol>
+<li><a href="#render-settings">Render settings</a></li>
+<li><a href="#render-start">Start and watch a render</a></li>
+<li><a href="#queues">Proxy Queue and Transcript Queue</a></li>
+</ol></li>
+<li><a href="#projects">9. Projects and files</a><ol>
+<li><a href="#saving">Saving</a></li>
+<li><a href="#recovery">Autosave and recovery</a></li>
+<li><a href="#missing">Missing media</a></li>
+<li><a href="#proxies">Proxies</a></li>
+<li><a href="#cache">What the program writes</a></li>
+<li><a href="#import-export">Import and export</a></li>
+<li><a href="#ai-models">AI models</a></li>
+<li><a href="#mcp">Working with an AI assistant (MCP)</a></li>
+</ol></li>
+<li><a href="#settings">10. Settings reference</a><ol>
+<li><a href="#program-settings">Settings</a></li>
+<li><a href="#project-settings">Project Settings</a></li>
+</ol></li>
+<li><a href="#shortcuts">11. Keyboard shortcuts</a><ol>
+</ol></li>
+<li><a href="#troubleshooting">12. Limits and troubleshooting</a><ol>
+<li><a href="#limits">What does not work yet</a></li>
+<li><a href="#problems">If something goes wrong</a></li>
+<li><a href="#licence">Licence</a></li>
+</ol></li>
+</ol>
+</nav>
+<main class="page">
+<h2 id="welcome">1. Welcome</h2>
+<p>GPU Cine Studio is a free video editor for Linux. You collect your footage, cut it on a timeline with several tracks, add transitions, titles, subtitles and effects, grade the colours, mix the sound and render the finished film. The preview, the effects and the encoding use your graphics card where they can. The program is open source (GPL, version 3 or later).</p>
+<div class="warn"><b>This is an alpha version.</b> Expect bugs, and expect changes to the project format. Save often, and keep copies of projects you care about. Your video files are never changed by the program.</div>
+
+<h3 id="requirements">What you need</h3>
+<ul>
+<li>A 64-bit PC (x86_64) with Linux, on X11 or Wayland, with working OpenGL.</li>
+<li>A graphics card is recommended. NVIDIA and Intel cards have been tested. The code for AMD is there (the same VA-API way as Intel), but it has not been tested yet.</li>
+<li>Without a usable card the program works on the processor alone. This is slower, mainly with large pictures.</li>
+</ul>
+
+<h3 id="starting">Starting the program</h3>
+<h4>AppImage</h4>
+<ol class="steps">
+<li>Download the file <code>gpu-cine-studio-…-x86_64.AppImage</code>.</li>
+<li>Make it executable: right-click it in your file manager and look in its properties, or type <code>chmod +x</code> and the file name in a terminal.</li>
+<li>Double-click it.</li>
+</ol>
+<h4>From source</h4>
+<p>The <code>README.md</code> of the project lists the packages to install first (Ubuntu 24.04 and Linux Mint 22). Then, in the project's folder:</p>
+<pre>scripts/build-gstreamer.sh --enable-patented
+./build.sh
+./run_new_gstreamer.sh</pre>
+<p>The first line builds the media framework (GStreamer) for this program only; the one of your system is not touched. Without <code>--enable-patented</code> the software codecs for H.264, H.265 and AAC are left out. For <a href="#transcripts">transcripts</a> run <code>scripts/build-whisper.sh</code> before <code>./build.sh</code>.</p>
+
+<h3 id="startpage">The start page</h3>
+<figure><img src="images/start-page.jpg" alt="The start page with New Project, Open Project and Recent Projects"><figcaption>The start page.</figcaption></figure>
+<p><b class="ui">New Project</b> asks for a name and a picture size, <b class="ui">Open Project</b> opens a <code>.gpucs</code> file, and a click on a name under <b class="ui">Recent Projects</b> opens that project again.</p>
+
+<h3 id="gpu-cpu">GPU or CPU</h3>
+<p>The list at the top of the window chooses what does the work:</p>
+<table><thead><tr><th>Choice</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>NVIDIA GPU</td><td>Decoding and preview on an NVIDIA card.</td></tr>
+<tr><td>Intel/AMD GPU</td><td>Decoding and preview over VA-API.</td></tr>
+<tr><td>Software (CPU)</td><td>CPU mode: decoding, preview and effects run on the processor, the graphics card is not used for them.</td></tr>
+</tbody></table>
+<p>Only the ones your computer has are listed. The text beside the list shows how busy the card is and how much video memory is free. <b class="ui">Help &gt; GPU Information</b> shows what was found.</p>
+
+<h3 id="codecs">Codecs</h3>
+<p>The AppImage comes without the patented software codecs. It uses the ones of your distribution. If something is missing, the program says so at the start and shows the command that installs it. You can look again at any time in <b class="ui">Settings &gt; Codecs</b>; <b class="ui">Re-check</b> tests again without a restart.</p>
+<table><thead><tr><th>For this</th><th>You need</th></tr></thead><tbody>
+<tr><td>Playing H.264 / H.265</td><td>A graphics card that decodes it, or a software decoder. Some files (4:2:2 colour, 10-bit H.264) are beyond many cards and need the software one.</td></tr>
+<tr><td>AAC sound (most MP4 and MOV files)</td><td>A software decoder</td></tr>
+<tr><td>Rendering MP4 or MOV</td><td>An H.264 or H.265 encoder (card or software) and an AAC encoder</td></tr>
+<tr><td>Making proxies</td><td>An H.264 encoder (card or software)</td></tr>
+</tbody></table>
+<table><thead><tr><th>Distribution</th><th>Command</th></tr></thead><tbody>
+<tr><td>Ubuntu, Debian, Linux Mint</td><td><code>sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-ugly</code></td></tr>
+<tr><td>Arch, Manjaro, EndeavourOS</td><td><code>sudo pacman -S gst-libav gst-plugins-ugly</code></td></tr>
+<tr><td>openSUSE</td><td><code>sudo zypper install opi &amp;&amp; opi codecs</code></td></tr>
+<tr><td>Fedora</td><td>Needs the RPM Fusion repository; the program and the README show the whole command.</td></tr>
+</tbody></table>
+
+<h2 id="quickstart">2. Quick start</h2>
+<p>From footage to a finished film in six steps. Everything here is explained in detail later.</p>
+
+<h3 id="qs-new">Step 1: make a project</h3>
+<ol class="steps">
+<li>Click <b class="ui">New Project</b> on the start page, or press <kbd>Ctrl+N</kbd>.</li>
+<li>Enter a <b class="ui">Project name</b> and a <b class="ui">Location</b>. The project gets a folder of its own there.</li>
+<li>On the <b class="ui">Timelines</b> tab choose a profile: the picture size and the frame rate. <b class="ui">Automatic (detect from first video)</b> takes them from the first video you add.</li>
+<li>Click <b class="ui">OK</b>.</li>
+</ol>
+<figure><img src="images/new-project.jpg" alt="The New Project window"><figcaption>The New Project window.</figcaption></figure>
+
+<h3 id="qs-import">Step 2: bring in your footage</h3>
+<ol class="steps">
+<li>Click <b class="ui">Logging</b> at the top right.</li>
+<li>Go to the folder with your files in the <b class="ui">Media Browser</b>. A click on a file plays it.</li>
+<li>Double-click a file to put it in the <b class="ui">Project Bin</b>. For several, select them with <kbd>Ctrl</kbd> or <kbd>Shift</kbd> and click <b class="ui">+ Bin</b>.</li>
+</ol>
+
+<h3 id="qs-cut">Step 3: cut</h3>
+<ol class="steps">
+<li>Click <b class="ui">Editing</b>.</li>
+<li>Drag a file from the <b class="ui">Project Bin</b> onto a video track of the timeline. Its sound lands on an audio track by itself.</li>
+<li>Drag more files behind it, or in front of it.</li>
+<li>Shorten a clip by dragging one of its edges. Or put the playhead where you want to cut and press <kbd>S</kbd>, then click the part you do not want and press <kbd>Del</kbd>.</li>
+<li>Press <kbd>Space</kbd> to watch the result.</li>
+</ol>
+<div class="tip">Turn on <b class="ui">Ripple</b> (<kbd>R</kbd>) to close the gap when you delete something. <kbd>Ctrl+Z</kbd> takes back any step.</div>
+
+<h3 id="qs-transition">Step 4: add a transition</h3>
+<ol class="steps">
+<li>Move the mouse over the place where two clips touch. A round <b class="ui">+</b> appears.</li>
+<li>Click it. The clips now dissolve into each other.</li>
+<li>Click the transition to choose another type or length on the <b class="ui">Transition</b> tab at the right.</li>
+</ol>
+<div class="pair">
+<figure><img src="images/transition-add.jpg" alt="The plus button between two clips"><figcaption>The + between two clips.</figcaption></figure>
+<figure><img src="images/transition-preview.jpg" alt="Two pictures dissolving"><figcaption>In the middle of a dissolve.</figcaption></figure>
+</div>
+
+<h3 id="qs-colour">Step 5: improve the colours</h3>
+<ol class="steps">
+<li>Click <b class="ui">Colour</b> and then the picture of a clip in the strip in the middle.</li>
+<li>Press <kbd>Alt+S</kbd>. This adds the first <i>node</i>, the box that holds your corrections.</li>
+<li>Click the <b class="ui">A</b> button at the lower left for an automatic balance, or turn the wheels and change <b class="ui">Contrast</b> and <b class="ui">Saturation</b>.</li>
+</ol>
+<figure><img src="images/wheels.jpg" alt="The Color Wheels"><figcaption>The Color Wheels. The A button is at the upper left.</figcaption></figure>
+
+<h3 id="qs-render">Step 6: render</h3>
+<ol class="steps">
+<li>Click <b class="ui">Render &amp; Jobs</b>.</li>
+<li>Enter a <b class="ui">Filename</b> and choose the <b class="ui">Location</b>.</li>
+<li>Click <b class="ui">Start Render</b>. The bar at the right shows how far it is. When it is done, click the file's name to play it, or <b class="ui">Open Target Folder</b>.</li>
+</ol>
+<p>Do not forget to save the project: <kbd>Ctrl+S</kbd>.</p>
+
+<h2 id="window">3. The window</h2>
+<figure><img src="images/editing.jpg" alt="The main window with numbers"><figcaption>The main window in the Editing workspace.</figcaption></figure>
+<ol class="legend">
+<li><b>Menus.</b></li>
+<li><b>Toolbar:</b> New, Open, Save, Undo, Redo, Cut, Copy, Paste.</li>
+<li><b>AI indicator:</b> whether an <a href="#mcp">AI assistant</a> is connected; the button beside it pauses it.</li>
+<li><b>Timeline list:</b> the timeline you are working on. ☰ opens <b class="ui">Manage Timelines</b>.</li>
+<li><b>Workspaces:</b> Logging, Editing, Effects, Colour, Render &amp; Jobs.</li>
+<li><b>Project Bin:</b> your files.</li>
+<li><b>Clip Monitor:</b> shows one file.</li>
+<li><b>Project Monitor:</b> shows your film.</li>
+<li><b>Timeline:</b> where you cut.</li>
+<li><b>Audio Mixer</b> and <b>Transition</b> tabs.</li>
+</ol>
+<p>Drag the lines between the panels to change their sizes. The small bars with an arrow fold the Project Bin, the Clip Monitor and the right panel away.</p>
+
+<h3 id="workspaces">Workspaces</h3>
+<table><thead><tr><th>Workspace</th><th>Use it to</th></tr></thead><tbody>
+<tr><td><a href="#logging">Logging</a></td><td>find files on your disk, watch them and collect them</td></tr>
+<tr><td><a href="#editing">Editing</a></td><td>cut the film, mix the sound, make subtitles</td></tr>
+<tr><td><a href="#effects">Effects</a></td><td>add effects and titles, animate them</td></tr>
+<tr><td><a href="#colour">Colour</a></td><td>grade the picture</td></tr>
+<tr><td><a href="#render">Render &amp; Jobs</a></td><td>make the finished file; see proxies and transcripts being made</td></tr>
+</tbody></table>
+
+<h3 id="menus">Menus</h3>
+<figure class="plain"><img src="images/menus.jpg" alt="The five menus"><figcaption>All menus. Entries that make no sense at the moment are grey.</figcaption></figure>
+<table><thead><tr><th>Menu</th><th>What is in it</th></tr></thead><tbody>
+<tr><td>GPU Cine Studio</td><td>About, <a href="#settings">Settings</a>, Quit</td></tr>
+<tr><td>File</td><td>Projects (New, Open, Save), <a href="#import-export">import and export</a>, <a href="#missing">Missing Media</a>, <a href="#project-settings">Project Settings</a></td></tr>
+<tr><td>Edit</td><td>Undo and History, the clipboard, cutting at the playhead, the Split and Ripple switches, Find in Transcripts</td></tr>
+<tr><td>Timeline</td><td><a href="#timelines">Several timelines</a>, linking another project, <a href="#transcripts">transcribing</a>, <a href="#subtitles">subtitles</a></td></tr>
+<tr><td>Help</td><td>GPU Information, Check for Updates</td></tr>
+</tbody></table>
+
+<h3 id="undo">Undo, redo and History</h3>
+<p><kbd>Ctrl+Z</kbd> takes back the last step, <kbd>Ctrl+Shift+Z</kbd> or <kbd>Ctrl+Y</kbd> does it again. The Edit menu says what the step was. Every timeline has its own history, up to 1000 steps, and it is kept when you close the project (you can switch this off in <b class="ui">Settings &gt; Editing</b>).</p>
+<p>To go back many steps at once:</p>
+<ol class="steps">
+<li>Choose <b class="ui">Edit &gt; History...</b></li>
+<li>Click the step you want to go back to. The filter at the top finds steps by day, by word, or by who made them (you or an AI).</li>
+<li>Click <b class="ui">Restore This Version</b>.</li>
+</ol>
+<figure><img src="images/history.jpg" alt="The History window"><figcaption>The History window. The small arrow marks where you are now.</figcaption></figure>
+
+<h2 id="logging">4. Logging</h2>
+<p>Here you find your files, look at them and collect the good ones in the project.</p>
+<figure><img src="images/logging.jpg" alt="The Logging workspace with numbers"><figcaption>The Logging workspace.</figcaption></figure>
+<ol class="legend">
+<li><b>Media Browser:</b> the files on your disk.</li>
+<li><b>The folder.</b> Type a path and press <kbd>Enter</kbd>, or go up with ↑.</li>
+<li><b>Project Bin:</b> the files of the project.</li>
+<li><b>Clip Monitor:</b> plays the file you clicked.</li>
+<li><b>Clip Information</b> and <b><a href="#transcripts">Transcript</a></b> of this file.</li>
+</ol>
+<h3 id="media-browser">Media Browser</h3>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Look at a file</td><td>Click it.</td></tr>
+<tr><td>Show what is in a folder, in the list</td><td>Click the folder.</td></tr>
+<tr><td>Go into a folder</td><td>Double-click it. ↑ or <kbd>Backspace</kbd> goes up again.</td></tr>
+<tr><td>Select several</td><td><kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click, or <kbd>Ctrl+A</kbd>. <kbd>Esc</kbd> clears the selection.</td></tr>
+<tr><td>Put files in the bin</td><td>Double-click, click <b class="ui">+ Bin</b>, drag them to the Project Bin, or right-click &gt; <b class="ui">Add to Project Bin</b>.</td></tr>
+<tr><td>Add a whole folder</td><td>Right-click it &gt; <b class="ui">Add folder (with structure) to Project Bin</b>. Its folders appear in the bin too.</td></tr>
+<tr><td>Sort</td><td>Click <b class="ui">Name</b>, <b class="ui">Size</b> or <b class="ui">Date</b>.</td></tr>
+</tbody></table>
+<p>The files stay where they are. The project only remembers their place, so do not move or delete them afterwards. If you did, see <a href="#missing">Missing media</a>.</p>
+<h3 id="logging-monitor">Clip Monitor</h3>
+<p>The buttons go to the start, play or pause, and stop. Drag the dot on the bar to look through the clip. <b class="ui">Show Subtitles</b> shows the subtitles that are inside the file itself, if it has any.</p>
+<p>The Project Bin works as in Editing, see <a href="#bin">below</a>.</p>
+
+<h2 id="editing">5. Editing</h2>
+<p>This is the main workspace. It has the <a href="#bin">Project Bin</a>, two monitors, the timeline and the audio mixer. See the numbered picture in <a href="#window">The window</a>.</p>
+
+<h3 id="bin">Project Bin</h3>
+<figure><img src="images/bin.jpg" alt="The three tabs of the Project Bin"><figcaption>The three tabs of the Project Bin.</figcaption></figure>
+<table><thead><tr><th>Tab</th><th>What it shows</th></tr></thead><tbody>
+<tr><td>Files</td><td>The files and folders you collected.</td></tr>
+<tr><td>Virtual</td><td>What is made inside the project: your titles, and under <b class="ui">Timeline clips</b> the clips that are used on the timeline.</td></tr>
+<tr><td>Timelines</td><td>The timelines of the project and <a href="#linked">linked ones</a> of other projects.</td></tr>
+</tbody></table>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Make a folder</td><td>Click <b class="ui">+ Folder</b>. Double-click a folder to rename it. Drag files into it.</td></tr>
+<tr><td>Look at a file</td><td>Click it. It opens in the Clip Monitor. A double-click plays it.</td></tr>
+<tr><td>Use a file</td><td>Drag it onto a track of the timeline.</td></tr>
+<tr><td>Take files out of the project</td><td>Select them and click <b class="ui">Delete</b>. The files on the disk stay.</td></tr>
+</tbody></table>
+<p>The right-click menu of a file has <b class="ui">Copy</b>, <b class="ui">Transcribe</b>, <b class="ui">Generate Proxy</b> and <b class="ui">Show on Timeline</b>. Small signs in the rows tell you that a file has sound, a picture, a proxy (⚡) or a transcript (t), or that it is missing (⚠).</p>
+
+<h3 id="clip-monitor">Clip Monitor</h3>
+<figure><img src="images/clip-monitor.jpg" alt="The Clip Monitor with numbers"><figcaption>The Clip Monitor with a marked part.</figcaption></figure>
+<ol class="legend">
+<li><b>Position bar.</b> Click or drag to look through the clip; the mouse wheel moves one second.</li>
+<li><b>Go to start, Play, Stop.</b></li>
+<li><b>Mark In</b> (<kbd>I</kbd>): the part starts here.</li>
+<li><b>Mark Out</b> (<kbd>O</kbd>): the part ends here.</li>
+<li><b>Clear</b> the marks (<kbd>Alt+X</kbd>).</li>
+<li><b>Insert</b> the part at the playhead, on the active track.</li>
+<li><b>Clip Information</b> and <b>Transcript</b> of the clip.</li>
+</ol>
+<p>To use only a part of a file:</p>
+<ol class="steps">
+<li>Click the file in the Project Bin.</li>
+<li>Go to the first picture you want and press <kbd>I</kbd>. Go to the last one and press <kbd>O</kbd>.</li>
+<li>Click the Insert button, or drag the picture from the Clip Monitor onto the timeline.</li>
+</ol>
+<p>You can also drag the two orange handles of the marked part.</p>
+
+<h3 id="project-monitor">Project Monitor</h3>
+<figure><img src="images/project-monitor.jpg" alt="The Project Monitor with numbers"><figcaption>The Project Monitor.</figcaption></figure>
+<ol class="legend">
+<li><b>Zoom.</b> Fit shows the whole picture, 100% one picture point per screen point. <kbd>Ctrl</kbd>+wheel zooms, the middle mouse button moves the picture.</li>
+<li><b>Size</b> of the monitor itself. The other panels make room.</li>
+<li><b>Play / Pause</b> (<kbd>Space</kbd>).</li>
+<li><b>Timecode</b> of the playhead.</li>
+<li><b>Time inside the clip</b> under the playhead.</li>
+<li><b>Preview quality:</b> Full 1:1, Half 1:2, Quarter 1:4. Lower is lighter for the computer. The render is always full.</li>
+<li><b>Active proxy:</b> play the original files or a <a href="#proxies">proxy</a>.</li>
+</ol>
+
+<h3 id="timeline" class="newpage">The timeline</h3>
+<figure><img src="images/timeline.jpg" alt="The timeline with numbers"><figcaption>The timeline. The clip with the red frame is selected.</figcaption></figure>
+<ol class="legend">
+<li><b>+ Track</b> adds a track.</li>
+<li><b>- Del</b> deletes a track.</li>
+<li><b>Split One / Split All:</b> cut one track or all of them. Beside it: split at the playhead, delete the clip.</li>
+<li><b>Ripple:</b> close gaps, make room.</li>
+<li><b>All tracks:</b> Ripple moves every track.</li>
+<li><b>Push:</b> new clips push the others away.</li>
+<li><b>Zoom:</b> fit, out, slider, in.</li>
+<li><b>Timecode</b> under the mouse.</li>
+<li><b>Track label.</b> The active track has a bright line at the left.</li>
+<li><b>Lock.</b></li>
+<li><b>Eye:</b> hide the picture. On sound tracks a loudspeaker: mute.</li>
+<li><b>A clip.</b></li>
+<li><b>A transition.</b></li>
+<li><b>A timeline used as a clip.</b></li>
+</ol>
+
+<h4>Moving around</h4>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Move the playhead</td><td>Click or drag in the ruler. <kbd>←</kbd> <kbd>→</kbd> go one frame, with <kbd>Shift</kbd> one second.</td></tr>
+<tr><td>Go to the previous or next cut</td><td><kbd>Ctrl+←</kbd> <kbd>Ctrl+→</kbd>, or <kbd>PgUp</kbd> <kbd>PgDn</kbd></td></tr>
+<tr><td>Go to the start or the end</td><td><kbd>Home</kbd>, <kbd>End</kbd></td></tr>
+<tr><td>Scroll</td><td>Mouse wheel. Over the track names it scrolls up and down.</td></tr>
+<tr><td>Zoom</td><td><kbd>Ctrl</kbd>+wheel, <kbd>+</kbd> and <kbd>-</kbd>. <kbd>Shift+Z</kbd> shows everything.</td></tr>
+<tr><td>Make the tracks higher or lower</td><td><kbd>Shift</kbd>+wheel</td></tr>
+</tbody></table>
+
+<h3 id="tracks">Tracks</h3>
+<p>Video tracks (V1, V2 …) lie on top of each other: the upper one covers the lower one. Audio tracks (A1, A2 …) are mixed together.</p>
+<div class="pair">
+<figure><img src="images/add-track.jpg" alt="The Add Track window"><figcaption>Adding a track.</figcaption></figure>
+<div style="flex: 2 1 300px">
+<ol class="steps">
+<li>Click <b class="ui">+ Track</b>.</li>
+<li>Choose <b class="ui">Video</b>, <b class="ui">Audio</b> or <b class="ui">AV</b> (a picture and a sound track that belong together). Give it a name if you like.</li>
+<li>Click <b class="ui">OK</b>.</li>
+</ol>
+<p>You can change the name in the track's header at any time.</p>
+</div></div>
+<table><thead><tr><th>In the header</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Click the header</td><td>Makes this the <b>active track</b>. The keyboard commands (select, split, trim) and Insert work here. <kbd>Shift+↑</kbd> and <kbd>Shift+↓</kbd> change it too.</td></tr>
+<tr><td>Lock</td><td>Nothing on the track can be moved, changed or deleted, not even by an AI. A track linked with it is locked too. Commands for several clips leave locked tracks out.</td></tr>
+<tr><td>Eye</td><td>Hides the pictures of the track, in the preview and in the render.</td></tr>
+<tr><td>Loudspeaker</td><td>Mutes the track. Mute and Solo are also in the <a href="#mixer">Audio Mixer</a>.</td></tr>
+</tbody></table>
+<p><b class="ui">- Del</b> deletes the active track with everything on it, and the track that belongs to it. The program asks first.</p>
+
+<h3 id="clips">Working with clips</h3>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Select a clip</td><td>Click it, or press <kbd>D</kbd> for the one under the playhead on the active track.</td></tr>
+<tr><td>Select several</td><td><kbd>Ctrl</kbd>+click adds one, <kbd>Shift</kbd>+click selects all in between.</td></tr>
+<tr><td>Move</td><td>Drag it. All selected clips move together.</td></tr>
+<tr><td>Trim</td><td>Drag the left or right edge. Or go to a picture and press <kbd>Q</kbd> (remove what is before the playhead) or <kbd>W</kbd> (remove what is behind it).</td></tr>
+<tr><td>Split</td><td><kbd>S</kbd> cuts at the playhead. <kbd>Shift+S</kbd> changes between one track and all tracks.</td></tr>
+<tr><td>Delete</td><td><kbd>Del</kbd></td></tr>
+<tr><td>Cut, copy, paste</td><td><kbd>Ctrl+X</kbd> <kbd>Ctrl+C</kbd> <kbd>Ctrl+V</kbd>. Paste puts the clips at the playhead.</td></tr>
+</tbody></table>
+<p>A clip cannot be split inside a transition. Fades are divided sensibly: the left part keeps the fade-in, the right part the fade-out.</p>
+<div class="pair">
+<figure><img src="images/clip-menu.jpg" alt="The menu of a clip"><figcaption>Right-click a clip for its menu.</figcaption></figure>
+<div style="flex: 2 1 300px">
+<h4>Signs on a clip</h4>
+<table><tbody>
+<tr><td>chain</td><td>picture and sound are linked</td></tr>
+<tr><td>fx</td><td>it has effects</td></tr>
+<tr><td>G</td><td>it has a colour grade</td></tr>
+<tr><td>t</td><td>it has a transcript</td></tr>
+<tr><td>!</td><td>its file is missing</td></tr>
+</tbody></table>
+<p><b class="ui">Select Source in Project Bin</b> and <b class="ui">Open Source in Clip Monitor</b> help you find the file a clip comes from.</p>
+</div></div>
+
+<h4 id="linking">Linked picture and sound</h4>
+<p>A video with sound becomes two clips that belong together: they are selected, moved, trimmed and deleted together. To treat them separately, right-click &gt; <b class="ui">Unlink Audio/Video</b>.</p>
+
+<h3 id="ripple-push">Ripple and Push</h3>
+<p>These two switches decide what happens to the clips behind the one you work on.</p>
+<table><thead><tr><th>Switch</th><th>Off</th><th>On</th></tr></thead><tbody>
+<tr><td>Ripple (<kbd>R</kbd>)</td><td>Deleting or shortening leaves a gap.</td><td>The clips behind move up and close the gap.</td></tr>
+<tr><td>All tracks (<kbd>Shift+R</kbd>)</td><td>Only the edited track (and the linked one) moves.</td><td>Every track that is not locked moves by the same amount, so music and narration stay in step with the picture.</td></tr>
+<tr><td>Push (<kbd>P</kbd>)</td><td>You can only put a clip where there is room.</td><td>Paste and files from the bin move the other clips away. Nothing is ever cut or overwritten.</td></tr>
+</tbody></table>
+<p>The small arrow beside Push chooses what is moved: <b class="ui">Whole timeline</b> or <b class="ui">Next clip only</b>.</p>
+
+<h3 id="transitions">Transitions</h3>
+<div class="pair">
+<figure><img src="images/transition-panel.jpg" alt="The Transition tab"><figcaption>The Transition tab.</figcaption></figure>
+<div style="flex: 2 1 320px">
+<ol class="steps">
+<li>Move the mouse over the place where two clips touch and click the <b class="ui">+</b>.</li>
+<li>The right clip slides a little over the left one. This overlap is the transition. The first and the last picture of the clips do not change.</li>
+<li>Click the transition to select it. The <b class="ui">Transition</b> tab opens.</li>
+<li>Choose the <b class="ui">Type</b> and the <b class="ui">Duration</b>, in seconds or frames. You can also drag the ends of the transition on the timeline.</li>
+</ol>
+<p><b class="ui">Remove transition</b> takes it away; the right clip goes back behind the left one. With Ripple on, the clips behind follow.</p>
+</div></div>
+<table><thead><tr><th>Group</th><th>Types</th></tr></thead><tbody>
+<tr><td>Dissolve</td><td>Dissolve</td></tr>
+<tr><td>Bars and boxes</td><td>Bar Wipe (H), Bar Wipe (V), Box Wipe (BR), Box Wipe (BL), Box Wipe (Center)</td></tr>
+<tr><td>Doors</td><td>Barn Door (H), (V), (Diag \), (Diag /), Barn Vee</td></tr>
+<tr><td>Others</td><td>Iris Wipe, Double Iris, Diagonal Wipe (TL), Diagonal Wipe (TR), Clock Wipe</td></tr>
+</tbody></table>
+<p>Wipes also have a <b class="ui">Softness</b> of the edge and <b class="ui">Reverse direction</b>. Sound always fades from one clip to the other. The length of new transitions is set in <b class="ui">Settings &gt; Editing</b> (2 seconds at first).</p>
+
+<h3 id="speed">Clip speed</h3>
+<div class="pair">
+<figure><img src="images/clip-speed.jpg" alt="The Clip Speed window"><figcaption>Half speed makes the clip twice as long.</figcaption></figure>
+<div style="flex: 2 1 300px">
+<ol class="steps">
+<li>Right-click the clip &gt; <b class="ui">Clip Speed...</b></li>
+<li>Drag the slider or type a number from 10% to 1000%. 100% is the normal speed; a double-click on the slider goes back to it.</li>
+<li>Tick <b class="ui">Ripple: move the clips behind</b> if the longer clip needs room.</li>
+<li>Click <b class="ui">Change</b>.</li>
+</ol>
+</div></div>
+<p>The sound keeps its pitch. Keyframes, fades and transcripts stay on their pictures. Titles have no speed. A clip has one speed from start to end; ramps, freeze frames and playing backwards are not possible yet.</p>
+
+<h3 id="paste-attributes">Paste Attributes</h3>
+<div class="pair">
+<figure><img src="images/paste-attributes.jpg" alt="The Paste Attributes window"><figcaption>Choose what to take over.</figcaption></figure>
+<div style="flex: 2 1 300px">
+<p>This gives other clips the look of one clip.</p>
+<ol class="steps">
+<li>Select the clip with the right look and press <kbd>Ctrl+C</kbd>.</li>
+<li>Select the other clips and press <kbd>Ctrl+Shift+V</kbd>.</li>
+<li>Tick what you want: <b class="ui">Position / Zoom</b>, <b class="ui">Colour grade</b>, <b class="ui">Volume and fades</b>, <b class="ui">Other effects</b>. Grey entries are not on the copied clip.</li>
+<li>Click <b class="ui">Paste</b>.</li>
+</ol>
+</div></div>
+<p>What you tick replaces the same thing on the selected clips.</p>
+
+<h3 id="mixer">Audio Mixer</h3>
+<div class="pair">
+<figure><img src="images/mixer.jpg" alt="The Audio Mixer"><figcaption>One strip for each sound track, and the Master.</figcaption></figure>
+<div style="flex: 1 1 300px">
+<table><tbody>
+<tr><td>M</td><td>Mute: this track is silent.</td></tr>
+<tr><td>S</td><td>Solo: only tracks with S are heard.</td></tr>
+<tr><td>L - R</td><td>Pan: left or right.</td></tr>
+<tr><td>Meter</td><td>How loud it is now. Keep out of the red.</td></tr>
+<tr><td>Fader</td><td>Volume. Or type a number in dB below it. A double-click resets it.</td></tr>
+<tr><td>Master</td><td>The volume of everything together.</td></tr>
+</tbody></table>
+<p>For a single clip use the <a href="#effect-list">Volume</a> effect. It can also change over time.</p>
+</div></div>
+
+<h3 id="titles" class="newpage">Titles</h3>
+<ol class="steps">
+<li>Click <b class="ui">Effects</b>. At the end of the list of effects, under <b class="ui">Titles</b>, is <b class="ui">Title</b>.</li>
+<li>Drag it onto a video track. Use a track above your pictures, so that they show behind the text.</li>
+<li>Select the title. The <b class="ui">Title</b> panel opens beside the monitor.</li>
+<li>Write your text and set the look.</li>
+</ol>
+<figure><img src="images/title.jpg" alt="A title and its settings"><figcaption>A title over a clip, with its settings.</figcaption></figure>
+<table><thead><tr><th>Setting</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Font (Pango description)</td><td>Name, style and size in one line, such as <code>Sans Bold 48</code> or <code>Serif Italic 30</code>.</td></tr>
+<tr><td>Text colour, Outline colour, Background</td><td>Click a field to choose. <b class="ui">Transparent</b> removes the background.</td></tr>
+<tr><td>Drop shadow</td><td>A shadow under the letters.</td></tr>
+<tr><td>Shaded background behind text</td><td>A dark area behind the text, for busy pictures.</td></tr>
+<tr><td>X position, Y position</td><td>The place in the picture; 0.50 is the middle.</td></tr>
+</tbody></table>
+
+<h3 id="transcripts">Transcripts</h3>
+<p>The program can write down what is said in a clip. You can then search the text, cut by it, and make subtitles from it. This runs on your computer; no sound is sent anywhere.</p>
+<h4>Get a speech model (once)</h4>
+<ol class="steps">
+<li>Open <b class="ui">Settings &gt; AI &gt; Models &gt; Transcript</b>.</li>
+<li>Click <b class="ui">Download...</b> at the model you want.</li>
+</ol>
+<table><thead><tr><th>Model</th><th>Size</th><th>For</th></tr></thead><tbody>
+<tr><td>Whisper large v3</td><td>1.1 GB</td><td>The most accurate, about 100 languages. The one to take for anything but English. Needs about 2 GB of video memory.</td></tr>
+<tr><td>Whisper large v3 turbo</td><td>575 MB</td><td>Several times faster, a little less accurate.</td></tr>
+<tr><td>Whisper small</td><td>191 MB</td><td>For computers without a strong card. Good for clear English, many mistakes in smaller languages.</td></tr>
+<tr><td>BuzzASR</td><td>3.1 GB for each language</td><td>One model for each of 102 languages. Not better in every language; the page shows its makers' numbers.</td></tr>
+</tbody></table>
+<h4>Write down a clip</h4>
+<ol class="steps">
+<li>Click the file in the Project Bin and open the <b class="ui">Transcript</b> tab under the Clip Monitor.</li>
+<li>Choose the language and the model.</li>
+<li>Click <b class="ui">Transcribe</b>.</li>
+</ol>
+<figure><img src="images/transcribe.jpg" alt="The Transcript tab before transcribing"><figcaption>A clip without a transcript.</figcaption></figure>
+<p>For many files use the <b class="ui">Timeline</b> menu: <b class="ui">Transcribe Selected Clips</b>, <b class="ui">Transcribe the Timeline's Clips</b> or <b class="ui">Transcribe All Files of the Project Bin</b>. They are done one after the other; see the <a href="#queues">Transcript Queue</a>.</p>
+<h4>Use the text</h4>
+<figure><img src="images/transcript.jpg" alt="A finished transcript"><figcaption>The finished text. The marked line is selected.</figcaption></figure>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Go to a sentence</td><td>Click it. <kbd>Shift</kbd>+click or dragging selects several.</td></tr>
+<tr><td>Correct a sentence</td><td>Double-click it.</td></tr>
+<tr><td>Mark the part</td><td><b class="ui">Set In</b>, <b class="ui">Set Out</b> or <b class="ui">Set In/Out</b></td></tr>
+<tr><td>Put the part on the timeline</td><td><b class="ui">Insert</b> puts it at the playhead, <b class="ui">Append</b> at the end of the active track.</td></tr>
+<tr><td>Try another model</td><td><b class="ui">+</b>. All texts are kept; the list above chooses which one is used. ⟳ repeats the same model.</td></tr>
+<tr><td>Load or save subtitles</td><td>The ⋯ menu: <b class="ui">Load Subtitles...</b> (<code>.srt</code>, <code>.vtt</code>), <b class="ui">Save as .srt...</b></td></tr>
+<tr><td>Read along on the monitors</td><td><b class="ui">Show on Monitors</b>. This is only for you; it is not in the rendered film.</td></tr>
+</tbody></table>
+<div class="tip">Noisy recordings and small languages give more mistakes. Read the text before you show it to anyone.</div>
+<h4 id="find-said">Find what was said</h4>
+<p><b class="ui">Edit &gt; Find in Transcripts...</b> (<kbd>Ctrl+Shift+F</kbd>) searches the texts of all files. Click a line to see it in the Clip Monitor. Click the timecode at the right to go to the place on the timeline.</p>
+<figure><img src="images/find-in-transcripts.jpg" alt="The Find in Transcripts window"><figcaption>Every place where the word is said.</figcaption></figure>
+
+<h3 id="subtitles">Subtitles</h3>
+<p>Subtitles have tracks of their own above the video tracks. A new timeline has none. You can make several, for example one for each language; the eye chooses the one that is shown.</p>
+<figure><img src="images/subtitles.jpg" alt="A subtitle track on the timeline"><figcaption>The subtitle track S1, made from a transcript.</figcaption></figure>
+<h4>Make a subtitle track</h4>
+<table><thead><tr><th>From</th><th>In the Timeline menu</th></tr></thead><tbody>
+<tr><td>the transcripts of your clips</td><td><b class="ui">Create Subtitles from Transcripts</b>. Every line stands where its words are heard.</td></tr>
+<tr><td>a subtitle file</td><td><b class="ui">Load Subtitles (.srt)...</b></td></tr>
+<tr><td>nothing</td><td><b class="ui">Add an Empty Subtitle Track</b></td></tr>
+</tbody></table>
+<h4>Change the lines</h4>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Move, make longer or shorter</td><td>Drag the line, or its edges.</td></tr>
+<tr><td>Change the words</td><td>Double-click the line. <kbd>Enter</kbd> keeps the change, <kbd>Shift+Enter</kbd> starts a new row, <kbd>Esc</kbd> leaves it as it was.</td></tr>
+<tr><td>Add a line</td><td>Double-click an empty place.</td></tr>
+<tr><td>Split, merge, delete</td><td>Right-click the line.</td></tr>
+<tr><td>Follow a new cut</td><td>Click ⟳ in the track's header after you moved or cut clips. Lines you corrected, moved or deleted stay as you left them.</td></tr>
+</tbody></table>
+<div class="pair">
+<figure><img src="images/subtitle-look.jpg" alt="The window for the look of subtitles"><figcaption>⋯ &gt; Look... in the track's header.</figcaption></figure>
+<figure><img src="images/subtitles-picture.jpg" alt="A subtitle on the picture"><figcaption>The result on the Project Monitor.</figcaption></figure>
+</div>
+<p>The ⋯ menu also has <b class="ui">Rename...</b>, <b class="ui">Add a Subtitle at the Playhead</b>, <b class="ui">Save as .srt...</b> and <b class="ui">Delete Subtitle Track</b>. To have the subtitles in the finished film, choose it under <a href="#render-settings">Render &gt; Subtitles</a>.</p>
+
+<h3 id="timelines">Several timelines</h3>
+<p>A project can have as many timelines as you like, for example a long and a short version, or one for each scene. The list at the top of the window changes between them. ☰ beside it opens <b class="ui">Manage Timelines</b>.</p>
+<figure><img src="images/timelines.jpg" alt="The Timelines tab of Project Settings"><figcaption>All timelines of the project, with their notes, picture size and frame rate.</figcaption></figure>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Add one</td><td><b class="ui">New</b>, or <b class="ui">Duplicate</b> for a copy of the selected one</td></tr>
+<tr><td>Change the order</td><td>Drag ☰, or use the arrows.</td></tr>
+<tr><td>Choose size and frame rate</td><td>Select a profile below. Every timeline has its own.</td></tr>
+<tr><td>Make a profile of your own</td><td><b class="ui">New...</b> or <b class="ui">Duplicate</b> under the profiles</td></tr>
+<tr><td>Decide how clips fill the picture</td><td><b class="ui">Clip fitting</b>, see <a href="#fit">Fit to frame</a></td></tr>
+</tbody></table>
+<h4 id="nesting">A timeline as a clip</h4>
+<p>You can use a timeline inside another one:</p>
+<ol class="steps">
+<li>Open the <b class="ui">Timelines</b> tab of the Project Bin.</li>
+<li>Drag a timeline onto a track. It becomes one clip, which you can cut, move, grade and give effects like any other.</li>
+<li>Double-click the clip to open the timeline inside it. What you change there shows everywhere it is used.</li>
+</ol>
+<p>Both timelines need the same picture size and frame rate. An empty timeline cannot be used, and a timeline cannot be inside itself.</p>
+<h4 id="linked">A timeline of another project</h4>
+<ol class="steps">
+<li>Choose <b class="ui">Timeline &gt; Link Timeline of Another Project...</b>, or <b class="ui">Link Timeline...</b> in the bin.</li>
+<li>Pick the other project and the timeline. It appears in the <b class="ui">Timelines</b> tab.</li>
+<li>Drag it onto a track.</li>
+</ol>
+<p>Here it can only be watched, not changed. When the other project is saved with changes, the program asks whether to load the new version (<b class="ui">Load Now</b>) or not yet (<b class="ui">Later</b>). If the other project was moved, right-click &gt; <b class="ui">Locate Project...</b></p>
+
+<h2 id="effects">6. Effects</h2>
+<p>The Effects workspace has the same timeline as Editing, with the list of effects at the left and the <b class="ui">Effect Stack</b> of the selected clip at the right.</p>
+<figure><img src="images/effects.jpg" alt="The Effects workspace with numbers"><figcaption>The Effects workspace.</figcaption></figure>
+<ol class="legend">
+<li><b>Effects:</b> search at the top, groups below.</li>
+<li><b>An effect.</b> Its <b class="ui">+</b> button appears here when the mouse is over the row.</li>
+<li><b>Project Monitor</b></li>
+<li><b>Effect Stack:</b> the effects of the selected clip.</li>
+<li><b>Timeline</b></li>
+</ol>
+<h3 id="add-effect">Add an effect</h3>
+<ol class="steps">
+<li>Select a clip, or several.</li>
+<li>Click the <b class="ui">+</b> of the effect. Or drag the effect onto a clip.</li>
+<li>Change its values in the Effect Stack.</li>
+</ol>
+<h3 id="effect-list">All effects</h3>
+<table><thead><tr><th>Effect</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Color Balance</td><td>Brightness, contrast, hue and saturation.</td></tr>
+<tr><td>Gamma</td><td>Makes the middle tones lighter or darker.</td></tr>
+<tr><td>3D LUT (GPU)</td><td>A look from a <code>.cube</code> file, with its strength.</td></tr>
+<tr><td>Brightness (frei0r)</td><td>Brightness; 0.5 changes nothing.</td></tr>
+<tr><td>Contrast (frei0r)</td><td>Contrast; 0.5 changes nothing.</td></tr>
+<tr><td>Curves</td><td>A curve for all colours (RGB) and one for each of R, G and B.</td></tr>
+<tr><td>Image Overlay</td><td>Puts a picture, such as a logo, over the clip.</td></tr>
+<tr><td>Chroma Key: Advanced (Colour Selection)</td><td>Makes a colour transparent, for example a green wall. <b class="ui">Pick Color...</b> chooses it. The clip on the track below shows through.</td></tr>
+<tr><td>Position and Zoom</td><td>Moves the picture and changes its size.</td></tr>
+<tr><td>Fade from/to Black</td><td>Seconds of fading at the start (in) and at the end (out).</td></tr>
+<tr><td>Volume</td><td>Loudness of a sound clip. 1.0 changes nothing.</td></tr>
+<tr><td>Title</td><td>Not an effect but a <a href="#titles">title</a>: drag it onto a video track.</td></tr>
+</tbody></table>
+<p>In CPU mode the two effects marked frei0r and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
+<h3 id="effect-stack">The Effect Stack</h3>
+<figure><img src="images/effect-stack.jpg" alt="An effect card with keyframes"><figcaption>Color Balance with three keyframes for the brightness.</figcaption></figure>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Change a value</td><td>Drag the slider, type a number, or use - and +.</td></tr>
+<tr><td>Switch the effect off for a moment</td><td>Click the tick at the left of its name.</td></tr>
+<tr><td>Change the order</td><td>▲ and ▼. Effects run from top to bottom.</td></tr>
+<tr><td>Remove</td><td>✕</td></tr>
+<tr><td>Copy to another clip</td><td>Right-click the card: Copy, Cut, Paste.</td></tr>
+</tbody></table>
+<h4 id="fit">Fit to frame (Position and Zoom)</h4>
+<table><thead><tr><th>Choice</th><th>Result</th></tr></thead><tbody>
+<tr><td>Fill (crop overflow)</td><td>Covers the whole frame; what sticks out is cut off.</td></tr>
+<tr><td>Fit (show whole image)</td><td>Shows everything, perhaps with black bars.</td></tr>
+<tr><td>Fit width, Fit height</td><td>Fills one direction.</td></tr>
+<tr><td>No scaling (100%)</td><td>Keeps the size of the file.</td></tr>
+<tr><td>Stretch (distort)</td><td>Fills the frame and changes the proportions.</td></tr>
+</tbody></table>
+<p>The nine <b class="ui">Anchor</b> fields say which part stays in place. Below, <code>fposx</code> and <code>fposy</code> are the position of the left upper corner, <code>fwidth</code> and <code>fheight</code> the size, in points of the picture. ↺ goes back to the normal fit.</p>
+<h4>Curves</h4>
+<figure><img src="images/effect-curves.jpg" alt="The Curves effect"><figcaption>The Curves effect.</figcaption></figure>
+<p>Left is dark, right is bright. Pull the curve up to make these tones lighter, down to make them darker.</p>
+<h3 id="effect-keyframes">Let a value change over time</h3>
+<p>A <i>keyframe</i> says: at this moment the value is this. Between two keyframes the value changes evenly.</p>
+<ol class="steps">
+<li>Click the ◆ button at the right of the value (<b class="ui">Animate with keyframes</b>).</li>
+<li>Click the arrow before its name to open the curve.</li>
+<li>Go to another moment and click <b class="ui">+ at playhead</b>. Drag the point up or down.</li>
+</ol>
+<table><thead><tr><th>In the curve</th><th></th></tr></thead><tbody>
+<tr><td>Drag a point</td><td>changes time and value; with <kbd>Shift</kbd> only the value, with <kbd>Ctrl</kbd> only the time</td></tr>
+<tr><td><kbd>Ctrl</kbd> or <kbd>Shift</kbd>+click</td><td>selects several points</td></tr>
+<tr><td>Double-click a point</td><td>deletes it</td></tr>
+<tr><td>✕ beside the name</td><td>removes the animation and keeps the current value</td></tr>
+</tbody></table>
+
+<h2 id="colour">7. Colour</h2>
+<p>Here you correct the colours of each clip and give the film its look. If you know DaVinci Resolve, you will feel at home. The grade works after the clip's effects.</p>
+<figure><img src="images/colour.jpg" alt="The Colour workspace with numbers"><figcaption>The Colour workspace.</figcaption></figure>
+<ol class="legend">
+<li><b>Gallery</b> bar: click it to open <a href="#gallery">stills and LUTs</a>.</li>
+<li><b>Project Monitor</b></li>
+<li><b>Off / Highlight / Matte B/W:</b> show what a node has selected.</li>
+<li><b>Node editor:</b> the steps of your grade.</li>
+<li><b>Clips</b> of the timeline, in order. G: has a grade.</li>
+<li><b>Mini timeline:</b> click or drag to move the playhead.</li>
+<li><b>Primaries:</b> wheels and basic values.</li>
+<li><b>Palettes:</b> RGB Mixer, Curves, Qualifier, Window, Tracker, Key, LUT. An orange dot marks the ones that change the selected node.</li>
+<li><b>Keyframes</b> or <b>Scopes</b></li>
+</ol>
+<h3 id="grade-clip">Grade a clip</h3>
+<ol class="steps">
+<li>Click the clip in the strip. The playhead goes to it.</li>
+<li>Press <kbd>Alt+S</kbd> to add a node, if there is none.</li>
+<li>Change the values. The palettes always work on the selected node.</li>
+</ol>
+<p>In every number field you can drag sideways, or click and type. A double-click resets it.</p>
+<h4 class="newpage">Give the same grade to other clips</h4>
+<ol class="steps">
+<li>Right-click the graded clip in the strip &gt; <b class="ui">Copy grade</b>.</li>
+<li>Select the others with <kbd>Ctrl</kbd> or <kbd>Shift</kbd>+click.</li>
+<li>Right-click one of them &gt; <b class="ui">Paste grade</b>. <b class="ui">Remove grade</b> is there too.</li>
+</ol>
+
+<h3 id="nodes">Nodes</h3>
+<p>A node is one step of the grade. The picture goes from <b class="ui">Source</b> at the left through the nodes to <b class="ui">Output</b> at the right. Several small steps are easier to change later than one big one.</p>
+<figure><img src="images/nodes.jpg" alt="A grade with four nodes and a mixer"><figcaption>First a balance, then sky and ground separately, mixed together, then the look.</figcaption></figure>
+<table><thead><tr><th>Node</th><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Serial</td><td><kbd>Alt+S</kbd></td><td>A corrector behind the selected node.</td></tr>
+<tr><td>Parallel</td><td><kbd>Alt+P</kbd></td><td>A corrector beside it. A Parallel Mixer mixes both in equal parts.</td></tr>
+<tr><td>Layer</td><td><kbd>Alt+L</kbd></td><td>A corrector beside it, laid over the other by a Layer Mixer, with a <b class="ui">Composite Mode</b> such as multiply or screen.</td></tr>
+<tr><td>Splitter/Combiner</td><td><kbd>Alt+Y</kbd></td><td>Splits the picture into red, green and blue, each with a corrector, and puts them together again.</td></tr>
+<tr><td>Key Mixer</td><td></td><td>Joins the selections of several nodes: Add, Subtract, Intersect.</td></tr>
+</tbody></table>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Move a node</td><td>Drag it.</td></tr>
+<tr><td>Connect</td><td>Drag from the green square of one node to the green triangle of another. The blue ones carry the selection (key).</td></tr>
+<tr><td>Remove a connection</td><td>Click the line and press <kbd>Del</kbd>, or drag its end away.</td></tr>
+<tr><td>Switch a node off and on</td><td><kbd>Ctrl+D</kbd></td></tr>
+<tr><td>Delete a node</td><td><kbd>Shift+Backspace</kbd></td></tr>
+<tr><td>Zoom and move the view</td><td>Wheel; drag with the middle or right mouse button, or with the hand tool. The frame button shows everything.</td></tr>
+<tr><td>Compare with the ungraded film</td><td>The first button of the toolbar: <b class="ui">Bypass all grades</b>.</td></tr>
+</tbody></table>
+<div class="pair">
+<figure><img src="images/node-menu.jpg" alt="The menu of a node"><figcaption>Right-click a node.</figcaption></figure>
+<div style="flex: 2 1 300px">
+<p><b class="ui">Node Label...</b> and <b class="ui">Node Color</b> help you keep an overview. A <b>locked</b> node cannot be moved, changed or deleted.</p>
+<p><b class="ui">Composite Mode</b> mixes the result of the node with its own input. For example: saturation 0 and overlay give a hard, bleached look.</p>
+<p>A right-click on the empty area, or ⋯, has <b class="ui">Cleanup Node Graph</b> and <b class="ui">Reset All Grades and Nodes</b>.</p>
+</div></div>
+<h4 id="timeline-grade">A grade for the whole film</h4>
+<p>Click the clip's name in the bar of the node editor and choose <b class="ui">Timeline</b>. The nodes now work on the finished picture, over all clips. Subtitles are not changed by it. Choose <b class="ui">Clip</b> to go back. The tracker does not work here.</p>
+
+<h3 id="primaries">Primaries</h3>
+<p>The three small buttons at the right of the title change between <b class="ui">Color Wheels</b>, <b class="ui">Color Bars</b> and <b class="ui">Log Wheels</b>. The last button resets everything here.</p>
+<figure><img src="images/bars.jpg" alt="Primaries - Color Bars"><figcaption>Color Bars: the same values as the wheels, as sliders.</figcaption></figure>
+<table><thead><tr><th>Control</th><th>What it changes</th></tr></thead><tbody>
+<tr><td>Lift, Gamma, Gain</td><td>The dark, middle and bright tones. Drag the dot for the colour; the wheel under it changes the brightness.</td></tr>
+<tr><td>Offset</td><td>All tones together.</td></tr>
+<tr><td>Temp, Tint</td><td>Warmer or colder; greener or more magenta.</td></tr>
+<tr><td>Contrast, Pivot</td><td>The difference between dark and bright, and the tone that stays as it is.</td></tr>
+<tr><td>Mid/Detail</td><td>More or less fine detail in the middle tones.</td></tr>
+<tr><td>Color Boost</td><td>Makes pale colours stronger and leaves strong ones alone.</td></tr>
+<tr><td>Shadows, Highlights</td><td>Lifts or lowers only the darkest or the brightest parts.</td></tr>
+<tr><td>Saturation, Hue</td><td>Strength of the colours; turns all colours. 50 changes nothing.</td></tr>
+<tr><td>Lum Mix</td><td>100 keeps the brightness when you change single colours.</td></tr>
+</tbody></table>
+<figure><img src="images/log-wheels.jpg" alt="Primaries - Log Wheels"><figcaption>Log Wheels: Shadow, Midtone and Highlights, each only in its own range. ↓Rng and ↑Rng set the borders.</figcaption></figure>
+<h4>Helpers</h4>
+<table><tbody>
+<tr><td>A</td><td><b>Automatic balance</b> for the picture you see. The arrow beside it chooses the way, see <a href="#ai-colour">AI colour</a>.</td></tr>
+<tr><td>Pipette beside A</td><td><b>White balance:</b> click something in the picture that should be white or grey.</td></tr>
+<tr><td>Cross at Lift</td><td>Click what should be black.</td></tr>
+<tr><td>Cross at Gain</td><td>Click what should be white.</td></tr>
+</tbody></table>
+<p><kbd>Esc</kbd> stops picking.</p>
+<h4 id="ai-colour">AI colour</h4>
+<p>Two neural networks can propose a balance: <b>AutoLUT</b> and <b>DeepLPF</b>. Download them first in <b class="ui">Settings &gt; AI &gt; Models &gt; Colour</b>. Then choose one with the arrow beside <b class="ui">A</b> and click <b class="ui">A</b>. The program looks at the current picture, makes a LUT for it and puts it in a node of its own before the selected one. You can weaken or delete it like any node. No picture leaves your computer.</p>
+
+<h3 id="rgb-mixer">RGB Mixer</h3>
+<figure><img src="images/palette-mixer.jpg" alt="The RGB Mixer"><figcaption>How much red, green and blue goes into each output.</figcaption></figure>
+<p><b class="ui">Preserve Luminance</b> keeps the brightness. <b class="ui">Monochrome</b> makes a black-and-white picture and lets you choose how bright each colour becomes. The three buttons at the end swap two channels.</p>
+
+<h3 id="curves">Curves</h3>
+<figure><img src="images/palette-curves.jpg" alt="The Curves palette"><figcaption>An S-shaped curve gives more contrast. Behind it you see which tones the picture has.</figcaption></figure>
+<p><b class="ui">Y</b> is the brightness, <b class="ui">R</b>, <b class="ui">G</b> and <b class="ui">B</b> the single colours. The chain links them, so that one curve changes all. The sliders set the strength of each curve. <b class="ui">Soft Clip</b> limits the darkest (<b class="ui">Low</b>) and brightest (<b class="ui">High</b>) values; <b class="ui">L.S.</b> and <b class="ui">H.S.</b> make the limit soft.</p>
+
+<h3 id="qualifier">Qualifier: select by colour</h3>
+<p>A qualifier limits a node to certain colours, for example only the sky, or only a red balloon.</p>
+<ol class="steps">
+<li>Add a node and open the <b class="ui">Qualifier</b> palette.</li>
+<li>Click the first pipette, then drag over the colour in the picture.</li>
+<li>Click <b class="ui">Matte B/W</b> over the monitor. White is selected, black is not.</li>
+<li>Use the pipettes with + and - to add or take away colours, and the values below for the fine work. The two feathers make the edge harder or softer.</li>
+<li>Click <b class="ui">Off</b> and change the colours of the node.</li>
+</ol>
+<figure><img src="images/palette-qualifier.jpg" alt="The HSL qualifier with Matte Finesse"><figcaption>The HSL qualifier, set to the red and orange of the balloon.</figcaption></figure>
+<div class="pair">
+<figure><img src="images/matte.jpg" alt="The matte in black and white"><figcaption>Matte B/W: what is selected.</figcaption></figure>
+<figure><img src="images/window-picture.jpg" alt="The picture with a window"><figcaption>The picture. A round window keeps the small balloon out.</figcaption></figure>
+</div>
+<table><thead><tr><th>Mode</th><th>Selects by</th></tr></thead><tbody>
+<tr><td>HSL</td><td>Hue, saturation and luminance. Each can be switched off.</td></tr>
+<tr><td>RGB</td><td>The amounts of red, green and blue.</td></tr>
+<tr><td>Luminance</td><td>Brightness only.</td></tr>
+<tr><td>3D</td><td>Closeness to the colours you draw over.</td></tr>
+</tbody></table>
+<p>The button with the two arrows inverts the selection. <b class="ui">Reset</b> clears it.</p>
+<h4>The 3D qualifier</h4>
+<figure><img src="images/qualifier-3d.jpg" alt="The 3D qualifier"><figcaption>Two colours were picked.</figcaption></figure>
+<p>Draw short lines over the things you want. Every line adds its colours to the list; lines drawn with the - pipette take colours away. <b class="ui">Tolerance</b> says how different a colour may be. <b class="ui">Flat</b>, <b class="ui">Soft</b> and <b class="ui">Tight</b> are different ways to end the selection, <b class="ui">Luma</b> looks at the brightness only. <b class="ui">Paths</b> shows your lines on the monitor, <b class="ui">Auto B/W</b> shows the matte while you draw.</p>
+<h4 id="finesse">Matte Finesse</h4>
+<p>These values clean the selection. They are on two pages.</p>
+<table><thead><tr><th>Value</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Pre-Filter</td><td>Smooths the picture before the selection.</td></tr>
+<tr><td>Clean Black, Clean White</td><td>Removes specks outside; fills holes inside.</td></tr>
+<tr><td>Black Clip, White Clip</td><td>Makes nearly black black, nearly white white.</td></tr>
+<tr><td>Blur Radius, In/Out Ratio</td><td>Softens the edge, and moves it in or out.</td></tr>
+<tr><td>Denoise (page 2)</td><td>Calms a noisy selection.</td></tr>
+<tr><td>Shrink, Grow, Open, Close</td><td>Changes the shape by <b class="ui">Radius</b>, as often as <b class="ui">Iterations</b> says.</td></tr>
+<tr><td>Shadow, Midtone, Highlight</td><td>Strength of the selection in dark, middle and bright parts.</td></tr>
+<tr><td>Post-Filter</td><td>Pulls the edge back to the edges in the picture.</td></tr>
+</tbody></table>
+
+<h3 id="windows">Window: select by shape</h3>
+<figure><img src="images/palette-window.jpg" alt="The Window palette"><figcaption>One round window.</figcaption></figure>
+<ol class="steps">
+<li>Open the <b class="ui">Window</b> palette and click a shape: Linear (a box), Circle, Polygon, Curve or Gradient.</li>
+<li>On the monitor drag the shape to its place. The handle at the right changes the size, the one at the top turns it.</li>
+<li>Set the soft edge under <b class="ui">Softness</b>. The dashed line shows how far it reaches.</li>
+</ol>
+<p>A node can have several windows. The buttons in a row invert a window and switch it on or off. With a qualifier and a window, only what is in both is changed.</p>
+
+<h3 id="tracker">Tracker: let a window follow</h3>
+<figure><img src="images/palette-tracker.jpg" alt="The Tracker palette"><figcaption>The Tracker palette. The red line is the playhead.</figcaption></figure>
+<ol class="steps">
+<li>Select a window and put it around the object.</li>
+<li>Open the <b class="ui">Tracker</b> palette. Choose what the window may follow: <b class="ui">Pan</b>, <b class="ui">Tilt</b>, <b class="ui">Zoom</b>, <b class="ui">Rotate</b>.</li>
+<li>Click the middle button with both arrows to track to the end and back to the start of the clip. The others track in one direction or one frame at a time.</li>
+</ol>
+<p>The graph shows the movement that was found. <b class="ui">Clear</b> removes it. If the window loses the object, stop, go back to the last good picture, correct the window and go on from there. Titles, timelines used as clips and the timeline grade cannot be tracked.</p>
+
+<h3 id="key">Key</h3>
+<figure><img src="images/palette-key.jpg" alt="The Key palette"><figcaption>The key is everything the node has selected.</figcaption></figure>
+<p>White is where the node works. The most useful value is <b class="ui">Key Output &gt; Gain</b>: the strength of the whole node. 0.5 gives half of the correction. <b class="ui">Key Input</b> is the selection that comes from another node over a blue line, <b class="ui">Qualifier</b> the node's own. The two small buttons invert it, or add it instead of limiting.</p>
+
+<h3 id="luts">LUT</h3>
+<figure><img src="images/palette-lut.jpg" alt="The LUT palette"><figcaption>A node without a LUT.</figcaption></figure>
+<p>A LUT is a ready-made look or conversion in a <code>.cube</code> file. <b class="ui">Choose...</b> puts one on the node. Then you can set its <b class="ui">Intensity</b>. It works after the other corrections of the node, and only inside its selection.</p>
+
+<h3 id="gallery">Gallery</h3>
+<p>The Gallery keeps pictures of shots you like, together with their grade. Open it with the small bar at the left edge of the monitor.</p>
+<figure><img src="images/gallery.jpg" alt="The Gallery and a comparison"><figcaption>A still is compared with the current picture.</figcaption></figure>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Save a still</td><td><b class="ui">+ Still</b></td></tr>
+<tr><td>Compare it with the current picture</td><td>Click it. Drag the line in the picture. <kbd>Esc</kbd> or another click ends it. Right-click to split top/bottom instead of left/right.</td></tr>
+<tr><td>Use its grade for the selected clips</td><td>Double-click it, or right-click &gt; <b class="ui">Apply Grade</b>.</td></tr>
+</tbody></table>
+<p>The <b class="ui">LUTs</b> page has the LUTs of the project: the ones made by AI colour and your own (<b class="ui">+ LUT</b>). Drag one onto a node, or click <b class="ui">Apply</b>. Right-click &gt; <b class="ui">Export .cube...</b> saves one for other programs.</p>
+
+<h3 id="grade-keyframes">Keyframes</h3>
+<p>With keyframes a grade can change during the clip. Click the diamond sign above the scopes to see them.</p>
+<figure><img src="images/keyframes.jpg" alt="The Keyframes palette"><figcaption>Keyframes on both nodes.</figcaption></figure>
+<ol class="steps">
+<li>Click the small diamond of a node's row. <b>Auto-Keyframe</b> is now on: every change makes a keyframe at the playhead.</li>
+<li>Go to the first moment and set the values.</li>
+<li>Go to another moment and set them differently.</li>
+</ol>
+<table><thead><tr><th>Keys</th><th></th></tr></thead><tbody>
+<tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>previous, next keyframe</td></tr>
+<tr><td><kbd>Ctrl+[</kbd></td><td>add a <i>dynamic</i> keyframe (diamond): the values glide to the next one</td></tr>
+<tr><td><kbd>Ctrl+]</kbd></td><td>add a <i>static</i> keyframe (circle): the values jump</td></tr>
+<tr><td><kbd>Alt+]</kbd></td><td>delete the keyframe at the playhead</td></tr>
+</tbody></table>
+<p>Drag keyframes to move them; <kbd>Ctrl</kbd>+click or a drawn box selects several. The list at the top says whether new keyframes go to <b class="ui">All</b> nodes or only to the selected one (<b class="ui">Color</b>). The row <b class="ui">Master</b> stands for all nodes together.</p>
+
+<h3 id="scopes">Scopes</h3>
+<p>Scopes measure the picture. Your eyes get used to a colour cast; the scopes do not.</p>
+<figure class="plain"><img src="images/scopes.jpg" alt="Parade, Waveform, Vectorscope and Histogram"><figcaption>The four scopes. Choose one in the list at the upper right.</figcaption></figure>
+<table><thead><tr><th>Scope</th><th>How to read it</th></tr></thead><tbody>
+<tr><td>Parade</td><td>Red, green and blue side by side, dark at the bottom, bright at the top. In a neutral picture the three look alike.</td></tr>
+<tr><td>Waveform</td><td>The same in one picture, from the left edge to the right edge.</td></tr>
+<tr><td>Vectorscope</td><td>Colours as directions, their strength as the distance from the middle. The <b class="ui">Skin Tone Indicator</b> line helps with faces.</td></tr>
+<tr><td>Histogram</td><td>How much of each tone there is.</td></tr>
+</tbody></table>
+<p>Values at the very top or bottom have lost their detail. The ⋯ menu has more: two scopes side by side (<b class="ui">2-up</b>), <b class="ui">2x Zoom</b>, and the targets for 75% and 100% colour bars.</p>
+
+<h2 id="render">8. Render &amp; Jobs</h2>
+<p>Here you make the finished file.</p>
+<figure><img src="images/render.jpg" alt="Render and Jobs with numbers"><figcaption>One render is running, one is finished.</figcaption></figure>
+<ol class="legend">
+<li><b>Name and place</b> of the new file.</li>
+<li><b>What to render:</b> timeline and range.</li>
+<li><b>How:</b> device, codec, format, size, quality. Scroll down for more.</li>
+<li><b>Start Render</b></li>
+<li><b>Queues:</b> renders, proxies, transcripts. A red dot marks news.</li>
+<li><b>A job</b> with its progress.</li>
+</ol>
+<h3 id="render-settings">Render settings</h3>
+<table><thead><tr><th>Setting</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Filename, Location</td><td>If the file is there already, the program asks before it is overwritten.</td></tr>
+<tr><td>Timeline</td><td>The active one, or another one of the project.</td></tr>
+<tr><td>Range</td><td><b class="ui">Whole timeline</b>, or <b class="ui">From - to</b> for a part. The <b class="ui">Playhead</b> buttons take the position of the playhead.</td></tr>
+<tr><td>Subtitles</td><td>Only if the timeline has some. <b class="ui">None</b>, <b class="ui">Burnt into the picture</b>, or <b class="ui">Separate .srt file beside the video</b>.</td></tr>
+<tr><td>Video Enabled</td><td>Untick it to render only the sound.</td></tr>
+<tr><td>Encoder Device</td><td>A graphics card is much faster. Software (CPU) works everywhere.</td></tr>
+<tr><td>Codec</td><td>H.264 plays nearly everywhere. H.265 makes smaller files. VP9 and AV1 are free codecs. Only what the device can do is listed.</td></tr>
+<tr><td>Format</td><td>MP4, MKV, MOV, or WEBM (only with VP9 and AV1).</td></tr>
+<tr><td>Resolution, Framerate</td><td>Leave them at <b class="ui">(Project)</b> unless you need another size.</td></tr>
+<tr><td>Bitrate (Mbps)</td><td>More is better and bigger. The proposal follows your footage.</td></tr>
+<tr><td>Quality / speed</td><td>Slower settings use the same bitrate better.</td></tr>
+</tbody></table>
+<div class="tip">For the internet, MP4 with H.264 or H.265 at the project's size is a good start.</div>
+<h3 id="render-start">Start and watch a render</h3>
+<ol class="steps">
+<li>Check the settings and click <b class="ui">Start Render</b>. You can add more jobs; they are done one after the other.</li>
+<li>Go on working if you like.</li>
+<li>When a job is finished, click its name to play the file, or click <b class="ui">Open Target Folder</b>.</li>
+</ol>
+<p><b class="ui">Stop</b> ends a running job. If files of the timeline are missing, the program warns you before it starts.</p>
+<h3 id="queues">Proxy Queue and Transcript Queue</h3>
+<p>The other two tabs show the same for <a href="#proxies">proxies</a> and <a href="#transcripts">transcripts</a>: what is waiting, what is running and what became of it. Both can be stopped. The Transcript Queue also has a button that does all files that have no text yet.</p>
+
+<h2 id="projects">9. Projects and files</h2>
+<h3 id="saving">Saving</h3>
+<p><kbd>Ctrl+S</kbd> saves. <b class="ui">Save As...</b> makes a new project with a folder of its own; the old one stays unchanged. The version before the last save is kept beside the project file with the ending <code>.bak</code>.</p>
+<h3 id="recovery">Autosave and recovery</h3>
+<p>Every 60 seconds the program writes a recovery copy beside your project (<code>.gpucs.autosave</code>). It never touches the project file itself. After a crash, the next opening asks what to do:</p>
+<ul>
+<li><b class="ui">Restore</b> opens the recovery copy. Save it afterwards.</li>
+<li><b class="ui">Open last saved</b> opens the project as you saved it.</li>
+</ul>
+<p>The time can be changed in <b class="ui">Settings &gt; Autosave</b>.</p>
+<h3 id="missing">Missing media</h3>
+<p>If files were moved, deleted, or are on a disk that is not connected, the program lists them when you open the project. You can also open the list with <b class="ui">File &gt; Missing Media...</b></p>
+<ul>
+<li><b class="ui">Retry</b> looks again, for example after you connected the disk.</li>
+<li><b class="ui">Locate folder...</b> searches a folder and offers to use the files found there. Nothing on the disk is changed.</li>
+<li><b class="ui">Continue without them</b> opens the project; these clips are marked with !.</li>
+</ul>
+<p>If a slow or sleeping drive does not answer, a window lets you wait, or leave out the file or the whole drive.</p>
+<h3 id="proxies">Proxies</h3>
+<p>Proxies are small copies of your files that play easily. You cut with them, and the render uses the originals.</p>
+<figure><img src="images/project-proxy.jpg" alt="The Proxy tab of Project Settings"><figcaption>Project Settings &gt; Proxy.</figcaption></figure>
+<ol class="steps">
+<li>Open <b class="ui">File &gt; Project Settings...</b> and the tab <b class="ui">Proxy</b>.</li>
+<li>Tick <b class="ui">Enable proxy editing for this project</b>.</li>
+<li>Choose a size and a format and click <b class="ui">Add proxy format</b>. The text beside it says how much space an hour takes.</li>
+<li>Click <b class="ui">OK</b>. The proxies are made in the background.</li>
+<li>Choose what to play in the list <b class="ui">Active proxy</b> under the Project Monitor.</li>
+</ol>
+<table><thead><tr><th>Format</th><th>Good for</th></tr></thead><tbody>
+<tr><td>H.264 all-intra</td><td>The usual choice: every picture is complete, so jumping around is quick.</td></tr>
+<tr><td>H.264 long-GOP</td><td>Smaller files, slower to jump around in.</td></tr>
+<tr><td>H.265 all-intra</td><td>Like the first one, with the newer codec.</td></tr>
+<tr><td>DNxHR LB</td><td>Light for the processor, bigger files.</td></tr>
+<tr><td>Raw I420 (uncompressed)</td><td>Very big files, no decoding at all.</td></tr>
+</tbody></table>
+<p>For a single file, right-click it in the bin &gt; <b class="ui">Generate Proxy</b>.</p>
+<h3 id="cache">What the program writes</h3>
+<p><b class="ui">Project Settings &gt; Cache</b> lists everything the program made in the project's folder, with its place and size: proxies, waveforms, thumbnails, undo history, transcripts, stills, LUTs. <b class="ui">Settings &gt; Cache</b> does the same for what all projects share, such as AI models. What has an <b class="ui">Empty</b> button can be deleted there. Before it empties something, it says what you would lose.</p>
+
+<h3 id="import-export">Import and export</h3>
+<h4 id="export">Take a timeline to another program</h4>
+<div class="pair">
+<figure><img src="images/export-timeline.jpg" alt="The Export Timeline window"><figcaption>File &gt; Export Timeline...</figcaption></figure>
+<div style="flex: 1 1 300px">
+<table><thead><tr><th>File type</th><th>For</th></tr></thead><tbody>
+<tr><td>GPU Cine Studio timelines (.gpucst)</td><td>Another project of this program. Everything is kept.</td></tr>
+<tr><td>OpenTimelineIO (.otio)</td><td>DaVinci Resolve, Kdenlive and others: the cut.</td></tr>
+<tr><td>Final Cut Pro XML (.fcpxml)</td><td>Final Cut Pro and DaVinci Resolve: the cut with dissolves, volumes, positions and zooms.</td></tr>
+</tbody></table>
+<p>The video files are not inside. The window tells you what the chosen format leaves out.</p>
+</div></div>
+<h4 id="import">Bring in a timeline</h4>
+<p><b class="ui">File &gt; Import Timeline...</b> reads the same three formats. Choose the timelines you want; they are added to the open project.</p>
+<h4 id="kdenlive">Bring in a Kdenlive project</h4>
+<ol class="steps">
+<li>Choose <b class="ui">File &gt; Import Kdenlive Project...</b> and the <code>.kdenlive</code> file.</li>
+<li>The window goes through the content, missing files, and a list of what cannot be taken over.</li>
+<li>Choose a name and a place for the new project.</li>
+</ol>
+<p>Clips, tracks and the common transitions and effects are translated. The Kdenlive project stays unchanged.</p>
+
+<h3 id="ai-models">AI models</h3>
+<p>Transcripts and AI colour use neural networks that run on your own computer. They are managed in <b class="ui">Settings &gt; AI &gt; Models</b>. Nothing is downloaded before you click <b class="ui">Download...</b>, and no picture or sound is sent anywhere. For each model you can choose whether it runs on the graphics card or on the processor. <b class="ui">Details</b> tells you more about a model.</p>
+<figure><img src="images/settings-models.jpg" alt="The Models page"><figcaption>The speech models.</figcaption></figure>
+
+<h3 id="mcp">Working with an AI assistant (MCP)</h3>
+<p>An AI assistant on your computer, such as Claude Code, can work with the open project over a standard called MCP. This is optional.</p>
+<h4>What it can do</h4>
+<ul>
+<li>Look: read the timelines, the bin and the transcripts, see pictures of the preview and of your files, measure the sound.</li>
+<li>Edit: add, split, trim and delete clips, change speed, transitions, effects, keyframes, grades, tracks and subtitles.</li>
+<li>Organise: import files, make bin folders and timelines, save stills, start transcripts and renders.</li>
+</ul>
+<p>Almost every edit is an undo step that begins with "AI:", so you can take it back. Locked tracks are locked for the AI too. Only you can download or delete AI models: the assistant can ask for it, and the program then shows you its question.</p>
+<h4>Connect</h4>
+<figure><img src="images/settings-ai.jpg" alt="The Assistant page"><figcaption>Settings &gt; AI &gt; Assistant (MCP).</figcaption></figure>
+<ol class="steps">
+<li>Open <b class="ui">Settings &gt; AI</b>. <b class="ui">Enable AI (MCP) access</b> must be ticked.</li>
+<li>Copy the command under <b class="ui">Connect Claude Code</b> and run it once in a terminal. For other programs use the text under <b class="ui">Other MCP clients</b>.</li>
+<li>Start your assistant. The first time it connects, the program asks you: <b class="ui">Allow</b> or <b class="ui">Deny</b>. The answer counts until you close the program.</li>
+</ol>
+<table><thead><tr><th>Setting</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Enable AI (MCP) access</td><td>The main switch.</td></tr>
+<tr><td>MCP server for this window</td><td>Only this window.</td></tr>
+<tr><td>Ask before an AI client connects</td><td>The program asks you when a new one appears.</td></tr>
+<tr><td>Read-only mode (hide edit tools)</td><td>The assistant can look but not change.</td></tr>
+<tr><td>Disconnect all</td><td>Sends all assistants away.</td></tr>
+<tr><td>Forget approvals</td><td>The program asks again the next time.</td></tr>
+</tbody></table>
+<p>The sign at the top of the window shows how many assistants are connected. The button beside it, or <kbd>Ctrl+Shift+P</kbd>, pauses them at once.</p>
+<div class="warn"><b>Privacy:</b> the connection stays on your computer. But what the assistant reads, including pictures and the names and places of your files, goes to its provider if it uses a model in the cloud.</div>
+
+<h2 id="settings">10. Settings reference</h2>
+<p><b class="ui">GPU Cine Studio &gt; Settings...</b> (<kbd>Ctrl+,</kbd>) is for the program, <b class="ui">File &gt; Project Settings...</b> for the open project.</p>
+<h3 id="program-settings">Settings</h3>
+<table><thead><tr><th>Page</th><th>What you can set</th></tr></thead><tbody>
+<tr><td>General</td><td>The language. At the moment only English.</td></tr>
+<tr><td>Editing</td><td>Length of new transitions; whether the undo history is kept after you close the program.</td></tr>
+<tr><td>Playback</td><td>See below.</td></tr>
+<tr><td>Transcript</td><td>Show the transcript on the monitors, and how it looks.</td></tr>
+<tr><td>Proxy</td><td>What new projects start with: proxies on or off, size, format, device; whether making proxies waits during playback.</td></tr>
+<tr><td>Codecs</td><td>What can be played and rendered, and what is missing. See <a href="#codecs">Codecs</a>.</td></tr>
+<tr><td>Cache</td><td>What all projects share on the disk. See <a href="#cache">What the program writes</a>.</td></tr>
+<tr><td>Autosave</td><td>The recovery copy: on or off, and how often.</td></tr>
+<tr><td>Keyboard</td><td>Most of the keys. See <a href="#shortcuts">Keyboard shortcuts</a>.</td></tr>
+<tr><td>AI</td><td><a href="#mcp">Assistant (MCP)</a> and <a href="#ai-models">Models</a>.</td></tr>
+<tr><td>Updates</td><td>Whether to look for a new version once a day. Only the public list of versions is read; nothing about you is sent and nothing is installed.</td></tr>
+<tr><td>Debug</td><td>Writes your editing steps to a file. Useful when a developer asks for it.</td></tr>
+</tbody></table>
+<h4>Playback</h4>
+<figure><img src="images/settings-playback.jpg" alt="The Playback page"><figcaption>Settings &gt; Playback.</figcaption></figure>
+<table><thead><tr><th>Setting</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Audio scrub when stepping frames</td><td>You hear a short piece of sound at each step.</td></tr>
+<tr><td>Force X11 (XWayland)</td><td>Try this if the program behaves badly on a Wayland desktop. Works after a restart.</td></tr>
+<tr><td>Pictures made ahead while playing</td><td>How much memory waiting pictures may use. Choose less if the memory of your card is small.</td></tr>
+<tr><td>Timeline thumbnails</td><td>The small pictures on the clips.</td></tr>
+<tr><td>Thumbnail decoding device</td><td>What makes these pictures.</td></tr>
+</tbody></table>
+<h3 id="project-settings">Project Settings</h3>
+<figure><img src="images/project-settings.jpg" alt="The Settings tab of Project Settings"><figcaption>The first tab.</figcaption></figure>
+<table><thead><tr><th>Tab</th><th>What is there</th></tr></thead><tbody>
+<tr><td>Settings</td><td>Name, place and description; thumbnails for picture and sound; a dashed frame around the picture on the monitor; the decoder for the preview.</td></tr>
+<tr><td>Timelines</td><td>All <a href="#timelines">timelines</a> with notes, size, frame rate and clip fitting.</td></tr>
+<tr><td>Proxy</td><td><a href="#proxies">Proxies</a> of this project.</td></tr>
+<tr><td>Cache</td><td>What the program made in the project's folder.</td></tr>
+<tr><td>History</td><td>The steps of all timelines.</td></tr>
+</tbody></table>
+
+<h2 id="shortcuts">11. Keyboard shortcuts</h2>
+<p>These are the keys at the start. Most can be changed in <b class="ui">Settings &gt; Keyboard</b>: click a field and press the new key. Each action can have two keys. Shortcuts do not work while you are typing in a field.</p>
+<div class="keys">
+<h4>Playback</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Play / Pause</td><td><kbd>Space</kbd></td></tr>
+</tbody></table>
+<h4>Navigation</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Step one frame back</td><td><kbd>←</kbd></td></tr>
+<tr><td>Step one frame forward</td><td><kbd>→</kbd></td></tr>
+<tr><td>Step one second back</td><td><kbd>Shift+←</kbd></td></tr>
+<tr><td>Step one second forward</td><td><kbd>Shift+→</kbd></td></tr>
+<tr><td>Go to start</td><td><kbd>Home</kbd></td></tr>
+<tr><td>Go to end</td><td><kbd>End</kbd></td></tr>
+<tr><td>Previous cut point</td><td><kbd>Ctrl+←</kbd> or <kbd>PgUp</kbd></td></tr>
+<tr><td>Next cut point</td><td><kbd>Ctrl+→</kbd> or <kbd>PgDn</kbd></td></tr>
+</tbody></table>
+<h4>Tracks</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Active track up</td><td><kbd>Shift+↑</kbd></td></tr>
+<tr><td>Active track down</td><td><kbd>Shift+↓</kbd></td></tr>
+</tbody></table>
+<h4>Editing</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Select clip under playhead</td><td><kbd>D</kbd></td></tr>
+<tr><td>Split at playhead</td><td><kbd>S</kbd></td></tr>
+<tr><td>Trim clip start to playhead</td><td><kbd>Q</kbd></td></tr>
+<tr><td>Trim clip end to playhead</td><td><kbd>W</kbd></td></tr>
+<tr><td>Delete selected clip</td><td><kbd>Del</kbd></td></tr>
+<tr><td>Ripple edit on/off</td><td><kbd>R</kbd></td></tr>
+<tr><td>Ripple all tracks on/off</td><td><kbd>Shift+R</kbd></td></tr>
+<tr><td>Push on/off</td><td><kbd>P</kbd></td></tr>
+<tr><td>Split one / Split all tracks</td><td><kbd>Shift+S</kbd></td></tr>
+<tr><td>Find in Transcripts</td><td><kbd>Ctrl+Shift+F</kbd></td></tr>
+<tr><td>Undo</td><td><kbd>Ctrl+Z</kbd></td></tr>
+<tr><td>Redo</td><td><kbd>Ctrl+Shift+Z</kbd> or <kbd>Ctrl+Y</kbd></td></tr>
+</tbody></table>
+<h4>Clipboard</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Cut</td><td><kbd>Ctrl+X</kbd></td></tr>
+<tr><td>Copy</td><td><kbd>Ctrl+C</kbd></td></tr>
+<tr><td>Paste</td><td><kbd>Ctrl+V</kbd></td></tr>
+<tr><td>Paste Attributes</td><td><kbd>Ctrl+Shift+V</kbd></td></tr>
+</tbody></table>
+<h4>View</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Zoom timeline in</td><td><kbd>+</kbd> or <kbd>=</kbd></td></tr>
+<tr><td>Zoom timeline out</td><td><kbd>-</kbd></td></tr>
+<tr><td>Zoom to fit</td><td><kbd>Shift+Z</kbd></td></tr>
+</tbody></table>
+<h4>Clip Monitor</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Mark In (Clip Monitor)</td><td><kbd>I</kbd></td></tr>
+<tr><td>Mark Out (Clip Monitor)</td><td><kbd>O</kbd></td></tr>
+<tr><td>Clear In / Out (Clip Monitor)</td><td><kbd>Alt+X</kbd></td></tr>
+</tbody></table>
+<h4>File</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>New project</td><td><kbd>Ctrl+N</kbd></td></tr>
+<tr><td>Save project</td><td><kbd>Ctrl+S</kbd></td></tr>
+<tr><td>Save project as</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
+<tr><td>Quit</td><td><kbd>Ctrl+Q</kbd></td></tr>
+<tr><td>Settings</td><td><kbd>Ctrl+,</kbd></td></tr>
+</tbody></table>
+<h4>AI</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Pause / resume AI control</td><td><kbd>Ctrl+Shift+P</kbd></td></tr>
+</tbody></table>
+<h4>Colour</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Add serial node</td><td><kbd>Alt+S</kbd></td></tr>
+<tr><td>Add parallel node</td><td><kbd>Alt+P</kbd></td></tr>
+<tr><td>Add layer node</td><td><kbd>Alt+L</kbd></td></tr>
+<tr><td>Add Splitter/Combiner nodes</td><td><kbd>Alt+Y</kbd></td></tr>
+<tr><td>Enable / disable node</td><td><kbd>Ctrl+D</kbd></td></tr>
+<tr><td>Delete node</td><td><kbd>Shift+Backspace</kbd></td></tr>
+</tbody></table>
+
+<h4>Colour: keyframes and picking</h4>
+<table><thead><tr><th>Action</th><th>Keys</th></tr></thead><tbody>
+<tr><td>Previous / next keyframe</td><td><kbd>[</kbd> / <kbd>]</kbd></td></tr>
+<tr><td>Add a dynamic keyframe</td><td><kbd>Ctrl+[</kbd></td></tr>
+<tr><td>Add a static keyframe</td><td><kbd>Ctrl+]</kbd></td></tr>
+<tr><td>Delete the keyframe at the playhead</td><td><kbd>Alt+]</kbd></td></tr>
+<tr><td>Stop picking or comparing</td><td><kbd>Esc</kbd></td></tr>
+</tbody></table>
+</div>
+<p>The keys under <i>Colour: keyframes and picking</i> cannot be changed. In the Colour workspace the keys for playing and moving work as in Editing; the ones that cut do not.</p>
+<h4>With the mouse</h4>
+<table><thead><tr><th>Where</th><th>What</th></tr></thead><tbody>
+<tr><td>Timeline</td><td>Wheel: scroll. <kbd>Ctrl</kbd>+wheel: zoom. <kbd>Shift</kbd>+wheel: height of the tracks.</td></tr>
+<tr><td>Project Monitor</td><td><kbd>Ctrl</kbd>+wheel: zoom. Middle button: move the picture.</td></tr>
+<tr><td>Clip Monitor bar</td><td>Wheel: one second.</td></tr>
+<tr><td>Node editor</td><td>Wheel: zoom. Middle or right button: move the view.</td></tr>
+</tbody></table>
+
+<h2 id="troubleshooting">12. Limits and troubleshooting</h2>
+<h3 id="limits">What does not work yet</h3>
+<ul>
+<li>A clip has one speed. There are no speed ramps, no freeze frames and no playing backwards.</li>
+<li>There is no J/K/L shuttle.</li>
+<li>One subtitle track is shown at a time.</li>
+<li>AMD cards have not been tested.</li>
+<li>Native Wayland has had little testing. If you see problems, use <b class="ui">Force X11 (XWayland)</b> in <b class="ui">Settings &gt; Playback</b>.</li>
+</ul>
+<h3 id="problems">If something goes wrong</h3>
+<table><thead><tr><th>Problem</th><th>Try this</th></tr></thead><tbody>
+<tr><td>A file has no picture or no sound</td><td>Look at <b class="ui">Settings &gt; Codecs</b> and install what is missing.</td></tr>
+<tr><td>Playback is not smooth</td><td>Set the preview to <b class="ui">Half 1:2</b> or <b class="ui">Quarter 1:4</b>, or use <a href="#proxies">proxies</a>.</td></tr>
+<tr><td>The card's memory is full</td><td>Choose a smaller buffer in <b class="ui">Settings &gt; Playback</b>.</td></tr>
+<tr><td>MP4 or H.264 cannot be chosen or fails</td><td>The encoder is missing, see <a href="#codecs">Codecs</a>. MKV or WEBM with VP9 needs no extra codecs.</td></tr>
+<tr><td>A clip cannot be moved or changed</td><td>Is its track locked?</td></tr>
+<tr><td>A clip cannot be dropped or pasted</td><td>There is no room. Turn on <b class="ui">Push</b> (<kbd>P</kbd>).</td></tr>
+<tr><td>I hear nothing</td><td>Look for M and S in the <a href="#mixer">Audio Mixer</a>, and for the loudspeaker in the track's header.</td></tr>
+<tr><td>A track's picture is not there</td><td>Is its eye switched off? Does a track above cover it?</td></tr>
+<tr><td>My keys do nothing</td><td>Click the timeline first; you may be in a text field.</td></tr>
+<tr><td>Keys I / O do nothing</td><td>They work in Editing, for the clip in the Clip Monitor.</td></tr>
+<tr><td>Chroma key, Brightness or Contrast do nothing</td><td>In CPU mode they need the package <code>frei0r-plugins</code>.</td></tr>
+<tr><td>The program crashed</td><td>Start it again and open the project. Choose <b class="ui">Restore</b>.</td></tr>
+</tbody></table>
+<!-- ======================================================================
+     PLACEHOLDER: "Reporting a problem" (Help > Report a Problem) goes here
+     when that feature has been merged. Add it to the contents list too.
+     ====================================================================== -->
+<h3 id="licence">Licence</h3>
+<p>GPU Cine Studio is free software under the GNU General Public License, version 3 or later. It comes without any warranty. The pictures in this manual were made with drawn demo footage.</p>
+
+</main>
+</body>
+</html>
