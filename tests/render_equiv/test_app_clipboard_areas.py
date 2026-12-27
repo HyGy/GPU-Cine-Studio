@@ -86,7 +86,7 @@ def card(api, name):
 def check_effect(api):
     api.exec('root.currentWorkspace = "Effects"; root.requestActivate(); return true;')
     select(api, "k1")
-    at = card(api, "Brightness (frei0r)")
+    at = card(api, "Brightness")
     click(at)
     check("a click on a card picks it", api.eval(f"[{CB}.area, {CB}.stackEffectId]") == ["stack", "fx_b"],
           {"got": api.eval(f"[{CB}.area, {CB}.stackEffectId]")})
@@ -109,12 +109,12 @@ def check_effect(api):
     check("undo gives the exact old state", state(api) == base, {})
 
     select(api, "k1")
-    click(card(api, "Brightness (frei0r)"))
+    click(card(api, "Brightness"))
     key(api, "ctrl+x")
     check("Ctrl+X removes the card", fx_types(api, "k1") == ["contrast"] and undo_label(api) == "Cut effect" and "k1" in layout(api),
           {"fx": fx_types(api, "k1"), "label": undo_label(api)})
     undo_all(api, n)
-    at = card(api, "Contrast (frei0r)")
+    at = card(api, "Contrast")
     click(at, 3)
     item = walk("it.objectName==='effectCopy'") + "[0]"
     wait_until(lambda: api.eval(f"!!{item}") is True, 10, "card menu")
