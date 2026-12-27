@@ -250,6 +250,15 @@ Rebuild and install libgstvideo-1.0.so.0 as described for va-enc-colorimetry.pat
 
 Test: `tests/run_tests.sh nested-live:cpu` (9 of 11 checks without the patch).
 
+## ges-transition-operator.patch  (gst-editing-services)
+
+CPU timelines: dissolves were darker in the middle (two equal greys of 180 went
+down to 136), in the preview and in the render. The per-buffer settings of a clip
+overwrote the blending the transition had chosen. GL timelines are not affected.
+Upstream 1.28.8 has it; no fix found by one web search (December 2026).
+
+Rebuild and install libges as described for va-enc-colorimetry.patch.
+
 ## whisper/own-vocabulary.patch  (whisper.cpp, not GStreamer)
 
 Applied by `scripts/build-whisper.sh`. whisper.cpp takes the numbers of its

@@ -1,0 +1,18 @@
+CPU timelines: every dissolve was darker in its middle (two equal greys of 180 went
+down to 136). The transition sets "source" / "add" on the two pads of its mixer,
+then every buffer overwrote them with the operator of the clip's frame positioner
+("over"). A transition keeps its own. GL timelines are not affected (no operators
+there). Upstream 1.28.8 has it; no fix found by one web search (December 2026).
+
+--- a/subprojects/gst-editing-services/ges/ges-smart-video-mixer.c
++++ b/subprojects/gst-editing-services/ges/ges-smart-video-mixer.c
+@@ -288,7 +288,8 @@
+     }
+   }
+ 
+-  if (self->ABI.abi.has_operator)
++  /* a transition has set the operators of its two pads itself */
++  if (self->ABI.abi.has_operator && !self->is_transition)
+     g_object_set (mixer_pad, "operator", meta->operator, NULL);
+ }
+ 
