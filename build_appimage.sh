@@ -320,6 +320,8 @@ fi
 echo "Step 7/7: Packaging the AppImage..."
 OUTPUT="$BUILD_DIR/gpu-cine-studio-${VERSION}-x86_64.AppImage"
 rm -f "$OUTPUT"
+# What file managers show for the AppImage file (a PNG; the menu entry's icon is the SVG).
+rm -f "$APPDIR/.DirIcon"; cp packaging/gpu-cine-studio.png "$APPDIR/.DirIcon"
 ARCH=x86_64 "$TOOLS_DIR/appimagetool-x86_64.AppImage" "$APPDIR" "$OUTPUT"
 
 echo ""
