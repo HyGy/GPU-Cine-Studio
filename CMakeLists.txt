@@ -411,6 +411,10 @@ if(UNIX AND NOT APPLE)
     install(FILES packaging/gpu-cine-studio.png
         DESTINATION share/icons/hicolor/256x256/apps
     )
+    # (the PNG is made from this: inkscape src/icons/app_icon.svg -w 256 -h 256 -o ...)
+    install(FILES src/icons/app_icon.svg
+        DESTINATION share/icons/hicolor/scalable/apps RENAME gpu-cine-studio.svg
+    )
 endif()
 
 # CPack configuration for DEB packages
