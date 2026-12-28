@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import VideoEditor 1.0
+import "../components"
 
 // Strip of every video clip in time order (equal start: tracks top to
 // bottom), one thumbnail from the middle of the clip's used range. Click:
@@ -117,10 +118,11 @@ Rectangle {
             }
         }
         // Vertical wheel scrolls the strip sideways.
-        WheelHandler {
+        ScrollWheel {
+            id: stripWheel
             acceptedModifiers: Qt.NoModifier
             onWheel: function(event) {
-                root.scrollBy(event.angleDelta.y || event.angleDelta.x)
+                root.scrollBy(stripWheel.amount(event))
             }
         }
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../components"
 
 // Audio Mixer: one MixerStrip per audio track (scrollable) + a fixed Master
 // strip on the right. Track volume/solo/mute come from tracksModel; master
@@ -84,12 +85,12 @@ Item {
             keyNavigationEnabled: false
             // A horizontal ListView ignores the vertical wheel; map it to
             // horizontal scrolling (horizontal wheel/touchpad still works).
-            WheelHandler {
+            ScrollWheel {
+                id: mixerWheel
                 acceptedModifiers: Qt.NoModifier
                 onWheel: function(event) {
-                    if (event.angleDelta.y === 0) return
                     var maxX = stripList.originX + stripList.contentWidth - stripList.width
-                    stripList.contentX = Math.max(stripList.originX, Math.min(maxX, stripList.contentX - event.angleDelta.y))
+                    stripList.contentX = Math.max(stripList.originX, Math.min(maxX, stripList.contentX - mixerWheel.amount(event)))
                 }
             }
             model: mixer.timelinePanel ? mixer.timelinePanel.tracksModel : null

@@ -19,6 +19,8 @@
 #include <QDir>
 #include <QTimer>
 #include <QPointer>
+#include <QPointingDevice>
+#include <QWheelEvent>
 
 TestApiServer::TestApiServer(QQmlApplicationEngine *engine, QObject *rootObject,
                               const QString &socketPath, QObject *parent)
@@ -454,6 +456,24 @@ QJsonObject TestApiServer::dispatch(const QJsonObject &req)
         ctx.source = req.value("source").toString() == "ai" ? "ai" : "user";
         ctx.clientName = req.value("client").toString();
         res["result"] = m_tools->callSync(req.value("name").toString(), req.value("arguments").toObject(), ctx);
+        return res;
+    }
+
+    // two fingers on a touchpad at a point of the screen, in small amounts like a real one
+    // (no X server for tests has a touchpad)
+    if (cmd == "touchpad") {
+        auto *win = qobject_cast<QQuickWindow *>(m_root);
+        static QPointingDevice pad(QStringLiteral("test touchpad"), 0x7463, QInputDevice::DeviceType::TouchPad, QPointingDevice::PointerType::Finger,
+                                   QInputDevice::Capability::Position | QInputDevice::Capability::Scroll, 1, 3);
+        const QPointF global(req.value("x").toDouble(), req.value("y").toDouble());
+        const QPoint one(req.value("dx").toInt(), req.value("dy").toInt());
+        const auto mods = req.value("ctrl").toBool() ? Qt::ControlModifier : Qt::NoModifier;
+        for (int i = 0; win && i < req.value("n").toInt(1); ++i) {
+            QWheelEvent ev(win->mapFromGlobal(global), global, QPoint(), one, Qt::NoButton, mods, Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized, &pad);
+            QCoreApplication::sendEvent(win, &ev);
+        }
+        res["ok"] = win != nullptr;
+        res["result"] = true;
         return res;
     }
 

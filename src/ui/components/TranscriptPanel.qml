@@ -359,7 +359,7 @@ Item {
             interactive: false              // a drag selects lines; the wheel scrolls
             model: rows
             ScrollBar.vertical: ScrollBar { id: bar; policy: list.contentHeight > list.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-            WheelHandler { onWheel: function(e) { list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, list.contentY - e.angleDelta.y * 0.5)) } }
+            ScrollWheel { onWheel: function(e) { list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, list.contentY - e.angleDelta.y * 0.5)) } }
 
             delegate: Rectangle {
                 id: row

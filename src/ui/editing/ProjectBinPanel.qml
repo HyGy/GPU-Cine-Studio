@@ -293,11 +293,11 @@ Rectangle {
 
                 ScrollBar.vertical: ScrollBar { id: binVBar; policy: ScrollBar.AsNeeded; z: 10 }  // TableView delegates have z=1; keep the bar above them
 
-                WheelHandler {
+                ScrollWheel {
+                    id: binWheel
                     target: null
                     onWheel: function(event) {
-                        var step = 40
-                        var dy = event.angleDelta.y > 0 ? -step : step
+                        var dy = -binWheel.amount(event) / 3        // 40 px per notch
                         projectBinTree.contentY = Math.max(0,
                             Math.min(projectBinTree.contentHeight - projectBinTree.height,
                                      projectBinTree.contentY + dy))

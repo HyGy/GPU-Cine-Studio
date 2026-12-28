@@ -1,4 +1,5 @@
 import QtQuick
+import "../components"
 
 // Thin overview of the project (Colour tab): one lane per video track, clips
 // as rectangles, the playhead. Click / drag = seek. Clips cannot be moved or
@@ -15,7 +16,7 @@ Rectangle {
     clip: true
 
     signal wheeled(real delta)           // the pictures above scroll: the whole project is always seen here
-    WheelHandler { onWheel: function(event) { root.wheeled(event.angleDelta.y || event.angleDelta.x) } }
+    ScrollWheel { id: miniWheel; onWheel: function(event) { root.wheeled(miniWheel.amount(event)) } }
 
     readonly property real total: Math.max(1, clipList ? Math.max(clipList.totalSeconds, timelineEngine ? timelineEngine.totalDuration / 1000.0 : 0) : 1)
     readonly property int lanes: Math.max(1, clipList ? clipList.videoTrackCount : 1)

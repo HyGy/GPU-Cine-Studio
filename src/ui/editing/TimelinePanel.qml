@@ -4736,13 +4736,15 @@ Rectangle {
         tracksContentFlickable.contentX = Math.max(0, centerTime * pixelsPerSecond - tracksContentFlickable.width / 2)
     }
 
-    // The mouse wheel over any part of the timeline: scrolls it sideways, Ctrl = zoom.
-    function wheelOver(event) {
-        var d = event.angleDelta.y || event.angleDelta.x, f = tracksContentFlickable
-        if (event.modifiers & Qt.ControlModifier) { if (d > 0) zoomIn(); else zoomOut() }
-        else {
+    // The mouse wheel or two fingers over any part of the timeline (wheel = the ScrollWheel
+    // there): scrolls it sideways, Ctrl = zoom.
+    function wheelOver(wheel, event) {
+        var f = tracksContentFlickable
+        if (event.modifiers & Qt.ControlModifier) {
+            for (var n = wheel.notches(event); n !== 0; n += n > 0 ? -1 : 1) { if (n > 0) zoomIn(); else zoomOut() }
+        } else {
             holdPlayheadFollow()            // (during playback the view would jump back at once)
-            f.contentX = Math.max(0, Math.min(f.contentX - d * 2, f.contentWidth - f.width))
+            f.contentX = Math.max(0, Math.min(f.contentX - wheel.amount(event) * 2, f.contentWidth - f.width))
         }
     }
 
@@ -5049,7 +5051,7 @@ Rectangle {
             tracks: tracksModel
             currentTrackIndex: tracksContentList.currentIndex
             mouseTimeSeconds: timelineContainer.mouseTimeSeconds
-            WheelHandler { onWheel: function(event) { timelineContainer.wheelOver(event) } }
+            ScrollWheel { id: toolbarWheel; onWheel: function(event) { timelineContainer.wheelOver(toolbarWheel, event) } }
         }
 
         TimelineRuler {
@@ -5061,7 +5063,7 @@ Rectangle {
             timelineEngine: timelineContainer.timelineEngine
             contentFlickable: tracksContentFlickable
             // (the corner at the left; the scale has its own)
-            WheelHandler { onWheel: function(event) { timelineContainer.wheelOver(event) } }
+            ScrollWheel { id: rulerWheel; onWheel: function(event) { timelineContainer.wheelOver(rulerWheel, event) } }
         }
 
         // the subtitle tracks (no room when there are none)
@@ -5107,11 +5109,12 @@ Rectangle {
                     spacing: 1
                     interactive: false
                     // the wheel over the headers scrolls the tracks up / down; sideways when all of them are seen
-                    WheelHandler {
+                    ScrollWheel {
+                        id: headersWheel
                         onWheel: function(event) {
                             var f = tracksContentFlickable
-                            if (f.contentHeight <= f.height || (event.modifiers & Qt.ControlModifier)) { timelineContainer.wheelOver(event); return }
-                            var delta = event.angleDelta.y || event.angleDelta.x
+                            if (f.contentHeight <= f.height || (event.modifiers & Qt.ControlModifier)) { timelineContainer.wheelOver(headersWheel, event); return }
+                            var delta = headersWheel.amount(event)
                             f.contentY = Math.max(0, Math.min(f.contentY - delta, Math.max(0, f.contentHeight - f.height)))
                         }
                     }
@@ -5168,14 +5171,15 @@ Rectangle {
                         onPanStarted: timelineContainer.holdPlayheadFollow()
                     }
 
-                    WheelHandler {
+                    ScrollWheel {
+                        id: tracksWheel
                         onWheel: function(event) {
-                            var delta = event.angleDelta.y || event.angleDelta.x
                             if (event.modifiers & Qt.ShiftModifier) {
                                 // track height, 8 px per wheel notch
-                                timelineContainer.setTrackHeight(timelineContainer.trackHeight + (delta > 0 ? 8 : -8))
+                                var n = tracksWheel.notches(event)
+                                if (n !== 0) timelineContainer.setTrackHeight(timelineContainer.trackHeight + 8 * n)
                             } else {
-                                timelineContainer.wheelOver(event)
+                                timelineContainer.wheelOver(tracksWheel, event)
                             }
                         }
                     }

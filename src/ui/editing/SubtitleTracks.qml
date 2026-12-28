@@ -111,12 +111,9 @@ Column {
                         root.newLine(row.modelData, (mouse.x + root.contentX) / root.pps)
                     }
                 }
-                WheelHandler {
-                    onWheel: function(event) {
-                        var d = event.angleDelta.y || event.angleDelta.x, f = root.flickable
-                        if (event.modifiers & Qt.ControlModifier) { if (d > 0) root.timeline.zoomIn(); else root.timeline.zoomOut() }
-                        else f.contentX = Math.max(0, Math.min(f.contentX - d * 2, f.contentWidth - f.width))
-                    }
+                ScrollWheel {
+                    id: laneWheel
+                    onWheel: function(event) { root.timeline.wheelOver(laneWheel, event) }
                 }
 
                 Item {

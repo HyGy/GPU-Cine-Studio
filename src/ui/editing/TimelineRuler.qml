@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
 Rectangle {
     id: rulerRow
@@ -124,8 +125,9 @@ Rectangle {
             }
 
             // Scroll wheel handler
-            WheelHandler {
-                onWheel: function(event) { timeline.wheelOver(event) }
+            ScrollWheel {
+                id: scaleWheel
+                onWheel: function(event) { timeline.wheelOver(scaleWheel, event) }
             }
 
             Flickable {

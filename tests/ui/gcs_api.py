@@ -102,6 +102,10 @@ class GcsApi:
     def exec(self, src):
         return self.call("exec", src=src)
 
+    def touchpad(self, x, y, dy=0, dx=0, n=1, ctrl=False):
+        """Two fingers at a screen point: n amounts of dy / dx (a mouse notch is 120)."""
+        return self.call("touchpad", x=x, y=y, dx=dx, dy=dy, n=n, ctrl=ctrl)
+
     def state(self):
         return self.call("state")
 
