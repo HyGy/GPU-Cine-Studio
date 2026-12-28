@@ -79,6 +79,19 @@ def main():
     check("only the downloaded model is in the list, and it is chosen", box("o.count") == 1 and box("o.displayText") == "Sam21-tiny model", {"box": box("o.displayText")})
     check("the palette asks for a click", note().startswith("Click the object in the picture") and enabled("maskClear") is False, {"note": note()})
     snap("mask_empty.png")
+    # the open palette has the model ready before the first click, and gives it back when it is closed
+    pid = lambda: api.eval("AiWorker.waiting === 0 ? AiWorker.pid : 0")  # noqa: E731
+    wait_until(lambda: pid() > 0, 60, "the model to be loaded")
+    api.exec("AiWorker.setForTests(600, {}); return true;")
+    click(api, inside(CL + ".paletteBar", "paletteTab_curves")); click(api, inside(CL + ".paletteBar", "paletteTab_mask"))
+    wait_until(lambda: pid() > 0, 60, "the model to be loaded again"); was = pid()
+    time.sleep(1.5)            # (longer than an unused model may stay)
+    check("the palette is open: the model is loaded without a click and stays", pid() == was, {"pid": was, "now": pid()})
+    click(api, inside(CL + ".paletteBar", "paletteTab_curves"))
+    wait_until(lambda: api.eval("AiWorker.pid") == 0, 20, "the model to go")
+    check("another palette: its memory is given back", True, {})
+    api.exec("AiWorker.setForTests(60000, {}); return true;")
+    click(api, inside(CL + ".paletteBar", "paletteTab_mask"))
 
     pic = inside(OV, "maskOverlayMouse")
     shown = lambda: api.eval(inside(OV, "maskOverlayImage") + ".visible")  # noqa: E731

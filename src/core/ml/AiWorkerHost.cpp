@@ -26,6 +26,7 @@ AiWorkerHost::AiWorkerHost(AiModels *models, QObject *parent) : QObject(parent),
     connect(m_models, &AiModels::devicesChanged, this, [this]() {
         m_retire = true;
         if (!m_active) endWorker(false);
+        loadKept();
     });
     // Deleted or downloaded again: the process may still have the old file.
     connect(m_models, &AiModels::filesChanged, this, [this](const QString &id) {
@@ -33,6 +34,7 @@ AiWorkerHost::AiWorkerHost(AiModels *models, QObject *parent) : QObject(parent),
         if (std::none_of(loaded.begin(), loaded.end(), [&id](const QString &k) { return k == id || k.startsWith(id + QLatin1Char('/')); })) return;
         m_retire = true;
         if (!m_active) endWorker(false);
+        loadKept();
     });
 }
 
@@ -78,6 +80,29 @@ void AiWorkerHost::submit(const QString &modelId, const QList<AiTensor> &inputs,
     r->done = std::move(done);
     r->timeoutMs = timeoutMs;
     enqueue(std::move(r));
+}
+
+void AiWorkerHost::keep(const QString &modelId, const QList<AiNetwork> &nets)
+{
+    m_kept = modelId;
+    m_keptNets = nets;
+    m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(), [](const auto &r) { return r->loadOnly; }), m_queue.end());
+    if (!m_kept.isEmpty()) loadKept();
+    else if (!m_active && m_proc) m_idle.start();
+}
+
+void AiWorkerHost::loadKept()
+{
+    if (m_kept.isEmpty() || !m_models->isReady(m_kept)) return;
+    for (const AiNetwork &n : std::as_const(m_keptNets)) {
+        auto r = std::make_unique<Request>();
+        r->model = m_kept;
+        r->net = n;
+        r->context = this;
+        r->timeoutMs = 300000;
+        r->loadOnly = true;
+        enqueue(std::move(r));
+    }
 }
 
 void AiWorkerHost::run(const QString &modelId, const QJSValue &inputs, const QJSValue &done, int timeoutMs)
@@ -164,7 +189,7 @@ void AiWorkerHost::pump()
         return;
     }
     m_timeout.start(m_active->timeoutMs);
-    if (m_loaded.contains(m_active->key())) sendRun();
+    if (m_loaded.contains(m_active->key())) { if (m_active->loadOnly) finish({}); else sendRun(); }
     else sendLoad();
 }
 
@@ -180,7 +205,7 @@ void AiWorkerHost::finish(AiResult r)
         if (!m_onGpu && !m_gpuBad.isEmpty()) r.note = QStringLiteral("ran on the CPU: ") + m_gpuBad;
     }
     if (m_retire) endWorker(false);
-    if (m_queue.empty() && m_proc) m_idle.start();
+    if (m_queue.empty() && m_proc && m_kept.isEmpty()) m_idle.start();
     if (rq->test) {
         const auto s = [](double ms) { return QString::number(ms / 1000, 'f', ms < 100 ? 3 : 2) + QStringLiteral(" s"); };
         m_models->setTest(rq->model, r.ok ? QStringLiteral("ok") : QStringLiteral("failed"),
@@ -282,6 +307,7 @@ void AiWorkerHost::gpuFailed(const QString &why)
         sendLoad();
         return;
     }
+    if (m_active->loadOnly) { fail(why); return; }      // whoever needs it tries again
     if (full) m_gpuFull.start();
     m_gpuBad = full ? QStringLiteral("there is not enough free video memory for this model") : why;
     const QVariantMap half = m_models->item(m_active->model) ? m_models->item(m_active->model)->property("half").toMap() : QVariantMap();
@@ -372,6 +398,7 @@ void AiWorkerHost::answer(const AiMessage &m)
     if (m_loading) {
         m_loaded.insert(m_active->key(), m.header.value(QLatin1String("adapter")).toString());
         m_active->firstMs += ms;
+        if (m_active->loadOnly) { finish({}); return; }
         if (m_active->test) makeTestInputs(m.header.value(QLatin1String("inputs")).toArray());
         sendRun();
         return;

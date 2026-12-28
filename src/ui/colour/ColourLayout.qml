@@ -444,6 +444,7 @@ Item {
     property alias maskOverlay: maskOverlay
     MaskTask {
         id: maskTask
+        open: root.active && root.middleShown === "mask"
         timelinePanel: root.timelinePanel
         frame: gradeKeyframes.eps * 2
     }

@@ -17,6 +17,10 @@ Item {
     // the chosen one; without a choice the last one that fits (the list goes from fast to accurate)
     readonly property var model: models.find(function(m) { return m.modelId === wanted }) || models.filter(function(m) { return !m.half.advised || m.half.uses === "half" }).pop() || models[models.length - 1] || null
     readonly property bool modelReady: model !== null
+    // While the palette is open the model stays loaded, so the first click need not wait for it.
+    property bool open: false
+    readonly property string prepared: open && model ? model.modelId : ""
+    onPreparedChanged: ObjectMask.prepare(prepared)
     // what can be chosen: a model with its original and its faster version both there is there twice
     readonly property var versions: {
         var out = []

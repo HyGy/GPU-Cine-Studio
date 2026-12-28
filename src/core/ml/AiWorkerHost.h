@@ -61,6 +61,11 @@ public:
     void submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
                 int timeoutMs = kTimeoutMs, const QStringList &outputs = {}, const AiNetwork &net = {});
 
+    // Loads these networks of a model before they are needed, and keeps the process (else it
+    // ends after a minute without work, and loading takes seconds) until keep({}) or
+    // another model. Quiet: when it cannot be loaded, the first request says why.
+    void keep(const QString &modelId, const QList<AiNetwork> &nets = {});
+
     // QML: inputs = [{name, shape: [..], data: ArrayBuffer, type: "f32"}],
     // done(result): {ok, error, ms, gpu, device, note,
     //                outputs: [{name, type, shape, data: ArrayBuffer}]}
@@ -101,6 +106,7 @@ private:
         QPointer<QObject> context;
         Callback done;
         int timeoutMs = kTimeoutMs;
+        bool loadOnly = false;
         bool test = false, again = false;       // again: started over once, the GPU was full
         // for the test
         double firstMs = 0;
@@ -121,6 +127,7 @@ private:
     void fail(const QString &why);
     void makeTestInputs(const QJsonArray &inputs);
     bool useGpu() const;
+    void loadKept();
 
     AiModels *m_models;
     QVariantMap m_top, m_device;            // of the top bar; of the process
@@ -130,6 +137,8 @@ private:
     std::unique_ptr<Request> m_active;
     std::vector<std::unique_ptr<Request>> m_queue;
     QTimer m_timeout, m_idle;
+    QString m_kept;                         // the model of keep()
+    QList<AiNetwork> m_keptNets;
     qint64 m_nextId = 1, m_waitFor = 0;
     bool m_loading = false, m_retire = false, m_down = false, m_onGpu = false;
     QElapsedTimer m_gpuFull;                // valid: the reason was its memory, which others may give back

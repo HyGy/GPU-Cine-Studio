@@ -39,6 +39,8 @@ const Family *familyOf(const QString &model)
 // part (the jacket). Inside it has three, from a part to the whole thing.
 const QString kEncoder = QStringLiteral("vision_encoder.onnx");
 const QString kThree = QStringLiteral("/Where_output_0");
+AiNetwork encoder(const Family *f) { return {kEncoder, {}, f->steps, f->heads, f->parts}; }
+AiNetwork decoder() { return {QStringLiteral("mask_decoder.onnx"), {kThree}}; }
 constexpr int kTimeoutMs = 300000;                  // a big model on the processor, loading included
 
 template <typename T> QByteArray bytesOf(const std::vector<T> &v)
@@ -175,6 +177,13 @@ void ObjectMask::find(const QString &key, const QString &model, const QString &p
     QMetaObject::invokeMethod(this, [this] { pump(); }, Qt::QueuedConnection);
 }
 
+void ObjectMask::prepare(const QString &model)
+{
+    const Family *f = familyOf(model);
+    if (f) m_worker->keep(model, {encoder(f), decoder()});
+    else m_worker->keep({});
+}
+
 void ObjectMask::cancel(const QString &key)
 {
     m_queue.removeIf([&key](const JobPtr &j) { return j->key == key; });
@@ -292,7 +301,7 @@ void ObjectMask::encode(const JobPtr &j, bool cut, std::function<void()> then)
             for (int c = 0; c < 256; ++c) for (qsizetype i = 0; i < each; ++i) v[c * each + i] += none[c];
             (cut ? m_shot->part : m_shot->whole) = out;
             if (!stale(j)) then();
-        }, kTimeoutMs, {QStringLiteral("feats0"), QStringLiteral("feats1"), QStringLiteral("feats2")}, {kEncoder, {}, j->family->steps, j->family->heads, j->family->parts});
+        }, kTimeoutMs, {QStringLiteral("feats0"), QStringLiteral("feats1"), QStringLiteral("feats2")}, encoder(j->family));
     });
 }
 
@@ -312,7 +321,7 @@ void ObjectMask::decode(const JobPtr &j, bool cut, const QList<Click> &clicks, c
     QList<AiTensor> in = cut ? m_shot->part : m_shot->whole;
     in << AiTensor{QStringLiteral("input_points"), QStringLiteral("f32"), {1, 1, qint64(labels.size()), 2}, bytesOf(at)}
        << AiTensor{QStringLiteral("input_labels"), QStringLiteral("i32"), {1, 1, qint64(labels.size())}, bytesOf(labels)};
-    m_worker->submit(j->model, in, this, std::move(then), kTimeoutMs, {kThree, QStringLiteral("iou_scores")}, {QStringLiteral("mask_decoder.onnx"), {kThree}});
+    m_worker->submit(j->model, in, this, std::move(then), kTimeoutMs, {kThree, QStringLiteral("iou_scores")}, decoder());
 }
 
 // -> the three answers in the picture; none when they cannot be used

@@ -41,6 +41,8 @@ public:
     // clicks [{x, y, add}] in the order they were made, x, y 0..1 in the picture.
     // Replaces what was asked for this key before. result() comes later.
     Q_INVOKABLE void find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks);
+    // The palette is open with this model ("" = closed): it is loaded before the first click.
+    Q_INVOKABLE void prepare(const QString &model);
     Q_INVOKABLE void cancel(const QString &key);
     Q_INVOKABLE void drop(int id);                                      // this mask is not needed any more
 
