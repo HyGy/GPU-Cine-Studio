@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_common import GcsApi, R, T  # noqa: E402
 from gcs_api import settle  # noqa: E402
-from test_app_grade_keyframes import CL, inside, point, ready, xdo  # noqa: E402
+from test_app_grade_keyframes import CL, E, inside, point, ready, xdo  # noqa: E402
 
 check, wait_until, P = R.check, R.wait_until, R.P
 F = inside(P, "tracksFlickable")
@@ -53,6 +53,17 @@ def main():
             wheel(inside(P, "trackHeaders"), 5, 0.5, 0.5, 1)
             check(f"{ws}, tracks out of sight: the headers scroll up and down", api.eval(F + ".contentY") > 0 and at() == 0, {"y": api.eval(F + ".contentY")})
         api.exec(f"{P}.setTrackHeight(60); {F}.contentY = 0; return true;"); settle()
+
+    # while it plays the view follows the playhead: scrolled away by hand it stays there
+    api.exec(f"root.currentWorkspace = 'Editing'; {P}.pixelsPerSecond = 100; {F}.contentX = 0; {E}.seek(0); return true;"); ready(api)
+    api.exec(f"{E}.play(); return true;")
+    wait_until(lambda: api.eval(f"{E}.position") > 200, 20, "playback")
+    x, y = point(api, inside(P, "timelineRuler"), 0.5, 0.5)
+    xdo("mousemove", x, y); xdo("click", "--repeat", 8, "--delay", 30, 5)
+    p0 = api.eval(f"{E}.position")
+    wait_until(lambda: api.eval(f"{E}.position") > p0 + 400, 20, "playback")
+    check("during playback the ruler scrolls and the view does not jump back", api.eval(F + ".contentX") == 1920, {"x": api.eval(F + ".contentX")})
+    api.exec(f"{E}.pause(); return true;"); ready(api)
 
     api.exec("root.currentWorkspace = 'Colour'; return true;"); ready(api)
     strip = inside(CL, "thumbStrip")

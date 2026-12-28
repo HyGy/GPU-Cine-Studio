@@ -125,23 +125,7 @@ Rectangle {
 
             // Scroll wheel handler
             WheelHandler {
-                onWheel: function(event) {
-                    var delta = event.angleDelta.y || event.angleDelta.x
-                    if (event.modifiers & Qt.ControlModifier) {
-                        // Ctrl + scroll = zoom
-                        if (delta > 0) {
-                            timeline.zoomIn()
-                        } else {
-                            timeline.zoomOut()
-                        }
-                    } else {
-                        // Normal scroll = horizontal pan
-                        contentFlickable.contentX = Math.max(0, Math.min(
-                            contentFlickable.contentX - delta * 2,
-                            contentFlickable.contentWidth - contentFlickable.width
-                        ))
-                    }
-                }
+                onWheel: function(event) { timeline.wheelOver(event) }
             }
 
             Flickable {
