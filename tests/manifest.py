@@ -218,7 +218,7 @@ T("tracker", "colour", "Colour tab: window tracker",
   "both ways, one frame, in parts, moved after it, saved, nothing to follow, AI",
   [app("test_app_tracker.py")], modes=BOTH, needs=("numpy",))
 T("object-mask", "colour", "Colour tab: object mask palette (sample data)",
-  "clicks on the picture, tracking, settings, a model to download",
+  "clicks on the picture, tracking, settings, the way to the model manager",
   [app("test_app_object_mask.py")], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",

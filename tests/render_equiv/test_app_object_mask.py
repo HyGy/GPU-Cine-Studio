@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Object Mask palette of the Colour tab, in the running app (its SAMPLE data:
 no model behind it yet): clicks on the picture, tracking, the finished mask's
-settings, a model that has to be downloaded.
+settings; the models are managed in Settings.
 
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
@@ -34,6 +34,18 @@ def main():
     note = lambda: api.eval(inside(MID, "maskNote") + ".text")  # noqa: E731
     enabled = lambda n: api.eval(inside(MID, n) + ".enabled")  # noqa: E731
     mask = lambda: api.eval(f"{S}.mask('c3', 'n1')")  # noqa: E731
+    settings = lambda n, js: api.eval("(function(){var o=" + inside("settingsWindow.contentItem", n) + "; return o ? " + js + " : null})()")  # noqa: E731
+    check("no model yet: says so, the picture takes no clicks", "Download a model first" in note() and api.eval(f"{OV}.enabled") is False
+          and "not downloaded" in api.eval(inside(MID, "maskModel") + ".displayText"), {"note": note()})
+    snap("mask_no_model.png")
+    click(api, inside(MID, "maskModels"))
+    api.wait_for("settingsWindow.visible", 10); ready(api)
+    check("Models... opens the model manager on the Object Mask tab, with both models", settings("aiGroups", "o.titles[o.current]") == "Object Mask"
+          and settings("aiModel_sam21-tiny", "o.visible") is True and settings("aiModel_sam3", "o.visible") is True, {"tab": settings("aiGroups", "o.titles[o.current]")})
+    snap("mask_models_page.png")
+    api.exec("settingsWindow.close(); return true;"); ready(api)
+    api.exec(f"{S}.choose('sam3'); {S}.pretend = true; return true;"); ready(api)
+    check("the chosen model", api.eval(inside(MID, "maskModel") + ".displayText") == "SAM 3" and api.eval("Backend.getSetting('colour/maskModel', '')") == "sam3", {})
     check("the palette asks for a click, nothing to track yet", note().startswith("Click the object") and enabled("maskForward") is False, {"note": note()})
     snap("mask_empty.png")
 
@@ -62,15 +74,6 @@ def main():
     check("invert", mask()["invert"] is True, mask())
     click(api, inside(MID, "maskInvert"))
 
-    api.exec(f"{S}.choose('sam3'); return true;"); ready(api)
-    check("a model that is not here offers its download, the picture takes no clicks", api.eval(inside(MID, "maskDownload") + ".visible") is True
-          and api.eval(f"{OV}.enabled") is False and enabled("maskForward") is False, {"text": api.eval(inside(MID, "maskAskText") + ".text")})
-    snap("mask_download.png")
-    click(api, inside(MID, "maskDownload"))
-    wait_until(lambda: api.eval(inside(MID, "maskConvert") + ".visible") is True, 20, "downloaded")
-    snap("mask_convert.png")
-    click(api, inside(MID, "maskConvert"))
-    check("downloaded, with its faster version", api.eval(f"{S}.model.ready && {S}.model.small && {S}.version === 'small'") is True and enabled("maskForward") is True, {})
     click(api, inside(MID, "maskClear"))
     check("clear", mask()["points"] == [], mask())
 

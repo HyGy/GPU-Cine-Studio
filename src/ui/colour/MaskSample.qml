@@ -1,44 +1,25 @@
 import QtQuick
+import VideoEditor 1.0
 
 // SAMPLE DATA for the Object Mask palette (plan: UI first): no model runs and nothing
 // is saved. It answers like the real thing will: clicks, a mask at once, tracking with
-// progress, models that are there or not. To be replaced by the real mask task.
+// progress. To be replaced by the real mask task.
 Item {
     id: root
     property int revision: 0
     property var masks: new Map()                 // "clip\nnode" -> the mask
 
-    // ---- models: what the user can choose from. A new model = one more entry.
-    property var models: [
-        { id: "sam21", name: "SAM 2.1", level: "Fast", size: "165 MB", ready: true, small: true,
-          need: { small: 1.7, original: 3.2 }, seconds: { small: 0.45, original: 0.8 } },
-        { id: "sam3", name: "SAM 3", level: "Accurate", recommended: true, size: "1.9 GB", ready: false, small: false,
-          need: { small: 3.5, original: 7.5 }, seconds: { small: 1.0, original: 1.5 } }
-    ]
-    property string modelId: "sam21"
-    property string version: "small"              // "small" (converted, faster) | "original"
-    property bool accelerator: false              // NVIDIA only
-    readonly property var model: models.find(function(m) { return m.id === modelId })
-    readonly property real freeMemory: 6.1        // GB
-    property string downloading: ""
-    property real downloaded: 0
-    property string askConvert: ""                // the model just downloaded: a smaller, faster version too?
-
-    function setModel(id, o) {
-        models = models.map(function(m) { return m.id === id ? Object.assign({}, m, o) : m })
+    // ---- the model: chosen here, downloaded and managed in Settings > AI > Models
+    readonly property var models: AiModels.models.filter(function(m) { return m.info.task === "object-mask" })
+    property string wanted: String(Backend.getSetting("colour/maskModel", ""))
+    // the chosen one; without a choice the last one that is here (the list goes from fast to accurate)
+    readonly property var model: {
+        var here = models.filter(function(m) { return m.state === "ready" })
+        return models.find(function(m) { return m.modelId === wanted }) || here[here.length - 1] || models[0] || null
     }
-    function choose(id) { modelId = id; version = model.small || !model.ready ? "small" : "original" }
-    function download(id) { downloading = id; downloaded = 0 }
-    function convert(yes) { if (yes) { setModel(askConvert, { small: true }); version = "small" } else version = "original"; askConvert = "" }
-    Timer {
-        interval: 60; repeat: true; running: root.downloading !== ""
-        onTriggered: {
-            root.downloaded = Math.min(1, root.downloaded + 0.03)
-            if (root.downloaded < 1) return
-            var id = root.downloading
-            root.downloading = ""; root.setModel(id, { ready: true }); root.askConvert = id
-        }
-    }
+    property bool pretend: false                  // tests: as if the model were here
+    readonly property bool modelReady: pretend || !!model && model.state === "ready"
+    function choose(id) { wanted = id; Backend.setSetting("colour/maskModel", id) }
 
     // ---- the mask of a node
     function key(clip, node) { return clip + "\n" + node }

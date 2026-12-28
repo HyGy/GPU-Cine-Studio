@@ -63,7 +63,7 @@ private slots:
         QString error;
         const AiCatalogue c = AiCatalogue::parse(builtIn(), false, &error);
         QCOMPARE(error, QString());
-        QCOMPARE(c.models.size(), 6);
+        QCOMPARE(c.models.size(), 8);
         QCOMPARE(c.runtimes.size(), 2);
         const AiEntry *small = c.model(QStringLiteral("autolut-v4-small"));
         QVERIFY(small);

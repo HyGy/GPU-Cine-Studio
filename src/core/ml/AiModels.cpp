@@ -60,7 +60,8 @@ void AiModels::load(const QByteArray &json, bool localHttp, QString *error)
             {QStringLiteral("name"), e.name}, {QStringLiteral("summary"), e.summary},
             {QStringLiteral("purpose"), e.task == QLatin1String("auto-balance")
                  ? QStringLiteral("Automatic colour balance (Colour tab)")
-                 : e.task == QLatin1String("speech") ? QStringLiteral("Transcripts of clips (Clip Monitor)") : e.task},
+                 : e.task == QLatin1String("speech") ? QStringLiteral("Transcripts of clips (Clip Monitor)")
+                 : e.task == QLatin1String("object-mask") ? QStringLiteral("Object Mask (Colour tab)") : e.task},
             {QStringLiteral("family"), e.family}, {QStringLiteral("language"), e.language}, {QStringLiteral("languageName"), e.languageName},
             {QStringLiteral("errors"), e.errors}, {QStringLiteral("errorsPlain"), e.errorsPlain},
             {QStringLiteral("task"), e.task}, {QStringLiteral("engine"), e.engine},

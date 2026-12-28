@@ -176,6 +176,7 @@ Item {
     readonly property var kinds: [
         { name: "Transcript", tasks: ["speech"], use: "Used by the Transcript tab under the Clip Monitor (Editing and Logging)." },
         { name: "Colour", tasks: ["auto-balance"], use: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model." },
+        { name: "Object Mask", tasks: ["object-mask"], use: "Used by the Object Mask palette of the Colour tab: click an object in the picture, the model finds it and follows it through the clip. Not in use yet: the palette still shows sample data." },
         { name: "Other", tasks: [], use: "" }
     ]
     function kindOf(m) { for (var i = 0; i < kinds.length - 1; i++) if (kinds[i].tasks.indexOf(m.info.task) >= 0) return i; return kinds.length - 1 }

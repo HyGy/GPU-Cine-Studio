@@ -21,7 +21,7 @@ Item {
     readonly property var m: mask && nodeId !== "" ? (mask.revision, mask.mask(clipId, nodeId)) : null
     readonly property bool has: !!m && m.points.length > 0
     readonly property bool running: !!mask && mask.running
-    readonly property bool usable: !!mask && mask.model.ready && mask.askConvert === ""
+    readonly property bool usable: !!mask && mask.modelReady
     readonly property bool covered: has && (mask.revision, mask.covers(clipId, nodeId, clipPosition))
     readonly property bool ready: usable && has && !running && inClip
     property string note: ""
@@ -30,13 +30,8 @@ Item {
     Connections { target: root.mask; function onDone(message) { root.note = message } function onRevisionChanged() { if (!root.running) root.note = "" } }
 
     function track(direction) { note = ""; mask.track(clipId, nodeId, direction, media.from, media.to) }
+    function manage() { ApplicationWindow.window.showAiModels(mask.model ? mask.model.modelId : "object-mask") }
     function set(name, value) { var o = {}; o[name] = value; mask.put(clipId, nodeId, o) }
-    readonly property string need: {
-        if (!mask) return ""
-        var d = mask.model, v = mask.version, gb = d.need[v] * (mask.accelerator ? 0.7 : 1), s = d.seconds[v] * (mask.accelerator ? 0.5 : 1)
-        return "About " + s.toFixed(1) + " s per frame, " + gb.toFixed(1) + " GB of video memory (" + mask.freeMemory.toFixed(1) + " GB free)"
-    }
-    readonly property bool tooBig: !!mask && mask.model.need[mask.version] * (mask.accelerator ? 0.7 : 1) > mask.freeMemory
 
     component Tool: Rectangle {
         id: tool
@@ -69,7 +64,7 @@ Item {
             height: Math.max(flick.height, implicitHeight)
             spacing: 6
 
-            // ---- the model
+            // ---- the model: only the choice; everything else is in Settings > AI > Models
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
@@ -81,99 +76,29 @@ Item {
                     font.pixelSize: 11
                     enabled: !root.running
                     model: root.mask ? root.mask.models : []
-                    currentIndex: root.mask ? root.mask.models.findIndex(function(d) { return d.id === root.mask.modelId }) : -1
-                    displayText: root.mask ? root.mask.model.level + "  -  " + root.mask.model.name : ""
+                    readonly property int chosen: root.mask ? root.mask.models.indexOf(root.mask.model) : -1
+                    currentIndex: chosen
+                    displayText: !root.mask || !root.mask.model ? "" : root.mask.model.info.name + (root.mask.modelReady ? "" : "  -  not downloaded")
                     onActivated: function(i) {
-                        root.mask.choose(root.mask.models[i].id)
-                        currentIndex = Qt.binding(function() { return root.mask.models.findIndex(function(d) { return d.id === root.mask.modelId }) })
+                        var it = root.mask.models[i]
+                        root.mask.choose(it.modelId)
+                        currentIndex = Qt.binding(function() { return modelBox.chosen })
+                        if (it.state !== "ready") root.manage()
                     }
                     delegate: ItemDelegate {
                         required property var modelData
                         required property int index
                         width: ListView.view ? ListView.view.width : 200
-                        height: 38
+                        height: 26
                         highlighted: modelBox.highlightedIndex === index
-                        contentItem: Column {
-                            Text { text: modelData.level + "  -  " + modelData.name + (modelData.recommended ? "  (recommended for this card)" : ""); color: "white"; font.pixelSize: 12 }
-                            Text { text: modelData.ready ? "On this computer" : "Not downloaded (" + modelData.size + ")"; color: modelData.ready ? "#7fd08a" : "#aeb3b9"; font.pixelSize: 10 }
-                        }
+                        contentItem: Text { text: modelData.info.name + (modelData.state === "ready" ? "" : "  -  Download..."); color: modelData.state === "ready" ? "white" : "#aeb3b9"; font.pixelSize: 11 }
                     }
-                }
-                ComboBox {
-                    objectName: "maskVersion"
-                    Layout.preferredWidth: 96
-                    implicitHeight: 24
-                    font.pixelSize: 11
-                    enabled: !root.running && root.usable
-                    model: ["Faster", "Original"]
-                    currentIndex: root.mask && root.mask.version === "original" ? 1 : 0
-                    onActivated: function(i) {
-                        if (i === 0 && !root.mask.model.small) root.mask.askConvert = root.mask.modelId
-                        else root.mask.version = i ? "original" : "small"
-                        currentIndex = Qt.binding(function() { return root.mask.version === "original" ? 1 : 0 })
-                    }
-                    ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500
-                    ToolTip.text: "Faster: half precision, about half the memory, practically the same mask.\nOriginal: full precision, as its makers published it."
                 }
                 Small {
                     objectName: "maskModels"
                     text: "Models..."
-                    onClicked: ApplicationWindow.window.showAiModels("object-mask")
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Download, check and delete the AI models"
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: root.usable
-                spacing: 6
-                Text {
-                    objectName: "maskNeed"
-                    Layout.fillWidth: true
-                    text: root.tooBig ? "Not enough free video memory for this one. Choose Faster or the Fast model.\n" + root.need : root.need
-                    color: root.tooBig ? "#e8b04a" : "#8f959c"; font.pixelSize: 10; wrapMode: Text.WordWrap
-                }
-                Check {
-                    objectName: "maskAccelerator"
-                    text: "Accelerator"
-                    enabled: !root.running
-                    checked: !!root.mask && root.mask.accelerator
-                    onToggled: root.mask.accelerator = checked
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "A separate download (about 1.2 GB) that makes both models faster and lets them use less memory.\nWorks on NVIDIA cards only."
-                }
-                Rectangle {
-                    implicitWidth: nv.implicitWidth + 8; implicitHeight: 15; radius: 3; color: "#33471f"; border.color: "#76b900"
-                    Text { id: nv; anchors.centerIn: parent; text: "Only NVIDIA"; color: "#b7e070"; font.pixelSize: 9 }
-                }
-            }
-
-            // ---- the model is not here yet / its faster version
-            Rectangle {
-                Layout.fillWidth: true
-                visible: !!root.mask && !root.usable
-                implicitHeight: ask.implicitHeight + 16
-                color: "#23272d"; border.color: "#3b4149"; radius: 3
-                ColumnLayout {
-                    id: ask
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
-                    spacing: 6
-                    readonly property bool converting: !!root.mask && root.mask.askConvert !== ""
-                    readonly property bool loading: !!root.mask && root.mask.downloading !== ""
-                    Text {
-                        objectName: "maskAskText"
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#d8dbdf"; font.pixelSize: 11
-                        text: !root.mask ? ""
-                              : ask.converting ? "Make a faster version of " + root.mask.model.name + " too? It needs about half the memory and the mask is practically the same. Recommended for this card. It takes a few seconds."
-                              : ask.loading ? "Downloading " + root.mask.model.name + "... " + Math.round(root.mask.downloaded * 100) + " %"
-                              : root.mask.model.name + " is not on this computer yet. It is downloaded once (" + root.mask.model.size + "); after that it works without the internet."
-                    }
-                    ProgressBar { Layout.fillWidth: true; visible: ask.loading; value: root.mask ? root.mask.downloaded : 0 }
-                    RowLayout {
-                        visible: !ask.loading
-                        spacing: 6
-                        Small { objectName: "maskDownload"; visible: !ask.converting; text: "Download"; highlighted: true; onClicked: root.mask.download(root.mask.modelId) }
-                        Small { objectName: "maskConvert"; visible: ask.converting; text: "Make it (recommended)"; highlighted: true; onClicked: root.mask.convert(true) }
-                        Small { objectName: "maskKeepOriginal"; visible: ask.converting; text: "Use the original"; onClicked: root.mask.convert(false) }
-                    }
+                    onClicked: root.manage()
+                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Settings > AI > Models: download, check and delete"
                 }
             }
 
@@ -205,7 +130,7 @@ Item {
                       : root.nodeId === "" ? "Select a node."
                       : root.media.why ? root.media.why
                       : !root.inClip ? "Move the playhead into the clip."
-                      : !root.usable ? "Then click the object in the picture."
+                      : !root.usable ? "Download a model first (Models...), then click the object in the picture."
                       : !root.has ? "Click the object in the picture. Click again on parts that are missing, until the mask is right."
                       : !root.covered ? "No mask on this frame: track, or click the object here too."
                       : root.m.to - root.m.from < 0.1 ? "Is the mask right? Add or take away with more clicks, then track."

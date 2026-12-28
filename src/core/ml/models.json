@@ -260,6 +260,102 @@
           "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
         }
       ]
+    },
+    {
+      "id": "sam21-tiny",
+      "name": "SAM 2.1 Tiny",
+      "task": "object-mask",
+      "summary": "Finds the object you click and follows it through a clip. The fast version, for every graphics card.",
+      "version": "2.1.0",
+      "author": "Meta (ONNX files: jax-image-tools)",
+      "homepage": "https://github.com/facebookresearch/sam2",
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://github.com/facebookresearch/sam2/blob/main/LICENSE"
+      },
+      "trainingData": "SA-1B pictures and SA-V videos, data sets collected by Meta.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "vision_encoder.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/vision_encoder.onnx",
+          "size": 109497134,
+          "sha256": "98311f41182f40c57cac2522180fff34b53931ce981412ddd8643ec27fb830e3"
+        },
+        {
+          "name": "mask_decoder.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/mask_decoder.onnx",
+          "size": 17800545,
+          "sha256": "6e75023b52586314ab1dcf5a49fb9731a983ffe2b7b2a419bd42cd2b2e77effa"
+        },
+        {
+          "name": "memory_attention.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/memory_attention.onnx",
+          "size": 32364264,
+          "sha256": "afd5045a8fe48628d4da49a82b77351a43f7554f1f101a5052ab74aae69e3737"
+        },
+        {
+          "name": "memory_encoder.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/memory_encoder.onnx",
+          "size": 5586836,
+          "sha256": "3a97e8ba25180b39e938ab52a0c4d085007b25f3e919f5672d4ecbcdd2ab9ee3"
+        }
+      ]
+    },
+    {
+      "id": "sam3",
+      "name": "SAM 3",
+      "task": "object-mask",
+      "summary": "Finds the object you click and follows it through a clip. The accurate version: slower, needs more video memory.",
+      "version": "3.0.0",
+      "author": "Meta (ONNX files: jax-image-tools)",
+      "homepage": "https://github.com/facebookresearch/sam3",
+      "licence": {
+        "name": "SAM License",
+        "url": "https://github.com/facebookresearch/sam3/blob/main/LICENSE"
+      },
+      "trainingData": "Pictures and videos collected by Meta (SA-Co and earlier SAM data sets).",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "vision_encoder.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam3-video-onnx/resolve/e942689a73d942f83c69b5965881cb3a0f6153ba/vision_encoder.onnx",
+          "size": 1817780095,
+          "sha256": "d293d368e1577b0cc24fac8ca7ce36867c8bfb5af7d1d9b64fdec1d29f366a3a"
+        },
+        {
+          "name": "mask_decoder.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam3-video-onnx/resolve/e942689a73d942f83c69b5965881cb3a0f6153ba/mask_decoder.onnx",
+          "size": 17809322,
+          "sha256": "4dff9a588828eeceba4285be85fb9c2a0306447ad642d02b1d8f6bfff1f19af9"
+        },
+        {
+          "name": "memory_attention.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam3-video-onnx/resolve/e942689a73d942f83c69b5965881cb3a0f6153ba/memory_attention.onnx",
+          "size": 34592488,
+          "sha256": "8b24dc20acbb485b81f0e67ed0980b747aaa836707ccff4567a87e59c0ca1c24"
+        },
+        {
+          "name": "memory_encoder.onnx",
+          "url": "https://huggingface.co/jax-image-tools/sam3-video-onnx/resolve/e942689a73d942f83c69b5965881cb3a0f6153ba/memory_encoder.onnx",
+          "size": 5587704,
+          "sha256": "78146118c2f91073489926bb587a81f129c391b2e0d1dba3aede6fbaa699498f"
+        }
+      ]
     }
   ]
 }
