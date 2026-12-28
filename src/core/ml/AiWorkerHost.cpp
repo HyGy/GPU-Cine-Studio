@@ -9,6 +9,7 @@
 #include <QProcessEnvironment>
 #include <QtEndian>
 #include <QtQml>
+#include <algorithm>
 
 AiWorkerHost::AiWorkerHost(AiModels *models, QObject *parent) : QObject(parent), m_models(models)
 {
@@ -28,7 +29,8 @@ AiWorkerHost::AiWorkerHost(AiModels *models, QObject *parent) : QObject(parent),
     });
     // Deleted or downloaded again: the process may still have the old file.
     connect(m_models, &AiModels::filesChanged, this, [this](const QString &id) {
-        if (!m_loaded.contains(id)) return;
+        const QStringList loaded = m_loaded.keys();
+        if (std::none_of(loaded.begin(), loaded.end(), [&id](const QString &k) { return k == id || k.startsWith(id + QLatin1Char('/')); })) return;
         m_retire = true;
         if (!m_active) endWorker(false);
     });
@@ -65,10 +67,11 @@ void AiWorkerHost::setDevice(const QVariantMap &device)
 // ---- requests --------------------------------------------------------------
 
 void AiWorkerHost::submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
-                          int timeoutMs, const QStringList &outputs)
+                          int timeoutMs, const QStringList &outputs, const QString &file)
 {
     auto r = std::make_unique<Request>();
     r->model = modelId;
+    r->file = file;
     r->inputs = inputs;
     r->outputs = outputs;
     r->context = context ? context : this;
@@ -154,12 +157,12 @@ void AiWorkerHost::pump()
         m_device = device;
         m_adapterIndex = m_testAdapter;
     }
-    if (m_models->filePath(m_active->model).isEmpty()) {
+    if (m_models->filePath(m_active->model, m_active->file).isEmpty()) {
         fail(QStringLiteral("The model is not downloaded (Settings > AI > Models)."));
         return;
     }
     m_timeout.start(m_active->timeoutMs);
-    if (m_loaded.contains(m_active->model)) sendRun();
+    if (m_loaded.contains(m_active->key())) sendRun();
     else sendLoad();
 }
 
@@ -171,7 +174,7 @@ void AiWorkerHost::finish(AiResult r)
     if (!rq) return;
     if (r.ok) {
         r.gpu = m_onGpu;
-        r.device = m_onGpu ? m_loaded.value(rq->model) : QStringLiteral("CPU");
+        r.device = m_onGpu ? m_loaded.value(rq->key()) : QStringLiteral("CPU");
         if (!m_onGpu && !m_gpuBad.isEmpty()) r.note = QStringLiteral("ran on the CPU: ") + m_gpuBad;
     }
     if (m_retire) endWorker(false);
@@ -268,7 +271,9 @@ void AiWorkerHost::gpuFailed(const QString &why)
 {
     qWarning().noquote() << "AiWorker: the GPU cannot be used:" << why;
     endWorker(true);
-    m_gpuBad = why;
+    // (how the GPU plugin reports a buffer it got no memory for)
+    m_gpuBad = why.contains(QLatin1String("is invalid due to a previous error")) || why.contains(QLatin1String("OUT_OF_DEVICE_MEMORY"))
+               ? QStringLiteral("there is not enough free video memory for this model") : why;
     sendLoad();
 }
 
@@ -290,8 +295,8 @@ void AiWorkerHost::sendLoad()
     AiMessage m;
     m_loading = true;
     m_onGpu = useGpu();
-    m.header = {{QStringLiteral("cmd"), QStringLiteral("load")}, {QStringLiteral("model"), m_active->model},
-                {QStringLiteral("path"), m_models->filePath(m_active->model)},
+    m.header = {{QStringLiteral("cmd"), QStringLiteral("load")}, {QStringLiteral("model"), m_active->key()},
+                {QStringLiteral("path"), m_models->filePath(m_active->model, m_active->file)},
                 {QStringLiteral("library"), m_models->libraryPath(m_active->model, QStringLiteral("cpu"))}};
     if (m_onGpu) {
         m.header[QStringLiteral("plugin")] = m_models->libraryPath(m_active->model, QStringLiteral("gpu"));
@@ -299,6 +304,7 @@ void AiWorkerHost::sendLoad()
         m.header[QStringLiteral("deviceId")] = m_device.value(QStringLiteral("deviceId")).toInt();
         m.header[QStringLiteral("gpuName")] = m_device.value(QStringLiteral("name")).toString();
         m.header[QStringLiteral("adapterIndex")] = m_adapterIndex;
+        if (!m_active->file.isEmpty()) m.header[QStringLiteral("smallMemory")] = true;
     }
     send(m);
 }
@@ -307,7 +313,7 @@ void AiWorkerHost::sendRun()
 {
     AiMessage m;
     m_loading = false;
-    m.header = {{QStringLiteral("cmd"), QStringLiteral("run")}, {QStringLiteral("model"), m_active->model},
+    m.header = {{QStringLiteral("cmd"), QStringLiteral("run")}, {QStringLiteral("model"), m_active->key()},
                 {QStringLiteral("outputs"), QJsonArray::fromStringList(m_active->outputs)}};
     m.tensors = m_active->inputs;
     send(m);
@@ -346,7 +352,7 @@ void AiWorkerHost::answer(const AiMessage &m)
         return;
     }
     if (m_loading) {
-        m_loaded.insert(m_active->model, m.header.value(QLatin1String("adapter")).toString());
+        m_loaded.insert(m_active->key(), m.header.value(QLatin1String("adapter")).toString());
         m_active->firstMs += ms;
         if (m_active->test) makeTestInputs(m.header.value(QLatin1String("inputs")).toArray());
         sendRun();

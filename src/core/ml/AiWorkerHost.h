@@ -44,9 +44,10 @@ public:
 
     // C++: `inputs` must have the names, types and shapes the model reports.
     // `done` is called once, later, on the UI thread; never when `context` is
-    // gone by then. timeoutMs: for loading and running together.
+    // gone by then. timeoutMs: for loading and running together. file: which one of
+    // a model made of several networks ("" = its only one).
     void submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
-                int timeoutMs = kTimeoutMs, const QStringList &outputs = {});
+                int timeoutMs = kTimeoutMs, const QStringList &outputs = {}, const QString &file = {});
 
     // QML: inputs = [{name, shape: [..], data: ArrayBuffer, type: "f32"}],
     // done(result): {ok, error, ms, gpu, device, note,
@@ -80,7 +81,8 @@ signals:
 
 private:
     struct Request {
-        QString model;
+        QString model, file;
+        QString key() const { return file.isEmpty() ? model : model + QLatin1Char('/') + file; }
         QList<AiTensor> inputs;
         QStringList outputs;
         QPointer<QObject> context;
@@ -111,7 +113,7 @@ private:
     QVariantMap m_top, m_device;            // of the top bar; of the process
     QProcess *m_proc = nullptr;
     AiMessageReader m_reader;
-    QHash<QString, QString> m_loaded;       // model -> the device it runs on
+    QHash<QString, QString> m_loaded;       // Request::key() -> the device it runs on
     std::unique_ptr<Request> m_active;
     std::vector<std::unique_ptr<Request>> m_queue;
     QTimer m_timeout, m_idle;

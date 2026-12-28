@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""The Object Mask palette of the Colour tab, in the running app (its SAMPLE data:
-no model behind it yet): clicks on the picture, tracking, the finished mask's
-settings; the models are managed in Settings.
+"""The Object Mask palette of the Colour tab, in the running app, with the real
+ONNX Runtime and small networks made here (their object is always a disc in the
+middle): the list of models, clicks on the picture -> a mask, its settings.
 
+The runtimes come from external_libs/onnxruntime (scripts/fetch-onnxruntime.sh);
+without them the test is skipped. With the real SAM: check_object_mask_real.py.
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
 import json
@@ -13,13 +15,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_common import GcsApi, R, T, snap  # noqa: E402
 from test_app_grade_keyframes import CL, MID, click, inside, point, ready, seek  # noqa: E402
 from test_app_tracker import grade  # noqa: E402
-from clip_common import xdo  # noqa: E402
+import ai_fixture as F  # noqa: E402
 
 check, wait_until, P = R.check, R.wait_until, R.P
-S, OV = CL + ".maskSample", CL + ".maskOverlay"
+LIBS = os.path.join(F.ROOT, "external_libs", "onnxruntime")
+S, OV = CL + ".maskTask", CL + ".maskOverlay"
 
 
 def main():
+    need = [f["name"] for r in json.load(open(os.path.join(F.ROOT, "src/core/ml/models.json")))["runtimes"] for f in r["files"]]
+    if any(not os.path.exists(os.path.join(LIBS, n)) for n in need):
+        print("SKIP: ONNX Runtime is missing in external_libs/onnxruntime, run scripts/fetch-onnxruntime.sh", flush=True)
+        return 3
     api = GcsApi(timeout=90)
     wait_until(lambda: api.eval(f"!!(editingWorkspaceLoader.item && {P})") is True, 60, "workspace")
     T.load_fixture(api, "object_mask")
@@ -35,8 +42,9 @@ def main():
     enabled = lambda n: api.eval(inside(MID, n) + ".enabled")  # noqa: E731
     mask = lambda: api.eval(f"{S}.mask('c3', 'n1')")  # noqa: E731
     settings = lambda n, js: api.eval("(function(){var o=" + inside("settingsWindow.contentItem", n) + "; return o ? " + js + " : null})()")  # noqa: E731
-    check("no model yet: says so, the picture takes no clicks", "Download a model first" in note() and api.eval(f"{OV}.enabled") is False
-          and "not downloaded" in api.eval(inside(MID, "maskModel") + ".displayText"), {"note": note()})
+    box = lambda js: api.eval("(function(){var o=" + inside(MID, "maskModel") + "; return " + js + "})()")  # noqa: E731
+    check("no model: the list is empty and says so, the picture takes no clicks", "Download a model first" in note() and api.eval(f"{OV}.enabled") is False
+          and box("o.count") == 0 and box("o.displayText") == "No model is downloaded", {"note": note(), "box": box("o.displayText")})
     snap("mask_no_model.png")
     click(api, inside(MID, "maskModels"))
     api.wait_for("settingsWindow.visible", 10); ready(api)
@@ -44,38 +52,70 @@ def main():
           and settings("aiModel_sam21-tiny", "o.visible") is True and settings("aiModel_sam3", "o.visible") is True, {"tab": settings("aiGroups", "o.titles[o.current]")})
     snap("mask_models_page.png")
     api.exec("settingsWindow.close(); return true;"); ready(api)
-    api.exec(f"{S}.choose('sam3'); {S}.pretend = true; return true;"); ready(api)
-    check("the chosen model", api.eval(inside(MID, "maskModel") + ".displayText") == "SAM 3" and api.eval("Backend.getSetting('colour/maskModel', '')") == "sam3", {})
-    check("the palette asks for a click, nothing to track yet", note().startswith("Click the object") and enabled("maskForward") is False, {"note": note()})
+
+    srv = F.Files()
+    runtimes = F.real_runtimes(srv, LIBS)
+    ids = [r["id"] for r in runtimes]
+    F.set_list(api, runtimes, [F.sam_model(srv, "sam21-tiny", ids), F.sam_model(srv, "sam3", ids)])
+    check("two models in the manager, none here: the list is still empty", box("o.count") == 0, {})
+    api.exec("AiModels.download('sam21-tiny'); return true;")
+    check("downloaded, with a part of a bigger file", F.wait_state(api, "sam21-tiny", "ready", "failed") == "ready", {"error": F.item(api, "sam21-tiny", "error")})
+    ready(api)
+    # as an older version of the program left it: without the table it did not know
+    folder = os.path.join(F.DATA, "models", "sam21-tiny", "1.0")
+    old = json.load(open(folder + "/installed.json"))
+    old["files"] = [f for f in old["files"] if f["name"] != "memory.bin"]
+    json.dump(old, open(folder + "/installed.json", "w")); os.remove(folder + "/memory.bin")
+    api.exec("AiModels.refresh(); return true;")
+    check("a file that is new in the list: only that one is to be fetched", F.item(api, "sam21-tiny", "state") == "absent"
+          and F.item(api, "sam21-tiny", "downloadSize") == "4.9 kB", {"size": F.item(api, "sam21-tiny", "downloadSize")})
+    srv.asked.clear()
+    api.exec("AiModels.download('sam21-tiny'); return true;")
+    check("and it is", F.wait_state(api, "sam21-tiny", "ready", "failed") == "ready" and [a[0] for a in srv.asked] == ["weights.bin"], {"asked": [a[0] for a in srv.asked]})
+    ready(api)
+    check("only the downloaded model is in the list, and it is chosen", box("o.count") == 1 and box("o.displayText") == "Sam21-tiny model", {"box": box("o.displayText")})
+    check("the palette asks for a click", note() == "Click the object in the picture." and enabled("maskClear") is False, {"note": note()})
     snap("mask_empty.png")
 
     pic = inside(OV, "maskOverlayMouse")
-    click(api, pic, 1, 0.45, 0.45); click(api, pic, 1, 0.52, 0.55)
-    check("two clicks: two points on this frame, a mask at once", len(mask()["points"]) == 2 and all(p["add"] for p in mask()["points"])
-          and api.eval(inside(OV, "maskOverlayCanvas") + ".visible") is True and enabled("maskForward") is True, mask())
-    click(api, inside(MID, "maskSubtract")); click(api, pic, 1, 0.6, 0.6)
-    check("the minus tool takes away", [p["add"] for p in mask()["points"]] == [True, True, False], mask())
+    shown = lambda: api.eval(inside(OV, "maskOverlayImage") + ".visible")  # noqa: E731
+    source = lambda: str(api.eval("String(" + inside(OV, "maskOverlayImage") + ".source)"))  # noqa: E731
+    idle = lambda: wait_until(lambda: api.eval("ObjectMask.working") == "" and all(s["id"] or s["error"] for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
+    click(api, inside(MID, "maskSubtract")); click(api, pic, 1, 0.5, 0.5)
+    check("nothing to take away from yet: says so", mask()["points"] == [] and "First click the object" in note(), {"note": note()})
+    click(api, inside(MID, "maskAdd"))
+    click(api, pic, 1, 0.5, 0.5); idle()
+    m = mask()
+    check("a click: a mask on this frame", len(m["points"]) == 1 and len(m["shots"]) == 1 and m["shots"][0]["error"] == "" and shown() is True, m)
+    check("it ran where the program runs", m["shots"][0]["note"] == "", m)
+    snap("mask_one_click.png")
+    first = source()
+    click(api, pic, 1, 0.52, 0.55); idle()
+    check("a second click: a new mask in its place", len(mask()["points"]) == 2 and len(mask()["shots"]) == 1 and source() not in ("", first), mask())
+    click(api, inside(MID, "maskSubtract")); click(api, pic, 1, 0.8, 0.8); idle()
+    check("the minus tool", [p["add"] for p in mask()["points"]] == [True, True, False], mask())
     snap("mask_points.png")
-    click(api, pic, 3, 0.6, 0.6)
+    click(api, pic, 3, 0.8, 0.8); idle()
     check("a right click on a point removes it", len(mask()["points"]) == 2, mask())
     click(api, inside(MID, "maskAdd"))
+    kept = source()
     seek(api, 9.0)
-    check("no mask on another frame before tracking", "No mask on this frame" in note() and api.eval(inside(OV, "maskOverlayCanvas") + ".visible") is False, {"note": note()})
+    check("another frame has no mask", "No mask on this frame" in note() and shown() is False, {"note": note()})
+    click(api, pic, 1, 0.5, 0.5); idle()
+    check("until it is clicked too", len(mask()["shots"]) == 2 and shown() is True and source() != kept, mask())
     seek(api, 8.2)
-    x, y = point(api, inside(MID, "maskBoth")); xdo("mousemove", "--sync", x, y); xdo("click", 1)
-    wait_until(lambda: api.eval(f"{S}.running && {S}.progress > 0.6") is True, 20, "tracking")
-    snap("mask_tracking.png")
-    wait_until(lambda: api.eval(f"{S}.running") is False, 30, "tracked")
-    media = api.eval(f"{MID}.maskPanel.media")
-    check("tracked over the whole clip", abs(mask()["from"] - media["from"]) < 0.01 and abs(mask()["to"] - media["to"]) < 0.01, mask())
-    seek(api, 9.0)
-    check("and there is a mask on the other frame", api.eval(inside(OV, "maskOverlayCanvas") + ".visible") is True, {"note": note()})
+    check("the first one is still there", source() == kept and shown() is True, {"source": source()})
     click(api, inside(MID, "maskInvert"))
-    check("invert", mask()["invert"] is True, mask())
-    click(api, inside(MID, "maskInvert"))
-
+    api.exec(f"{MID}.maskPanel.set('grow', 20); {MID}.maskPanel.set('soft', 30); return true;"); ready(api)
+    check("invert, grow and softness change what is shown", source().endswith("/20/30/1"), {"source": source()})
+    snap("mask_invert.png")
+    click(api, inside(MID, "maskShow"))
+    check("the eye hides it", shown() is False, {})
+    click(api, inside(MID, "maskShow"))
     click(api, inside(MID, "maskClear"))
-    check("clear", mask()["points"] == [], mask())
+    check("clear", mask()["points"] == [] and mask()["shots"] == [] and shown() is False, mask())
+    api.exec("AiModels.remove('sam21-tiny'); return true;"); ready(api)
+    check("the model is deleted: out of the list", box("o.count") == 0 and "Download a model first" in note(), {"note": note()})
 
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1

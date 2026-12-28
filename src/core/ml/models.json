@@ -306,6 +306,20 @@
           "url": "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/memory_encoder.onnx",
           "size": 5586836,
           "sha256": "3a97e8ba25180b39e938ab52a0c4d085007b25f3e919f5672d4ecbcdd2ab9ee3"
+        },
+        {
+          "name": "memory.bin",
+          "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/model.safetensors",
+          "offset": 46144176,
+          "size": 4864,
+          "sha256": "22d57ddb4214cc4ebe464ea427dfe7015704ac55e304bc2d2344defd8084e050"
+        },
+        {
+          "name": "pointer_times.bin",
+          "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/model.safetensors",
+          "offset": 46965728,
+          "size": 65792,
+          "sha256": "5e67d2b73febf8c36ae8bc31cfbecc5b350fd7c8f8039dd1eb28125e008b8074"
         }
       ]
     },
@@ -354,6 +368,20 @@
           "url": "https://huggingface.co/jax-image-tools/sam3-video-onnx/resolve/e942689a73d942f83c69b5965881cb3a0f6153ba/memory_encoder.onnx",
           "size": 5587704,
           "sha256": "78146118c2f91073489926bb587a81f129c391b2e0d1dba3aede6fbaa699498f"
+        },
+        {
+          "name": "memory.bin",
+          "url": "https://huggingface.co/jetjodh/sam3/resolve/1aa50ce07302cb375f85d8084b68a0fb378b8d85/model.safetensors",
+          "offset": 3407842720,
+          "size": 4864,
+          "sha256": "5afc4b05f80b2f3a658df9db0a8c4a0fa14332dc6c22fd092eb8880881367065"
+        },
+        {
+          "name": "pointer_times.bin",
+          "url": "https://huggingface.co/jetjodh/sam3/resolve/1aa50ce07302cb375f85d8084b68a0fb378b8d85/model.safetensors",
+          "offset": 3408664272,
+          "size": 65792,
+          "sha256": "5968a819b1adbf03c1a95336e0823875fbe76877f782934bafd4d99c722e1892"
         }
       ]
     }

@@ -439,10 +439,14 @@ Item {
         store: staticStore
     }
 
-    // the Object Mask palette: SAMPLE data, and the mask and the clicks over the picture
-    property alias maskSample: maskSample
+    // the Object Mask palette: the masks, and the mask and the clicks over the picture
+    property alias maskTask: maskTask
     property alias maskOverlay: maskOverlay
-    MaskSample { id: maskSample }
+    MaskTask {
+        id: maskTask
+        timelinePanel: root.timelinePanel
+        frame: gradeKeyframes.eps * 2
+    }
     MaskOverlay {
         id: maskOverlay
         objectName: "maskOverlay"
@@ -450,7 +454,8 @@ Item {
         anchors.fill: parent
         visible: root.active && root.middleShown === "mask" && curvesInspector.nodeType === "corrector" && curvesInspector.maskPanel.inClip
         enabled: visible && root.lockedTrack === "" && curvesInspector.maskPanel.usable
-        mask: maskSample
+        mask: maskTask
+        onRefused: function(why) { curvesInspector.maskPanel.note = why }
         clipId: root.clipId
         nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
         clipPosition: curvesInspector.maskPanel.clipPosition
@@ -662,7 +667,7 @@ Item {
                 return { primaries: t.wheels, lut: t.lut || (!!n && n.type === "lut3d"), curves: t.curves, mixer: t.mixer,
                          qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
                          tracker: !!n && staticStore.windows(root.clipId, id).some(function(w) { return !!w.track }),
-                         mask: !!n && (maskSample.revision, maskSample.active(root.clipId, id)),
+                         mask: !!n && (maskTask.revision, maskTask.active(root.clipId, id)),
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
             onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
@@ -704,7 +709,7 @@ Item {
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
                 trackTask: trackTask
-                maskTask: maskSample
+                maskTask: maskTask
                 keys: gradeKeyframes
                 SplitView.minimumWidth: 260
                 SplitView.preferredWidth: root.wideRight ? (root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)) : root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)

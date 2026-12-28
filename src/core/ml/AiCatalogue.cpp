@@ -61,6 +61,7 @@ QString readEntry(const QJsonObject &o, bool isModel, bool localHttp, AiEntry *e
         file.url = f.value(QLatin1String("url")).toString();
         file.sha256 = f.value(QLatin1String("sha256")).toString();
         file.size = f.value(QLatin1String("size")).toInteger();
+        file.offset = f.value(QLatin1String("offset")).toInteger(-1);
         static const QRegularExpression hash(QStringLiteral("\\A[0-9a-f]{64}\\z"));
         if (!isPlainName(file.name) || names.contains(file.name)
             || file.name == QLatin1String("installed.json") || file.name.endsWith(QLatin1String(".part")))

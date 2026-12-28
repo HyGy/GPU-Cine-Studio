@@ -27,6 +27,7 @@
 #include "core/SubtitlePainter.h"
 #include "core/LutLibrary.h"
 #include "core/ml/AutoColour.h"
+#include "core/ml/ObjectMask.h"
 #include "core/ColourMatte.h"
 #include "core/WindowTracker.h"
 #include "core/ProjectBinModel.h"
@@ -683,6 +684,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<LutLibrary>("VideoEditor", 1, 0, "Luts", &lutLibrary);
     AutoColour autoColour(&aiModels, &aiWorker, &colourMatte, &lutLibrary);
     qmlRegisterSingletonInstance<AutoColour>("VideoEditor", 1, 0, "AutoColour", &autoColour);
+    // Colour tab, Object Mask palette (src/core/ml/ObjectMask.h), image://objectmask/...
+    ObjectMask objectMask(&aiModels, &aiWorker);
+    qmlRegisterSingletonInstance<ObjectMask>("VideoEditor", 1, 0, "ObjectMask", &objectMask);
 
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
@@ -702,6 +706,7 @@ int main(int argc, char *argv[]) {
     engine.addImageProvider(QStringLiteral("still"), stillGallery.createProvider());
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
     engine.addImageProvider(QStringLiteral("matte"), colourMatte.createProvider());
+    engine.addImageProvider(QStringLiteral("objectmask"), objectMask.createProvider());
     engine.addImageProvider(QStringLiteral("nodethumb"), NodeThumbs::createProvider());
     engine.addImageProvider(QStringLiteral("heldframe"), TimelineEngine::createHeldFrameProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)
@@ -749,6 +754,7 @@ int main(int argc, char *argv[]) {
         const int backendId = qmlTypeId("VideoEditor", 1, 0, "Backend");
         auto *backend = backendId >= 0 ? engine.singletonInstance<BackendManager *>(backendId) : nullptr;
         windowTracker.setBackend(backend);
+        objectMask.setBackend(backend);
         // At the top of the log: what it runs on, should it crash later.
         if (backend) qInfo().noquote() << "System:\n" + ProblemReport(backend).systemText();
         if (backend) {

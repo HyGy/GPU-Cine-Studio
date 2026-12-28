@@ -99,6 +99,14 @@ target_link_libraries(tst_speechlines PRIVATE Qt6::Test Qt6::Core)
 set_target_properties(tst_speechlines PROPERTIES AUTOMOC ON)
 add_test(NAME tst_speechlines COMMAND tst_speechlines)
 
+# The arithmetic around the object mask networks.
+add_executable(tst_maskmath tst_maskmath.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp)
+target_include_directories(tst_maskmath PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_maskmath PRIVATE Qt6::Test Qt6::Gui)
+target_compile_options(tst_maskmath PRIVATE -O2)
+set_target_properties(tst_maskmath PROPERTIES AUTOMOC ON)
+add_test(NAME tst_maskmath COMMAND tst_maskmath)
+
 # The Colour tab's window tracker (no Qt inside)
 add_executable(tst_trackmath tst_trackmath.cpp ${CMAKE_SOURCE_DIR}/src/core/TrackMath.cpp)
 target_include_directories(tst_trackmath PRIVATE ${CMAKE_SOURCE_DIR}/src)

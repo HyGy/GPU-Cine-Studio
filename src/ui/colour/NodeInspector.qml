@@ -200,7 +200,7 @@ Rectangle {
     // The middle panel switches between "curves", "qualifier" and "window" (the icons of the PaletteBar).
     property string paletteKind: "primaries"
     property var trackTask: null         // WindowTrackTask
-    property var maskTask: null          // MaskSample
+    property var maskTask: null          // MaskTask
     property alias maskPanel: maskPanel
     // page of the primaries palette: "wheels" (Lift / Gamma / Gain), "bars" (the same as sliders) or
     // "log" (Shadow / Midtone / Highlights)
@@ -318,7 +318,7 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "tracker" ? "Tracker - Window"
-                          : root.paletteKind === "mask" ? "Object Mask  (sample, no AI behind it yet)"
+                          : root.paletteKind === "mask" ? "Object Mask  (selecting only, no effect on the node yet)"
                           : root.paletteKind === "key" ? "Key"
                           : root.paletteKind === "lut" ? "LUT"
                           : root.paletteKind === "mixer" ? "RGB Mixer"

@@ -101,6 +101,7 @@ for _id, _prog, _title, _desc in (
         ("unit-track-maths", "tst_trackmath", "Window tracker: the measuring", "moves, zooms and turns with known answers, partly covered, nothing to follow"),
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
+        ("unit-mask-math", "tst_maskmath", "Object mask: the arithmetic", "pictures for the model, masks back, the cut around the object, which answer is taken, grow and soften"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 
@@ -217,8 +218,8 @@ for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, men
 T("tracker", "colour", "Colour tab: window tracker",
   "both ways, one frame, in parts, moved after it, saved, nothing to follow, AI",
   [app("test_app_tracker.py")], modes=BOTH, needs=("numpy",))
-T("object-mask", "colour", "Colour tab: object mask palette (sample data)",
-  "clicks on the picture, tracking, settings, the way to the model manager",
+T("object-mask", "colour", "Colour tab: object mask palette",
+  "only downloaded models in the list, clicks on the picture -> a mask, its settings, a model that needs one more file",
   [app("test_app_object_mask.py")], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",

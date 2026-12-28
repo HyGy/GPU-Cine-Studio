@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QSaveFile>
+#include <algorithm>
 
 namespace AiStore {
 
@@ -40,6 +41,11 @@ Installed read(const AiEntry &e, const QString &folder)
         const QFileInfo fi(folder + QLatin1Char('/') + file.name);
         if ((!fi.isFile() || fi.size() != file.size) && !r.damaged.contains(file.name)) r.damaged << file.name;
     }
+    // A newer program may want one more file of the same model: like a download that
+    // is not finished, only that file is fetched. (A runtime's files are archives.)
+    if (e.take.isEmpty())
+        for (const AiFile &want : e.files)
+            if (std::none_of(r.files.begin(), r.files.end(), [&want](const AiFile &f) { return f.name == want.name; })) return {};
     r.state = r.damaged.isEmpty() && !r.files.isEmpty() ? Installed::Ready : Installed::Damaged;
     return r;
 }

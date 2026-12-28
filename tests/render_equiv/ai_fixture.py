@@ -54,11 +54,14 @@ class Files:
             h.end_headers()
             h.wfile.write(b"error")
             return
-        start, m = 0, re.match(r"bytes=(\d+)-$", h.headers.get("Range", ""))
+        start, m = 0, re.match(r"bytes=(\d+)-(\d*)$", h.headers.get("Range", ""))
+        whole = len(body)
+        if m and m.group(2):
+            body = body[:int(m.group(2)) + 1]
         if m and how.get("ranges", True):
             start = int(m.group(1))
             h.send_response(206)
-            h.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+            h.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{whole}")
         else:
             h.send_response(200)
         h.send_header("Content-Length", str(len(body) - start))
@@ -120,10 +123,10 @@ def _f(number, value):
 
 def _onnx(inputs, nodes, outputs, constants=()):
     """An ONNX file, its bytes written by hand. inputs / outputs: (name,
-    shape), nodes: (op, inputs, output), constants: (name, shape, f32 bytes)."""
-    def port(name, shape):
+    shape[, element type: 1 = f32, 6 = i32]), nodes: (op, inputs, output), constants: (name, shape, f32 bytes)."""
+    def port(name, shape, kind=1):
         dims = b"".join(_f(1, _f(1, d) if isinstance(d, int) else _f(2, d)) for d in shape)
-        return _f(1, name) + _f(2, _f(1, _f(1, 1) + _f(2, dims)))
+        return _f(1, name) + _f(2, _f(1, _f(1, kind) + _f(2, dims)))
 
     def node(op, ins, output):
         return b"".join(_f(1, i) for i in ins) + _f(2, output) + _f(3, op + output) + _f(4, op)
@@ -156,6 +159,25 @@ def swap_model():
 def square_model():
     """The ports of DeepLPF; answers image * image (darker)."""
     return _onnx([("image", [1, 3, 512, 960])], [("Mul", ["image", "image"], "result")], [("result", [1, 3, 512, 960])])
+
+
+def sam_model(srv, id, runtimes):
+    """The two networks a click needs, with the ports of SAM 2.1; they always answer:
+    a disc in the middle of what they are shown. Its table is a part of a bigger file."""
+    import numpy as np
+    feats = [("feats0", [1, 32, 256, 256]), ("feats1", [1, 64, 128, 128]), ("feats2", [1, 256, 64, 64])]
+    encoder = _onnx([("pixel_values", [1, 3, 1024, 1024])], [("Identity", ["c" + n], n) for n, _ in feats], feats,
+                    [("c" + n, s, bytes(4 * int(np.prod(s)))) for n, s in feats])
+    y, x = np.mgrid[0:1024, 0:1024]
+    disc = np.where((x - 511.5) ** 2 + (y - 511.5) ** 2 < 200 ** 2, 9, -9).astype("<f4")
+    decoder = _onnx(feats + [("input_points", [1, 1, "p", 2]), ("input_labels", [1, 1, "p"], 6)],
+                    [("Identity", ["disc"], "high_res_masks")], [("high_res_masks", [1, 1, 1024, 1024])],
+                    [("disc", [1, 1, 1024, 1024], disc.tobytes())])
+    table = np.arange(1216, dtype="<f4").tobytes()
+    srv.files["weights.bin"] = b"\1" * 1000 + table + b"\2" * 5000
+    part = {"name": "memory.bin", "url": srv.url + "weights.bin", "offset": 1000, "size": len(table), "sha256": hashlib.sha256(table).hexdigest()}
+    return entry(srv, id, task="object-mask", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes,
+                 files=[srv.file("vision_encoder.onnx", encoder), srv.file("mask_decoder.onnx", decoder), part])
 
 
 def real_runtimes(srv, libs):

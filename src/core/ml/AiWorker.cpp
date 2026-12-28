@@ -55,6 +55,8 @@ QString typeName(ONNXTensorElementDataType t)
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: return QStringLiteral("f32");
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16: return QStringLiteral("f16");
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64: return QStringLiteral("i64");
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32: return QStringLiteral("i32");
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL: return QStringLiteral("bool");
     default: return QStringLiteral("type %1").arg(int(t));
     }
 }
@@ -62,7 +64,9 @@ QString typeName(ONNXTensorElementDataType t)
 ONNXTensorElementDataType typeOf(const QString &name)
 {
     return name == QLatin1String("f32") ? ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT
-         : name == QLatin1String("f16") ? ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16 : ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64;
+         : name == QLatin1String("f16") ? ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16
+         : name == QLatin1String("i32") ? ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32
+         : name == QLatin1String("bool") ? ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL : ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64;
 }
 
 // ---- which GPU -------------------------------------------------------------
@@ -243,8 +247,10 @@ void addGpu(OrtSessionOptions *options, const QJsonObject &rq, int *index, int *
         if (strcmp(ort->EpDevice_EpName(devices[i]), "WebGpuExecutionProvider") == 0) use = devices[i];
     if (!use) throw Problem{QStringLiteral("the GPU plugin finds no GPU"), true, {}};
     const QByteArray at = QByteArray::number(*index);
-    const char *key = "adapterIndex", *value = at.constData();
-    check(ort->SessionOptionsAppendExecutionProvider_V2(options, env, &use, 1, &key, &value, 1), true);
+    // smallMemory: buffers no longer used go back to the driver instead of being kept
+    const char *keys[] = {"adapterIndex", "storageBufferCacheMode"}, *values[] = {at.constData(), "disabled"};
+    check(ort->SessionOptionsAppendExecutionProvider_V2(options, env, &use, 1, keys, values,
+                                                        rq.value(QLatin1String("smallMemory")).toBool() ? 2 : 1), true);
 }
 
 void load(const QJsonObject &rq, AiMessage *answer)

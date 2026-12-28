@@ -164,7 +164,9 @@ void AiDownload::request()
     rq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("gpu-cine-studio"));
     rq.setRawHeader("Accept-Encoding", "identity");
     rq.setRawHeader("Accept-Language", "en");       // Qt would send the user's language
-    if (m_have > 0) rq.setRawHeader("Range", "bytes=" + QByteArray::number(m_have) + "-");
+    const qint64 from = qMax<qint64>(file().offset, 0) + m_have;
+    if (file().offset >= 0) rq.setRawHeader("Range", "bytes=" + QByteArray::number(from) + '-' + QByteArray::number(file().offset + file().size - 1));
+    else if (m_have > 0) rq.setRawHeader("Range", "bytes=" + QByteArray::number(from) + '-');
     rq.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     rq.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     rq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);   // never https -> http
@@ -185,13 +187,16 @@ void AiDownload::readReply()
     if (!m_reply || m_over) return;
     if (!m_accepted) {
         const int status = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status == 206 && m_have > 0) {
+        if (status == 206 && (m_have > 0 || file().offset >= 0)) {
             static const QRegularExpression re(QStringLiteral("^bytes (\\d+)-"));
             const auto m = re.match(QString::fromLatin1(m_reply->rawHeader("Content-Range")));
-            if (!m.hasMatch() || m.captured(1).toLongLong() != m_have) {
+            if (!m.hasMatch() || m.captured(1).toLongLong() != qMax<qint64>(file().offset, 0) + m_have) {
                 fail(QStringLiteral("The server sent a wrong part of the file."));
                 return;
             }
+        } else if (status == 200 && file().offset >= 0) {
+            fail(QStringLiteral("%1 does not send a part of a file.").arg(m_reply->url().host()));
+            return;
         } else if (status == 200) {
             if (m_have > 0) {           // the server does not do ranges: from the start
                 m_done -= m_have;

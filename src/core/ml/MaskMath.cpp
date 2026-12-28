@@ -1,0 +1,308 @@
+#include "MaskMath.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace MaskMath {
+namespace {
+
+struct Taps { int first = 0; std::vector<float> k; };
+
+// For every one of n places over [from, from + length): which source pixels, how much of
+// each. What is outside the picture adds nothing (black).
+std::vector<Taps> taps(double from, double length, int n, int size)
+{
+    std::vector<Taps> out(static_cast<size_t>(n));
+    const double step = length / n, reach = std::max(1.0, step);
+    for (int i = 0; i < n; ++i) {
+        const double c = from + (i + 0.5) * step;
+        const int a = int(std::floor(c - reach)), b = int(std::ceil(c + reach));
+        double sum = 0;
+        std::vector<double> k;
+        for (int s = a; s <= b; ++s) {
+            // enlarging: linear between the pixels; reducing: what the place covers
+            const double w = step <= 1 ? std::max(0.0, 1 - std::abs(s + 0.5 - c))
+                : std::max(0.0, std::min(s + 1.0, c + step / 2) - std::max(double(s), c - step / 2));
+            k.push_back(w);
+            sum += w;
+        }
+        Taps &t = out[size_t(i)];
+        t.first = std::clamp(a, 0, size);
+        for (int s = a; s <= b; ++s)
+            if (s >= 0 && s < size) t.k.push_back(float(k[size_t(s - a)] / sum));
+    }
+    return out;
+}
+
+// Squared distance of every place to the nearest one where f is 0 (Felzenszwalb).
+void distances(std::vector<float> &f, int w, int h)
+{
+    const auto line = [](const std::vector<float> &in, std::vector<float> &out, int n) {
+        std::vector<int> v(size_t(n), 0);
+        std::vector<float> z(size_t(n) + 1);
+        int k = 0;
+        z[0] = -std::numeric_limits<float>::infinity();
+        z[1] = std::numeric_limits<float>::infinity();
+        for (int q = 1; q < n; ++q) {
+            float s;
+            for (;;) {
+                const int p = v[size_t(k)];
+                s = ((in[size_t(q)] + float(q) * q) - (in[size_t(p)] + float(p) * p)) / float(2 * (q - p));
+                if (s > z[size_t(k)] || k == 0) break;
+                --k;
+            }
+            if (s <= z[size_t(k)]) s = z[size_t(k)];
+            ++k;
+            v[size_t(k)] = q;
+            z[size_t(k)] = s;
+            z[size_t(k) + 1] = std::numeric_limits<float>::infinity();
+        }
+        k = 0;
+        for (int q = 0; q < n; ++q) {
+            while (z[size_t(k) + 1] < float(q)) ++k;
+            const int p = v[size_t(k)];
+            out[size_t(q)] = float(q - p) * float(q - p) + in[size_t(p)];
+        }
+    };
+    std::vector<float> a(size_t(std::max(w, h))), b(a.size());
+    for (int x = 0; x < w; ++x) {
+        for (int y = 0; y < h; ++y) a[size_t(y)] = f[size_t(y) * w + x];
+        line(a, b, h);
+        for (int y = 0; y < h; ++y) f[size_t(y) * w + x] = b[size_t(y)];
+    }
+    for (int y = 0; y < h; ++y) {
+        std::copy_n(f.begin() + ptrdiff_t(y) * w, w, a.begin());
+        line(a, b, w);
+        std::copy_n(b.begin(), w, f.begin() + ptrdiff_t(y) * w);
+    }
+}
+
+constexpr float kFar = 1e10f;
+
+void blur(std::vector<float> &v, int w, int h, int r)
+{
+    if (r < 1) return;
+    std::vector<float> line;
+    const auto run = [&](int n, auto &&at) {
+        line.resize(size_t(n));
+        for (int i = 0; i < n; ++i) line[size_t(i)] = at(i);
+        double sum = 0;
+        const auto get = [&](int i) { return line[size_t(std::clamp(i, 0, n - 1))]; };
+        for (int i = -r; i <= r; ++i) sum += get(i);
+        for (int i = 0; i < n; ++i) { at(i) = float(sum / (2 * r + 1)); sum += get(i + r + 1) - get(i - r); }
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int y = 0; y < h; ++y) run(w, [&](int i) -> float & { return v[size_t(y) * w + i]; });
+        for (int x = 0; x < w; ++x) run(h, [&](int i) -> float & { return v[size_t(i) * w + x]; });
+    }
+}
+
+} // namespace
+
+int Mask::area() const { return int(std::count_if(v.begin(), v.end(), [](float x) { return x > 0; })); }
+
+QSize workSize(const QSize &p)
+{
+    const double k = std::min(1.0, 1280.0 / std::max(1, std::max(p.width(), p.height())));
+    return {std::max(1, int(std::lround(p.width() * k))), std::max(1, int(std::lround(p.height() * k)))};
+}
+
+QByteArray pixels(const QImage &picture, const Cut &cut, int n, const float mean[3], const float dev[3])
+{
+    const QImage img = picture.depth() == 32 ? picture : picture.convertToFormat(QImage::Format_RGB32);
+    const auto tx = taps(cut.x, cut.w, n, img.width()), ty = taps(cut.y, cut.h, n, img.height());
+    QByteArray out(qsizetype(n) * n * 3 * qsizetype(sizeof(float)), Qt::Uninitialized);
+    float *o = reinterpret_cast<float *>(out.data());
+    // rows of the picture, already n wide, made when first needed
+    std::vector<std::vector<float>> rows(static_cast<size_t>(img.height()));
+    std::vector<float> sum(size_t(n) * 3);
+    for (int y = 0; y < n; ++y) {
+        const Taps &t = ty[size_t(y)];
+        std::fill(sum.begin(), sum.end(), 0.f);
+        for (size_t j = 0; j < t.k.size(); ++j) {
+            if (t.k[j] == 0) continue;
+            std::vector<float> &r = rows[size_t(t.first) + j];
+            if (r.empty()) {
+                r.assign(size_t(n) * 3, 0.f);
+                const QRgb *s = reinterpret_cast<const QRgb *>(img.constScanLine(t.first + int(j)));
+                for (int x = 0; x < n; ++x) {
+                    const Taps &h = tx[size_t(x)];
+                    for (size_t i = 0; i < h.k.size(); ++i) {
+                        const QRgb p = s[size_t(h.first) + i];
+                        r[size_t(x) * 3] += h.k[i] * qRed(p);
+                        r[size_t(x) * 3 + 1] += h.k[i] * qGreen(p);
+                        r[size_t(x) * 3 + 2] += h.k[i] * qBlue(p);
+                    }
+                }
+            }
+            for (size_t i = 0; i < sum.size(); ++i) sum[i] += t.k[j] * r[i];
+        }
+        for (int c = 0; c < 3; ++c)
+            for (int x = 0; x < n; ++x)
+                o[(qsizetype(c) * n + y) * n + x] = (sum[size_t(x) * 3 + size_t(c)] / 255.f - mean[c]) / dev[c];
+        for (int j = y ? ty[size_t(y) - 1].first : 0; j < t.first; ++j) std::vector<float>().swap(rows[size_t(j)]);
+    }
+    return out;
+}
+
+Mask place(const float *values, int n, const Cut &cut, const QSize &picture)
+{
+    const QSize s = workSize(picture);
+    Mask m{s.width(), s.height(), std::vector<float>(size_t(s.width()) * size_t(s.height()), -20.f)};
+    const double kx = double(picture.width()) / m.w, ky = double(picture.height()) / m.h;
+    for (int y = 0; y < m.h; ++y) {
+        const double v = ((y + 0.5) * ky - cut.y) / cut.h * n - 0.5;
+        if (v < -0.5 || v > n - 0.5) continue;
+        const int y0 = std::clamp(int(std::floor(v)), 0, n - 1), y1 = std::min(y0 + 1, n - 1);
+        const float fy = float(std::clamp(v - y0, 0.0, 1.0));
+        for (int x = 0; x < m.w; ++x) {
+            const double u = ((x + 0.5) * kx - cut.x) / cut.w * n - 0.5;
+            if (u < -0.5 || u > n - 0.5) continue;
+            const int x0 = std::clamp(int(std::floor(u)), 0, n - 1), x1 = std::min(x0 + 1, n - 1);
+            const float fx = float(std::clamp(u - x0, 0.0, 1.0));
+            const float *a = values + ptrdiff_t(y0) * n, *b = values + ptrdiff_t(y1) * n;
+            m.v[size_t(y) * m.w + x] = (a[x0] * (1 - fx) + a[x1] * fx) * (1 - fy) + (b[x0] * (1 - fx) + b[x1] * fx) * fy;
+        }
+    }
+    return m;
+}
+
+Cut around(const Mask &m, const QSize &picture, const Cut &old)
+{
+    const int all = m.area();
+    if (all < 20) return {};
+    std::vector<int> cols(size_t(m.w), 0), rows(size_t(m.h), 0);
+    for (int y = 0; y < m.h; ++y)
+        for (int x = 0; x < m.w; ++x) if (m.at(x, y)) { ++cols[size_t(x)]; ++rows[size_t(y)]; }
+    // without the outermost hundredth: stray spots do not count
+    const auto range = [all](const std::vector<int> &c, double k) {
+        double a = 0, b = double(c.size());
+        int n = 0;
+        for (size_t i = 0; i < c.size(); ++i) { n += c[i]; if (n > all * 0.01) { a = double(i); break; } }
+        n = 0;
+        for (size_t i = c.size(); i-- > 0;) { n += c[i]; if (n > all * 0.01) { b = double(i) + 1; break; } }
+        return QPointF(a * k, b * k);
+    };
+    const QPointF rx = range(cols, double(picture.width()) / m.w), ry = range(rows, double(picture.height()) / m.h);
+    const double longer = std::max(picture.width(), picture.height()), unit = longer / 1920;
+    const double s = std::min(std::max(std::max(rx.y() - rx.x(), ry.y() - ry.x()) * 2.4 + 64 * unit, 384 * unit), longer);
+    const double cx = (rx.x() + rx.y()) / 2, cy = (ry.x() + ry.y()) / 2;
+    if (!old.isNull() && s > old.w * 0.8 && s < old.w * 1.25
+        && std::max(std::abs(cx - old.x - old.w / 2), std::abs(cy - old.y - old.h / 2)) <= 0.12 * s) return old;
+    return {cx - s / 2, cy - s / 2, s, s};
+}
+
+QList<QPointF> corners(const Mask &m)
+{
+    int x0 = m.w, x1 = -1, y0 = m.h, y1 = -1;
+    for (int y = 0; y < m.h; ++y)
+        for (int x = 0; x < m.w; ++x)
+            if (m.at(x, y)) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
+    if (x1 < 0) return {};
+    return {{double(x0) / m.w, double(y0) / m.h}, {double(x1 + 1) / m.w, double(y1 + 1) / m.h}};
+}
+
+QList<QPointF> inside(const Mask &m, const QList<Click> &clicks, int count)
+{
+    std::vector<float> d(m.v.size());
+    for (size_t i = 0; i < d.size(); ++i) d[i] = m.v[i] > 0 ? kFar : 0.f;
+    distances(d, m.w, m.h);
+    const float most = *std::max_element(d.begin(), d.end());
+    if (most <= 0 || most >= kFar) return {};
+    const float least = std::max(4.f, most / 16);                // (squared: a quarter of the deepest)
+    std::vector<float> away(m.v.size(), kFar);
+    const auto closer = [&](double px, double py) {
+        for (int y = 0; y < m.h; ++y)
+            for (int x = 0; x < m.w; ++x) {
+                float &a = away[size_t(y) * m.w + x];
+                a = std::min(a, float((x - px) * (x - px) + (y - py) * (y - py)));
+            }
+    };
+    for (const Click &c : clicks) if (c.add) closer(c.x * m.w, c.y * m.h);
+    QList<QPointF> out;
+    while (out.size() < count) {
+        size_t best = d.size();
+        for (size_t i = 0; i < d.size(); ++i) if (d[i] > least && (best == d.size() || away[i] > away[best])) best = i;
+        if (best == d.size() || away[best] < 9) break;
+        const int x = int(best % size_t(m.w)), y = int(best / size_t(m.w));
+        out << QPointF((x + 0.5) / m.w, (y + 0.5) / m.h);
+        closer(x, y);
+    }
+    return out;
+}
+
+double score(const Mask &m, const QList<Click> &clicks, const Mask &before)
+{
+    if (clicks.isEmpty()) return 0;
+    const int r = std::max(1, m.w / 380);                        // a click at the edge counts for both sides
+    int right = 0;
+    for (const Click &c : clicks) {
+        const int cx = std::clamp(int(c.x * m.w), 0, m.w - 1), cy = std::clamp(int(c.y * m.h), 0, m.h - 1);
+        bool good = false;
+        for (int y = std::max(0, cy - r); y <= std::min(m.h - 1, cy + r) && !good; ++y)
+            for (int x = std::max(0, cx - r); x <= std::min(m.w - 1, cx + r) && !good; ++x) good = m.at(x, y) == c.add;
+        right += good;
+    }
+    double s = 3.0 * right / double(clicks.size());
+    if (before.v.size() == m.v.size() && !before.v.empty()) {
+        int both = 0, any = 0, old = 0;
+        for (size_t i = 0; i < m.v.size(); ++i) {
+            const bool a = m.v[i] > 0, b = before.v[i] > 0;
+            both += a && b; any += a || b; old += b;
+        }
+        s += 2.0 * both / std::max(1, clicks.last().add ? old : any);
+    }
+    return s;
+}
+
+QImage gray(const Mask &m)
+{
+    QImage out(m.w, m.h, QImage::Format_Grayscale8);
+    for (int y = 0; y < m.h; ++y) {
+        uchar *o = out.scanLine(y);
+        for (int x = 0; x < m.w; ++x) o[x] = uchar(std::lround(255 / (1 + std::exp(-std::clamp(m.v[size_t(y) * m.w + x], -30.f, 30.f)))));
+    }
+    return out;
+}
+
+QImage overlay(const QImage &g, double grow, double soft, bool invert)
+{
+    const int w = g.width(), h = g.height();
+    std::vector<float> v(size_t(w) * size_t(h));
+    for (int y = 0; y < h; ++y) {
+        const uchar *s = g.constScanLine(y);
+        for (int x = 0; x < w; ++x) v[size_t(y) * w + x] = s[x] / 255.f;
+    }
+    const float by = float(grow * h / 1000);
+    if (std::abs(by) >= 0.05f) {
+        // distance to the edge: growing looks from outside, shrinking from inside
+        std::vector<float> d(v.size());
+        for (size_t i = 0; i < d.size(); ++i) d[i] = (v[i] > 0.5f) == (by > 0) ? 0.f : kFar;
+        distances(d, w, h);
+        for (size_t i = 0; i < d.size(); ++i) {
+            const float in = std::clamp(std::abs(by) + 0.5f - std::sqrt(d[i]), 0.f, 1.f);     // 1 = reached
+            v[i] = by > 0 ? std::max(v[i], in) : std::min(v[i], 1 - in);
+        }
+    }
+    blur(v, w, h, int(std::lround(soft / 100 * h * 0.03)));
+    QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+    const int line = std::max(1, w / 640);
+    for (int y = 0; y < h; ++y) {
+        QRgb *o = reinterpret_cast<QRgb *>(out.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const float m = v[size_t(y) * w + x];
+            bool edge = false;
+            if (m > 0.5f)
+                for (const auto &[dx, dy] : {std::pair{line, 0}, {-line, 0}, {0, line}, {0, -line}}) {
+                    const int a = x + dx, b = y + dy;
+                    edge = edge || (a >= 0 && b >= 0 && a < w && b < h && v[size_t(b) * w + a] <= 0.5f);
+                }
+            const float k = invert ? 1 - m : m;
+            o[x] = edge ? qRgba(255, 255, 255, 255) : qPremultiply(qRgba(40, 200, 255, int(std::lround(k * 115))));
+        }
+    }
+    return out;
+}
+
+} // namespace MaskMath

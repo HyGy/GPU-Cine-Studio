@@ -152,6 +152,8 @@ set(SOURCES
     src/core/ml/AiWorker.cpp
     src/core/ml/AiWorkerHost.cpp
     src/core/ml/AutoColour.cpp
+    src/core/ml/ObjectMask.cpp
+    src/core/ml/MaskMath.cpp
     src/core/ml/AutoLutMath.cpp
     src/core/speech/SafetensorsModel.cpp
     src/core/SharedStorage.cpp
@@ -261,6 +263,8 @@ set(HEADERS
     src/core/ml/AiWorker.h
     src/core/ml/AiWorkerHost.h
     src/core/ml/AutoColour.h
+    src/core/ml/ObjectMask.h
+    src/core/ml/MaskMath.h
     src/core/ml/AutoLutMath.h
     src/core/speech/SafetensorsModel.h
     src/core/SharedStorage.h
@@ -332,7 +336,7 @@ if(NOT MSVC)
     set_source_files_properties(src/core/ScopeEngine.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/StillGallery.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/AudioAnalysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
-    set_source_files_properties(src/core/ml/AutoLutMath.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/ml/AutoLutMath.cpp src/core/ml/MaskMath.cpp src/core/ml/ObjectMask.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp src/core/TrackMath.cpp src/core/WindowTracker.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
     set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")

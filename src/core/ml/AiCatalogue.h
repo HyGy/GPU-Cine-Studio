@@ -10,6 +10,7 @@
 struct AiFile {
     QString name, url, sha256;
     qint64 size = 0;
+    qint64 offset = -1;         // >= 0: only this part of the file at `url` (size and SHA-256 are the part's)
 };
 
 struct AiEntry {
