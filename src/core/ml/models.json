@@ -347,7 +347,7 @@
         "cpu"
       ],
       "halves": ["vision_encoder.onnx", "memory_attention.onnx", "memory_encoder.onnx"],
-      "videoMemory": 6600,
+      "videoMemory": 3800,
       "files": [
         {
           "name": "vision_encoder.onnx",

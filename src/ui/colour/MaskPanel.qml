@@ -74,12 +74,12 @@ Item {
                     implicitHeight: 24
                     font.pixelSize: 11
                     enabled: count > 0
-                    model: root.mask ? root.mask.models : []
-                    readonly property int chosen: root.mask ? root.mask.models.indexOf(root.mask.model) : -1
+                    model: root.mask ? root.mask.versions : []
+                    readonly property int chosen: root.mask ? root.mask.version : -1
                     currentIndex: chosen
-                    displayText: root.usable ? root.mask.model.info.name : "No model is downloaded"
+                    displayText: root.usable && chosen >= 0 ? root.mask.versions[chosen].name : "No model is downloaded"
                     onActivated: function(i) {
-                        root.mask.choose(root.mask.models[i].modelId)
+                        root.mask.choose(root.mask.versions[i])
                         currentIndex = Qt.binding(function() { return modelBox.chosen })
                         root.mask.again(root.clipId, root.nodeId, root.clipPosition)
                     }
@@ -89,7 +89,7 @@ Item {
                         width: ListView.view ? ListView.view.width : 200
                         height: 26
                         highlighted: modelBox.highlightedIndex === index
-                        contentItem: Text { text: modelData.info.name; color: "white"; font.pixelSize: 11 }
+                        contentItem: Text { text: modelData.name; color: "white"; font.pixelSize: 11 }
                     }
                 }
                 Small {

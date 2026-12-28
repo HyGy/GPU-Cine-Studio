@@ -155,6 +155,7 @@ set(SOURCES
     src/core/ml/ObjectMask.cpp
     src/core/ml/MaskMath.cpp
     src/core/ml/HalfPrecision.cpp
+    src/core/ml/AttentionParts.cpp
     src/core/ml/AutoLutMath.cpp
     src/core/speech/SafetensorsModel.cpp
     src/core/SharedStorage.cpp
@@ -267,6 +268,8 @@ set(HEADERS
     src/core/ml/ObjectMask.h
     src/core/ml/MaskMath.h
     src/core/ml/HalfPrecision.h
+    src/core/ml/AttentionParts.h
+    src/core/ml/Protobuf.h
     src/core/ml/AutoLutMath.h
     src/core/speech/SafetensorsModel.h
     src/core/SharedStorage.h

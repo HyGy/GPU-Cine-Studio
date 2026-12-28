@@ -500,7 +500,7 @@ void AiModels::readHalf(AiModelItem *it)
     // (a processor has no use of 16-bit numbers: it makes 32-bit ones of them again)
     const bool uses = made && (!original || (gpu && QSettings().value(kHalf + e.id, true).toBool()));
     const double have = gpu ? videoMemory(it) : 0;
-    constexpr double kEditor = 3000;                    // MB, what the program itself takes with a 4K project
+    constexpr double kEditor = 4500;                    // MB: the program itself with a 4K project, the desktop, a browser
     const bool small = gpu && (have > 0 ? have < e.videoMemory + kEditor : e.videoMemory > 4000);
     const auto gb = [](double mb) { return QString::number(mb / 1024, 'f', 1); };
     const QString needs = QStringLiteral("the original takes about %1 GB of video memory").arg(gb(e.videoMemory));

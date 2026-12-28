@@ -22,10 +22,13 @@ using namespace MaskMath;
 namespace {
 
 // What differs between the models of one kind. A new one: a line here and an entry in models.json.
-struct Family { const char *id; int size; float mean[3], dev[3]; };
+struct Family { const char *id; int size; float mean[3], dev[3]; QStringList steps = {}; int heads = 0, parts = 0; };
 const Family kFamilies[] = {
     {"sam21-", 1024, {.485f, .456f, .406f}, {.229f, .224f, .225f}},
-    {"sam3", 1008, {.5f, .5f, .5f}, {.5f, .5f, .5f}},
+    // (the four layers that look at the whole picture at once)
+    {"sam3", 1008, {.5f, .5f, .5f}, {.5f, .5f, .5f},
+     {QStringLiteral("/layers.7/attention/Softmax_output_0"), QStringLiteral("/layers.15/attention/Softmax_output_0"),
+      QStringLiteral("/layers.23/attention/Softmax_output_0"), QStringLiteral("/layers.31/attention/Softmax_output_0")}, 16, 8},
 };
 const Family *familyOf(const QString &model)
 {
@@ -34,6 +37,7 @@ const Family *familyOf(const QString &model)
 }
 // The network answers with one mask, the one it is most sure of: for one click mostly a
 // part (the jacket). Inside it has three, from a part to the whole thing.
+const QString kEncoder = QStringLiteral("vision_encoder.onnx");
 const QString kThree = QStringLiteral("/Where_output_0");
 constexpr int kTimeoutMs = 300000;                  // a big model on the processor, loading included
 
@@ -52,7 +56,7 @@ struct ObjectMask::Shared {
 
 // One picture as a model sees it.
 struct ObjectMask::Shot {
-    QString path, model;
+    QString path, network;
     double time = 0;
     QImage picture;
     QList<AiTensor> whole, part;                    // the encoder's answers
@@ -60,7 +64,7 @@ struct ObjectMask::Shot {
 };
 
 struct ObjectMask::Job {
-    QString key, model, path, note;
+    QString key, model, network, path, note;
     double time = 0;
     const Family *family = nullptr;
     QList<Click> clicks;
@@ -199,8 +203,10 @@ void ObjectMask::pump()
     if (j->clicks.isEmpty()) { end(j, QStringLiteral("Click the object first.")); return; }
     if (!m_models->isReady(j->model)) { end(j, QStringLiteral("The model is not downloaded (Settings > AI > Models).")); return; }
 
+    j->network = m_models->filePath(j->model, kEncoder);       // (a model can have two versions)
+
     // one more click than last time: only that one is new
-    if (m_last && m_last->key == j->key && m_last->model == j->model && m_last->path == j->path && m_last->time == j->time
+    if (m_last && m_last->key == j->key && m_last->network == j->network && m_last->path == j->path && m_last->time == j->time
         && m_last->clicks.size() < j->clicks.size()
         && std::equal(m_last->clicks.begin(), m_last->clicks.end(), j->clicks.begin(),
                       [](const Click &a, const Click &b) { return a.x == b.x && a.y == b.y && a.add == b.add; })) {
@@ -209,7 +215,7 @@ void ObjectMask::pump()
         j->away = m_last->away;
     }
     if (m_shot && m_shot->path == j->path && m_shot->time == j->time) {
-        if (m_shot->model != j->model) { m_shot->model = j->model; m_shot->whole.clear(); m_shot->part.clear(); m_shot->cut = {}; }
+        if (m_shot->network != j->network) { m_shot->network = j->network; m_shot->whole.clear(); m_shot->part.clear(); m_shot->cut = {}; }
         step(j);
         return;
     }
@@ -234,7 +240,7 @@ void ObjectMask::pump()
         m_shot = std::make_shared<Shot>();
         m_shot->path = j->path;
         m_shot->time = j->time;
-        m_shot->model = j->model;
+        m_shot->network = j->network;
         m_shot->picture = r.picture;
         if (!stale(j)) step(j);
     });
@@ -286,7 +292,7 @@ void ObjectMask::encode(const JobPtr &j, bool cut, std::function<void()> then)
             for (int c = 0; c < 256; ++c) for (qsizetype i = 0; i < each; ++i) v[c * each + i] += none[c];
             (cut ? m_shot->part : m_shot->whole) = out;
             if (!stale(j)) then();
-        }, kTimeoutMs, {QStringLiteral("feats0"), QStringLiteral("feats1"), QStringLiteral("feats2")}, {QStringLiteral("vision_encoder.onnx"), {}});
+        }, kTimeoutMs, {QStringLiteral("feats0"), QStringLiteral("feats1"), QStringLiteral("feats2")}, {kEncoder, {}, j->family->steps, j->family->heads, j->family->parts});
     });
 }
 

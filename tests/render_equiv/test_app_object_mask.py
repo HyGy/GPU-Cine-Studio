@@ -59,7 +59,7 @@ def main():
     srv = F.Files()
     runtimes = F.real_runtimes(srv, LIBS)
     ids = [r["id"] for r in runtimes]
-    F.set_list(api, runtimes, [F.sam_model(srv, "sam21-tiny", ids), F.sam_model(srv, "sam3", ids)])
+    F.set_list(api, runtimes, [F.sam_model(srv, "sam21-tiny", ids, halves=["vision_encoder.onnx"]), F.sam_model(srv, "sam3", ids)])
     check("two models in the manager, none here: the list is still empty", box("o.count") == 0, {})
     api.exec("AiModels.download('sam21-tiny'); return true;")
     check("downloaded, with a part of a bigger file", F.wait_state(api, "sam21-tiny", "ready", "failed") == "ready", {"error": F.item(api, "sam21-tiny", "error")})
@@ -175,6 +175,25 @@ def main():
     then = covered((0.62, 0.5), (0.5, 0.5), (0.9, 0.5))
     check("minus on a part: that part goes, the rest stays", there == [True, True, False] and then == [True, False, False], {"before": there, "after": then})
     api.exec(f"{S}.clear('c3', 'n1'); return true;"); ready(api)
+    # the faster version of the same model: both can be chosen here
+    gpu = not api.eval("AiModels.cpuMode")
+    api.exec("AiModels.makeHalf('sam21-tiny'); return true;")
+    wait_until(lambda: F.item(api, "sam21-tiny", "half")["made"] and F.item(api, "sam21-tiny", "state") == "ready", 60, "the faster version"); ready(api)
+    names = lambda: api.eval(f"{S}.versions.map(function(v) {{ return v.name }})")  # noqa: E731
+    used = lambda: api.eval("AiModels.filePath('sam21-tiny', 'vision_encoder.onnx')")  # noqa: E731
+    if gpu:
+        check("a model with a faster version is in the list twice, the faster one is chosen", len(names()) == 2 and names()[0].endswith("(faster version)")
+              and names()[1].endswith("(original)") and box("o.displayText") == names()[0] and "/half/" in used(), {"names": names(), "shown": box("o.displayText")})
+        click(api, inside(MID, "maskAdd")); click(api, pic, 1, 0.5, 0.5); idle()
+        for i, half in ((1, False), (0, True)):
+            old = mask()["shots"][0]["id"]
+            api.exec("var o = " + inside(MID, "maskModel") + f"; o.activated({i}); return true;")
+            wait_until(lambda: mask()["shots"] and mask()["shots"][0]["id"] not in (0, old), 60, "the mask of the other version"); idle()
+            check(f"chosen: {names()[i]}", box("o.displayText") == names()[i] and ("/half/" in used()) is half and not mask()["shots"][0]["error"],
+                  {"shown": box("o.displayText"), "path": used()})
+        api.exec(f"{S}.clear('c3', 'n1'); return true;"); ready(api)
+    else:
+        check("on the CPU only the original is there", len(names()) == 1 and "/half/" not in used(), {"names": names()})
     api.exec("AiModels.remove('sam21-tiny'); return true;"); ready(api)
     check("the model is deleted: out of the list", box("o.count") == 0 and "Download a model first" in note(), {"note": note()})
 

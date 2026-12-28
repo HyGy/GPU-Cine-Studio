@@ -320,6 +320,9 @@ void AiWorkerHost::sendLoad()
         m.header[QStringLiteral("adapterIndex")] = m_adapterIndex;
         if (!m_active->net.file.isEmpty()) m.header[QStringLiteral("smallMemory")] = true;
     }
+    if (m_onGpu && !m_active->net.steps.isEmpty())
+        m.header[QStringLiteral("split")] = QJsonObject{{QStringLiteral("steps"), QJsonArray::fromStringList(m_active->net.steps)},
+                                                        {QStringLiteral("heads"), m_active->net.heads}, {QStringLiteral("parts"), m_active->net.parts}};
     if (!m_active->net.inner.isEmpty()) m.header[QStringLiteral("inner")] = QJsonArray::fromStringList(m_active->net.inner);
     send(m);
 }

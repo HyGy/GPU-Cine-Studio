@@ -1,5 +1,6 @@
 #include "AiWorker.h"
 #include "AiMessage.h"
+#include "AttentionParts.h"
 
 #include "third_party/onnxruntime/onnxruntime_c_api.h"
 
@@ -265,6 +266,33 @@ QByteArray outputToo(const QByteArray &name)
     return field(7, field(12, field(1, name) + field(2, field(1, QByteArray("\x08\x01", 2)))));     // model.graph.output{name, tensor f32}
 }
 
+// A model's file in memory, to be changed there. Mapped, not read: the original SAM 3 is 1.8 GB.
+struct Changed {
+    char *data = nullptr;
+    qint64 size = 0, room = 0;
+    ~Changed() { if (data) munmap(data, size_t(room)); }
+    void open(const QString &path)
+    {
+        constexpr qint64 kMore = 1 << 20;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) throw Problem{QStringLiteral("the model's file cannot be read"), false, {}};
+        size = f.size();
+        room = size + kMore;
+        // memory for all of it, then the file over its beginning
+        void *all = mmap(nullptr, size_t(room), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (all == MAP_FAILED) throw Problem{QStringLiteral("there is not enough memory"), false, {}};
+        data = static_cast<char *>(all);
+        if (size && mmap(data, size_t(size), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED | MAP_NORESERVE, f.handle(), 0) == MAP_FAILED)
+            throw Problem{QStringLiteral("the model's file cannot be read"), false, {}};
+    }
+    void append(const QByteArray &more)
+    {
+        if (size + more.size() > room) throw Problem{QStringLiteral("the changes to the model are too long"), false, {}};
+        std::memcpy(data + size, more.constData(), size_t(more.size()));
+        size += more.size();
+    }
+};
+
 void load(const QJsonObject &rq, AiMessage *answer)
 {
     const QString key = rq.value(QLatin1String("model")).toString();
@@ -280,17 +308,19 @@ void load(const QJsonObject &rq, AiMessage *answer)
         check(ort->SetIntraOpNumThreads(options, std::max(1, cpus / 2)));
         check(ort->SetInterOpNumThreads(options, 1));
         check(ort->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0"));
-        QByteArray changed;                 // the file with more outputs
-        const QJsonArray inner = rq.value(QLatin1String("inner")).toArray();
-        if (!inner.isEmpty()) {
-            QFile f(QFile::decodeName(path));
-            if (!f.open(QIODevice::ReadOnly)) throw Problem{QStringLiteral("the model's file cannot be read"), false, {}};
-            changed = f.readAll();
-            for (const QJsonValue &v : inner) changed += outputToo(v.toString().toUtf8());
+        Changed changed;                    // the file with more outputs, or with steps taken apart
+        QByteArray more;
+        for (const QJsonValue &v : rq.value(QLatin1String("inner")).toArray()) more += outputToo(v.toString().toUtf8());
+        const QJsonObject parts = gpu ? rq.value(QLatin1String("split")).toObject() : QJsonObject();
+        if (!more.isEmpty() || !parts.isEmpty()) {
+            changed.open(QFile::decodeName(path));
+            more += AttentionParts::split(changed.data, changed.size, parts.value(QLatin1String("steps")).toVariant().toStringList(),
+                                          parts.value(QLatin1String("heads")).toInt(), parts.value(QLatin1String("parts")).toInt());
+            changed.append(more);
         }
         const auto create = [&](OrtSessionOptions *o, OrtSession **s) {
-            return changed.isEmpty() ? ort->CreateSession(env, path.constData(), o, s)
-                                     : ort->CreateSessionFromArray(env, changed.constData(), size_t(changed.size()), o, s);
+            return !changed.data ? ort->CreateSession(env, path.constData(), o, s)
+                                     : ort->CreateSessionFromArray(env, changed.data, size_t(changed.size), o, s);
         };
         int index = -1, count = 0;
         QString wanted;

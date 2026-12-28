@@ -17,7 +17,21 @@ Item {
     // the chosen one; without a choice the last one that fits (the list goes from fast to accurate)
     readonly property var model: models.find(function(m) { return m.modelId === wanted }) || models.filter(function(m) { return !m.half.advised || m.half.uses === "half" }).pop() || models[models.length - 1] || null
     readonly property bool modelReady: model !== null
-    function choose(id) { wanted = id; Backend.setSetting("colour/maskModel", id) }
+    // what can be chosen: a model with its original and its faster version both there is there twice
+    readonly property var versions: {
+        var out = []
+        models.forEach(function(m) {
+            var h = m.half, both = h.made === true && h.original === true && m.device !== "cpu" && !AiModels.cpuMode
+            if (both) out.push({ model: m, half: true, name: m.info.name + " (faster version)" })
+            out.push({ model: m, half: !both && h.uses === "half", name: m.info.name + (both ? " (original)" : h.uses === "half" ? " (faster version)" : "") })
+        })
+        return out
+    }
+    readonly property int version: versions.findIndex(function(v) { return v.model === model && v.half === (model.half.uses === "half") })
+    function choose(v) {
+        wanted = v.model.modelId; Backend.setSetting("colour/maskModel", wanted)
+        if (v.model.half.made && v.half !== (v.model.half.uses === "half")) AiModels.useHalf(wanted, v.half)
+    }
 
     // ---- the mask of a node: { points: [{t, x, y, add}], shots: [{t, id, error, note, ms}], grow, soft, invert }
     readonly property var none: ({ points: [], shots: [], grow: 0, soft: 0, invert: false })

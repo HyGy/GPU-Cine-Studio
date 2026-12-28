@@ -1,3 +1,4 @@
+#include "core/ml/AttentionParts.h"
 #include "core/ml/HalfPrecision.h"
 
 #include <QFloat16>
@@ -43,6 +44,31 @@ class TestHalfPrecision : public QObject
         return read(b);
     }
 private slots:
+    void largeStepsInParts()
+    {
+        const QByteArray before = node("MatMul", {"q", "k"}, "m"), soft = node("Softmax", {"m"}, "l7/Softmax_out"), after = node("MatMul", {"l7/Softmax_out", "v"}, "y");
+        const QByteArray whole = model(node("Relu", {"x"}, "q") + before + soft + after, {});
+        QByteArray file = whole;
+        const QByteArray more = AttentionParts::split(file.data(), file.size(), {"7/Softmax_out"}, 16, 4);
+        // the three are passed over from now on (field 3), nothing else changed
+        QCOMPARE(file.size(), whole.size());
+        QVERIFY(!file.contains(before) && !file.contains(soft) && !file.contains(after) && file.contains(node("Relu", {"x"}, "q")));
+        int other = 0;
+        for (int i = 0; i < whole.size(); ++i) other += whole[i] != file[i];
+        QCOMPARE(other, 3);
+        QCOMPARE(more.count("MatMul"), 8);
+        QCOMPARE(more.count("Softmax"), 4);
+        QCOMPARE(more.count("Split"), 3);
+        QVERIFY(more.contains(f(1, "gcs_0o3") + f(2, "y") + f(4, "Concat")));
+        QVERIFY(more.contains(f(7, QByteArray(4, 4)) + f(8, "gcs_heads")));
+        // not there, looked at by somebody else, cannot be divided, no such file: nothing happens
+        for (const auto &[text, step, parts] : std::initializer_list<std::tuple<QByteArray, QString, int>>{
+                 {whole, "8/Softmax_out", 4}, {model(before + soft + after + node("Relu", {"m"}, "z"), {}), "7/Softmax_out", 4}, {whole, "7/Softmax_out", 5}, {QByteArray("no network"), "7/Softmax_out", 4}}) {
+            QByteArray same = text;
+            QVERIFY(AttentionParts::split(same.data(), same.size(), {step}, 16, parts).isEmpty());
+            QCOMPARE(same, text);
+        }
+    }
     void numbers()
     {
         const QByteArray r = run(model(node("Mul", {"x", "w"}, "y"), f(5, tensor("w", floats({1.5f, 1e-12f, -1e9f})))));

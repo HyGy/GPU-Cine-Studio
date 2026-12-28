@@ -28,6 +28,10 @@ struct AiResult {
 struct AiNetwork {
     QString file;
     QStringList inner;
+    // Its largest attention steps, done in `parts` on a GPU because of the video memory
+    // (AttentionParts.h).
+    QStringList steps;
+    int heads = 0, parts = 0;
 };
 
 // Runs downloaded AI models (AiModels) in a process of its own

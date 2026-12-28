@@ -108,7 +108,7 @@ set_target_properties(tst_maskmath PROPERTIES AUTOMOC ON)
 add_test(NAME tst_maskmath COMMAND tst_maskmath)
 
 # AI models written again with 16-bit numbers
-add_executable(tst_halfprecision tst_halfprecision.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/HalfPrecision.cpp)
+add_executable(tst_halfprecision tst_halfprecision.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/HalfPrecision.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/AttentionParts.cpp)
 target_include_directories(tst_halfprecision PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_halfprecision PRIVATE Qt6::Test Qt6::Core)
 set_target_properties(tst_halfprecision PROPERTIES AUTOMOC ON)
