@@ -235,6 +235,8 @@ public:
     // The project bin's video item ids (BackendManager wires ProjectBinModel in):
     // only these ever get a proxy. Without a provider every registered item counts.
     void setVideoItemProvider(std::function<QStringList()> provider) { m_videoItemProvider = std::move(provider); }
+    // The video items a set is made for.
+    Q_INVOKABLE QStringList videoItemIds() const;
     // {total, ready, generating, progress, queued, failed, missing, offline, bytes, device}.
     // total = video items with an available source; a "ready" artifact whose file
     // is gone from disk counts as missing; device = backend token ("nvidia"/
@@ -242,7 +244,7 @@ public:
     Q_INVOKABLE QVariantMap proxyVariantStats(const QString &resolution, const QString &format) const;
     // Queues every video item of the bin whose proxy of this set is not ready, not
     // generating and not queued (failed ones included -> retried). Returns how many.
-    Q_INVOKABLE int generateMissingProxies(const QString &resolution, const QString &format, const QString &device = QString());
+    Q_INVOKABLE int generateMissingProxies(const QString &resolution, const QString &format, const QString &device = QString(), const QStringList &onlyItems = QStringList());   // onlyItems empty = every video
     // Cancels the set's queued and running jobs, deletes its files and registry
     // entries and its folder. A running encode is stopped first; the deletion is
     // completed when the generator reports that it has stopped (so the call can
@@ -440,7 +442,6 @@ private:
     QStringList m_currentlyGeneratingProxy;
 
     std::function<QStringList()> m_videoItemProvider;
-    QStringList videoItemIds() const;
     QHash<QString, QString> m_runningBackend;   // "itemId|variantKey" -> backend token
     QSet<QString> m_deletingVariants;           // variant keys whose deletion waits for a running encode
     QTimer *m_statsTimer = nullptr;

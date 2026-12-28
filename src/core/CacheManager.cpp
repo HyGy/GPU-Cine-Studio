@@ -1444,12 +1444,13 @@ QVariantMap CacheManager::proxyVariantStats(const QString &resolution, const QSt
     return m;
 }
 
-int CacheManager::generateMissingProxies(const QString &resolution, const QString &format, const QString &device)
+int CacheManager::generateMissingProxies(const QString &resolution, const QString &format, const QString &device, const QStringList &onlyItems)
 {
     if (!validVariantParts(resolution, format)) return 0;
     const QString key = proxyVariantKey(resolution, format);
     int queued = 0;
     for (const QString &itemId : videoItemIds()) {
+        if (!onlyItems.isEmpty() && !onlyItems.contains(itemId)) continue;
         auto it = m_items.constFind(itemId);
         if (it == m_items.constEnd()) continue;
         auto pit = it->proxies.constFind(key);

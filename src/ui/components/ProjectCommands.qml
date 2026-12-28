@@ -95,12 +95,13 @@ QtObject {
     }
     // a set whose files are being deleted to be made again
     property string remake: ""
+    property var remakeItems: []        // only the videos that had one
     readonly property Connections cacheWatch: Connections {
         target: Backend.cacheManager
         function onProxyVariantDeleted(resolution, format) {
             if (root.remake !== resolution + "@" + format) return
             root.remake = ""
-            root.app.generateMissingProxiesFor(resolution, format, String(Backend.getSetting("project/proxyComputeDevice", "")))
+            Backend.cacheManager.generateMissingProxies(resolution, format, String(Backend.getSetting("project/proxyComputeDevice", "")), root.remakeItems)
             root.projectDialog.pxRefresh()
         }
     }
@@ -112,9 +113,18 @@ QtObject {
             if (!f) return no("invalid_argument", "format: one of " + projectDialog.proxyFormats.map(function(x) { return x.id }).join(", ") + ".")
             var res = f.fixedResolution || o.resolution
             if (!/^[1-9]\d{1,4}x[1-9]\d{1,4}$/.test(res || "")) return no("invalid_argument", "resolution: like \"960x540\" is needed.")
+            var only = o.binItemIds || [], videos = Array.from(Backend.cacheManager.videoItemIds())
+            var clips = app.timelinePanelRef.clipsArray()
+            for (var i = 0; i < (o.clipIds || []).length; i++) {
+                var c = clips.filter(function(x) { return x.clipId === o.clipIds[i] })[0]
+                if (!c) return no("not_found", "No clip " + o.clipIds[i] + ".")
+                if (only.indexOf(c.sourceItemId) < 0) only = only.concat([c.sourceItemId])
+            }
+            for (var j = 0; j < only.length; j++)
+                if (videos.indexOf(only[j]) < 0) return no("invalid_argument", "Not a video of this project's bin: " + (only[j] || "a clip without a file") + ".")
             Backend.setSetting("project/proxyEnabled", true)
             Backend.addProxyVariant(res, o.format)
-            var n = app.generateMissingProxiesFor(res, o.format, String(Backend.getSetting("project/proxyComputeDevice", "")))
+            var n = Backend.cacheManager.generateMissingProxies(res, o.format, String(Backend.getSetting("project/proxyComputeDevice", "")), only)
             projectDialog.pxRefresh()
             return Object.assign({ variant: res + "@" + o.format, queuedNow: n }, proxies())
         case "switch":
@@ -128,7 +138,12 @@ QtObject {
             if (known.indexOf(o.variant) < 0) return no("not_found", "No proxy set " + o.variant + " in this project.", { sets: known })
             if (app.proxySwitchBusy === true || remake !== "") return no("busy", "A proxy switch or delete is running, try again.")
             var again = o.action === "regenerate"
-            if (again) remake = o.variant
+            if (again) {
+                remakeItems = Array.from(Backend.cacheManager.videoItemIds()).filter(function(id) {
+                    return Backend.cacheManager.getProxyStatus(id, o.variant.substring(0, at), o.variant.substring(at + 1)) !== "none"
+                })
+                remake = o.variant
+            }
             app.deleteProxySet(o.variant.substring(0, at), o.variant.substring(at + 1), again)
             return Object.assign({ variant: o.variant }, proxies())
         case "cancel":

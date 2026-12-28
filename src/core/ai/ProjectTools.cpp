@@ -70,6 +70,7 @@ void ProjectTools::registerTools(ToolRegistry *registry)
         const QString action = a.value(S("action")).toString();
         if (action == S("switch") && !a.contains(S("variant"))) return bad(S("variant is needed: a set of get_proxies, or \"\" for the original media."));
         if ((action == S("delete") || action == S("regenerate")) && a.value(S("variant")).toString().isEmpty()) return bad(S("variant is needed: a set of get_proxies."));
+        if (action != S("create") && (a.contains(S("binItemIds")) || a.contains(S("clipIds")))) return bad(S("binItemIds and clipIds are for create only."));
         if (action == S("create") && !a.contains(S("format"))) return bad(S("format is needed, see get_proxies."));
         if (const QJsonObject g = busy(true); !g.isEmpty() && action != S("create") && action != S("cancel")) return g;
         return m_studio->run(a, "proxyAction");

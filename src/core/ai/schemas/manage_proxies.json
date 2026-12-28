@@ -1,7 +1,7 @@
 {
   "name": "manage_proxies",
   "title": "Create, remake, switch, cancel or delete proxies",
-  "description": "create: makes a set for every video of the bin that has none yet (in the background, can take long and much disk space; ask with get_proxies). regenerate: deletes the files of a set and makes them again. switch: the preview plays that set, or the original media. cancel: stops all proxy making; finished files stay. delete: the set and its files go. When the set that is deleted or made again is the active one, the preview goes to the original media first; switch back when it is ready. The original media are never touched. Not undoable.",
+  "description": "create: makes proxies for every video of the bin that has none yet in that set, or only for the videos of binItemIds / clipIds; the others play the original media (in the background, can take long and much disk space; ask with get_proxies). regenerate: deletes the files of a set and makes the same ones again. switch: the preview plays that set, or the original media. cancel: stops all proxy making; finished files stay. delete: the set and its files go. When the set that is deleted or made again is the active one, the preview goes to the original media first; switch back when it is ready. The original media are never touched. Not undoable.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -28,6 +28,22 @@
       "variant": {
         "type": "string",
         "description": "switch, regenerate, delete: a set of get_proxies like \"960x540@h264_intra\"; for switch also \"\" for the original media."
+      },
+      "binItemIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "description": "create: only these videos of the bin."
+      },
+      "clipIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "description": "create: only the videos of these timeline clips (the whole file, not the cut part)."
       },
       "expectedRevision": {
         "type": "integer",
