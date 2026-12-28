@@ -50,6 +50,28 @@ Window {
         }
     }
 
+    // A new project with every default, the window not shown. "" or why not.
+    function createNew(parentDir, name) {
+        if (visible) return "The user has the project settings open."
+        if (Backend.projectFolderWouldConflict(parentDir, name))
+            return "\"" + Backend.resolveProjectFolderPath(parentDir, name) + "\" exists already. Choose another name or folder."
+        isNewProject = true
+        tlLoading = true
+        timelinesPlan = null
+        rescaleDecisions = ({})
+        tlTied = []
+        loadSettings()
+        loadTimelines()
+        tlLoading = false
+        var folder = Backend.createProjectFolder(parentDir, name)
+        if (folder === "") return "Could not create the project folder in \"" + parentDir + "\"."
+        projectNameField.text = name
+        fileNameField.text = name + ".gpucs"
+        projectLocationField.text = folder
+        commitSettings(folder)
+        return ""
+    }
+
     // ---- Unsaved-changes guard ------------------------------------------------
     // Closing without OK (Cancel, the window's X, Esc) while a setting that OK
     // would save differs from what it was when the dialog opened asks first.

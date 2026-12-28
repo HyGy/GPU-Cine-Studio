@@ -221,9 +221,7 @@ Rectangle {
                     // when the track has no name - leaving it unchanged must
                     // not "rename" the track to its own id.
                     if (text === (model.name || "") || (!model.name && text === model.trackId)) return
-                    if (timeline) timeline.beginUndoableEdit()
-                    tracks.setProperty(index, "name", text)
-                    if (timeline) timeline.commitUndoableEdit("Rename track")
+                    if (timeline) timeline.renameTrack(model.trackId, text)
                 }
             }
             }

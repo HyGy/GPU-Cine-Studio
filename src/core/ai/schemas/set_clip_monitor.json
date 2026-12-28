@@ -1,0 +1,102 @@
+{
+  "name": "set_clip_monitor",
+  "title": "Use the Clip Monitor",
+  "description": "Opens a bin item or a timeline in the Clip Monitor, moves, plays or pauses it, and sets the In / Out marks. Everything is optional and is done in this order: open, marks, pause, position, play. The marks belong to the source and are kept while the program runs. To place the marked part on the timeline use add_clip with inPoint and duration. The project is not changed.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "binItemId": {
+        "type": "string",
+        "description": "Bin item to open."
+      },
+      "timelineId": {
+        "type": "string",
+        "description": "Or a timeline of the project to open."
+      },
+      "position_s": {
+        "type": "number",
+        "description": "Go to this second of the source.",
+        "minimum": 0
+      },
+      "in_s": {
+        "type": "number",
+        "description": "In mark, seconds of the source.",
+        "minimum": 0
+      },
+      "out_s": {
+        "type": "number",
+        "description": "Out mark: the end of the part (exclusive), seconds of the source.",
+        "minimum": 0
+      },
+      "clearMarks": {
+        "type": "boolean",
+        "description": "Take the old marks away first."
+      },
+      "playing": {
+        "type": "boolean",
+        "description": "true = play (with sound), false = pause."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "empty": {
+        "type": "boolean",
+        "description": "Nothing is open in it."
+      },
+      "binItemId": {
+        "type": "string"
+      },
+      "timelineId": {
+        "type": "string"
+      },
+      "ready": {
+        "type": "boolean"
+      },
+      "playing": {
+        "type": "boolean"
+      },
+      "visible": {
+        "type": "boolean",
+        "description": "false: the user is on another page."
+      },
+      "position_s": {
+        "type": "number"
+      },
+      "position_frame": {
+        "type": "integer"
+      },
+      "fps": {
+        "type": "number",
+        "description": "Of the source; frames here are the source's."
+      },
+      "duration_s": {
+        "type": "number"
+      },
+      "in_s": {
+        "type": "number"
+      },
+      "out_s": {
+        "type": "number",
+        "description": "End of the marked part (exclusive): out_s - in_s is its length."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

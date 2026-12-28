@@ -432,6 +432,23 @@ void ToolRegistry::registerEditTools()
         }
         return r;
     });
+    reg("move_clips", [this, noEdit](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        TimeArg start;
+        const QJsonObject e = resolveTime(a, S("start"), projectFps(), &start);
+        if (!e.isEmpty()) return e;
+        if (!start.given && !a.contains(S("trackId"))) return invalid(S("Give a new start, a trackId, or both."));
+        return m_edit->moveClips(strList(a.value(S("clipIds"))), start.given ? std::optional<double>(start.seconds) : std::nullopt,
+                                 a.value(S("trackId")).toString(), editContext(c));
+    });
+    reg("trim_clip", [this, noEdit](const QJsonObject &a, const CallContext &c) {
+        if (!m_edit) return noEdit();
+        TimeArg at;
+        const QJsonObject e = resolveTime(a, S("at"), projectFps(), &at);
+        if (!e.isEmpty()) return e;
+        if (!at.given) return invalid(S("One of at_s, at_tc or at_frame is required."));
+        return m_edit->trimClip(a.value(S("clipId")).toString(), a.value(S("side")).toString(), at.seconds, optBool(a, "ripple"), editContext(c));
+    });
     reg("trim_to_playhead", [this, noEdit](const QJsonObject &a, const CallContext &c) {
         if (!m_edit) return noEdit();
         QJsonObject r = m_edit->trimToPlayhead(a.value(S("side")).toString(), editContext(c));
@@ -455,7 +472,7 @@ void ToolRegistry::registerEditTools()
     });
     reg("set_track", [this, noEdit](const QJsonObject &a, const CallContext &c) {
         if (!m_edit) return noEdit();
-        static const QStringList props = {S("volume"), S("pan"), S("muted"), S("solo"), S("hidden")};
+        static const QStringList props = {S("volume"), S("pan"), S("muted"), S("solo"), S("hidden"), S("locked"), S("name")};
         QString prop;
         for (const QString &p : props) {
             if (!a.contains(p)) continue;
@@ -464,7 +481,7 @@ void ToolRegistry::registerEditTools()
                                    .arg(prop, p));
             prop = p;
         }
-        if (prop.isEmpty()) return invalid(S("One of volume, pan, muted, solo, hidden is required."));
+        if (prop.isEmpty()) return invalid(S("One of volume, pan, muted, solo, hidden, locked, name is required."));
         return m_edit->setTrackProperty(a.value(S("trackId")).toString(), prop, a.value(prop), editContext(c));
     });
 
@@ -604,6 +621,46 @@ void ToolRegistry::registerEditTools()
             poll->stop();
             poll->deleteLater();
             done(finish(landed));
+        });
+        poll->start();
+    }, 10000);
+
+    // ---- play / pause, after an optional jump (async: the jump has to land first)
+    registerAsyncTool(loadSpec(S("set_playback")), Mode::Exclusive,
+                      [this, noEdit](const QJsonObject &a, const CallContext &, Done done) {
+        if (!m_edit) { done(noEdit()); return; }
+        const double fps = projectFps();
+        const bool play = a.value(S("playing")).toBool();
+        TimeArg pos;
+        QJsonObject e = resolveTime(a, S("position"), fps, &pos);
+        if (!e.isEmpty()) { done(e); return; }
+        QPointer<EditCommands> edit(m_edit);
+        auto finish = [edit, fps, done](const QJsonObject &first, bool wasPlaying) {
+            if (!first.value(S("ok")).toBool()) { done(first); return; }
+            QJsonObject out{{S("ok"), true}, {S("playing"), first.value(S("playing"))}, {S("wasPlaying"), wasPlaying}};
+            echoTime(&out, S("position"), TimeFmt::frameOf((edit ? edit->playheadMs() : 0) / 1000.0, fps), fps);
+            echoFps(&out, fps);
+            done(out);
+        };
+        if (!pos.given) {
+            const QJsonObject r = m_edit->setPlayback(play);
+            finish(r, r.value(S("wasPlaying")).toBool());
+            return;
+        }
+        const QJsonObject stop = m_edit->setPlayback(false);    // (no sound from the old place on the way)
+        if (!stop.value(S("ok")).toBool()) { done(stop); return; }
+        const bool was = stop.value(S("wasPlaying")).toBool();
+        const QJsonObject jump = m_edit->setPlayhead(pos.seconds);
+        if (!jump.value(S("ok")).toBool()) { done(jump); return; }
+        auto *poll = new QTimer(this);
+        poll->setInterval(20);
+        auto clock = std::make_shared<QElapsedTimer>();
+        clock->start();
+        connect(poll, &QTimer::timeout, this, [poll, clock, edit, play, was, finish] {
+            if (edit && edit->seekInFlight() && clock->elapsed() < 3000) return;
+            poll->stop();
+            poll->deleteLater();
+            finish(edit ? edit->setPlayback(play) : QJsonObject(), was);
         });
         poll->start();
     }, 10000);

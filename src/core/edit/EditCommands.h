@@ -104,6 +104,11 @@ public:
     // How fast the clips' media runs (1 = as recorded), their linked halves too; ripple:
     // the clips behind move (not given: the toolbar's setting).
     QJsonObject setClipSpeed(const QStringList &clipIds, double speed, std::optional<bool> ripple, const EditContext &ctx = {});
+    // The first clip starts at startSeconds (and goes to trackId, "" = stays); the others
+    // and what is tied to them keep their distance. Only into free space.
+    QJsonObject moveClips(const QStringList &clipIds, std::optional<double> startSeconds, const QString &trackId, const EditContext &ctx = {});
+    // One edge ("start" / "end") goes to a second of the timeline.
+    QJsonObject trimClip(const QString &clipId, const QString &side, double atSeconds, std::optional<bool> ripple, const EditContext &ctx = {});
     QJsonObject trimToPlayhead(const QString &side, const EditContext &ctx = {});
 
     // Places a Project Bin item on EMPTY timeline space as ONE undo step
@@ -188,6 +193,8 @@ public:
     // requested_ms, position_ms (the engine's playhead right after the
     // seek, clamped to the timeline), playing}.
     QJsonObject setPlayhead(double seconds);
+    // Space key: starts or pauses the timeline's playback; no project change.
+    QJsonObject setPlayback(bool play);
     // The engine's playhead in ms (-1 when no engine).
     qint64 playheadMs() const;
     // A seek has not landed yet (the engine's ASYNC_DONE is pending).

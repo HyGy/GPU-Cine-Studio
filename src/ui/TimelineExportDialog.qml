@@ -113,9 +113,12 @@ Window {
 
     function run(path, ids) {
         if (!store || !ids.length) return { ok: false, error: "No timeline is chosen.", notes: [] }
-        if (own) return Backend.exportTimelineFile(path, store.timelineFileData(), ids, embed)
+        return write(format.ext, path, ids, embed)
+    }
+    function write(ext, path, ids, embedStills) {
+        if (ext === "gpucst") return Backend.exportTimelineFile(path, store.timelineFileData(), ids, embedStills)
         var d = store.otioData(ids)
-        return Backend[format.ext === "fcpxml" ? "exportFcpxml" : "exportOtio"](path, d.timelines, d.media, String(Backend.getSetting("project/name", "")))
+        return Backend[ext === "fcpxml" ? "exportFcpxml" : "exportOtio"](path, d.timelines, d.media, String(Backend.getSetting("project/name", "")))
     }
     function fileNameOf(name) { return Backend.sanitizeFolderName(name) || "Timeline" }
 

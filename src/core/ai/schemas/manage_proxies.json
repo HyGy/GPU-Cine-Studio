@@ -1,0 +1,135 @@
+{
+  "name": "manage_proxies",
+  "title": "Create, switch or cancel proxies",
+  "description": "create: makes a set for every video of the bin that has none yet (in the background, can take long and much disk space; ask with get_proxies). switch: the preview plays that set, or the original media. cancel: stops all proxy making; finished files stay. Sets are deleted by the user only. Not undoable.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "What to do.",
+        "enum": [
+          "create",
+          "switch",
+          "cancel"
+        ]
+      },
+      "resolution": {
+        "type": "string",
+        "description": "create: frame size like \"960x540\" (a format with its own size ignores it)."
+      },
+      "format": {
+        "type": "string",
+        "description": "create: a format of get_proxies, e.g. \"h264_intra\"."
+      },
+      "variant": {
+        "type": "string",
+        "description": "switch: a set of get_proxies like \"960x540@h264_intra\", or \"\" for the original media."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean",
+        "description": "Proxy editing is on in this project."
+      },
+      "active": {
+        "type": "string",
+        "description": "The set the preview plays now; \"\" = the original media."
+      },
+      "switching": {
+        "type": "boolean"
+      },
+      "sets": {
+        "type": "array",
+        "description": "The proxy sets of the project: how many files are ready, queued, failed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "variant": {
+              "type": "string"
+            },
+            "resolution": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "files": {
+              "type": "integer"
+            },
+            "ready": {
+              "type": "integer"
+            },
+            "queued": {
+              "type": "integer"
+            },
+            "generating": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "progress": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "formats": {
+        "type": "array",
+        "description": "What manage_proxies can create.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "format": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "resolution": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "variant": {
+        "type": "string"
+      },
+      "queuedNow": {
+        "type": "integer",
+        "description": "create: how many files were queued."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "name": "get_proxies",
+  "title": "Proxy sets and their progress",
+  "description": "The proxy sets (small copies of the media for smooth editing) of the project, their progress, the one the preview uses, and the formats that can be made. Exports always use the original media.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean",
+        "description": "Proxy editing is on in this project."
+      },
+      "active": {
+        "type": "string",
+        "description": "The set the preview plays now; \"\" = the original media."
+      },
+      "switching": {
+        "type": "boolean"
+      },
+      "sets": {
+        "type": "array",
+        "description": "The proxy sets of the project: how many files are ready, queued, failed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "variant": {
+              "type": "string"
+            },
+            "resolution": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "files": {
+              "type": "integer"
+            },
+            "ready": {
+              "type": "integer"
+            },
+            "queued": {
+              "type": "integer"
+            },
+            "generating": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "progress": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "formats": {
+        "type": "array",
+        "description": "What manage_proxies can create.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "format": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "resolution": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

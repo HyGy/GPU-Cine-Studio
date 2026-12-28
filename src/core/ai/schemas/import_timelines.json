@@ -1,0 +1,95 @@
+{
+  "name": "import_timelines",
+  "title": "Read timelines from a file",
+  "description": "Adds the timelines of an OTIO, FCPXML or GPUCST file, or of another .gpucs project (which is only read), to the open project as new timelines and shows the first one; no timeline of the project changes. look: true only says what is in the file. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "Full path of the file."
+      },
+      "look": {
+        "type": "boolean",
+        "description": "Only list the timelines of the file."
+      },
+      "keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "description": "Which ones (key of look: true); default: all."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "timelines": {
+        "type": "array",
+        "description": "look: true.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "clips": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "timelineIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The new timelines."
+      },
+      "activeTimelineId": {
+        "type": "string"
+      },
+      "missingFiles": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Media files that are not where the file says."
+      },
+      "notes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "revision": {
+        "type": "integer"
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

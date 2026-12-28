@@ -7,6 +7,7 @@
 #include "BinFrames.h"
 #include "TranscriptTools.h"
 #include "StudioTools.h"
+#include "ProjectTools.h"
 #include "MediaTools.h"
 #include "ToolRegistry.h"
 #include "core/BackendManager.h"
@@ -92,6 +93,8 @@ AiControl::~AiControl()
     m_binFrames = nullptr;
     delete m_transcripts;
     m_transcripts = nullptr;
+    delete m_project;
+    m_project = nullptr;
     delete m_studio;
     m_studio = nullptr;
     delete m_audio;
@@ -157,6 +160,10 @@ void AiControl::attach(QQmlEngine *engine, QObject *rootObject, ToolRegistry *to
         delete m_studio;
         m_studio = new StudioTools(rootObject, m_edit);
         m_studio->registerTools(m_tools);
+        // The project file, proxies, the Clip Monitor, timelines to and from files.
+        delete m_project;
+        m_project = new ProjectTools(m_studio, m_edit);
+        m_project->registerTools(m_tools);
     }
     if (m_window) {
         connect(m_window, &QWindow::activeChanged, this, &AiControl::onWindowChanged);
@@ -673,12 +680,12 @@ QString AiControl::instructions() const
         "number (*_frame), always at the PROJECT frame rate (playback.fps in get_status - never assume "
         "23.976/29.97/30), counted from the timeline start and snapped to whole frames; results echo "
         "seconds, timecode, frame and fps. Send numbers as JSON numbers, not strings. Move the "
-        "playhead with set_playhead; animate effect parameters with set_keyframes (volume is a LINEAR "
+        "playhead with set_playhead, play and pause with set_playback; animate effect parameters with set_keyframes (volume is a LINEAR "
         "gain: 1.0 = 0 dB). To SEE the result use preview_frame (images of the composited preview: effects, "
         "transitions and keyframes included; the playhead is put back). For a full overview or review of the "
         "timeline call get_timeline ONCE (compact array rows, one time unit - frames at the project fps by default - "
         "all tracks, clips, transitions, effects, media); use list_clips / get_clip / list_keyframes / list_transitions "
-        "(paged) for details. add_transition / set_transition / remove_transition edit the overlap of two touching clips. Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
+        "(paged) for details. add_transition / set_transition / remove_transition edit the overlap of two touching clips. move_clips and trim_clip move clips and their edges to any free time. Ids are the model's (clipId, trackId like V1/A2, effect id). Every edit result has `revision`; pass "
         "expectedRevision to make an edit fail with `conflict` when the timeline changed since you "
         "read it. AI edits appear in the user's undo history as \"AI: <label>\" and can be undone "
         "with the undo tool. Error `busy` (project loading, rebuild running) means retry after "

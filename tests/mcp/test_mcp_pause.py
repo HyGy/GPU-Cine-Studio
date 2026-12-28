@@ -78,7 +78,7 @@ ARGS = {
     "set_effect_enabled": {"clipId": "v2a", "effectId": "fx_br_1", "enabled": False},
     "remove_effect": {"clipId": "v2a", "effectId": "fx_br_1"}, "trim_to_playhead": {"side": "end"},
     "delete_tracks": {"trackIds": ["A2"]},
-    "set_playhead": {"position_s": 2.0}, "get_undo_history": {},
+    "set_playhead": {"position_s": 2.0}, "set_playback": {"playing": True}, "get_undo_history": {},
     "list_keyframes": {"clipId": "v2a", "effectId": "fx_br_1"},
     "set_keyframes": {"clipId": "v2a", "effectId": "fx_br_1", "param": "brightness",
                       "keyframes": [{"offset_s": 0.0, "value": 0.1}, {"offset_s": 1.0, "value": 0.3}]},

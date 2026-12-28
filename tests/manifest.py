@@ -387,6 +387,7 @@ for _id, _script, _title, _desc, _kw in (
         ("mcp-subtitles", "subtitles", "AI: transcripts and subtitle tracks", "transcribe, read, search; create, edit, update, delete; refusals, one undo step", {}),
         ("mcp-bin-folders", "bin_folders", "AI tidies the bin", "empty folders, moving files and folders; ids, clips and the saved file stay; refusals change nothing", {}),
         ("mcp-studio", "studio", "AI renders, LUTs and AI models", "settings and refusals, a real render, never over a file; import, rename, export, delete LUTs; models only with the user's yes", {}),
+        ("mcp-project", "project", "AI: project, tracks, proxies, monitor, files", "move and trim by numbers, lock and rename, proxies, the Clip Monitor, export and import, save, new and open; refusals change nothing", {}),
         ("mcp-bin-frames", "bin_frames", "AI looks at files in the bin", "contact sheet and separate pictures: right moment, rotation, folder pages, refusals",
          {"modes": BOTH}),
         ("mcp-colour", "colour", "AI and the Colour workspace", "preview_frame while grading, user moves",

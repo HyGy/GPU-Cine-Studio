@@ -1,0 +1,81 @@
+{
+  "name": "set_playback",
+  "title": "Play or pause the timeline",
+  "description": "Starts (playing: true) or pauses (playing: false) the playback of the active timeline in the user's Project Monitor, with sound, like the Space key; with a position it goes there first. Playback runs on until it is paused or the timeline ends: pause it when you are done, and ask for the position with get_status (playback.position_s). No undo step, the project is not changed. Edits and preview_frame may answer `busy` while it plays. To look at pictures use preview_frame, not this.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "playing"
+    ],
+    "properties": {
+      "playing": {
+        "type": "boolean",
+        "description": "true = play, false = pause."
+      },
+      "position_s": {
+        "type": "number",
+        "description": "Optional: where to play from (or to stop at), seconds from the timeline start. At most one of the three.",
+        "minimum": 0
+      },
+      "position_tc": {
+        "type": "string",
+        "description": "Optional: where to play from (or to stop at), timecode \"HH:MM:SS:FF\" at the project fps. At most one of the three."
+      },
+      "position_frame": {
+        "type": "integer",
+        "description": "Optional: where to play from (or to stop at), frame number at the project fps. At most one of the three.",
+        "minimum": 0
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "playing",
+      "position_s"
+    ],
+    "properties": {
+      "position_s": {
+        "type": "number",
+        "description": "Playhead when the call was answered, seconds."
+      },
+      "position_tc": {
+        "type": "string",
+        "description": "The same position as timecode."
+      },
+      "position_frame": {
+        "type": "integer",
+        "description": "The same position as frame number."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Project frame rate used for frames/timecodes."
+      },
+      "fpsText": {
+        "type": "string",
+        "description": "The same frame rate as text (e.g. \"24\", \"29.97002997\")."
+      },
+      "playing": {
+        "type": "boolean",
+        "description": "The state now."
+      },
+      "wasPlaying": {
+        "type": "boolean",
+        "description": "The state before the call."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

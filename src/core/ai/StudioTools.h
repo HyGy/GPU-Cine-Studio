@@ -22,10 +22,11 @@ class StudioTools : public QObject
 public:
     explicit StudioTools(QObject *root, EditCommands *edit, QObject *parent = nullptr);
     void registerTools(ToolRegistry *registry);
+    // studioCommand({do: what, ...args}); ok is set
+    QJsonObject run(QJsonObject args, const char *what) const;
 
 private:
     using Done = std::function<void(const QJsonObject &)>;
-    QJsonObject run(QJsonObject args, const char *what) const;
     void wait(const QJsonObject &args, qint64 until, const CallContext &ctx, Done done);
 
     // polls `what` until it is not `working` any more; its edit is one undo step of the client

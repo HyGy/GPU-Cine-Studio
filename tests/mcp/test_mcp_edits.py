@@ -62,15 +62,17 @@ READ_TOOLS = {"get_status", "introduce", "get_project", "list_tracks", "list_cli
               "list_bin_items", "get_bin_item", "list_effect_types", "list_keyframes", "get_undo_history",
               "get_timeline", "list_timelines", "list_stills", "compare_still", "analyze_audio", "get_bin_frames",
               "get_transcript", "search_transcripts", "get_subtitles",
-              "get_render_settings", "get_render_jobs", "list_luts", "list_ai_models"}
+              "get_render_settings", "get_render_jobs", "list_luts", "list_ai_models", "get_proxies", "get_clip_monitor"}
 EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
-              "undo", "redo", "set_playhead", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items", "create_bin_folder", "move_bin_items",
+              "undo", "redo", "set_playhead", "set_playback", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items", "create_bin_folder", "move_bin_items",
               "switch_timeline", "create_timeline", "rename_timeline", "delete_timeline", "set_timeline_settings",
               "save_still", "apply_still", "delete_still",
               "add_transition", "set_transition", "remove_transition",
               "transcribe", "create_subtitles", "edit_subtitles", "delete_subtitle_track",
-              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window", "set_clip_speed"}
+              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window", "set_clip_speed",
+              "move_clips", "trim_clip", "open_project", "new_project", "save_project", "manage_proxies", "set_clip_monitor",
+              "export_timelines", "import_timelines"}
 
 
 def check(cond, what):
@@ -319,6 +321,22 @@ def section_playhead(c, E):
     E.exec(f"{ENG}.pause(); return true;")
     wait_until(lambda: E.eval(f"{ENG}.playing") is False, 10, "paused")
     engine_idle(E)
+
+    log("== 4b: set_playback")
+    data, is_err = call(c, "set_playback", {"playing": True, "position_s": 20.0})
+    check(not is_err and data["playing"] is True and data["wasPlaying"] is False and 20.0 <= data["position_s"] < 21,
+          f"plays from 20 s ({data})")
+    wait_until(lambda: E.eval(f"{ENG}.position") > 20300, 10, "the playhead moves")
+    data, is_err = call(c, "set_playback", {"playing": True})
+    check(not is_err and data["playing"] is True and data["wasPlaying"] is True, "play while playing: goes on")
+    data, is_err = call(c, "set_playback", {"playing": False})
+    check(not is_err and data["playing"] is False and data["wasPlaying"] is True and E.eval(f"{ENG}.playing") is False,
+          f"paused ({data})")
+    data, is_err = call(c, "set_playback", {"playing": False, "position_frame": 240})
+    check(not is_err and data["playing"] is False and data["position_frame"] == 240, f"paused at frame 240 ({data})")
+    engine_idle(E)
+    data, is_err = call(c, "get_status")
+    check(data["revision"] == rev0 and undo_count(E) == u0 and state(E) == st0, "playing changes nothing in the project")
 
 
 # ---------------------------------------------------------------- 5

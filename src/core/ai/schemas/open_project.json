@@ -1,0 +1,64 @@
+{
+  "name": "open_project",
+  "title": "Open a project",
+  "description": "Opens a .gpucs project in this window instead of the one that is open, and answers when it is loaded. All ids and revisions of the old project are void: read again. The program may ask the user something (a recovery copy, missing proxies): then waitingFor says so.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "Full path of the .gpucs file."
+      },
+      "saveCurrent": {
+        "type": "boolean",
+        "description": "Saves the project that is open now first, when it has unsaved changes. Without it unsaved changes make the call fail (`conflict`); only the user can throw them away."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "project": {
+        "type": "string",
+        "description": "Name of the open project."
+      },
+      "path": {
+        "type": "string",
+        "description": "Its file."
+      },
+      "ready": {
+        "type": "boolean",
+        "description": "Loaded, edits are possible."
+      },
+      "waitingFor": {
+        "type": "string",
+        "description": "What is not finished yet, or what the user is asked."
+      },
+      "unsavedChanges": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer"
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

@@ -993,6 +993,44 @@ QJsonObject EditCommands::splitClips(double atSeconds, const QStringList &clipId
     return res;
 }
 
+// The panel's function says why it did nothing.
+static QJsonObject orReason(const QJsonObject &res, const QVariant &why)
+{
+    const QString w = why.toString();
+    return w.isEmpty() ? res : EditCommands::error(w.endsWith(QLatin1String("is locked.")) ? QStringLiteral("track_locked") : QStringLiteral("invalid_argument"), w);
+}
+
+QJsonObject EditCommands::moveClips(const QStringList &clipIds, std::optional<double> startSeconds, const QString &trackId, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    if (clipIds.isEmpty()) return error(QStringLiteral("invalid_argument"), QStringLiteral("clipIds is empty."));
+    const Snapshot before = snapshot();
+    for (const QString &id : clipIds)
+        if (before.clip(id).isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(id));
+    if (!trackId.isEmpty() && before.trackRow(trackId) < 0)
+        return error(QStringLiteral("not_found"), QStringLiteral("No track %1").arg(trackId));
+    if (const QJsonObject l = lockedError(before, clipIds); !l.isEmpty()) return l;
+    const double start = startSeconds.value_or(before.clip(clipIds.first()).value(QStringLiteral("startTime")).toDouble());
+    QVariant why;
+    const QJsonObject res = run("moveClips", {toVariant(clipIds), start, trackId}, ctx, before, &why);
+    return orReason(res, why);
+}
+
+QJsonObject EditCommands::trimClip(const QString &clipId, const QString &side, double atSeconds, std::optional<bool> ripple, const EditContext &ctx)
+{
+    QJsonObject g = guard();
+    if (!g.isEmpty()) return g;
+    const Snapshot before = snapshot();
+    if (before.clip(clipId).isEmpty()) return error(QStringLiteral("not_found"), QStringLiteral("No clip %1").arg(clipId));
+    if (side != QLatin1String("start") && side != QLatin1String("end"))
+        return error(QStringLiteral("invalid_argument"), QStringLiteral("side must be start or end."));
+    if (const QJsonObject l = lockedError(before, {clipId}); !l.isEmpty()) return l;
+    QVariant why;
+    const QJsonObject res = run("trimClipTo", {clipId, side, atSeconds, ripple.value_or(m_panel->property("rippleEditEnabled").toBool())}, ctx, before, &why);
+    return orReason(res, why);
+}
+
 QJsonObject EditCommands::setClipSpeed(const QStringList &clipIds, double speed, std::optional<bool> ripple, const EditContext &ctx)
 {
     QJsonObject g = guard();
@@ -2082,9 +2120,15 @@ QJsonObject EditCommands::setTrackProperty(const QString &trackId, const QString
     } else if (property == QLatin1String("hidden")) {
         if (!(e = needType(QStringLiteral("video"))).isEmpty() || !(e = needBool()).isEmpty()) return e;
         fn = "setTrackHidden"; args << value.toBool();
+    } else if (property == QLatin1String("locked")) {
+        if (!(e = needBool()).isEmpty()) return e;
+        fn = "setTrackLocked"; args = {trackId, value.toBool()};
+    } else if (property == QLatin1String("name")) {
+        if (!value.isString()) return error(QStringLiteral("invalid_argument"), QStringLiteral("name must be a text."));
+        fn = "renameTrack"; args = {trackId, value.toString().trimmed()};
     } else {
         return error(QStringLiteral("invalid_argument"),
-                     QStringLiteral("Unknown track property %1 (volume, pan, muted, solo, hidden).").arg(property));
+                     QStringLiteral("Unknown track property %1 (volume, pan, muted, solo, hidden, locked, name).").arg(property));
     }
     return run(fn, args, ctx, before);
 }
@@ -2205,6 +2249,25 @@ QJsonObject EditCommands::setPlayhead(double seconds)
         {QStringLiteral("position_ms"), double(eng->property("position").toLongLong())},
         {QStringLiteral("playing"), eng->property("playing").toBool()},
     };
+}
+
+QJsonObject EditCommands::setPlayback(bool play)
+{
+    const QString reason = busyReason();
+    if (reason == QLatin1String("no_timeline") || reason == QLatin1String("no_project"))
+        return error(QStringLiteral("no_project"), QStringLiteral("No project / timeline is open."));
+    QObject *eng = timelineEngine();
+    if (!eng) return error(QStringLiteral("no_project"), QStringLiteral("No timeline engine."));
+    // The Play button is disabled during a rebuild too; pausing is always allowed.
+    if (play && (eng->property("reloadingAssets").toBool() || reason == QLatin1String("project_loading")
+                 || reason == QLatin1String("undo_restore_in_progress")))
+        return error(QStringLiteral("busy"), QStringLiteral("The timeline is being rebuilt; try again shortly."),
+                     QJsonObject{{QStringLiteral("reason"), reason}, {QStringLiteral("retryAfterMs"), 500}});
+    const bool was = eng->property("playing").toBool();
+    if (was != play && !QMetaObject::invokeMethod(eng, play ? "play" : "pause", Qt::DirectConnection))
+        return error(QStringLiteral("engine_error"), QStringLiteral("The playback could not be switched"));
+    return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("wasPlaying"), was},
+                       {QStringLiteral("playing"), eng->property("playing").toBool()}};
 }
 
 // ---------------------------------------------------------------- keyframes

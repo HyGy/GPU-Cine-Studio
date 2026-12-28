@@ -1,7 +1,7 @@
 {
   "name": "set_track",
   "title": "Set a track property",
-  "description": "Sets exactly ONE property of one track per call: volume (audio, LINEAR gain 0..4, 1 = unity), pan (audio, -1 left .. 1 right), muted / solo (audio), hidden (video). One undo step.",
+  "description": "Sets exactly ONE property of one track per call: volume (audio, LINEAR gain 0..4, 1 = unity), pan (audio, -1 left .. 1 right), muted / solo (audio), hidden (video), locked, name. One undo step.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -33,6 +33,14 @@
       "hidden": {
         "type": "boolean",
         "description": "Video track hidden."
+      },
+      "locked": {
+        "type": "boolean",
+        "description": "Lock: nothing on the track (and on the tracks its clips are linked with) can be edited, by anyone. Unlock a track only when the user asked for it."
+      },
+      "name": {
+        "type": "string",
+        "description": "New name of the track, any track; \"\" = its id is shown again."
       },
       "expectedRevision": {
         "type": "integer",

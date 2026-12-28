@@ -456,7 +456,7 @@ def section_modes(c, A):
 
 def section_perf(c, A):
     log("== g: 2000 generated clips: size cap, paging, speed, compactness")
-    A.exec(f"{P}.devGenerateClips(2000); return true;")
+    A.api._long(60, "exec", src=f"{P}.devGenerateClips(2000); return true;")   # 7-11 s, not what is measured
     n = A.eval(f"{P}.clipsModel.count")
     lat = []
     for _ in range(3):

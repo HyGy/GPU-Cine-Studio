@@ -1,0 +1,75 @@
+{
+  "name": "export_timelines",
+  "title": "Write timelines to an editable file",
+  "description": "Writes timelines to an OTIO, FCPXML (DaVinci Resolve, Final Cut Pro and others) or GPUCST (GPU Cine Studio) file. The media files are only referred to. Never writes over a file. notes: what the format cannot hold. For a finished video use start_render.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "format": {
+        "type": "string",
+        "description": "File format.",
+        "enum": [
+          "otio",
+          "fcpxml",
+          "gpucst"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "description": "Full path of the new file, with the format's ending."
+      },
+      "timelineIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "description": "Which timelines (list_timelines); default: the active one."
+      },
+      "withMedia": {
+        "type": "boolean",
+        "description": "gpucst: stills and LUTs go into the file too."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "format",
+      "path"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      },
+      "timelineIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "notes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

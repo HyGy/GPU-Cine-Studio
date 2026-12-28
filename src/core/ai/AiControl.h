@@ -23,6 +23,7 @@ class AudioTools;
 class BinFrames;
 class TranscriptTools;
 class StudioTools;
+class ProjectTools;
 class MediaTools;
 class ToolRegistry;
 
@@ -218,6 +219,7 @@ private:
     BinFrames *m_binFrames = nullptr;
     TranscriptTools *m_transcripts = nullptr;
     StudioTools *m_studio = nullptr;
+    ProjectTools *m_project = nullptr;
     QPointer<QQmlEngine> m_engine;
     bool m_paused = false;
     bool m_pauseOnNextCall = false;

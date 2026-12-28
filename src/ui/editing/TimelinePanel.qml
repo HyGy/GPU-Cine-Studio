@@ -1980,14 +1980,7 @@ Rectangle {
         if (!p.ok) { showTimelineNotice(p.reason); return p.reason }
         beginUndoableEdit()
         p.ids.forEach(function(id) { clipsModel.setProperty(findClipRowById(id), "speed", speed) })
-        p.changes.forEach(function(ch, id) {
-            var row = findClipRowById(id), c = clipsModel.get(row), start = c.startTime, dur = c.durationSeconds
-            // the cut of a transition goes with the clip's end
-            if (c.hasTransition && c.transitionOriginalStartB)
-                clipsModel.setProperty(row, "transitionOriginalStartB", c.transitionOriginalStartB + ch.start + ch.duration - start - dur)
-            clipsModel.setProperty(row, "startTime", ch.start)
-            clipsModel.setProperty(row, "durationSeconds", ch.duration)
-        })
+        writeClipSpans(p.changes)
         effectsRevision++                                   // the keyframe editors read the timing anew
         if (updateTimelineEngine) updateTimelineEngine()
         Qt.callLater(checkAllClipNeighbors)
@@ -3904,6 +3897,131 @@ Rectangle {
         Backend.logOperation("track_lock", { trackId: trackId, trackIds: ids, locked: locked })
         commitUndoableEdit((locked ? "Lock track " : "Unlock track ") + trackId)
         return true
+    }
+
+    function renameTrack(trackId, name) {
+        var row = getTrackIndexFromId(trackId)
+        if (row < 0 || (tracksModel.get(row).name || "") === name) return
+        beginUndoableEdit()
+        tracksModel.setProperty(row, "name", name)
+        commitUndoableEdit("Rename track")
+    }
+
+    // === MOVE AND TRIM BY NUMBERS (the AI tools; the mouse has its own, live, way) ===
+    // Both: "" = done (one undo step), else why not and nothing is changed.
+    //
+    // The first clip starts at `start`; the others, the linked halves and the clips
+    // tied by transitions keep their distance to it. trackId: the first clip's new
+    // track, the others go as many tracks of their kind further ("" = they stay).
+    function moveClips(clipIds, start, trackId) {
+        var all = clipsArray(), byId = new Map(), ids = new Set(), fps = projectFps()
+        all.forEach(function(c) { byId.set(c.clipId, c) })
+        clipIds.forEach(function(id) { if (!ids.has(id)) buildTransitionGroup(id).forEach(function(x) { ids.add(x) }) })
+        var first = byId.get(clipIds[0]), delta = start - first.startTime, to = new Map(), why = ""
+        var kind = getTrackType(first.trackId)
+        var order = function(type) { return tracksArray().filter(function(t) { return t.type === type }).map(function(t) { return t.trackId }) }
+        var steps = 0
+        if (trackId && trackId !== first.trackId) {
+            if (getTrackType(trackId) !== kind) return "Clip " + first.clipId + " is on " + kind + " track " + first.trackId + "; " + trackId + " is another kind."
+            steps = order(kind).indexOf(trackId) - order(kind).indexOf(first.trackId)
+        }
+        ids.forEach(function(id) {
+            var c = byId.get(id), type = getTrackType(c.trackId)
+            if (why !== "" || steps === 0) { to.set(id, c.trackId); return }
+            var pair = c.isLinked && ids.has(c.linkedClipId) ? byId.get(c.linkedClipId) : null
+            var lead = type === kind || !pair ? c : pair                // the other half follows by its track's number
+            if (getTrackType(lead.trackId) !== kind) { to.set(id, c.trackId); return }
+            var tracks = order(kind), there = tracks[tracks.indexOf(lead.trackId) + steps]
+            if (there !== undefined && lead !== c) there = order(type).filter(function(t) { return t.substring(1) === there.substring(1) })[0]
+            if (there === undefined) why = "There is no track for clip " + id + " there."
+            else to.set(id, there)
+        })
+        if (why !== "") return why
+        to.forEach(function(t, id) {
+            if (isTrackLocked(t)) why = "Track " + t + " is locked."
+            if (isClipLocked(id)) why = "Track " + lockedTrackOfClip(id) + " is locked."
+        })
+        if (why !== "") return why
+        var pieces = function(d) {
+            return Array.from(ids).map(function(id) { var c = byId.get(id); return { trackId: to.get(id), start: c.startTime + d, end: c.startTime + d + c.durationSeconds, id: id } })
+        }
+        var others = all.filter(function(c) { return !ids.has(c.clipId) })
+        delta += Planner.snapOffset(pieces(delta), others, 0.5 / fps)
+        var there = pieces(delta)
+        for (var i = 0; i < there.length; i++) {
+            if (there[i].start < -1e-6) return "Clip " + there[i].id + " would start before the timeline."
+            for (var j = 0; j < others.length; j++)
+                if (!Planner.allFit([there[i]], [others[j]]))
+                    return "Clip " + others[j].clipId + " is in the way of " + there[i].id + " on " + there[i].trackId
+                           + " (" + others[j].startTime.toFixed(3) + " - " + (others[j].startTime + others[j].durationSeconds).toFixed(3) + " s)."
+        }
+        if (Math.abs(delta) < 1e-6 && steps === 0) return ""
+        var shifts = new Map()
+        ids.forEach(function(id) { shifts.set(id, delta) })
+        beginUndoableEdit()
+        clipClipboard.applyShifts({ shifts: shifts })
+        ids.forEach(function(id) { clipsModel.setProperty(findClipRowById(id), "trackId", to.get(id)) })
+        if (updateTimelineEngine) updateTimelineEngine()
+        Qt.callLater(checkAllClipNeighbors)
+        commitUndoableEdit(clipIds.length > 1 ? "Move clips" : "Move clip")
+        return ""
+    }
+
+    // side: "start" / "end"; t: the timeline second where that edge goes; the linked half
+    // is trimmed too. ripple: the clip keeps its place and what is behind it follows its new end.
+    function trimClipTo(clipId, side, t, ripple) {
+        var all = clipsArray(), c = all.find(function(x) { return x.clipId === clipId }), fps = projectFps()
+        var both = all.filter(function(x) { return x.clipId === clipId || (c.isLinked && x.clipId === c.linkedClipId) })
+        var atStart = side === "start", d = atStart ? c.startTime - t : t - c.startTime - c.durationSeconds       // + = longer
+        if (Math.abs(d) < 1e-6) return ""
+        for (var i = 0; i < both.length; i++) {
+            var x = both[i], sp = x.speed || 1, len = sourceLengthOf(x)
+            if (isTrackLocked(x.trackId)) return "Track " + x.trackId + " is locked."
+            if (atStart ? all.some(function(o) { return o.hasTransition && o.transitionOriginalBId === x.clipId }) : x.hasTransition)
+                return "There is a transition at the " + side + " of clip " + x.clipId + ": remove it first."
+            if (x.durationSeconds + d < 1 / fps - 1e-6) return "The clip would be shorter than a frame."
+            if (len === Infinity) continue                              // a title or a picture
+            if (atStart && x.sourceOffset - d * sp < -0.5 / fps)
+                return "The source begins " + (x.sourceOffset / sp).toFixed(3) + " s before the clip's start, no more."
+            if (!atStart && len > 0 && x.sourceOffset + (x.durationSeconds + d) * sp > len + 0.5 / fps)
+                return "The source ends " + Math.max(0, (len - x.sourceOffset) / sp - x.durationSeconds).toFixed(3) + " s after the clip's end."
+        }
+        var changes = new Map()
+        if (atStart && !ripple) {
+            both.forEach(function(x) { changes.set(x.clipId, { start: x.startTime - d, duration: x.durationSeconds + d }) })
+            var ids = both.map(function(x) { return x.clipId })
+            var others = all.filter(function(o) { return ids.indexOf(o.clipId) < 0 && !both.some(function(x) { return x.hasTransition && x.transitionOriginalBId === o.clipId }) })
+            for (var k = 0; k < both.length; k++) {
+                var n = changes.get(both[k].clipId)
+                if (n.start < -1e-6) return "The clip would start before the timeline."
+                if (!Planner.allFit([{ trackId: both[k].trackId, start: n.start, end: n.start + n.duration }], others)) return "Another clip is in the way."
+            }
+        } else {
+            var deltas = new Map()
+            both.forEach(function(x) { deltas.set(x.clipId, d) })
+            var locked = tracksArray().filter(function(q) { return q.locked }).map(function(q) { return q.trackId })
+            var r = Planner.changeLengths(all, deltas, !ripple ? "off" : rippleAllTracks ? "all" : "track", locked, fps)
+            if (!r.ok) return "Not possible: " + r.reason + "."
+            changes = r.changes
+        }
+        beginUndoableEdit()
+        if (atStart) both.forEach(function(x) { clipsModel.setProperty(findClipRowById(x.clipId), "sourceOffset", Math.max(0, x.sourceOffset - d * (x.speed || 1))) })
+        writeClipSpans(changes)
+        if (updateTimelineEngine) updateTimelineEngine()
+        Qt.callLater(checkAllClipNeighbors)
+        commitUndoableEdit("Trim clip")
+        return ""
+    }
+    // changes: Map clipId -> {start, duration}
+    function writeClipSpans(changes) {
+        changes.forEach(function(ch, id) {
+            var row = findClipRowById(id), c = clipsModel.get(row), start = c.startTime, dur = c.durationSeconds
+            // the cut of a transition goes with the clip's end
+            if (c.hasTransition && c.transitionOriginalStartB)
+                clipsModel.setProperty(row, "transitionOriginalStartB", c.transitionOriginalStartB + ch.start + ch.duration - start - dur)
+            clipsModel.setProperty(row, "startTime", ch.start)
+            clipsModel.setProperty(row, "durationSeconds", ch.duration)
+        })
     }
 
     // Playhead strictly inside clip c (not at/within 1 ms of either edge).

@@ -37,7 +37,19 @@
         <file>schemas/set_effect_enabled.json</file>
         <file>schemas/set_effect_params.json</file>
         <file>schemas/set_keyframes.json</file>
+        <file>schemas/set_playback.json</file>
         <file>schemas/set_playhead.json</file>
+        <file>schemas/move_clips.json</file>
+        <file>schemas/trim_clip.json</file>
+        <file>schemas/open_project.json</file>
+        <file>schemas/new_project.json</file>
+        <file>schemas/save_project.json</file>
+        <file>schemas/get_proxies.json</file>
+        <file>schemas/manage_proxies.json</file>
+        <file>schemas/get_clip_monitor.json</file>
+        <file>schemas/set_clip_monitor.json</file>
+        <file>schemas/export_timelines.json</file>
+        <file>schemas/import_timelines.json</file>
         <file>schemas/set_track.json</file>
         <file>schemas/split_clips.json</file>
         <file>schemas/trim_to_playhead.json</file>

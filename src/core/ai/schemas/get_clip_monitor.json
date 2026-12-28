@@ -1,0 +1,65 @@
+{
+  "name": "get_clip_monitor",
+  "title": "What the Clip Monitor shows",
+  "description": "The source or timeline open in the Clip Monitor, its position, whether it plays, and its In / Out marks. Times are of the source.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "empty": {
+        "type": "boolean",
+        "description": "Nothing is open in it."
+      },
+      "binItemId": {
+        "type": "string"
+      },
+      "timelineId": {
+        "type": "string"
+      },
+      "ready": {
+        "type": "boolean"
+      },
+      "playing": {
+        "type": "boolean"
+      },
+      "visible": {
+        "type": "boolean",
+        "description": "false: the user is on another page."
+      },
+      "position_s": {
+        "type": "number"
+      },
+      "position_frame": {
+        "type": "integer"
+      },
+      "fps": {
+        "type": "number",
+        "description": "Of the source; frames here are the source's."
+      },
+      "duration_s": {
+        "type": "number"
+      },
+      "in_s": {
+        "type": "number"
+      },
+      "out_s": {
+        "type": "number",
+        "description": "End of the marked part (exclusive): out_s - in_s is its length."
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

@@ -247,7 +247,7 @@ def main():
     names = [t["name"] for t in tools]
     check("get_status" in names and "set_track" in names and "undo" in names and len(names) == mcp_env.TOOL_COUNT,
           f"tools/list from the app: {len(names)} tools")
-    check(not {"exec", "eval", "save_project", "render"} & set(names), "no exec/eval/save/render tool")
+    check(not {"exec", "eval", "render"} & set(names), "no exec/eval/render tool")
     ro = {t["name"]: t.get("annotations", {}).get("readOnlyHint") for t in tools}
     check(ro.get("get_status") is True and ro.get("set_track") is False, "readOnlyHint annotations")
     data, is_err = status(r1)

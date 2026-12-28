@@ -1,0 +1,141 @@
+{
+  "name": "move_clips",
+  "title": "Move clips",
+  "description": "Moves clips to another time and / or track, into FREE space only (nothing is overwritten or pushed; the error names the clip in the way). The FIRST clip of clipIds starts at the given time; the other clips, the linked sound / picture and clips tied by a transition move with it and keep their distance. In and out points do not change. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "description": "Clips to move; the time and the track are those of the first one."
+      },
+      "start_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "New start of the first clip (default: its time stays). In seconds from the timeline start, snapped to the nearest frame. Only one of the three forms."
+      },
+      "start_tc": {
+        "type": "string",
+        "description": "New start of the first clip (default: its time stays). As a timecode \"HH:MM:SS:FF\" at the project fps (get_status playback.fps)."
+      },
+      "start_frame": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "New start of the first clip (default: its time stays). As a frame number at the project fps."
+      },
+      "trackId": {
+        "type": "string",
+        "description": "New track of the first clip, of the same kind (video / audio); the others move by as many tracks. Linked sound goes to the audio track of the same number. Default: the tracks stay."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "clipIds"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "applied": {
+        "type": "boolean",
+        "description": "false = valid call that changed nothing (no undo step)."
+      },
+      "revision": {
+        "type": "integer",
+        "description": "Timeline revision after the call; pass it as expectedRevision to the next edit."
+      },
+      "undoLabel": {
+        "type": "string",
+        "description": "The undo step this call created, \"AI: <label>\" for AI edits (absent when none)."
+      },
+      "created": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that appeared."
+      },
+      "removed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks that disappeared."
+      },
+      "changed": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Ids of clips/tracks whose model data changed."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Notices the edit produced (e.g. a refused part)."
+      }
+    },
+    "required": [
+      "ok",
+      "applied",
+      "revision"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

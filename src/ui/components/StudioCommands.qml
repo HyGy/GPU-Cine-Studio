@@ -12,6 +12,7 @@ QtObject {
     property var settings: null         // SettingsDialog
     property var autoTask: null         // AutoColourTask
     property var trackTask: null        // WindowTrackTask
+    property var project: null          // ProjectCommands
     property var projectJson: null      // function: the project as it is now, a string
 
     function no(code, message, details) { return { error: details ? { code: code, message: message, details: details } : { code: code, message: message } } }
@@ -43,6 +44,7 @@ QtObject {
     }
 
     function run(o) {
+        if (project && project.has(o.do)) return project.run(o)
         if (/^render/.test(o.do) && !render) return no("busy", "The Render page is still loading, try again.")
         var page = render ? render.settingsPanel : null, r, i
         switch (o.do) {
