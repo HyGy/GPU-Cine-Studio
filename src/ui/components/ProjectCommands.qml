@@ -81,6 +81,17 @@ QtObject {
             })
         }
     }
+    // a set whose files are being deleted to be made again
+    property string remake: ""
+    readonly property Connections cacheWatch: Connections {
+        target: Backend.cacheManager
+        function onProxyVariantDeleted(resolution, format) {
+            if (root.remake !== resolution + "@" + format) return
+            root.remake = ""
+            root.app.generateMissingProxiesFor(resolution, format, String(Backend.getSetting("project/proxyComputeDevice", "")))
+            root.projectDialog.pxRefresh()
+        }
+    }
     function proxyAction(o) {
         var known = Backend.proxyVariants().map(function(v) { return v.key })
         switch (o.action) {
@@ -99,11 +110,20 @@ QtObject {
             if (app.proxySwitchBusy === true) return no("busy", "A proxy switch is running, try again.")
             workspace.projectMonitor.switchActiveProxy(o.variant)
             return proxies()
+        case "delete":
+        case "regenerate":
+            var at = (o.variant || "").indexOf("@")
+            if (known.indexOf(o.variant) < 0) return no("not_found", "No proxy set " + o.variant + " in this project.", { sets: known })
+            if (app.proxySwitchBusy === true || remake !== "") return no("busy", "A proxy switch or delete is running, try again.")
+            var again = o.action === "regenerate"
+            if (again) remake = o.variant
+            app.deleteProxySet(o.variant.substring(0, at), o.variant.substring(at + 1), again)
+            return Object.assign({ variant: o.variant }, proxies())
         case "cancel":
             Backend.cacheManager.cancelAllProxyGeneration()
             return proxies()
         }
-        return no("invalid_argument", "action: create, switch or cancel.")
+        return no("invalid_argument", "action: create, regenerate, switch, cancel or delete.")
     }
 
     // ---- the Clip Monitor ----

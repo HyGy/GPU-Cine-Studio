@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """MCP tools: clips by numbers, track lock and name, proxies, the Clip Monitor,
 timelines to and from files, and the project file."""
+import glob
 import json
 import os
 import subprocess
@@ -183,6 +184,24 @@ def main():
         wait_until(lambda: (lambda q: q["active"] == "" and not q["switching"])(call("get_proxies")[0]), 30, "original shown")
         r, e = call("manage_proxies", action="cancel")
         check(not e and r["sets"][0]["ready"] == 2, "made, switched there and back; cancel leaves what is ready")
+
+
+        files = lambda: {p: os.stat(p).st_mtime_ns for p in glob.glob(os.path.join(d, "**", "proxies", "**", "*.*"), recursive=True, include_hidden=True) if os.path.isfile(p)}   # noqa: E731
+        old = files()
+        check(len(old) == 2, f"two proxy files ({list(old)})")
+        refused("not_found", "manage_proxies", action="delete", variant="1x1@h264_intra")
+        refused("invalid_argument", "manage_proxies", action="regenerate")
+        call("manage_proxies", action="switch", variant="160x90@h264_intra")
+        wait_until(lambda: (lambda q: q["active"] != "" and not q["switching"])(call("get_proxies")[0]), 30, "proxy shown again")
+        r, e = call("manage_proxies", action="regenerate", variant="160x90@h264_intra")
+        check(not e, f"make them again, while they are shown ({r.get('error', '')})")
+        wait_until(lambda: len(files()) == 2 and not set(files().items()) & set(old.items()) and call("get_proxies")[0]["sets"][0]["ready"] == 2, 90, "made again")
+        check(call("get_proxies")[0]["active"] == "", "the original is shown")
+        r, e = call("manage_proxies", action="switch", variant="160x90@h264_intra")
+        wait_until(lambda: (lambda q: q["active"] != "" and not q["switching"])(call("get_proxies")[0]), 30, "proxy shown again")
+        r, e = call("manage_proxies", action="delete", variant="160x90@h264_intra")
+        wait_until(lambda: call("get_proxies")[0]["sets"] == [] and files() == {}, 30, "set and files gone")
+        check(call("get_proxies")[0]["active"] == "" and os.path.isfile(os.path.join(d, "av.mp4")), "deleted; the original media stay")
 
         # ---- timelines to files and back
         E.settle()
