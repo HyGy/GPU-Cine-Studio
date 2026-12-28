@@ -13,7 +13,7 @@ codecs where available.
 | **Colour** | **Render & Jobs** |
 | ![Colour workspace](docs/images/colour.jpg) | ![Render workspace](docs/images/render.jpg) |
 
-**[User manual](docs/manual/index.html)** (open it in a browser; every [release](https://github.com/HyGy/GPU-Cine-Studio/releases) has it as a PDF)
+**[User manual (PDF)](https://github.com/HyGy/GPU-Cine-Studio/releases/download/v20261227-alpha/gpu-cine-studio-manual.pdf)** (its source is in `docs/manual`; with the source code on your computer, open `docs/manual/index.html` in a browser)
 
 ## Status
 
