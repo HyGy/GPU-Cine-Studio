@@ -102,6 +102,10 @@ Canvas {
             c.beginPath(); c.moveTo(3.4, 6); c.lineTo(8.6, 6)
             if (kind === "maskPlus") { c.moveTo(6, 3.4); c.lineTo(6, 8.6) }
             c.stroke()
+        } else if (kind === "maskDelete") {                    // x in a ring
+            c.lineWidth = 1.2
+            c.beginPath(); c.arc(6, 6, 5, 0, Math.PI * 2); c.stroke()
+            c.beginPath(); c.moveTo(4.1, 4.1); c.lineTo(7.9, 7.9); c.moveTo(7.9, 4.1); c.lineTo(4.1, 7.9); c.stroke()
         } else if (kind === "maskEye") {
             c.lineWidth = 1.1
             c.beginPath(); c.moveTo(0.8, 6); c.quadraticCurveTo(6, 0.6, 11.2, 6); c.quadraticCurveTo(6, 11.4, 0.8, 6); c.closePath(); c.stroke()

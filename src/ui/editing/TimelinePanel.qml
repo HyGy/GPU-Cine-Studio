@@ -3270,6 +3270,10 @@ Rectangle {
     function steppedText(steps, label) {
         return (steps < 0 ? "Undo: " : "Redo: ") + (Math.abs(steps) === 1 ? label : Math.abs(steps) + " steps")
     }
+    // The clicks of an object mask (MaskTask.qml, Colour tab) are steps of the same history.
+    signal maskStepped(string step, bool undo)
+    function pushMaskStep(label, step) { undoHistory.pushOutside(label, "mask:" + step) }
+
     function undo() { stepHistory(-1) }
     function redo() { stepHistory(1) }
 
@@ -3300,6 +3304,7 @@ Rectangle {
         for (var g = 0; g < group.parts.length; g++) undoHistory.moveStored(group.parts[g].id, group.parts[g].steps)
         var left = store.stepBinMoves(bin.moves, steps < 0)
         if (left !== "") showTimelineNotice(left)
+        bin.masks.forEach(function(m) { maskStepped(m, steps < 0) })
         Backend.logOperation(steps < 0 ? "undo" : "redo",
                              { label: label, steps: Math.abs(steps), undoLeft: undoCount, redoLeft: redoCount })
         historyStepped(steppedText(steps, label))
@@ -4731,6 +4736,16 @@ Rectangle {
         tracksContentFlickable.contentX = Math.max(0, centerTime * pixelsPerSecond - tracksContentFlickable.width / 2)
     }
 
+    // The mouse wheel over any part of the timeline: scrolls it sideways, Ctrl = zoom.
+    function wheelOver(event) {
+        var d = event.angleDelta.y || event.angleDelta.x, f = tracksContentFlickable
+        if (event.modifiers & Qt.ControlModifier) { if (d > 0) zoomIn(); else zoomOut() }
+        else {
+            holdPlayheadFollow()            // (during playback the view would jump back at once)
+            f.contentX = Math.max(0, Math.min(f.contentX - d * 2, f.contentWidth - f.width))
+        }
+    }
+
     // Keeps the playhead marker (TimelinePanel's own red Rectangle +
     // TimelineRuler's twin, both just x-bound to timelineEngine.position -
     // they follow for free once contentX moves) in view - "park and
@@ -5028,20 +5043,25 @@ Rectangle {
 
         TimelineToolbar {
             id: timelineToolbar
+            objectName: "timelineToolbar"
             Layout.fillWidth: true
             timeline: timelineContainer
             tracks: tracksModel
             currentTrackIndex: tracksContentList.currentIndex
             mouseTimeSeconds: timelineContainer.mouseTimeSeconds
+            WheelHandler { onWheel: function(event) { timelineContainer.wheelOver(event) } }
         }
 
         TimelineRuler {
             id: timelineRulerStrip
+            objectName: "timelineRuler"
             Layout.fillWidth: true
             Layout.preferredHeight: 40
             timeline: timelineContainer
             timelineEngine: timelineContainer.timelineEngine
             contentFlickable: tracksContentFlickable
+            // (the corner at the left; the scale has its own)
+            WheelHandler { onWheel: function(event) { timelineContainer.wheelOver(event) } }
         }
 
         // the subtitle tracks (no room when there are none)
@@ -5079,16 +5099,18 @@ Rectangle {
 
                 ListView {
                     id: tracksHeadersList
+                    objectName: "trackHeaders"
                     width: 150
                     height: parent.height
                     model: tracksModel
                     clip: true
                     spacing: 1
                     interactive: false
-                    // the wheel over the headers scrolls the tracks up / down
+                    // the wheel over the headers scrolls the tracks up / down; sideways when all of them are seen
                     WheelHandler {
                         onWheel: function(event) {
                             var f = tracksContentFlickable
+                            if (f.contentHeight <= f.height || (event.modifiers & Qt.ControlModifier)) { timelineContainer.wheelOver(event); return }
                             var delta = event.angleDelta.y || event.angleDelta.x
                             f.contentY = Math.max(0, Math.min(f.contentY - delta, Math.max(0, f.contentHeight - f.height)))
                         }
@@ -5152,20 +5174,15 @@ Rectangle {
                             if (event.modifiers & Qt.ShiftModifier) {
                                 // track height, 8 px per wheel notch
                                 timelineContainer.setTrackHeight(timelineContainer.trackHeight + (delta > 0 ? 8 : -8))
-                            } else if (event.modifiers & Qt.ControlModifier) {
-                                if (delta > 0) zoomIn()
-                                else zoomOut()
                             } else {
-                                tracksContentFlickable.contentX = Math.max(0, Math.min(
-                                    tracksContentFlickable.contentX - delta * 2,
-                                    tracksContentFlickable.contentWidth - tracksContentFlickable.width
-                                ))
+                                timelineContainer.wheelOver(event)
                             }
                         }
                     }
 
                     Flickable {
                         id: tracksContentFlickable
+                        objectName: "tracksFlickable"
                         property bool panning: false   // set by TimelinePanArea
                         anchors.fill: parent
                         contentWidth: pixelsPerSecond * totalSeconds

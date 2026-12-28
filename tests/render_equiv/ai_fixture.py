@@ -171,8 +171,10 @@ def sam_model(srv, id, runtimes, **kw):
     y, x = np.mgrid[0:256, 0:256]
     disc = np.stack([np.where((x - 127.5) ** 2 + (y - 127.5) ** 2 < r ** 2, 9, -9) for r in (50, 20, 8)]).astype("<f4")
     decoder = _onnx(feats + [("input_points", [1, 1, "p", 2]), ("input_labels", [1, 1, "p"], 6)],
-                    [("Identity", ["disc"], "/Where_output_0"), ("ReduceMax", ["/Where_output_0"], "high_res_masks")],
-                    [("high_res_masks", [1, 1, 1, 1])], [("disc", [1, 3, 256, 256], disc.tobytes())])
+                    [("Identity", ["disc"], "/Where_output_0"), ("ReduceMax", ["/Where_output_0"], "high_res_masks"),
+                     ("Identity", ["sure"], "iou_scores")],
+                    [("high_res_masks", [1, 1, 1, 1]), ("iou_scores", [1, 1, 3])],
+                    [("disc", [1, 3, 256, 256], disc.tobytes()), ("sure", [1, 1, 3], np.array([0.9, 0.8, 0.1], "<f4").tobytes())])
     table = np.arange(1216, dtype="<f4").tobytes()
     srv.files["weights.bin"] = b"\1" * 1000 + table + b"\2" * 5000
     part = {"name": "memory.bin", "url": srv.url + "weights.bin", "offset": 1000, "size": len(table), "sha256": hashlib.sha256(table).hexdigest()}

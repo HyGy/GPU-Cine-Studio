@@ -103,7 +103,8 @@ public:
     Q_INVOKABLE void addMark(const QString &storedId, const QString &label, const QString &group, bool redo = false);
     Q_INVOKABLE bool takeRedoMark();
     // An edit outside the timeline, as a step of the open one: without
-    // operations too, `group` = "bin:" + the move (ProjectBinModel::itemsMoved()).
+    // operations too, `group` = "bin:" + the move (ProjectBinModel::itemsMoved()) or
+    // "mask:" + the clicks before and after (MaskTask.qml; not saved with the history).
     // Unlike the above it goes both ways like any other step, by itself.
     Q_INVOKABLE void pushOutside(const QString &label, const QString &group);
 

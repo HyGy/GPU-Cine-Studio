@@ -227,6 +227,69 @@ double score(const Mask &m, const QList<Click> &clicks, const Mask &before, bool
     return s;
 }
 
+static double shareAround(const Mask &m, const Click &c)       // of the pixels at the click
+{
+    const int r = std::max(1, m.w / 380);
+    const int cx = std::clamp(int(c.x * m.w), 0, m.w - 1), cy = std::clamp(int(c.y * m.h), 0, m.h - 1);
+    int in = 0, all = 0;
+    for (int y = std::max(0, cy - r); y <= std::min(m.h - 1, cy + r); ++y)
+        for (int x = std::max(0, cx - r); x <= std::min(m.w - 1, cx + r); ++x) { ++all; in += m.at(x, y); }
+    return double(in) / all;
+}
+static double shared(const Mask &m, const Mask &before)        // how much of `before` is in m
+{
+    if (m.v.size() != before.v.size()) return 0;
+    int both = 0, old = 0;
+    for (size_t i = 0; i < m.v.size(); ++i) { const bool b = before.v[i] > 0; old += b; both += b && m.v[i] > 0; }
+    return old ? double(both) / old : 0;
+}
+
+bool heedsClick(const Mask &m, const Mask &before, const Click &away)
+{
+    return shareAround(m, away) < 0.5 && shared(m, before) >= 0.85;
+}
+
+int partToCut(const QList<Mask> &parts, const QList<float> &certain, const Mask &before, const QList<Click> &clicks)
+{
+    int best = -1;
+    for (int i = 0; i < parts.size() && i < certain.size() && !clicks.isEmpty(); ++i) {
+        const Mask &p = parts[i];
+        if (shareAround(p, clicks.last()) == 0 || shared(p, before) >= 0.75) continue;
+        if (std::any_of(clicks.begin(), clicks.end(), [&p](const Click &c) { return c.add && shareAround(p, c) > 0.5; })) continue;
+        if (best < 0 || certain[i] > certain[best]) best = i;
+    }
+    return best;
+}
+
+void cutAway(Mask *m, const Mask &part)
+{
+    if (m->v.size() != part.v.size()) return;
+    const int w = m->w, h = m->h, whole = m->area();
+    for (size_t i = 0; i < m->v.size(); ++i) m->v[i] = std::min(m->v[i], -part.v[i]);
+    // what is left of its outline: small or thin pieces that touch it
+    std::vector<char> seen(m->v.size(), 0);
+    std::vector<int> piece;
+    for (size_t s = 0; s < m->v.size(); ++s) {
+        if (seen[s] || !(m->v[s] > 0)) continue;
+        piece.assign(1, int(s));
+        seen[s] = 1;
+        bool touches = false, solid = false;
+        for (size_t k = 0; k < piece.size(); ++k) {
+            const int x = piece[k] % w, y = piece[k] / w;
+            int full = 0;
+            for (int b = std::max(0, y - 2); b <= std::min(h - 1, y + 2); ++b)
+                for (int a = std::max(0, x - 2); a <= std::min(w - 1, x + 2); ++a) {
+                    const size_t i = size_t(b) * size_t(w) + size_t(a);
+                    touches = touches || part.v[i] > 0;
+                    full += m->v[i] > 0;
+                    if (std::abs(a - x) <= 1 && std::abs(b - y) <= 1 && !seen[i] && m->v[i] > 0) { seen[i] = 1; piece.push_back(int(i)); }
+                }
+            solid = solid || full == 25;
+        }
+        if (touches && double(piece.size()) < (solid ? 0.02 : 0.15) * whole) for (const int i : piece) m->v[size_t(i)] = -std::abs(m->v[size_t(i)]);
+    }
+}
+
 QImage gray(const Mask &m)
 {
     QImage out(m.w, m.h, QImage::Format_Grayscale8);

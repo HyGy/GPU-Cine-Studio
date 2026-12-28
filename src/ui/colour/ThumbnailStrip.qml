@@ -89,6 +89,7 @@ Rectangle {
     color: "#202326"
     implicitHeight: cellH + 14
 
+    function scrollBy(d) { strip.contentX = Math.max(0, Math.min(Math.max(0, strip.contentWidth - strip.width), strip.contentX - d)) }
     function ensureVisible() {
         var i = clipList ? clipList.indexOfClip(selectedId) : -1
         if (i >= 0) strip.positionViewAtIndex(i, ListView.Contain)
@@ -119,8 +120,7 @@ Rectangle {
         WheelHandler {
             acceptedModifiers: Qt.NoModifier
             onWheel: function(event) {
-                var d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                strip.contentX = Math.max(0, Math.min(Math.max(0, strip.contentWidth - strip.width), strip.contentX - d))
+                root.scrollBy(event.angleDelta.y || event.angleDelta.x)
             }
         }
 

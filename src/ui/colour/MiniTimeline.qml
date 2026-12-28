@@ -14,6 +14,9 @@ Rectangle {
     border.color: "#101113"
     clip: true
 
+    signal wheeled(real delta)           // the pictures above scroll: the whole project is always seen here
+    WheelHandler { onWheel: function(event) { root.wheeled(event.angleDelta.y || event.angleDelta.x) } }
+
     readonly property real total: Math.max(1, clipList ? Math.max(clipList.totalSeconds, timelineEngine ? timelineEngine.totalDuration / 1000.0 : 0) : 1)
     readonly property int lanes: Math.max(1, clipList ? clipList.videoTrackCount : 1)
     readonly property real laneH: Math.max(3, Math.min(12, (height - 6) / lanes))

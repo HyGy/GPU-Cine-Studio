@@ -249,7 +249,9 @@ void applyRows(Rows *rows, const QJsonObject &d, bool forward)
 }
 
 bool isMark(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("import:")); }
-bool isOutside(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("bin:")); }
+// the clicks of an object mask: masks live only as long as the program runs (MaskTask.qml)
+bool isMaskStep(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("mask:")); }
+bool isOutside(const UndoStack::Entry &e) { return e.group.startsWith(QLatin1String("bin:")) || isMaskStep(e); }
 
 } // namespace
 
@@ -691,6 +693,8 @@ bool UndoStack::saveFile(const QString &path, const QString &storedId, const QSt
 {
     History h = storedId.isEmpty() ? History{m_undo, m_redo} : m_stored.value(storedId);
     h.redo.removeIf(isMark);
+    h.undo.removeIf(isMaskStep);
+    h.redo.removeIf(isMaskStep);
     if (h.undo.isEmpty() && h.redo.isEmpty()) return true;
     const auto list = [](const QVector<Entry> &stack) {
         QJsonArray a;

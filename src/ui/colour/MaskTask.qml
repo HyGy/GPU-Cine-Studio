@@ -32,7 +32,30 @@ Item {
         mask(clip, node).points.forEach(function(p, i) { if (near(p.t, t)) out.push({ index: i, point: p }) })
         return out
     }
-    function clear(clip, node) {
+    // One change of the clicks = one step of the undo history. all: with the settings too.
+    function step(label, clip, node, all, change) {
+        function now() { var m = mask(clip, node); return all ? { points: m.points, grow: m.grow, soft: m.soft, invert: m.invert } : { points: m.points } }
+        var from = now()
+        change()
+        if (timelinePanel) timelinePanel.pushMaskStep(label, JSON.stringify({ clip: clip, node: node, from: from, to: now() }))
+    }
+    Connections {
+        target: root.timelinePanel
+        function onMaskStepped(step, undo) {
+            var s = JSON.parse(step), to = undo ? s.from : s.to, was = root.mask(s.clip, s.node).points
+            if (!to.points.length) { root.drop(s.clip, s.node); return }
+            root.put(s.clip, s.node, to)
+            // the pictures whose clicks are others now
+            var at = function(l, t) { return JSON.stringify(l.filter(function(p) { return root.near(p.t, t) })) }, seen = []
+            was.concat(to.points).forEach(function(p) {
+                if (seen.some(function(t) { return root.near(t, p.t) })) return
+                seen.push(p.t)
+                if (at(was, p.t) !== at(to.points, p.t)) root.find(s.clip, s.node, p.t)
+            })
+        }
+    }
+    function clear(clip, node) { if (active(clip, node)) step("Clear object mask", clip, node, true, function() { drop(clip, node) }) }
+    function drop(clip, node) {
         mask(clip, node).shots.forEach(function(s) { ObjectMask.cancel(shotKey(clip, node, s.t)); if (s.id) ObjectMask.drop(s.id) })
         masks.delete(key(clip, node)); revision++
     }
@@ -43,14 +66,18 @@ Item {
         if (busy(clip, node, t) && pointsAt(clip, node, t).some(function(h) { return h.point.add === add && Math.hypot(h.point.x - x, (h.point.y - y) * 0.56) < 0.01 }))
             return "The model is already working on this click."
         if (!add && !pointsAt(clip, node, t).some(function(h) { return h.point.add })) return "First click the object itself (+), then what does not belong to it."
-        put(clip, node, { points: mask(clip, node).points.concat([{ t: s ? s.t : t, x: x, y: y, add: add }]) })
-        find(clip, node, s ? s.t : t)
+        step(add ? "Add mask point" : "Add mask point (take away)", clip, node, false, function() {
+            put(clip, node, { points: mask(clip, node).points.concat([{ t: s ? s.t : t, x: x, y: y, add: add }]) })
+            find(clip, node, s ? s.t : t)
+        })
         return ""
     }
     function removePoint(clip, node, i) {
-        var p = mask(clip, node).points.slice(), t = p.splice(i, 1)[0].t
-        put(clip, node, { points: p })
-        find(clip, node, t)
+        step("Remove mask point", clip, node, false, function() {
+            var p = mask(clip, node).points.slice(), t = p.splice(i, 1)[0].t
+            put(clip, node, { points: p })
+            find(clip, node, t)
+        })
     }
 
     // ---- the model's work
@@ -69,7 +96,7 @@ Item {
             var m = mask(clip, node)
             put(clip, node, { points: m.points.filter(function(p) { return !near(p.t, t) }) })
             setShot(clip, node, t, null)
-            if (!mask(clip, node).points.length) clear(clip, node)
+            if (!mask(clip, node).points.length) drop(clip, node)
             return
         }
         var row = timelinePanel ? timelinePanel.findClipRowById(clip) : -1

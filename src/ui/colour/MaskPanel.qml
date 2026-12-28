@@ -15,7 +15,7 @@ Item {
     property string nodeId: ""
     property real clipPosition: 0        // seconds in the media
     property bool inClip: false
-    property bool subtract: false
+    property string tool: "add"           // "add" | "subtract" | "delete" (a point)
     property bool shown: true
 
     readonly property var m: mask && nodeId !== "" ? (mask.revision, mask.mask(clipId, nodeId)) : null
@@ -105,8 +105,9 @@ Item {
                 Layout.fillWidth: true
                 spacing: 4
                 enabled: root.usable && root.nodeId !== ""
-                Tool { objectName: "maskAdd"; kind: "maskPlus"; on: !root.subtract; tip: "Click what belongs to the object (Shift: the other way)"; onClicked: root.subtract = false }
-                Tool { objectName: "maskSubtract"; kind: "maskMinus"; on: root.subtract; tip: "Click what does not belong to it (Shift: the other way)"; onClicked: root.subtract = true }
+                Tool { objectName: "maskAdd"; kind: "maskPlus"; on: root.tool === "add"; tip: "Click what belongs to the object (Shift: the other way)"; onClicked: root.tool = "add" }
+                Tool { objectName: "maskSubtract"; kind: "maskMinus"; on: root.tool === "subtract"; tip: "Click a part that should not be in the mask (Shift: the other way)"; onClicked: root.tool = "subtract" }
+                Tool { objectName: "maskDelete"; kind: "maskDelete"; on: root.tool === "delete"; tip: "Click a + or - point to delete it, as if it had never been clicked"; onClicked: root.tool = "delete" }
                 Tool { objectName: "maskShow"; kind: "maskEye"; on: root.shown; tip: "Show the mask in colour over the picture"; onClicked: root.shown = !root.shown }
                 Item { width: 8; height: 1 }
                 Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: false; tip: "Track back to the clip's start (not ready yet)" }
@@ -133,7 +134,7 @@ Item {
                       : !root.has ? "Click the object in the picture: the whole of it is looked for."
                       : !root.shot ? "No mask on this frame: click the object here too."
                       : (root.shot.note ? "It " + root.shot.note + "\n" : "")
-                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). To remove a + point click it with - (or right click it)."
+                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). The x tool deletes a point."
             }
 
             // ---- where there is a mask, and the clicks

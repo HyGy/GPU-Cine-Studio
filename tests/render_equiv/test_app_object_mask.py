@@ -133,6 +133,48 @@ def main():
     click(api, inside(MID, "maskShow"))
     click(api, inside(MID, "maskClear"))
     check("clear", mask()["points"] == [] and mask()["shots"] == [] and shown() is False, mask())
+    # every click is a step of the undo history (below); here a part is taken away as a whole
+    step = lambda w: (api.exec(f"{P}.{w}(); return true;"), idle())  # noqa: E731
+    pts = lambda: [(round(p["t"], 1), round(p["x"], 2), p["add"]) for p in mask()["points"]]  # noqa: E731
+    step("undo")
+    m = mask()
+    check("undo brings the cleared mask back, with its settings", len(m["points"]) == 2 and len(m["shots"]) == 2 and shown() is True
+          and (m["grow"], m["soft"], m["invert"]) == (20, 30, True), m)
+    all_, clip = pts(), api.eval(f"{P}.serializeTimelineState()")
+    seen = []
+    while len(seen) < 12 and "mask point" in api.eval(f"{P}.undoHistory.undoLabel"):
+        step("undo"); seen.append(len(pts()))
+    check("undo takes the clicks back one by one, removed ones come back", seen == [1, 2, 3, 2, 1, 2, 1, 0] and shown() is False, {"points": seen})
+    check("and it leaves the clips alone", api.eval(f"{P}.serializeTimelineState()") == clip, {})
+    for _ in seen:
+        step("redo")
+    check("redo: all of them again", pts() == all_ and len(mask()["shots"]) == 2 and shown() is True, {"points": pts(), "before": all_})
+    # the x tool
+    click(api, inside(MID, "maskDelete"))
+    n = len(pts())
+    click(api, pic, 1, 0.9, 0.1)
+    check("the x tool beside the points: no new one, says what it does", len(pts()) == n and "to delete it" in note(), {"note": note()})
+    click(api, pic, 1, 0.5, 0.5); idle()
+    check("the x tool on a point deletes it", len(pts()) == n - 1, {"points": pts()})
+    api.exec(f"{S}.clear('c3', 'n1'); return true;"); ready(api)
+    # a part of the object taken away: the network's own answer leaves it in, so it is cut off
+    api.exec("""var p = Qt.createQmlObject('import QtQuick; Item { id: pr; property bool saved: false; property alias img: im; width: 320; height: 180; '
+        + 'Image { id: im; anchors.fill: parent; cache: false } }', root.contentItem); p.objectName = "maskProbe"; return true;""")
+    probe = inside("root.contentItem", "maskProbe")
+
+    def covered(*where):
+        png = os.path.join(R.WORK, "probe.png")
+        api.exec(f"var p = {probe}; p.saved = false; p.img.source = {json.dumps(source().rsplit('/', 3)[0])} + '/0/0/0'; "
+                 f"p.img.grabToImage(function(g) {{ g.saveToFile({json.dumps(png)}); p.saved = true }}, Qt.size(320, 180)); return true;")
+        wait_until(lambda: api.eval(probe + ".saved") is True, 20, "the mask picture")
+        raw = subprocess.run(["convert", png, "-alpha", "extract", "-depth", "8", "gray:-"], capture_output=True, check=True).stdout
+        return [raw[int(y * 180) * 320 + int(x * 320)] > 40 for x, y in where]
+    click(api, inside(MID, "maskAdd")); click(api, pic, 1, 0.62, 0.5); idle()
+    there = covered((0.62, 0.5), (0.5, 0.5), (0.9, 0.5))
+    click(api, inside(MID, "maskSubtract")); click(api, pic, 1, 0.5, 0.5); idle()
+    then = covered((0.62, 0.5), (0.5, 0.5), (0.9, 0.5))
+    check("minus on a part: that part goes, the rest stays", there == [True, True, False] and then == [True, False, False], {"before": there, "after": then})
+    api.exec(f"{S}.clear('c3', 'n1'); return true;"); ready(api)
     api.exec("AiModels.remove('sam21-tiny'); return true;"); ready(api)
     check("the model is deleted: out of the list", box("o.count") == 0 and "Download a model first" in note(), {"note": note()})
 

@@ -1364,14 +1364,16 @@ QtObject {
         target: Backend.projectBinModel
         function onItemsMoved(moveJson, text) { var h = undoHistory(); if (h) h.pushOutside(text, "bin:" + moveJson) }
     }
-    // The next `steps` ones: {moves: those in the bin, in the order they are taken, only: nothing else is among them}
+    // The next `steps` ones outside the timeline: {moves: those in the bin, masks: those of object masks, in
+    // the order they are taken, only: nothing else is among them}
     function binStepsIn(steps) {
-        var h = undoHistory(), e = h.entriesOf(""), done = h.undoCount, moves = []
+        var h = undoHistory(), e = h.entriesOf(""), done = h.undoCount, moves = [], masks = []
         for (var i = 0; i < Math.abs(steps); i++) {
             var x = e[steps < 0 ? done - 1 - i : done + i]
             if (x && x.group.indexOf("bin:") === 0) moves.push(x.group.substring(4))
+            else if (x && x.group.indexOf("mask:") === 0) masks.push(x.group.substring(5))
         }
-        return { moves: moves, only: moves.length === Math.abs(steps) }
+        return { moves: moves, masks: masks, only: moves.length + masks.length === Math.abs(steps) }
     }
     // "" or what did not go as it was
     function stepBinMoves(moves, undo) {

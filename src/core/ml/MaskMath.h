@@ -45,6 +45,15 @@ QList<QPointF> corners(const Mask &m);
 // quite another object.
 double score(const Mask &m, const QList<Click> &clicks, const Mask &before, bool like = false);
 
+// Taking a part away. Mostly the network's own answer to the click is right: something that
+// was too much goes, the rest stays. But it may leave the place in, or lose half of the
+// object with it (heedsClick says no). Then it is asked what is at that place alone, and
+// partToCut picks from its answers: a real part, not the whole thing, not what a + click
+// marks; the one it is most certain of. -1 = none.
+bool heedsClick(const Mask &m, const Mask &before, const Click &away);
+int partToCut(const QList<Mask> &parts, const QList<float> &certain, const Mask &before, const QList<Click> &clicks);
+void cutAway(Mask *m, const Mask &part);                       // without the thin rests along its edge
+
 QImage gray(const Mask &m);                                    // 0..255, soft at the edge
 // The mask in colour with its outline. grow in 1/1000 of the picture's height, soft 0..100.
 QImage overlay(const QImage &gray, double grow, double soft, bool invert);

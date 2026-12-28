@@ -23,6 +23,8 @@ EVAL = os.environ["GCS_MASK_EVAL"]
 OUT = os.environ.get("GCS_MASK_OUT", os.path.join(EVAL, "out", "app"))
 SCENES = {"person": [(1200, 430), (1190, 700)], "rider": [(1142, 365), (1138, 395)], "indoor": [(960, 300), (1150, 800)],
           "cross": [(772, 450), (772, 610)], "chase": [(982, 300), (1008, 430), (970, 200)]}
+if os.environ.get("GCS_MASK_SCENES"):            # {"name": [[x, y] or [x, y, 0] = minus, ...]}
+    SCENES = json.loads(os.environ["GCS_MASK_SCENES"])
 MODELS = os.environ.get("GCS_MASK_MODELS", "sam21-tiny,sam3").split(",")
 
 
@@ -73,8 +75,8 @@ def main():
                 h, w = im.shape[:2]
                 ref = cv2.imread(os.path.join(EVAL, "masks", sc, "sam3", "0000.png"), 0) > 127
                 line, tiles, pts = [], [], []
-                for x, y in clicks:
-                    pts.append({"x": x / w, "y": y / h, "add": True})
+                for x, y, *no in clicks:            # (x, y, 0) = minus
+                    pts.append({"x": x / w, "y": y / h, "add": not no})
                     api.exec(f"{P}.r = []; ObjectMask.find('{sc}', {json.dumps(model)}, {json.dumps(path)}, 0, {json.dumps(pts)}); return true;")
                     t0 = time.time()
                     api.wait_for(f"{P}.r.some(function(x) {{ return x.last || x.error }})", 300)
@@ -93,10 +95,10 @@ def main():
                     a = o[:, :, 3:].astype(float) / 255
                     pic = (im * (1 - a) + o[:, :, :3] * a).clip(0, 255).astype(np.uint8)
                     for q in clicks[:len(pts)]:
-                        cv2.circle(pic, q, 9, (60, 200, 60), -1)
+                        cv2.circle(pic, q[:2], 4, (60, 60, 230) if q[2:] else (60, 200, 60), -1)
                     tiles.append(cv2.resize(pic, (640, 360), interpolation=cv2.INTER_AREA))
                 print(f"{backend:7} {model:11} {sc:7} " + "  ".join(line), flush=True)
-                rows.append(np.hstack(tiles[:2]))
+                rows.append(np.hstack([tiles[0], tiles[-1]]))
             cv2.imwrite(os.path.join(OUT, f"{model}_{backend}.jpg"), np.vstack(rows))
             print("   video memory", subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip(), flush=True)
     print("PASS", flush=True)

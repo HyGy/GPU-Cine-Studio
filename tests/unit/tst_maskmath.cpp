@@ -67,6 +67,28 @@ private slots:
         QVERIFY(around(disc(960, 540, 480, 270, 0), {1920, 1080}, c).isNull());
         QCOMPARE(around(disc(960, 540, 480, 270, 260), {1920, 1080}, {}).w, 1920.0);
     }
+    void takingAPartAway()
+    {
+        const Mask body = disc(200, 200, 100, 100, 60), before = body;
+        const Click plus{0.35, 0.5, true}, minus{0.6, 0.5, false};
+        const Mask hole = [&] { Mask m = body; cutAway(&m, disc(200, 200, 120, 100, 8)); return m; }();
+        QVERIFY(heedsClick(hole, before, minus));
+        QVERIFY(!heedsClick(body, before, minus));                               // still in
+        QVERIFY(!heedsClick(disc(200, 200, 70, 100, 20), before, minus));        // too much gone with it
+        // the parts: the whole thing; one with the + in it; two real ones; one somewhere else
+        const QList<Mask> parts{body, disc(200, 200, 100, 100, 40), disc(200, 200, 125, 100, 20), disc(200, 200, 120, 100, 6), disc(200, 200, 20, 20, 9)};
+        QCOMPARE(partToCut(parts, {0.9f, 0.8f, 0.5f, 0.3f, 1.f}, before, {plus, minus}), 2);
+        QCOMPARE(partToCut(parts, {0.9f, 0.8f, 0.3f, 0.5f, 1.f}, before, {plus, minus}), 3);
+        QCOMPARE(partToCut({body}, {0.9f}, before, {plus, minus}), -1);
+        QCOMPARE(partToCut(parts, {}, before, {plus, minus}), -1);
+        // the thin rest along the edge goes too, a big rest stays
+        Mask m = body;
+        cutAway(&m, disc(200, 200, 100, 100, 58.5));
+        QCOMPARE(m.area(), 0);
+        m = body;
+        cutAway(&m, disc(200, 200, 160, 100, 50));
+        QVERIFY(m.at(60, 100) && !m.at(130, 100) && m.area() > body.area() / 2);
+    }
     void corners_()
     {
         const Mask m = disc(320, 180, 160, 90, 40);

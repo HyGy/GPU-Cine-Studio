@@ -1,4 +1,5 @@
 #pragma once
+#include "MaskMath.h"
 #include <QHash>
 #include <QImage>
 #include <QObject>
@@ -56,7 +57,8 @@ private:
     void pump();
     void step(const JobPtr &j);                                         // the next click of the job
     void encode(const JobPtr &j, bool cut, std::function<void()> then);
-    void decode(const JobPtr &j, bool cut, const QList<QPointF> &frame, std::function<void(const AiResult &)> then);
+    void decode(const JobPtr &j, bool cut, const QList<MaskMath::Click> &clicks, const QList<QPointF> &frame, std::function<void(const AiResult &)> then);
+    void take(const JobPtr &j);
     void choose(const JobPtr &j);
     void publish(const JobPtr &j, bool last);
     void end(const JobPtr &j, const QString &error);

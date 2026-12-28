@@ -459,7 +459,7 @@ Item {
         clipId: root.clipId
         nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
         clipPosition: curvesInspector.maskPanel.clipPosition
-        subtract: curvesInspector.maskPanel.subtract
+        tool: curvesInspector.maskPanel.tool
         shown: curvesInspector.maskPanel.shown
         pic: root.placedRect
     }
@@ -641,6 +641,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
                     height: 44
+                    onWheeled: function(delta) { thumbnailStrip.scrollBy(delta) }
                     clipList: clipList
                     timelineEngine: root.timelineEngine
                     timelinePanel: root.timelinePanel
