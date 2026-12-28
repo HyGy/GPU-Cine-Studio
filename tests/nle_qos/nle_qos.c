@@ -53,6 +53,32 @@ sink_buffer (GstPad * pad, GstPadProbeInfo * info, gpointer unused)
   return GST_PAD_PROBE_OK;
 }
 
+/* The composition seeks in a thread of its own: gst_element_seek() returns, and
+ * the pipeline may still be PAUSED, before the flush has reached the sink.
+ * PLAYING asked for in between would be lost to that flush. */
+static gboolean
+wait_for_seek (GstElement * sink, GstClockTime to)
+{
+  GstPad *pad = gst_element_get_static_pad (sink, "sink");
+  gint64 end = g_get_monotonic_time () + 10 * G_USEC_PER_SEC;
+  gboolean there = FALSE;
+
+  while (!there && g_get_monotonic_time () < end) {
+    GstEvent *ev = gst_pad_get_sticky_event (pad, GST_EVENT_SEGMENT, 0);
+    const GstSegment *seg;
+
+    if (ev) {
+      gst_event_parse_segment (ev, &seg);
+      there = seg->time == to;
+      gst_event_unref (ev);
+    }
+    if (!there)
+      g_usleep (1000);
+  }
+  gst_object_unref (pad);
+  return there;
+}
+
 static void
 comp_pad (GstElement * comp, GstPad * pad, GstElement * sink)
 {
@@ -110,6 +136,10 @@ main (int argc, char **argv)
   gst_element_set_state (pipe, GST_STATE_PAUSED);
   gst_element_get_state (pipe, NULL, NULL, 10 * GST_SECOND);
   gst_element_seek_simple (pipe, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE, 400 * GST_MSECOND);
+  if (!wait_for_seek (sink, 400 * GST_MSECOND)) {
+    g_print ("FAIL: the seek did not reach the sink\n");
+    bad++;
+  }
   gst_element_get_state (pipe, NULL, NULL, 10 * GST_SECOND);
   pad = gst_element_get_static_pad (sink, "sink");
   gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER, sink_buffer, NULL, NULL);
