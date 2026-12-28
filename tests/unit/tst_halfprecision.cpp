@@ -61,6 +61,11 @@ private slots:
         QCOMPARE(more.count("Split"), 3);
         QVERIFY(more.contains(f(1, "gcs_0o3") + f(2, "y") + f(4, "Concat")));
         QVERIFY(more.contains(f(7, QByteArray(4, 4)) + f(8, "gcs_heads")));
+        // one head: only the first input goes in parts, along the places
+        QByteArray again = whole;
+        const QByteArray rows = AttentionParts::split(again.data(), again.size(), {"7/Softmax_out"}, 16, 4, true);
+        QCOMPARE(rows.count("Split"), 1);
+        QVERIFY(rows.contains(f(1, "gcs_0q1") + f(1, "k") + f(2, "gcs_0a1")) && rows.contains(f(1, "gcs_0s1") + f(1, "v")));
         // not there, looked at by somebody else, cannot be divided, no such file: nothing happens
         for (const auto &[text, step, parts] : std::initializer_list<std::tuple<QByteArray, QString, int>>{
                  {whole, "8/Softmax_out", 4}, {model(before + soft + after + node("Relu", {"m"}, "z"), {}), "7/Softmax_out", 4}, {whole, "7/Softmax_out", 5}, {QByteArray("no network"), "7/Softmax_out", 4}}) {

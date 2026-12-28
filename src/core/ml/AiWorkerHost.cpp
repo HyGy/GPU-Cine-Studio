@@ -82,6 +82,21 @@ void AiWorkerHost::submit(const QString &modelId, const QList<AiTensor> &inputs,
     enqueue(std::move(r));
 }
 
+void AiWorkerHost::track(const QString &modelId, const QList<AiNetwork> &nets, const QJsonObject &header, const QList<AiTensor> &pictures,
+                         QObject *context, Callback done, int timeoutMs)
+{
+    auto r = std::make_unique<Request>();
+    r->model = modelId;
+    r->nets = nets;
+    r->net = nets.value(0);
+    r->header = header;
+    r->inputs = pictures;
+    r->context = context ? context : this;
+    r->done = std::move(done);
+    r->timeoutMs = timeoutMs;
+    enqueue(std::move(r));
+}
+
 void AiWorkerHost::keep(const QString &modelId, const QList<AiNetwork> &nets)
 {
     m_kept = modelId;
@@ -189,8 +204,7 @@ void AiWorkerHost::pump()
         return;
     }
     m_timeout.start(m_active->timeoutMs);
-    if (m_loaded.contains(m_active->key())) { if (m_active->loadOnly) finish({}); else sendRun(); }
-    else sendLoad();
+    sendNext();
 }
 
 void AiWorkerHost::finish(AiResult r)
@@ -317,6 +331,17 @@ void AiWorkerHost::gpuFailed(const QString &why)
     sendLoad();
 }
 
+void AiWorkerHost::sendNext()
+{
+    for (const AiNetwork &n : std::as_const(m_active->nets)) {
+        m_active->net = n;
+        if (!m_loaded.contains(m_active->key())) break;
+    }
+    if (!m_loaded.contains(m_active->key())) sendLoad();
+    else if (m_active->loadOnly) finish({});
+    else sendRun();
+}
+
 // ---- messages --------------------------------------------------------------
 
 void AiWorkerHost::send(AiMessage m)
@@ -348,7 +373,7 @@ void AiWorkerHost::sendLoad()
     }
     if (m_onGpu && !m_active->net.steps.isEmpty())
         m.header[QStringLiteral("split")] = QJsonObject{{QStringLiteral("steps"), QJsonArray::fromStringList(m_active->net.steps)},
-                                                        {QStringLiteral("heads"), m_active->net.heads}, {QStringLiteral("parts"), m_active->net.parts}};
+                                                        {QStringLiteral("heads"), m_active->net.heads}, {QStringLiteral("parts"), m_active->net.parts}, {QStringLiteral("rows"), m_active->net.rows}};
     if (!m_active->net.inner.isEmpty()) m.header[QStringLiteral("inner")] = QJsonArray::fromStringList(m_active->net.inner);
     send(m);
 }
@@ -359,6 +384,11 @@ void AiWorkerHost::sendRun()
     m_loading = false;
     m.header = {{QStringLiteral("cmd"), QStringLiteral("run")}, {QStringLiteral("model"), m_active->key()},
                 {QStringLiteral("outputs"), QJsonArray::fromStringList(m_active->outputs)}};
+    if (!m_active->nets.isEmpty()) {
+        m.header = m_active->header;
+        m.header[QStringLiteral("cmd")] = QStringLiteral("track");
+        m.header[QStringLiteral("model")] = m_active->model;
+    }
     m.tensors = m_active->inputs;
     send(m);
 }
@@ -378,6 +408,13 @@ void AiWorkerHost::answer(const AiMessage &m)
     const QString error = m.header.value(QLatin1String("error")).toString();
     const double ms = m.header.value(QLatin1String("ms")).toDouble();
     if (!error.isEmpty()) {
+        if (m.header.value(QLatin1String("forgotten")).toBool()) {
+            AiResult r;
+            r.error = error;
+            r.forgotten = true;
+            finish(r);
+            return;
+        }
         if (!m.header.value(QLatin1String("gpu")).toBool()) { fail(QStringLiteral("The model failed: ") + error); return; }
         // Another GPU came up: a process can use only one, so a new one tries the next number.
         const int count = m.header.value(QLatin1String("adapters")).toInt();
@@ -398,9 +435,8 @@ void AiWorkerHost::answer(const AiMessage &m)
     if (m_loading) {
         m_loaded.insert(m_active->key(), m.header.value(QLatin1String("adapter")).toString());
         m_active->firstMs += ms;
-        if (m_active->loadOnly) { finish({}); return; }
         if (m_active->test) makeTestInputs(m.header.value(QLatin1String("inputs")).toArray());
-        sendRun();
+        sendNext();
         return;
     }
     if (m_active->test && ++m_active->runs == 1) {      // the first run prepares a lot, the second counts
@@ -412,6 +448,7 @@ void AiWorkerHost::answer(const AiMessage &m)
     r.ok = true;
     r.ms = ms;
     r.outputs = m.tensors;
+    r.score = m.header.value(QLatin1String("score")).toDouble();
     finish(r);
 }
 

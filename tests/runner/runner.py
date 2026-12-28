@@ -29,7 +29,7 @@ sys.dont_write_bytecode = True
 import fixtures  # noqa: E402
 from manifest import ALIASES, SETS, TESTS  # noqa: E402
 
-BUILD_ROOT = os.path.join(ROOT, "build-tests")
+BUILD_ROOT = os.environ.get("GCS_TEST_BUILD_ROOT") or os.path.join(ROOT, "build-tests")     # (another one: while somebody uses the program in it)
 RESULTS_ROOT = os.path.join(ROOT, "test_results")
 FIRST_DISPLAY, LAST_DISPLAY = 120, 199
 TAG_VAR = "GCS_RUNNER_TAG"

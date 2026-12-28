@@ -1,6 +1,7 @@
 #include "AiWorker.h"
 #include "AiMessage.h"
 #include "AttentionParts.h"
+#include "SamMemory.h"
 
 #include "third_party/onnxruntime/onnxruntime_c_api.h"
 
@@ -18,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <dlfcn.h>
 #include <mutex>
 #include <sched.h>
@@ -250,9 +252,10 @@ void addGpu(OrtSessionOptions *options, const QJsonObject &rq, int *index, int *
     if (!use) throw Problem{QStringLiteral("the GPU plugin finds no GPU"), true, {}};
     const QByteArray at = QByteArray::number(*index);
     // smallMemory: buffers no longer used go back to the driver instead of being kept
-    const char *keys[] = {"adapterIndex", "storageBufferCacheMode"}, *values[] = {at.constData(), "disabled"};
+    // and soon: with fewer steps waiting the finished ones let go of theirs
+    const char *keys[] = {"adapterIndex", "storageBufferCacheMode", "maxNumPendingDispatches"}, *values[] = {at.constData(), "disabled", "4"};
     check(ort->SessionOptionsAppendExecutionProvider_V2(options, env, &use, 1, keys, values,
-                                                        rq.value(QLatin1String("smallMemory")).toBool() ? 2 : 1), true);
+                                                        rq.value(QLatin1String("smallMemory")).toBool() ? 3 : 1), true);
 }
 
 // An ONNX file is one protobuf message, and two messages one after the other are read as
@@ -315,7 +318,7 @@ void load(const QJsonObject &rq, AiMessage *answer)
         if (!more.isEmpty() || !parts.isEmpty()) {
             changed.open(QFile::decodeName(path));
             more += AttentionParts::split(changed.data, changed.size, parts.value(QLatin1String("steps")).toVariant().toStringList(),
-                                          parts.value(QLatin1String("heads")).toInt(), parts.value(QLatin1String("parts")).toInt());
+                                          parts.value(QLatin1String("heads")).toInt(), parts.value(QLatin1String("parts")).toInt(), parts.value(QLatin1String("rows")).toBool());
             changed.append(more);
         }
         const auto create = [&](OrtSessionOptions *o, OrtSession **s) {
@@ -444,6 +447,50 @@ void runModel(const AiMessage &rq, AiMessage *answer)
     }
 }
 
+// ---- following an object ---------------------------------------------------
+
+std::unique_ptr<SamMemory> following;
+
+// {picture u8 [n, n, 3]} -> {mask u8 [n, n], score}. With "start" there is a mask too: from it on.
+void track(const AiMessage &rq, AiMessage *answer)
+{
+    const QJsonObject &h = rq.header;
+    const auto given = [&rq](const char *name) {
+        for (const AiTensor &t : rq.tensors) if (t.name == QLatin1String(name)) return t.data;
+        return QByteArray();
+    };
+    const qint64 n = h.value(QLatin1String("size")).toInt();
+    if (given("picture").size() != n * n * 3) throw Problem{QStringLiteral("the picture has a wrong size"), false, {}};
+    if (h.value(QLatin1String("start")).toBool()) {
+        SamMemory::Look look;
+        look.size = int(n);
+        for (int i = 0; i < 3; ++i) {
+            look.mean[i] = float(h.value(QLatin1String("mean")).toArray().at(i).toDouble());
+            look.dev[i] = float(h.value(QLatin1String("dev")).toArray().at(i).toDouble());
+        }
+        for (const auto &[key, to] : {std::pair{"memory", &look.memory}, {"times", &look.times}}) {
+            QFile f(h.value(QLatin1String(key)).toString());
+            if (f.open(QIODevice::ReadOnly)) *to = f.read(1 << 20);
+        }
+        if (const QString why = SamMemory::problem(look); !why.isEmpty()) throw Problem{why, false, {}};
+        if (given("mask").size() != n * n) throw Problem{QStringLiteral("the mask has a wrong size"), false, {}};
+        following = std::make_unique<SamMemory>(look, [model = h.value(QLatin1String("model")).toString()](const QString &net, const QList<AiTensor> &in, const QStringList &out) {
+            AiMessage ask, got;
+            ask.header = {{QStringLiteral("model"), model + QLatin1Char('/') + net}, {QStringLiteral("outputs"), QJsonArray::fromStringList(out)}};
+            ask.tensors = in;
+            runModel(ask, &got);
+            return got.tensors;
+        });
+        following->start(given("picture"), given("mask"));
+        return;
+    }
+    // (the process that knew it is gone)
+    if (!following) throw Problem{QStringLiteral("nothing is being followed"), false, {{QStringLiteral("forgotten"), true}}};
+    const SamMemory::Seen s = following->next(given("picture"));
+    answer->tensors << AiTensor{QStringLiteral("mask"), QStringLiteral("u8"), {n, n}, s.mask};
+    answer->header[QStringLiteral("score")] = double(s.score);
+}
+
 // ---- messages --------------------------------------------------------------
 
 std::mutex mutex;
@@ -530,6 +577,8 @@ int AiWorker::run(int, char **)
                 load(rq.header, &answer);
             } else if (cmd == QLatin1String("run")) {
                 runModel(rq, &answer);
+            } else if (cmd == QLatin1String("track")) {
+                track(rq, &answer);
             } else if (cmd == QLatin1String("unload")) {
                 const Model m = models.take(rq.header.value(QLatin1String("model")).toString());
                 if (m.session) ort->ReleaseSession(m.session);

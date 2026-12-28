@@ -36,7 +36,7 @@ QByteArray write(const char *op, const QList<QByteArray> &in, const QList<QByteA
 
 } // namespace
 
-QByteArray AttentionParts::split(char *file, qint64 size, const QStringList &steps, int heads, int parts)
+QByteArray AttentionParts::split(char *file, qint64 size, const QStringList &steps, int heads, int parts, bool rows)
 {
     if (steps.isEmpty() || parts < 2 || heads % parts) return {};
     try {
@@ -68,19 +68,18 @@ QByteArray AttentionParts::split(char *file, qint64 size, const QStringList &ste
             const auto apart = [&](const QByteArray &value, char what) {
                 QList<QByteArray> out;
                 for (int k = 0; k < parts; ++k) out << called(what, k);
-                more += write("Split", {value, sizes}, out, 1);
+                more += write("Split", {value, sizes}, out, rows ? -2 : 1);
             };
             apart(nodes[a].in[0], 'q');
-            apart(nodes[a].in[1], 'k');
-            apart(nodes[b].in[1], 'v');
+            if (!rows) { apart(nodes[a].in[1], 'k'); apart(nodes[b].in[1], 'v'); }
             QList<QByteArray> done;
             for (int k = 0; k < parts; ++k) {
-                more += write("MatMul", {called('q', k), called('k', k)}, {called('a', k)});
+                more += write("MatMul", {called('q', k), rows ? nodes[a].in[1] : called('k', k)}, {called('a', k)});
                 more += write("Softmax", {called('a', k)}, {called('s', k)}, -1);
-                more += write("MatMul", {called('s', k), called('v', k)}, {called('o', k)});
+                more += write("MatMul", {called('s', k), rows ? nodes[b].in[1] : called('v', k)}, {called('o', k)});
                 done << called('o', k);
             }
-            more += write("Concat", done, nodes[b].out, 1);
+            more += write("Concat", done, nodes[b].out, rows ? -2 : 1);
             // GraphProto has no field 3: whoever reads the file passes over it
             for (const int old : {a, i, b}) file[nodes[old].all.p - file] = char(3 << 3 | 2);
             ++found;

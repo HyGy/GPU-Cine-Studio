@@ -21,6 +21,8 @@ struct AiResult {
     QString device;             // the GPU that ran it (as its driver says), or "CPU"
     // Not empty when a GPU was chosen but the CPU had to do it: show this.
     QString note;               // "ran on the CPU: <reason>"
+    double score = 0;           // track(): above 0 = the object is in the picture
+    bool forgotten = false;     // track(): the process that followed it is gone; start again
 };
 
 // One network of a model made of several. inner: values inside it that are wanted as
@@ -32,6 +34,7 @@ struct AiNetwork {
     // (AttentionParts.h).
     QStringList steps;
     int heads = 0, parts = 0;
+    bool rows = false;          // `heads` counts places of the picture, not heads
 };
 
 // Runs downloaded AI models (AiModels) in a process of its own
@@ -60,6 +63,12 @@ public:
     // a model made of several networks (none = its only one).
     void submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
                 int timeoutMs = kTimeoutMs, const QStringList &outputs = {}, const AiNetwork &net = {});
+
+    // The next picture for an object that is being followed (SamMemory.h), with the networks
+    // `nets` of the model. header: {size, mean, dev, memory, times (files), start}; pictures:
+    // "picture" and, to start, "mask" (u8). The answer has "mask" and `score`.
+    void track(const QString &modelId, const QList<AiNetwork> &nets, const QJsonObject &header, const QList<AiTensor> &pictures,
+               QObject *context, Callback done, int timeoutMs);
 
     // Loads these networks of a model before they are needed, and keeps the process (else it
     // ends after a minute without work, and loading takes seconds) until keep({}) or
@@ -107,6 +116,8 @@ private:
         Callback done;
         int timeoutMs = kTimeoutMs;
         bool loadOnly = false;
+        QList<AiNetwork> nets;                  // track(): all of these; net is the one that is being loaded
+        QJsonObject header;                     // track()
         bool test = false, again = false;       // again: started over once, the GPU was full
         // for the test
         double firstMs = 0;
@@ -117,6 +128,7 @@ private:
     void startWorker();
     void endWorker(bool kill);
     void sendLoad();
+    void sendNext();                        // what is missing is loaded, then it runs
     void sendRun();
     void send(AiMessage m);
     void read();

@@ -7,7 +7,7 @@
 qint64 AiMessage::bytesOf(const QString &type, const QList<qint64> &shape)
 {
     qint64 n = type == QLatin1String("f32") ? 4 : type == QLatin1String("f16") ? 2 : type == QLatin1String("i64") ? 8
-             : type == QLatin1String("i32") ? 4 : type == QLatin1String("bool") ? 1 : -1;
+             : type == QLatin1String("i32") ? 4 : type == QLatin1String("bool") || type == QLatin1String("u8") ? 1 : -1;
     if (n < 0 || shape.size() > kMaxRank) return -1;
     for (const qint64 d : shape) {
         if (d < 0 || (d > 0 && n > kMaxPayload / d)) return -1;

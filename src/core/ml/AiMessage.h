@@ -8,7 +8,7 @@
 // runs fastest.
 struct AiTensor {
     QString name;
-    QString type;           // "f32" | "f16" | "i64" | "i32" | "bool"
+    QString type;           // "f32" | "f16" | "i64" | "i32" | "bool" | "u8" (pictures; no input of a model)
     QList<qint64> shape;
     QByteArray data;
 };
