@@ -112,6 +112,10 @@ def main():
     snap("mask_points.png")
     click(api, pic, 3, 0.8, 0.8); idle()
     check("a right click on a point removes it", len(mask()["points"]) == 2, mask())
+    before = source()
+    click(api, pic, 1, 0.52, 0.55); idle()
+    check("the minus tool on a + point: the point is gone, not turned", [(p["x"], p["add"]) for p in mask()["points"]] == [(mask()["points"][0]["x"], True)]
+          and abs(mask()["points"][0]["x"] - 0.5) < 0.01 and source() not in ("", before), mask())
     click(api, inside(MID, "maskAdd"))
     kept = source()
     seek(api, 9.0)

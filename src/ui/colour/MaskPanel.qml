@@ -133,7 +133,7 @@ Item {
                       : !root.has ? "Click the object in the picture: the whole of it is looked for."
                       : !root.shot ? "No mask on this frame: click the object here too."
                       : (root.shot.note ? "It " + root.shot.note + "\n" : "")
-                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). Right click on a point removes it."
+                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). To remove a + point click it with - (or right click it)."
             }
 
             // ---- where there is a mask, and the clicks

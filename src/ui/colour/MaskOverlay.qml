@@ -2,7 +2,8 @@ import QtQuick
 
 // The object mask over the monitor picture: the mask in colour, with its outline, and the clicks
 // (green + / red -) of this picture. Click = add (or subtract, with the - tool or
-// Shift), right click on a point = remove it. `pic` is the picture's rectangle here.
+// Shift). A point goes away, as if it had never been clicked, with a click of the
+// other kind on it (- on a green one, + on a red one) or a right click. `pic` is the picture's rectangle here.
 Item {
     id: root
     property var mask: null              // MaskTask
@@ -16,6 +17,7 @@ Item {
     readonly property var here: mask && nodeId !== "" ? (mask.revision, mask.pointsAt(clipId, nodeId, clipPosition)) : []
     readonly property bool busy: !!mask && nodeId !== "" && (mask.revision, mask.busy(clipId, nodeId, clipPosition))
     readonly property var shot: mask && nodeId !== "" ? (mask.revision, mask.shotAt(clipId, nodeId, clipPosition)) : null
+    property int removable: -1           // the point under the mouse that a click would remove
     signal refused(string why)
 
     // What the model does, in the picture: from the click until the mask is there.
@@ -61,14 +63,23 @@ Item {
         objectName: "maskOverlayMouse"
         x: root.pic.x; y: root.pic.y; width: root.pic.width; height: root.pic.height
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: Qt.CrossCursor
+        hoverEnabled: true
+        cursorShape: root.removable >= 0 ? Qt.PointingHandCursor : Qt.CrossCursor
+        function hit(e, r) { return root.here.find(function(h) { return Math.hypot(h.point.x * width - e.x, h.point.y * height - e.y) < r }) }
+        // the point that a left click here would remove
+        function other(e) { var h = hit(e, 8); return h && h.point.add !== (root.subtract === !!(e.modifiers & Qt.ShiftModifier)) ? h.index : -1 }
+        onPositionChanged: function(e) { root.removable = other(e) }
+        onExited: root.removable = -1
         onPressed: function(e) {
             if (!root.mask) return
             if (e.button === Qt.RightButton) {
-                var hit = root.here.find(function(h) { return Math.hypot(h.point.x * width - e.x, h.point.y * height - e.y) < 10 })
-                if (hit) root.mask.removePoint(root.clipId, root.nodeId, hit.index); else e.accepted = false
+                var h = hit(e, 10)
+                if (h) root.mask.removePoint(root.clipId, root.nodeId, h.index); else e.accepted = false
                 return
             }
+            var old = other(e)
+            root.removable = -1
+            if (old >= 0) { root.mask.removePoint(root.clipId, root.nodeId, old); return }
             var why = root.mask.addPoint(root.clipId, root.nodeId, root.clipPosition, e.x / width, e.y / height, root.subtract === !!(e.modifiers & Qt.ShiftModifier))
             if (why && root.busy) nudge.restart()
             else if (why) root.refused(why)
@@ -81,6 +92,7 @@ Item {
             required property var modelData
             readonly property bool add: modelData.point.add
             objectName: "maskPoint"
+            scale: root.removable === modelData.index ? 1.8 : 1
             x: root.pic.x + modelData.point.x * root.pic.width - width / 2
             y: root.pic.y + modelData.point.y * root.pic.height - height / 2
             width: 9; height: 9; radius: 4.5              // small: the object may be small too
