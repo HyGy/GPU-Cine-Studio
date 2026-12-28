@@ -51,6 +51,8 @@ def main():
     api.wait_for("!!editingWorkspaceLoader.item", 60)
     cat = install()
     F.set_list(api, cat["runtimes"], cat["models"])
+    if os.environ.get("GCS_MASK_TRACK"):
+        return track(api, cat)
     if os.environ.get("GCS_MASK_HALF") == "1":
         for m in MODELS:
             t0 = time.time()
@@ -101,6 +103,44 @@ def main():
                 rows.append(np.hstack([tiles[0], tiles[-1]]))
             cv2.imwrite(os.path.join(OUT, f"{model}_{backend}.jpg"), np.vstack(rows))
             print("   video memory", subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip(), flush=True)
+    print("PASS", flush=True)
+    return 0
+
+
+def track(api, cat):
+    """GCS_MASK_TRACK=<frames>: the object is clicked in the first frame of each scene and tracked
+    forward; compared with masks/<scene>/sam3 (made for every other frame)."""
+    n = int(os.environ["GCS_MASK_TRACK"])
+    api.exec("""var p = Qt.createQmlObject('import QtQuick; import VideoEditor 1.0; Item { id: pr; property var r: []; property var e: []; property alias img: im; property bool saved: false; '
+        + 'width: 1280; height: 720; Image { id: im; anchors.fill: parent; cache: false } Connections { target: ObjectMask; function onResult(x) { pr.r = pr.r.concat([x]) } } '
+        + 'Connections { target: MaskTracker; function onFinished(x) { pr.e = [x] } } }', root.contentItem); p.objectName = "maskProbe"; return true;""")
+    P = "(function(){var c=root.contentItem.children; for (var i=0;i<c.length;i++) if (c[i].objectName==='maskProbe') return c[i]})()"
+    os.makedirs(OUT, exist_ok=True)
+    api.exec(f"Backend.preferredDecoder = {json.dumps(os.environ.get('GCS_MASK_BACKENDS', 'nvidia'))}; return true;")
+    for sc, clicks in SCENES.items():
+        movie = os.path.join(OUT, sc + ".mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "25", "-i", os.path.join(EVAL, "frames", sc, "%04d.jpg"), "-frames:v", str(n),
+                        "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-g", "50", movie], check=True)
+        h, w = cv2.imread(os.path.join(EVAL, "frames", sc, "0001.jpg")).shape[:2]
+        for model in MODELS:
+            pts = [{"x": x / w, "y": y / h, "add": not no} for x, y, *no in clicks]
+            api.exec(f"{P}.r = []; {P}.e = []; ObjectMask.find('{sc}', {json.dumps(model)}, {json.dumps(movie)}, 0, {json.dumps(pts)}); return true;")
+            api.wait_for(f"{P}.r.some(function(x) {{ return x.last || x.error }})", 100)
+            job = {"model": model, "path": movie, "from": 0, "to": n / 25, "at": 0, "mask": str(api.eval(f"{P}.r")[-1].get("id")), "direction": "forward"}
+            print(sc, model, "start", repr(api.eval(f"MaskTracker.start({json.dumps(job)})")), flush=True)
+            api.wait_for(f"{P}.e.length > 0", 300)
+            r = api.eval(f"{P}.e")[0]
+            found, tiles = [], []
+            for f in range(0, n, 2):
+                png = os.path.join(OUT, "tmp.png")
+                name = api.eval(f"MaskTracker.maskAt({r['track']}, {f / 25})")
+                api.exec(f"var p = {P}; p.saved = false; p.img.source = 'image://objectmask/{name}/0/0/0'; "
+                         f"p.img.grabToImage(function(g) {{ g.saveToFile({json.dumps(png)}); p.saved = true }}, Qt.size(1280, 720)); return true;")
+                api.wait_for(f"{P}.saved", 20)
+                m = cv2.resize(cv2.imread(png, -1), (w, h))[:, :, 3] > 57
+                ref = cv2.imread(os.path.join(EVAL, "masks", sc, "sam3", f"{f // 2:04d}.png"), 0) > 127
+                found.append((m & ref).sum() / max(1, (m | ref).sum()))
+            print(f"{sc:7} {model:11} {r['frames']} frames, IoU mean {np.mean(found):.3f} min {min(found):.3f}", "lost", r["lost"], r["error"], r["note"], flush=True)
     print("PASS", flush=True)
     return 0
 

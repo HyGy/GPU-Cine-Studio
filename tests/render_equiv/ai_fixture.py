@@ -123,13 +123,17 @@ def _f(number, value):
 
 def _onnx(inputs, nodes, outputs, constants=()):
     """An ONNX file, its bytes written by hand. inputs / outputs: (name,
-    shape[, element type: 1 = f32, 6 = i32]), nodes: (op, inputs, output), constants: (name, shape, f32 bytes)."""
+    shape[, element type: 1 = f32, 6 = i32, 9 = bool]), nodes: (op, inputs, output[, attributes]), constants: (name, shape, f32 bytes)."""
     def port(name, shape, kind=1):
         dims = b"".join(_f(1, _f(1, d) if isinstance(d, int) else _f(2, d)) for d in shape)
         return _f(1, name) + _f(2, _f(1, _f(1, kind) + _f(2, dims)))
 
-    def node(op, ins, output):
-        return b"".join(_f(1, i) for i in ins) + _f(2, output) + _f(3, op + output) + _f(4, op)
+    def attribute(name, v):                     # a whole number or a list of them
+        return _f(1, name) + (_f(3, v) + _f(20, 2) if isinstance(v, int) else b"".join(_f(8, i) for i in v) + _f(20, 7))
+
+    def node(op, ins, output, attributes=None):
+        return b"".join(_f(1, i) for i in ins) + _f(2, output) + _f(3, op + output) + _f(4, op) \
+            + b"".join(_f(5, attribute(*a)) for a in (attributes or {}).items())
     graph = b"".join(_f(1, node(*n)) for n in nodes) + _f(2, "made") \
         + b"".join(_f(5, b"".join(_f(1, d) for d in shape) + _f(2, 1) + _f(8, name) + _f(9, raw)) for name, shape, raw in constants) \
         + b"".join(_f(11, port(*i)) for i in inputs) + b"".join(_f(12, port(*o)) for o in outputs)
@@ -180,6 +184,40 @@ def sam_model(srv, id, runtimes, **kw):
     part = {"name": "memory.bin", "url": srv.url + "weights.bin", "offset": 1000, "size": len(table), "sha256": hashlib.sha256(table).hexdigest()}
     return entry(srv, id, task="object-mask", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes,
                  files=[srv.file("vision_encoder.onnx", encoder), srv.file("mask_decoder.onnx", decoder), part], **kw)
+
+
+def tracking_model(srv, id, runtimes, **kw):
+    """All four networks of SAM 2.1, as small ones that look at the picture: the object is whatever is
+    bright in it. Of the three answers to a click the last one is only the left half (a part)."""
+    import numpy as np
+    z = lambda *s: bytes(4 * int(np.prod(s)))  # noqa: E731
+    one = lambda *s: np.ones(s, "<f4").tobytes()  # noqa: E731
+    feats = [("feats0", [1, 32, 256, 256]), ("feats1", [1, 64, 128, 128]), ("feats2", [1, 256, 64, 64])]
+    rest = feats[1:] + [("pos2", [1, 256, 64, 64])]
+    encoder = _onnx([("pixel_values", [1, 3, 1024, 1024])],
+                    [("AveragePool", ["pixel_values"], "small", {"kernel_shape": [4, 4], "strides": [4, 4]}),
+                     ("ReduceMean", ["small"], "bright", {"axes": [1], "keepdims": 1}), ("Mul", ["bright", "wide"], "feats0"),
+                     ("ReduceMax", ["pixel_values"], "most")] + [("Mul", ["most", "c" + n], n) for n, _ in rest], feats + rest[2:],
+                    [("wide", [1, 32, 1, 1], one(1, 32, 1, 1))] + [("c" + n, s, z(*s)) for n, s in rest])
+    half = np.tile(np.where(np.arange(256) < 128, 20, -20).astype("<f4"), (256, 1))
+    decoder = _onnx(feats + [("input_points", [1, 1, "p", 2]), ("input_labels", [1, 1, "p"], 6)],
+                    [("ReduceMean", ["feats0"], "bright", {"axes": [1], "keepdims": 1}), ("Sub", ["bright", "limit"], "over"), ("Mul", ["over", "ten"], "sure"),
+                     ("Min", ["sure", "half"], "part"), ("Concat", ["sure", "sure", "part"], "/Where_output_0", {"axis": 1}),
+                     ("ConvTranspose", ["sure", "each"], "high_res_masks", {"strides": [4, 4]}),
+                     ("ReduceMax", ["sure"], "object_score_logits", {"axes": [2, 3], "keepdims": 0}),
+                     ("Identity", ["scores"], "iou_scores"), ("Identity", ["pointer"], "object_pointer")],
+                    [("high_res_masks", [1, 1, 1024, 1024]), ("iou_scores", [1, 1, 3]), ("object_pointer", [1, 1, 256]), ("object_score_logits", [1, 1])],
+                    [("limit", [1], np.array([0.5], "<f4").tobytes()), ("ten", [1], np.array([10], "<f4").tobytes()), ("half", [1, 1, 256, 256], half.tobytes()),
+                     ("each", [1, 1, 4, 4], one(1, 1, 4, 4)), ("scores", [1, 1, 3], np.array([0.9, 0.8, 0.7], "<f4").tobytes()), ("pointer", [1, 1, 256], z(1, 1, 256))])
+    remember = _onnx([("vision_features", [1, 256, 64, 64]), ("pred_masks_high_res", [1, 1, 1024, 1024]), ("object_score_logits", [1, 1]), ("is_mask_from_pts", [1], 9)],
+                     [("Identity", ["none"], "memory_tokens"), ("Identity", ["none"], "memory_pos_enc")],
+                     [("memory_tokens", [4096, 1, 64]), ("memory_pos_enc", [4096, 1, 64])], [("none", [4096, 1, 64], z(4096, 1, 64))])
+    many = lambda n, m: [(n, [m, 1, 64]), (n + "_position_embeddings", [m, 1, 64])]  # noqa: E731
+    recall = _onnx([("current_vision_features", [4096, 1, 256]), ("current_vision_position_embeddings", [4096, 1, 256])] + many("spatial_memory", "s") + many("pointer_memory", "p"),
+                   [("Identity", ["current_vision_features"], "conditioned_features")], [("conditioned_features", [4096, 1, 256])])
+    return entry(srv, id, task="object-mask", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes,
+                 files=[srv.file("vision_encoder.onnx", encoder), srv.file("mask_decoder.onnx", decoder), srv.file("memory_encoder.onnx", remember),
+                        srv.file("memory_attention.onnx", recall), srv.file("memory.bin", z(1216)), srv.file("pointer_times.bin", z(16448))], **kw)
 
 
 def real_runtimes(srv, libs):

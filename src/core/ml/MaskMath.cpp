@@ -146,6 +146,26 @@ QByteArray pixels(const QImage &picture, const Cut &cut, int n, const float mean
     return out;
 }
 
+QByteArray rgb(const QImage &picture, const Cut &cut, int n)
+{
+    static const float none[3] = {0, 0, 0}, one[3] = {1, 1, 1};
+    const QByteArray f = pixels(picture, cut, n, none, one);
+    const float *v = reinterpret_cast<const float *>(f.constData());
+    const qsizetype all = qsizetype(n) * n;
+    QByteArray out(all * 3, Qt::Uninitialized);
+    for (int c = 0; c < 3; ++c) for (qsizetype i = 0; i < all; ++i) out[i * 3 + c] = char(uchar(std::clamp(v[c * all + i] * 255 + 0.5f, 0.f, 255.f)));
+    return out;
+}
+
+QByteArray cutOut(const QImage &gray, const Cut &cut, const QSize &picture, int n)
+{
+    const double kx = double(gray.width()) / picture.width(), ky = double(gray.height()) / picture.height();
+    const QByteArray three = rgb(gray, {cut.x * kx, cut.y * ky, cut.w * kx, cut.h * ky}, n);
+    QByteArray out(qsizetype(n) * n, Qt::Uninitialized);
+    for (qsizetype i = 0; i < out.size(); ++i) out[i] = three[i * 3];
+    return out;
+}
+
 Mask place(const float *values, int n, const Cut &cut, const QSize &picture)
 {
     const QSize s = workSize(picture);
@@ -168,6 +188,44 @@ Mask place(const float *values, int n, const Cut &cut, const QSize &picture)
     return m;
 }
 
+namespace {
+// The square for an object that reaches over rx, ry (picture pixels)
+double room(const QPointF &rx, const QPointF &ry, const QSize &picture)
+{
+    const double longer = std::max(picture.width(), picture.height()), unit = longer / 1920;
+    return std::min(std::max(std::max(rx.y() - rx.x(), ry.y() - ry.x()) * 2.4 + 64 * unit, 384 * unit), longer);
+}
+// Where the counts begin and end, without the outermost hundredth: stray spots do not count.
+QPointF reach(const std::vector<int> &c, int all, double k)
+{
+    double a = 0, b = double(c.size());
+    int n = 0;
+    for (size_t i = 0; i < c.size(); ++i) { n += c[i]; if (n > all * 0.01) { a = double(i); break; } }
+    n = 0;
+    for (size_t i = c.size(); i-- > 0;) { n += c[i]; if (n > all * 0.01) { b = double(i) + 1; break; } }
+    return {a * k, b * k};
+}
+} // namespace
+
+Cut follow(const QByteArray &mask, int n, const Cut &now, const QSize &picture)
+{
+    std::vector<int> cols(size_t(n), 0), rows(size_t(n), 0);
+    int all = 0;
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) if (uchar(mask[qsizetype(y) * n + x]) > 127) { ++cols[size_t(x)]; ++rows[size_t(y)]; ++all; }
+    if (all < 20) return {};
+    const QPointF rx = reach(cols, all, now.w / n) + QPointF(now.x, now.x), ry = reach(rows, all, now.h / n) + QPointF(now.y, now.y);
+    double s = room(rx, ry, picture);
+    s = s > now.w * 0.75 && s < now.w * 1.25 ? now.w : now.w + (s - now.w) / 2;
+    return {(rx.x() + rx.y() - s) / 2, (ry.x() + ry.y() - s) / 2, s, s};
+}
+
+Cut wider(const Cut &c, const QSize &picture)
+{
+    const double s = std::max(c.w, std::min(c.w * 1.15, double(std::max(picture.width(), picture.height()))));
+    return {c.x + (c.w - s) / 2, c.y + (c.h - s) / 2, s, s};
+}
+
 Cut around(const Mask &m, const QSize &picture, const Cut &old)
 {
     const int all = m.area();
@@ -175,18 +233,8 @@ Cut around(const Mask &m, const QSize &picture, const Cut &old)
     std::vector<int> cols(size_t(m.w), 0), rows(size_t(m.h), 0);
     for (int y = 0; y < m.h; ++y)
         for (int x = 0; x < m.w; ++x) if (m.at(x, y)) { ++cols[size_t(x)]; ++rows[size_t(y)]; }
-    // without the outermost hundredth: stray spots do not count
-    const auto range = [all](const std::vector<int> &c, double k) {
-        double a = 0, b = double(c.size());
-        int n = 0;
-        for (size_t i = 0; i < c.size(); ++i) { n += c[i]; if (n > all * 0.01) { a = double(i); break; } }
-        n = 0;
-        for (size_t i = c.size(); i-- > 0;) { n += c[i]; if (n > all * 0.01) { b = double(i) + 1; break; } }
-        return QPointF(a * k, b * k);
-    };
-    const QPointF rx = range(cols, double(picture.width()) / m.w), ry = range(rows, double(picture.height()) / m.h);
-    const double longer = std::max(picture.width(), picture.height()), unit = longer / 1920;
-    const double s = std::min(std::max(std::max(rx.y() - rx.x(), ry.y() - ry.x()) * 2.4 + 64 * unit, 384 * unit), longer);
+    const QPointF rx = reach(cols, all, double(picture.width()) / m.w), ry = reach(rows, all, double(picture.height()) / m.h);
+    const double s = room(rx, ry, picture);
     const double cx = (rx.x() + rx.y()) / 2, cy = (ry.x() + ry.y()) / 2;
     if (!old.isNull() && s > old.w * 0.8 && s < old.w * 1.25
         && std::max(std::abs(cx - old.x - old.w / 2), std::abs(cy - old.y - old.h / 2)) <= 0.12 * s) return old;
@@ -288,6 +336,31 @@ void cutAway(Mask *m, const Mask &part)
         }
         if (touches && double(piece.size()) < (solid ? 0.02 : 0.15) * whole) for (const int i : piece) m->v[size_t(i)] = -std::abs(m->v[size_t(i)]);
     }
+}
+
+void join(Mask *m, const Mask &with)
+{
+    if (m->v.size() == with.v.size()) for (size_t i = 0; i < m->v.size(); ++i) m->v[i] = std::max(m->v[i], with.v[i]);
+}
+
+std::vector<float> certainty(const QByteArray &g)
+{
+    float t[256];
+    for (int i = 0; i < 256; ++i) { const float p = (float(i) + 0.5f) / 256; t[i] = std::log(p / (1 - p)); }
+    std::vector<float> out(static_cast<size_t>(g.size()));
+    for (size_t i = 0; i < out.size(); ++i) out[i] = t[uchar(g[qsizetype(i)])];
+    return out;
+}
+
+Mask fromGray(const QImage &g)
+{
+    Mask m{g.width(), g.height(), {}};
+    m.v.reserve(size_t(m.w) * size_t(m.h));
+    for (int y = 0; y < m.h; ++y) {
+        const std::vector<float> row = certainty(QByteArray::fromRawData(reinterpret_cast<const char *>(g.constScanLine(y)), m.w));
+        m.v.insert(m.v.end(), row.begin(), row.end());
+    }
+    return m;
 }
 
 QImage gray(const Mask &m)

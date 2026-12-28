@@ -3,7 +3,8 @@ import VideoEditor 1.0
 
 // The object masks of the Object Mask palette: the clicks of every node, and the masks
 // that ObjectMask (src/core/ml/ObjectMask.h) makes of them, one for each picture that was
-// clicked. Not saved yet and not used by the grade yet; tracking comes next.
+// clicked, and the track that MaskTracker makes from there through the clip. Not saved yet
+// and not used by the grade yet.
 Item {
     id: root
     property int revision: 0
@@ -37,12 +38,14 @@ Item {
         if (v.model.half.made && v.half !== (v.model.half.uses === "half")) AiModels.useHalf(wanted, v.half)
     }
 
-    // ---- the mask of a node: { points: [{t, x, y, add}], shots: [{t, id, error, note, ms}], grow, soft, invert }
-    readonly property var none: ({ points: [], shots: [], grow: 0, soft: 0, invert: false })
+    // ---- the mask of a node: { points: [{t, x, y, add, base}], shots: [{t, id, error, note, ms}], track, grow, soft, invert }
+    // base: the name of the tracked mask that a click corrects ("" = the clicks find the object).
+    // A track is never changed, another one takes its place: so undo only has to name the old one.
+    readonly property var none: ({ points: [], shots: [], track: 0, grow: 0, soft: 0, invert: false })
     function key(clip, node) { return clip + "\n" + node }
     function mask(clip, node) { return masks.get(key(clip, node)) || none }
     function put(clip, node, o) { masks.set(key(clip, node), Object.assign({}, mask(clip, node), o)); revision++ }
-    function active(clip, node) { return mask(clip, node).points.length > 0 }
+    function active(clip, node) { var m = mask(clip, node); return m.points.length > 0 || m.track > 0 }
     function near(a, b) { return Math.abs(a - b) < frame * 0.75 }
     function shotAt(clip, node, t) { return mask(clip, node).shots.find(function(s) { return near(s.t, t) }) || null }
     function pointsAt(clip, node, t) {            // [index, point] of this picture
@@ -52,7 +55,7 @@ Item {
     }
     // One change of the clicks = one step of the undo history. all: with the settings too.
     function step(label, clip, node, all, change) {
-        function now() { var m = mask(clip, node); return all ? { points: m.points, grow: m.grow, soft: m.soft, invert: m.invert } : { points: m.points } }
+        function now() { var m = mask(clip, node); return all ? { points: m.points, track: m.track, grow: m.grow, soft: m.soft, invert: m.invert } : { points: m.points, track: m.track } }
         var from = now()
         change()
         if (timelinePanel) timelinePanel.pushMaskStep(label, JSON.stringify({ clip: clip, node: node, from: from, to: now() }))
@@ -61,7 +64,7 @@ Item {
         target: root.timelinePanel
         function onMaskStepped(step, undo) {
             var s = JSON.parse(step), to = undo ? s.from : s.to, was = root.mask(s.clip, s.node).points
-            if (!to.points.length) { root.drop(s.clip, s.node); return }
+            if (!to.points.length && !to.track) { root.drop(s.clip, s.node); return }
             root.put(s.clip, s.node, to)
             // the pictures whose clicks are others now
             var at = function(l, t) { return JSON.stringify(l.filter(function(p) { return root.near(p.t, t) })) }, seen = []
@@ -80,17 +83,20 @@ Item {
     // x, y: 0..1 in the clip's picture; t: seconds in the media. "" = done, else why not
     function addPoint(clip, node, t, x, y, add) {
         var s = shotAt(clip, node, t)
+        if (tracking) return "The object is being tracked: stop that first."
         // More clicks are welcome while the model works; only the same place again is not a new one.
         if (busy(clip, node, t) && pointsAt(clip, node, t).some(function(h) { return h.point.add === add && Math.hypot(h.point.x - x, (h.point.y - y) * 0.56) < 0.01 }))
             return "The model is already working on this click."
-        if (!add && !pointsAt(clip, node, t).some(function(h) { return h.point.add })) return "First click the object itself (+), then what does not belong to it."
+        var here = pointsAt(clip, node, t), base = here.length ? here[0].point.base || "" : s ? "" : trackedAt(clip, node, t)
+        if (!add && !base && !here.some(function(h) { return h.point.add })) return "First click the object itself (+), then what does not belong to it."
         step(add ? "Add mask point" : "Add mask point (take away)", clip, node, false, function() {
-            put(clip, node, { points: mask(clip, node).points.concat([{ t: s ? s.t : t, x: x, y: y, add: add }]) })
+            put(clip, node, { points: mask(clip, node).points.concat([{ t: s ? s.t : t, x: x, y: y, add: add, base: base }]) })
             find(clip, node, s ? s.t : t)
         })
         return ""
     }
     function removePoint(clip, node, i) {
+        if (tracking) return
         step("Remove mask point", clip, node, false, function() {
             var p = mask(clip, node).points.slice(), t = p.splice(i, 1)[0].t
             put(clip, node, { points: p })
@@ -109,24 +115,66 @@ Item {
     }
     function find(clip, node, t) {
         var here = pointsAt(clip, node, t).map(function(h) { return h.point })
-        if (!here.some(function(p) { return p.add })) {     // nothing left to find
+        var base = here.length ? here[0].base || "" : ""
+        if (!base && !here.some(function(p) { return p.add })) {     // nothing left to find
             ObjectMask.cancel(shotKey(clip, node, t))
             var m = mask(clip, node)
             put(clip, node, { points: m.points.filter(function(p) { return !near(p.t, t) }) })
             setShot(clip, node, t, null)
-            if (!mask(clip, node).points.length) drop(clip, node)
+            if (!active(clip, node)) drop(clip, node)
             return
         }
         var row = timelinePanel ? timelinePanel.findClipRowById(clip) : -1
         if (row < 0 || !model) return
         setShot(clip, node, t, {})
-        ObjectMask.find(shotKey(clip, node, t), model.modelId, timelinePanel.clipsModel.get(row).itemPath, t, here)
+        ObjectMask.find(shotKey(clip, node, t), model.modelId, timelinePanel.clipsModel.get(row).itemPath, t, here, base)
     }
+    // the mask that counts at this time, by its name: the clicked one, or that of the track
+    function trackedAt(clip, node, t) { var m = mask(clip, node); return m.track ? MaskTracker.maskAt(m.track, t) : "" }
+    function nameAt(clip, node, t) { var s = shotAt(clip, node, t); return s && s.id ? String(s.id) : trackedAt(clip, node, t) }
+
+    // ---- following the object through the clip
+    property var job: null                        // {clip, node} while it runs
+    readonly property bool tracking: job !== null
+    property string trackNote: ""                 // how the last one ended
+    signal trackDone(var r)                       // {ok, message, frames}
+    // media: WindowTrackTask.media(); direction forward | reverse | both. "" = started, else why not
+    function track(clip, node, media, t, direction) {
+        if (tracking) return "An object is being tracked already."
+        if (media.why) return media.why
+        if (!model) return "Download a model first (Models...)."
+        if (ObjectMask.asked.length) return "The mask is still being made: wait for it first."
+        var name = nameAt(clip, node, t), s = shotAt(clip, node, t)
+        if (!name) return active(clip, node) ? "No mask on this frame: go to a frame that has one, or click the object here too." : "Click the object first."
+        var why = MaskTracker.start({ model: model.modelId, path: media.path, from: media.from, to: media.to, at: s ? s.t : t, mask: name, direction: direction,
+                                      base: mask(clip, node).track,
+                                      marks: mask(clip, node).shots.filter(function(o) { return o.id && o !== s }).map(function(o) { return { t: o.t, mask: String(o.id) } }) })
+        if (why) return why
+        trackNote = ""
+        job = { clip: clip, node: node, start: media.start, from: media.from, speed: media.speed }
+        return ""
+    }
+    Connections {
+        target: MaskTracker
+        function onFinished(r) {
+            var j = root.job
+            root.job = null
+            if (!j) return
+            var ok = r.track > 0 && root.active(j.clip, j.node)
+            if (ok) root.step("Track object mask", j.clip, j.node, false, function() { root.put(j.clip, j.node, { track: r.track }) })
+            else if (r.track > 0) MaskTracker.drop(r.track)
+            var lost = r.lost.map(function(t) { return (j.start + (t - j.from) / j.speed).toFixed(2) }).join(" and ")
+            root.trackNote = r.error ? r.error : lost ? "The object is not seen any more from " + lost + " s. If it is there again later, click it there and track on."
+                : r.stopped ? "Stopped." : !ok ? "There is no more frame of the clip in this direction." : r.note ? "It " + r.note : ""
+            root.trackDone({ ok: ok, message: root.trackNote, frames: r.frames })
+        }
+    }
+
     function again(clip, node, t) { var s = shotAt(clip, node, t); if (s) find(clip, node, s.t) }     // with another model
     function busy(clip, node, t) { var s = shotAt(clip, node, t); return !!s && ObjectMask.asked.indexOf(shotKey(clip, node, s.t)) >= 0 }
     function url(clip, node, t) {
-        var s = shotAt(clip, node, t), m = mask(clip, node)
-        return s && s.id ? "image://objectmask/" + s.id + "/" + m.grow + "/" + m.soft + "/" + (m.invert ? 1 : 0) : ""
+        var name = nameAt(clip, node, t), m = mask(clip, node)
+        return name ? "image://objectmask/" + name + "/" + m.grow + "/" + m.soft + "/" + (m.invert ? 1 : 0) : ""
     }
     Connections {
         target: ObjectMask

@@ -1,4 +1,5 @@
 #include "core/ml/MaskMath.h"
+#include "core/ml/MaskStore.h"
 
 #include <QtTest>
 
@@ -19,6 +20,68 @@ class TestMaskMath : public QObject
 {
     Q_OBJECT
 private slots:
+    // a square that goes with the object, and a mask cut out by it and put back
+    void following()
+    {
+        const QSize pic(1920, 1080);
+        const Mask m = disc(1280, 720, 400, 300, 60);                  // 600, 450, r 90 in the picture
+        const Cut c = around(m, pic, {});
+        const QByteArray in = cutOut(gray(m), c, pic, 256);
+        const Cut same = follow(in, 256, c, pic);
+        QVERIFY(std::abs(same.x + same.w / 2 - 600) < 3 && std::abs(same.y + same.h / 2 - 450) < 3 && same.w == c.w);
+        const Cut off{c.x + 80, c.y - 40, c.w, c.h};                    // the object is not in the middle any more
+        const Cut to = follow(cutOut(gray(m), off, pic, 256), 256, off, pic);
+        QVERIFY(std::abs(to.x + to.w / 2 - 600) < 3 && std::abs(to.y + to.h / 2 - 450) < 3);
+        const Cut big = follow(QByteArray(256 * 256, char(255)), 256, c, pic);
+        QVERIFY(big.w > c.w * 1.3 && big.w <= 1920);
+        QVERIFY(follow(QByteArray(256 * 256, '\0'), 256, c, pic).isNull());
+        const Cut w = wider(c, pic);
+        QVERIFY(w.w > c.w && std::abs(w.x + w.w / 2 - c.x - c.w / 2) < 1e-6 && wider({0, 0, 1920, 1920}, pic).w == 1920);
+
+        MaskStore s;
+        const int t = s.beginTrack(pic, 0);
+        s.put(t, 1000000, {c, 256, qCompress(in, 1), true}, -1);
+        const Mask back = fromGray(s.gray(s.nameAt(t, 1.0)));
+        int wrong = 0;
+        for (int y = 0; y < 720; ++y) for (int x = 0; x < 1280; ++x) wrong += back.at(x, y) != m.at(x, y);
+        QVERIFY2(wrong < 300, qPrintable(QString::number(wrong)));       // of 11300: the edge, half a pixel
+    }
+    void joined()
+    {
+        Mask a = disc(100, 60, 30, 30, 10);
+        const int one = a.area();
+        join(&a, disc(100, 60, 70, 30, 10));
+        QVERIFY(a.at(30, 30) && a.at(70, 30) && !a.at(50, 30) && a.area() == 2 * one);
+    }
+    // which picture of a track counts at a time; a new track over an old one
+    void tracks()
+    {
+        MaskStore s;
+        const auto run = [&s](int base, std::initializer_list<int> ms) {
+            const int t = s.beginTrack({100, 50}, base);
+            qint64 before = -1;
+            for (const int m : ms) { s.put(t, m * 1000, {{0, 0, 100, 100}, 2, {}, true}, before); before = m * 1000; }
+            return t;
+        };
+        const int a = run(0, {1000, 1040, 1080, 1120, 1160});
+        const auto at = [&s](int t, double x) { return s.nameAt(t, x).section('-', 1).toInt() / 1000; };
+        QCOMPARE(at(a, 1.0), 1000);
+        QCOMPARE(at(a, 1.0399), 1040);                                  // rounded
+        QCOMPARE(at(a, 1.079), 1080);
+        QCOMPARE(at(a, 1.07), 1040);
+        QCOMPARE(at(a, 0.98), 1000);                                    // the same picture, a bit before the playhead
+        QVERIFY(s.nameAt(a, 0.9).isEmpty() && s.nameAt(a, 1.25).isEmpty() && s.nameAt(77, 1.0).isEmpty());
+        const int b = run(a, {1100, 1060, 1020});                       // backwards, over a part of it
+        QCOMPARE(s.frames(b), 6);                                       // 1000 1020 1060 1100 1120 1160
+        QCOMPARE(at(b, 1.05), 1020);
+        QCOMPARE(s.frames(a), 5);                                       // the old one is as it was
+        const int c = run(b, {3000, 3040});
+        const QList<QPointF> r = s.ranges(c);
+        QCOMPARE(r.size(), 2);
+        QVERIFY(std::abs(r[0].x() - 1.0) < 1e-6 && std::abs(r[0].y() - 1.2) < 1e-6 && std::abs(r[1].x() - 3.0) < 1e-6);
+        s.dropTrack(a);
+        QVERIFY(s.ranges(a).isEmpty() && !s.nameAt(b, 1.12).isEmpty());
+    }
     void colours()
     {
         QImage p(64, 32, QImage::Format_RGB32);

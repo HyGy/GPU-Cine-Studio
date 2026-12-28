@@ -5,12 +5,13 @@
 #include "AiModels.h"
 #include "AiWorkerHost.h"
 #include "MaskMath.h"
+#include "MaskStore.h"
+#include "SamFamily.h"
 
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
-#include <QMutex>
 #include <QQuickImageProvider>
 #include <QTimer>
 #include <QUrl>
@@ -18,30 +19,9 @@
 #include <cstring>
 
 using namespace MaskMath;
+using namespace SamFamily;
 
 namespace {
-
-// What differs between the models of one kind. A new one: a line here and an entry in models.json.
-struct Family { const char *id; int size; float mean[3], dev[3]; QStringList steps = {}; int heads = 0, parts = 0; };
-const Family kFamilies[] = {
-    {"sam21-", 1024, {.485f, .456f, .406f}, {.229f, .224f, .225f}},
-    // (the four layers that look at the whole picture at once)
-    {"sam3", 1008, {.5f, .5f, .5f}, {.5f, .5f, .5f},
-     {QStringLiteral("/layers.7/attention/Softmax_output_0"), QStringLiteral("/layers.15/attention/Softmax_output_0"),
-      QStringLiteral("/layers.23/attention/Softmax_output_0"), QStringLiteral("/layers.31/attention/Softmax_output_0")}, 16, 8},
-};
-const Family *familyOf(const QString &model)
-{
-    for (const Family &f : kFamilies) if (model.startsWith(QLatin1String(f.id))) return &f;
-    return nullptr;
-}
-// The network answers with one mask, the one it is most sure of: for one click mostly a
-// part (the jacket). Inside it has three, from a part to the whole thing.
-const QString kEncoder = QStringLiteral("vision_encoder.onnx");
-const QString kThree = QStringLiteral("/Where_output_0");
-AiNetwork encoder(const Family *f) { return {kEncoder, {}, f->steps, f->heads, f->parts}; }
-AiNetwork decoder() { return {QStringLiteral("mask_decoder.onnx"), {kThree}}; }
-constexpr int kTimeoutMs = 300000;                  // a big model on the processor, loading included
 
 template <typename T> QByteArray bytesOf(const std::vector<T> &v)
 {
@@ -49,12 +29,6 @@ template <typename T> QByteArray bytesOf(const std::vector<T> &v)
 }
 
 } // namespace
-
-struct ObjectMask::Shared {
-    QMutex mutex;
-    QHash<int, QImage> masks;
-    int next = 1;
-};
 
 // One picture as a model sees it.
 struct ObjectMask::Shot {
@@ -66,7 +40,7 @@ struct ObjectMask::Shot {
 };
 
 struct ObjectMask::Job {
-    QString key, model, network, path, note;
+    QString key, model, network, path, note, base;  // base: the mask it goes on from
     double time = 0;
     const Family *family = nullptr;
     QList<Click> clicks;
@@ -96,23 +70,23 @@ namespace {
 class Provider : public QQuickImageProvider
 {
 public:
-    explicit Provider(std::function<QImage(int)> get) : QQuickImageProvider(QQuickImageProvider::Image), m_get(std::move(get)) {}
+    explicit Provider(std::function<QImage(const QString &)> get) : QQuickImageProvider(QQuickImageProvider::Image), m_get(std::move(get)) {}
     QImage requestImage(const QString &id, QSize *size, const QSize &) override
     {
         const QStringList p = id.split(QLatin1Char('/'));
-        QImage img = p.size() == 4 ? m_get(p[0].toInt()) : QImage();
+        QImage img = p.size() == 4 ? m_get(p[0]) : QImage();
         if (!img.isNull()) img = overlay(img, p[1].toDouble(), p[2].toDouble(), p[3] == QLatin1String("1"));
         else { img = QImage(1, 1, QImage::Format_ARGB32_Premultiplied); img.fill(Qt::transparent); }
         if (size) *size = img.size();
         return img;
     }
 private:
-    std::function<QImage(int)> m_get;
+    std::function<QImage(const QString &)> m_get;
 };
 }
 
-ObjectMask::ObjectMask(AiModels *models, AiWorkerHost *worker, QObject *parent)
-    : QObject(parent), m_models(models), m_worker(worker), m_shared(std::make_shared<Shared>()), m_forget(new QTimer(this))
+ObjectMask::ObjectMask(AiModels *models, AiWorkerHost *worker, std::shared_ptr<MaskStore> store, QObject *parent)
+    : QObject(parent), m_models(models), m_worker(worker), m_store(std::move(store)), m_forget(new QTimer(this))
 {
     m_pool.setMaxThreadCount(2);
     m_forget->setSingleShot(true);
@@ -128,12 +102,12 @@ ObjectMask::~ObjectMask()
 
 QQuickImageProvider *ObjectMask::createProvider()
 {
-    return new Provider([s = m_shared](int id) { QMutexLocker l(&s->mutex); return s->masks.value(id); });
+    return new Provider([s = m_store](const QString &name) { return s->gray(name); });
 }
 
 QString ObjectMask::working() const { return m_job && !m_job->cancelled ? m_job->key : QString(); }
 
-void ObjectMask::drop(int id) { QMutexLocker l(&m_shared->mutex); m_shared->masks.remove(id); }
+void ObjectMask::drop(int id) { m_store->drop(id); }
 
 template <typename T> void ObjectMask::background(std::function<T()> work, std::function<void(T)> then)
 {
@@ -153,7 +127,7 @@ QStringList ObjectMask::asked() const
     return l;
 }
 
-void ObjectMask::find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks)
+void ObjectMask::find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks, const QString &base)
 {
     // (as cancel(), but `asked` goes on without a gap)
     m_queue.removeIf([&key](const JobPtr &j) { return j->key == key; });
@@ -163,14 +137,16 @@ void ObjectMask::find(const QString &key, const QString &model, const QString &p
     j->model = model;
     j->path = path.startsWith(QLatin1String("file:")) ? QUrl(path).toLocalFile() : path;
     j->time = time;
-    j->family = familyOf(model);
+    j->family = SamFamily::of(model);
+    j->base = base;
     for (const QVariant &v : clicks) {
         const QVariantMap c = v.toMap();
         j->clicks << Click{c.value(QStringLiteral("x")).toDouble(), c.value(QStringLiteral("y")).toDouble(), c.value(QStringLiteral("add"), true).toBool()};
     }
-    // without one click on the object there is nothing to take away from
+    // without one click on the object there is nothing to take away from (or a mask to go on from)
     const auto first = std::find_if(j->clicks.begin(), j->clicks.end(), [](const Click &c) { return c.add; });
-    if (first == j->clicks.end()) j->clicks.clear();
+    if (!base.isEmpty()) {}
+    else if (first == j->clicks.end()) j->clicks.clear();
     else std::rotate(j->clicks.begin(), first, first + 1);
     m_queue << j;
     emit workingChanged();
@@ -179,7 +155,7 @@ void ObjectMask::find(const QString &key, const QString &model, const QString &p
 
 void ObjectMask::prepare(const QString &model)
 {
-    const Family *f = familyOf(model);
+    const Family *f = SamFamily::of(model);
     if (f) m_worker->keep(model, {encoder(f), decoder()});
     else m_worker->keep({});
 }
@@ -215,13 +191,17 @@ void ObjectMask::pump()
     j->network = m_models->filePath(j->model, kEncoder);       // (a model can have two versions)
 
     // one more click than last time: only that one is new
-    if (m_last && m_last->key == j->key && m_last->network == j->network && m_last->path == j->path && m_last->time == j->time
+    if (m_last && m_last->key == j->key && m_last->network == j->network && m_last->path == j->path && m_last->time == j->time && m_last->base == j->base
         && m_last->clicks.size() < j->clicks.size()
         && std::equal(m_last->clicks.begin(), m_last->clicks.end(), j->clicks.begin(),
                       [](const Click &a, const Click &b) { return a.x == b.x && a.y == b.y && a.add == b.add; })) {
         j->done = int(m_last->clicks.size());
         j->mask = m_last->mask;
         j->away = m_last->away;
+    } else if (!j->base.isEmpty()) {
+        const QImage g = m_store->gray(j->base);
+        if (g.isNull()) { end(j, QStringLiteral("The mask of this frame is not there any more: click the object again.")); return; }
+        j->mask = fromGray(g);
     }
     if (m_shot && m_shot->path == j->path && m_shot->time == j->time) {
         if (m_shot->network != j->network) { m_shot->network = j->network; m_shot->whole.clear(); m_shot->part.clear(); m_shot->cut = {}; }
@@ -339,12 +319,19 @@ static QList<Mask> placed(const AiResult &r, const Cut &cut, const QSize &pictur
 void ObjectMask::step(const JobPtr &j)
 {
     j->answers.clear();
+    if (!j->base.isEmpty() && !j->clicks[j->done].add) {        // only what is there is taken away
+        const Cut c = around(j->mask, m_shot->picture.size(), m_shot->cut);
+        if (c.isNull()) { take(j); return; }
+        if (c.x != m_shot->cut.x || c.y != m_shot->cut.y || c.w != m_shot->cut.w) { m_shot->cut = c; m_shot->part.clear(); }
+        encode(j, true, [this, j] { takeAway(j, j->mask); });
+        return;
+    }
     encode(j, false, [this, j] {
         decode(j, false, j->asked(), {}, [this, j](const AiResult &r) {
             if (!r.ok) { end(j, r.error); return; }
             j->tick("mask", r.ms);
             struct Found { Mask mask; Cut cut; QList<QPointF> frame; };
-            background<Found>([r, size = m_shot->picture.size(), clicks = j->now(), old = m_shot->cut, before = j->done > 0 ? j->mask : Mask()] {
+            background<Found>([r, size = m_shot->picture.size(), clicks = j->now(), old = m_shot->cut, before = j->mask] {
                 Found f;
                 double most = -1;
                 for (const Mask &m : placed(r, {0, 0, double(size.width()), double(size.height())}, size)) {
@@ -361,7 +348,7 @@ void ObjectMask::step(const JobPtr &j)
                 if (f.mask.v.empty()) { end(j, QStringLiteral("The model's answer cannot be used.")); return; }
                 j->whole = f.mask;
                 j->tick("placed");
-                if (j->done == 0 && (j->clicks.size() == 1 || !m_last || m_last->key != j->key)) { j->mask = f.mask; publish(j, false); }
+                if (j->done == 0 && j->base.isEmpty() && (j->clicks.size() == 1 || !m_last || m_last->key != j->key)) { j->mask = f.mask; publish(j, false); }
                 if (f.cut.isNull()) { choose(j); return; }
                 if (f.cut.x != m_shot->cut.x || f.cut.y != m_shot->cut.y || f.cut.w != m_shot->cut.w) { m_shot->cut = f.cut; m_shot->part.clear(); }
                 encode(j, true, [this, j, f] {
@@ -389,7 +376,7 @@ void ObjectMask::choose(const JobPtr &j)
 {
     background<Mask>([j] {
         // the first click: the one on the cut that is the thing found on the whole picture
-        const bool first = j->done == 0;
+        const bool first = j->done == 0 && j->base.isEmpty();
         const Mask &before = first ? j->whole : j->mask;
         const Mask *best = nullptr;
         double most = 0;
@@ -407,26 +394,36 @@ void ObjectMask::choose(const JobPtr &j)
     }, [this, j](Mask m) {
         if (stale(j)) return;
         const Click c = j->clicks[j->done];
+        if (!j->base.isEmpty()) join(&m, j->mask);          // a click on a mask that is there only adds
         if (c.add || j->done == 0 || m_shot->part.isEmpty() || heedsClick(m, j->mask, c)) { j->mask = std::move(m); take(j); return; }
-        // what is there, at that place alone?
-        decode(j, true, {{c.x, c.y, true}}, {}, [this, j, m](const AiResult &r) {
-            if (!r.ok) { end(j, r.error); return; }
-            j->tick("part away", r.ms);
-            background<Mask>([j, m, r, cut = m_shot->cut, size = m_shot->picture.size()] {
-                QList<float> certain;
-                if (r.outputs.size() > 1 && r.outputs[1].data.size() == 3 * qsizetype(sizeof(float)))
-                    for (int i = 0; i < 3; ++i) certain << reinterpret_cast<const float *>(r.outputs[1].data.constData())[i];
-                const QList<Mask> parts = placed(r, cut, size);
-                const int i = partToCut(parts, certain, j->mask, j->now());
-                if (i < 0) return m;
-                Mask rest = j->mask;
-                cutAway(&rest, parts[i]);
-                j->away << Job::Part{j->done, parts[i]};
-                return rest;
-            }, [this, j](Mask rest) {
-                j->mask = std::move(rest);
-                if (!stale(j)) take(j);
-            });
+        takeAway(j, m);
+    });
+}
+
+// What is there, at the place of the - click alone? That part goes; without one the mask is `m`.
+void ObjectMask::takeAway(const JobPtr &j, const Mask &m)
+{
+    const Click c = j->clicks[j->done];
+    decode(j, true, {{c.x, c.y, true}}, {}, [this, j, m](const AiResult &r) {
+        if (!r.ok) { end(j, r.error); return; }
+        j->tick("part away", r.ms);
+        background<Mask>([j, m, r, cut = m_shot->cut, size = m_shot->picture.size()] {
+            QList<float> certain;
+            if (r.outputs.size() > 1 && r.outputs[1].data.size() == 3 * qsizetype(sizeof(float)))
+                for (int i = 0; i < 3; ++i) certain << reinterpret_cast<const float *>(r.outputs[1].data.constData())[i];
+            const QList<Mask> parts = placed(r, cut, size);
+            const int i = partToCut(parts, certain, j->mask, j->now());
+            if (i < 0) {
+                if (!j->base.isEmpty()) j->note = QStringLiteral("found nothing separate there to take away.");
+                return m;
+            }
+            Mask rest = j->mask;
+            cutAway(&rest, parts[i]);
+            j->away << Job::Part{j->done, parts[i]};
+            return rest;
+        }, [this, j](Mask rest) {
+            j->mask = std::move(rest);
+            if (!stale(j)) take(j);
         });
     });
 }
@@ -443,12 +440,7 @@ void ObjectMask::take(const JobPtr &j)
 
 void ObjectMask::publish(const JobPtr &j, bool last)
 {
-    int id;
-    {
-        QMutexLocker l(&m_shared->mutex);
-        id = m_shared->next++;
-        m_shared->masks.insert(id, gray(j->mask));
-    }
+    const int id = m_store->add(gray(j->mask));
     emit result({{QStringLiteral("key"), j->key}, {QStringLiteral("id"), id}, {QStringLiteral("last"), last},
                  {QStringLiteral("note"), j->note}, {QStringLiteral("ms"), j->clock.elapsed()}});
 }

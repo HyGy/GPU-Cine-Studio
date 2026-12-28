@@ -4,8 +4,7 @@ import QtQuick.Layouts
 import VideoEditor 1.0
 
 // Object Mask palette: click an object in the picture, see its mask at once, correct
-// it with more clicks. Following it through the clip comes next, so does its effect on
-// the node.
+// it with more clicks, follow it through the clip. Its effect on the node comes next.
 Item {
     id: root
     property var mask: null              // MaskTask
@@ -17,13 +16,21 @@ Item {
     property bool inClip: false
     property string tool: "add"           // "add" | "subtract" | "delete" (a point)
     property bool shown: true
+    readonly property bool canTrack: usable && has && !tracking && inClip
 
     readonly property var m: mask && nodeId !== "" ? (mask.revision, mask.mask(clipId, nodeId)) : null
-    readonly property bool has: !!m && m.points.length > 0
+    readonly property bool has: !!m && (m.points.length > 0 || m.track > 0)
     readonly property bool usable: !!mask && mask.modelReady
     readonly property var shot: has ? (mask.revision, mask.shotAt(clipId, nodeId, clipPosition)) : null
     readonly property bool busy: !!shot && mask.busy(clipId, nodeId, clipPosition)
+    readonly property bool tracking: !!mask && mask.tracking
+    readonly property bool here: tracking && mask.job.clip === clipId && mask.job.node === nodeId
+    readonly property bool tracked: has && (mask.revision, mask.trackedAt(clipId, nodeId, clipPosition)) !== ""
+    // the parts that have a track, and the one that is growing
+    readonly property var ranges: here ? (MaskTracker.progress, MaskTracker.ranges(MaskTracker.track)) : has ? MaskTracker.ranges(m.track) : []
     property string note: ""
+    Connections { target: root.mask; function onTrackDone(r) { root.note = r.message } }
+    function track(direction) { note = mask.track(clipId, nodeId, media, clipPosition, direction) }
     onClipIdChanged: note = ""
     onNodeIdChanged: note = ""
     onClipPositionChanged: note = ""
@@ -100,7 +107,7 @@ Item {
                 }
             }
 
-            // ---- clicks; tracking comes next
+            // ---- clicks and tracking
             Flow {
                 Layout.fillWidth: true
                 spacing: 4
@@ -110,12 +117,12 @@ Item {
                 Tool { objectName: "maskDelete"; kind: "maskDelete"; on: root.tool === "delete"; tip: "Click a + or - point to delete it, as if it had never been clicked"; onClicked: root.tool = "delete" }
                 Tool { objectName: "maskShow"; kind: "maskEye"; on: root.shown; tip: "Show the mask in colour over the picture"; onClicked: root.shown = !root.shown }
                 Item { width: 8; height: 1 }
-                Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: false; tip: "Track back to the clip's start (not ready yet)" }
-                Tool { objectName: "maskStop"; kind: "trackStop"; enabled: false; tip: "Stop" }
-                Tool { objectName: "maskBoth"; kind: "trackBoth"; enabled: false; tip: "Track forward to the end and back to the start (not ready yet)" }
-                Tool { objectName: "maskForward"; kind: "trackForward"; enabled: false; tip: "Track forward to the clip's end (not ready yet)" }
+                Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: root.canTrack; tip: "Track back to the clip's start"; onClicked: root.track("reverse") }
+                Tool { objectName: "maskStop"; kind: "trackStop"; enabled: root.tracking; tip: "Stop: what is tracked so far stays"; onClicked: MaskTracker.stop() }
+                Tool { objectName: "maskBoth"; kind: "trackBoth"; enabled: root.canTrack; tip: "Track forward to the end and back to the start"; onClicked: root.track("both") }
+                Tool { objectName: "maskForward"; kind: "trackForward"; enabled: root.canTrack; tip: "Track forward to the clip's end"; onClicked: root.track("forward") }
                 Item { width: 8; height: 1 }
-                Small { objectName: "maskClear"; text: "Clear"; enabled: root.has; onClicked: { root.note = ""; root.mask.clear(root.clipId, root.nodeId) }
+                Small { objectName: "maskClear"; text: "Clear"; enabled: root.has && !root.here; onClicked: { root.note = ""; root.mask.clear(root.clipId, root.nodeId) }
                         ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Remove the mask of this node" }
             }
             Text {
@@ -123,8 +130,9 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 font.pixelSize: 11
-                color: root.note !== "" || root.shot && root.shot.error || root.usable && root.has && !root.shot ? "#e8b04a" : "#aeb3b9"
-                text: root.note !== "" ? root.note
+                color: root.note !== "" || root.shot && root.shot.error || root.usable && root.has && !root.shot && !root.tracked ? "#e8b04a" : "#aeb3b9"
+                text: root.here ? "Tracking: you can go on working meanwhile. The square button stops it."
+                      : root.note !== "" ? root.note
                       : root.nodeId === "" ? "Select a node."
                       : root.media.why ? root.media.why
                       : !root.inClip ? "Move the playhead into the clip."
@@ -132,9 +140,10 @@ Item {
                       : root.busy ? (root.shot.id ? "Looking closer..." : "Looking for the object...")
                       : root.shot && root.shot.error ? root.shot.error
                       : !root.has ? "Click the object in the picture: the whole of it is looked for."
+                      : !root.shot && root.tracked ? "Tracked. If it is wrong here, click what is missing, or with - what is too much, then track on from here."
                       : !root.shot ? "No mask on this frame: click the object here too."
                       : (root.shot.note ? "It " + root.shot.note + "\n" : "")
-                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). The x tool deletes a point."
+                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). When it is right, track it with the arrows."
             }
 
             // ---- where there is a mask, and the clicks
@@ -147,6 +156,16 @@ Item {
                 readonly property real a: root.media.path ? root.media.from : 0
                 readonly property real b: root.media.path ? root.media.to : 1
                 function px(s) { return 1 + (s - a) / Math.max(0.001, b - a) * (width - 2) }
+                Repeater {                      // the tracked parts
+                    model: root.ranges
+                    delegate: Rectangle {
+                        required property var modelData
+                        objectName: "maskRange"
+                        x: strip.px(Math.max(strip.a, modelData.from)); y: 8; height: 10; color: "#1f5f78"
+                        width: Math.max(1, strip.px(Math.min(strip.b, modelData.to)) - x)
+                        visible: modelData.to > strip.a && modelData.from < strip.b
+                    }
+                }
                 Repeater {                      // the pictures that have a mask
                     model: root.has ? root.m.shots : []
                     delegate: Rectangle {

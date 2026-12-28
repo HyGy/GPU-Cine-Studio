@@ -29,12 +29,21 @@ QSize workSize(const QSize &picture);                          // at most 1280 o
 // [1, 3, n, n] f32, RGB, (value - mean) / dev. Smaller = averaged, larger = linear.
 QByteArray pixels(const QImage &picture, const Cut &cut, int n, const float mean[3], const float dev[3]);
 
+// The same place as n x n x 3 bytes, RGB; a mask (0..255, of any size, of the whole picture) as n x n bytes.
+QByteArray rgb(const QImage &picture, const Cut &cut, int n);
+QByteArray cutOut(const QImage &gray, const Cut &cut, const QSize &picture, int n);
+
 // n x n values that cover `cut`, put into the picture.
 Mask place(const float *values, int n, const Cut &cut, const QSize &picture);
 
 // A square around the object, with room for it to move; null = there is no object.
 // The one in use (`old`) stays while it still fits.
 Cut around(const Mask &m, const QSize &picture, const Cut &old);
+
+// The same for a mask of n x n bytes over `now`, while the object is followed: always in the
+// middle, the size only changes when it has to. Null = there is no object.
+Cut follow(const QByteArray &mask, int n, const Cut &now, const QSize &picture);
+Cut wider(const Cut &c, const QSize &picture);                 // it is not seen: look further around
 
 // Corners of the object, 0..1.
 QList<QPointF> corners(const Mask &m);
@@ -54,6 +63,10 @@ bool heedsClick(const Mask &m, const Mask &before, const Click &away);
 int partToCut(const QList<Mask> &parts, const QList<float> &certain, const Mask &before, const QList<Click> &clicks);
 void cutAway(Mask *m, const Mask &part);                       // without the thin rests along its edge
 
+void join(Mask *m, const Mask &with);
+
+std::vector<float> certainty(const QByteArray &gray);          // 0..255 -> what gray() was made of
+Mask fromGray(const QImage &gray);
 QImage gray(const Mask &m);                                    // 0..255, soft at the edge
 // The mask in colour with its outline. grow in 1/1000 of the picture's height, soft 0..100.
 QImage overlay(const QImage &gray, double grow, double soft, bool invert);

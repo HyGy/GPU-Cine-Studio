@@ -3,16 +3,12 @@
 #include "MediaFrames.h"
 #include "TrackMath.h"
 
-#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <gst/app/gstappsink.h>
-#include <gst/video/video.h>
 
 namespace {
 
@@ -21,128 +17,16 @@ constexpr double kChunk = 1.0;           // s decoded at once on the way back
 
 struct Frame { double t = 0; TrackMath::Gray g; bool cut = false; };
 
-// The frames of a part of a file, small and grey.
-class Frames
+// Small and grey.
+Frame grey(double at, const QImage &p, bool cut)
 {
-public:
-    Frames(const QString &path, const QStringList &hw, const std::atomic<bool> &stop) : m_hw(hw), m_stop(stop)
-    {
-        m_pipeline = gst_pipeline_new("windowtracker");
-        GstElement *convert = gst_element_factory_make("videoconvert", nullptr);
-        GstElement *flip = gst_element_factory_make("videoflip", nullptr);
-        GstElement *scale = gst_element_factory_make("videoscale", nullptr);
-        m_sink = gst_element_factory_make("appsink", nullptr);
-        gst_util_set_object_arg(G_OBJECT(flip), "video-direction", "auto");     // upright as on the timeline
-        GstCaps *caps = gst_caps_from_string(QStringLiteral("video/x-raw,format=GRAY8,height=[16,%1],pixel-aspect-ratio=1/1").arg(kHeight).toUtf8());
-        g_object_set(m_sink, "caps", caps, "sync", FALSE, "max-buffers", 4, "drop", FALSE, "enable-last-sample", FALSE, nullptr);
-        gst_caps_unref(caps);
-        GstElement *src = MediaFrames::videoSource(path, &m_hw, convert);
-        gst_bin_add_many(GST_BIN(m_pipeline), src, convert, flip, scale, m_sink, nullptr);
-        gst_element_link_many(convert, flip, scale, m_sink, nullptr);
-        m_bus = gst_element_get_bus(m_pipeline);
-        gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
-        m_ok = settled();
-    }
-    ~Frames()
-    {
-        gst_element_set_state(m_pipeline, GST_STATE_NULL);
-        gst_object_unref(m_bus);
-        gst_object_unref(m_pipeline);
-    }
-    Frames(const Frames &) = delete;
-    Frames &operator=(const Frames &) = delete;
-
-    bool ok() const { return m_ok; }
-    QString error() const { return m_error; }
-
-    // From the frame shown at `from` up to `to`; fn false = enough.
-    bool read(double from, double to, const std::function<bool(Frame &)> &fn)
-    {
-        if (!m_ok) return false;
-        gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
-        const auto ns = [](double s) { return gint64(std::llround(s * GST_SECOND)); };
-        if (!gst_element_seek(m_pipeline, 1.0, GST_FORMAT_TIME, GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
-                              GST_SEEK_TYPE_SET, ns(from + 0.0005), GST_SEEK_TYPE_SET, ns(to))) {
-            m_error = QStringLiteral("The file cannot be searched.");
-            return false;
-        }
-        if (!settled()) return false;
-        gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
-        QElapsedTimer quiet;
-        quiet.start();
-        while (!m_stop) {
-            GstSample *s = gst_app_sink_try_pull_sample(GST_APP_SINK(m_sink), 100 * GST_MSECOND);
-            if (!s) {
-                if (gst_app_sink_is_eos(GST_APP_SINK(m_sink))) return true;
-                if (failed()) return false;
-                if (quiet.elapsed() > 15000) { m_error = QStringLiteral("The decoder gives no pictures."); return false; }
-                continue;
-            }
-            quiet.restart();
-            Frame f = take(s);
-            gst_sample_unref(s);
-            f.cut = f.t < from + 0.0006;                 // (the seek cuts the frame it lands in)
-            if (f.cut) f.t = from;
-            if (f.g.w > 0 && !fn(f)) return true;
-        }
-        return true;
-    }
-
-private:
-    static Frame take(GstSample *s)
-    {
-        Frame f;
-        GstBuffer *b = gst_sample_get_buffer(s);
-        const guint64 st = gst_segment_to_stream_time(gst_sample_get_segment(s), GST_FORMAT_TIME, GST_BUFFER_PTS(b));
-        f.t = double(st == GST_CLOCK_TIME_NONE ? GST_BUFFER_PTS(b) : st) / GST_SECOND;
-        GstVideoInfo info;
-        GstVideoFrame vf;
-        if (!gst_video_info_from_caps(&info, gst_sample_get_caps(s)) || !gst_video_frame_map(&vf, &info, b, GST_MAP_READ)) return f;
-        f.g.w = GST_VIDEO_FRAME_WIDTH(&vf);
-        f.g.h = GST_VIDEO_FRAME_HEIGHT(&vf);
-        f.g.p.resize(size_t(f.g.w) * size_t(f.g.h));
-        const guint8 *p = static_cast<const guint8 *>(GST_VIDEO_FRAME_PLANE_DATA(&vf, 0));
-        for (int y = 0; y < f.g.h; ++y, p += GST_VIDEO_FRAME_PLANE_STRIDE(&vf, 0))
-            std::copy(p, p + f.g.w, f.g.p.begin() + ptrdiff_t(y) * f.g.w);
-        gst_video_frame_unmap(&vf);
-        return f;
-    }
-    bool take(GstMessage *m)
-    {
-        const bool err = GST_MESSAGE_TYPE(m) == GST_MESSAGE_ERROR;
-        if (err) {
-            GError *e = nullptr;
-            gst_message_parse_error(m, &e, nullptr);
-            m_error = QString::fromUtf8(e->message);
-            g_error_free(e);
-        }
-        gst_message_unref(m);
-        return err;
-    }
-    bool failed()
-    {
-        GstMessage *m = gst_bus_pop_filtered(m_bus, GST_MESSAGE_ERROR);
-        return m && take(m);
-    }
-    bool settled()
-    {
-        QElapsedTimer t;
-        t.start();
-        while (!m_stop) {
-            GstMessage *m = gst_bus_timed_pop_filtered(m_bus, 50 * GST_MSECOND, GstMessageType(GST_MESSAGE_ASYNC_DONE | GST_MESSAGE_ERROR));
-            if (m) return !take(m);
-            if (t.elapsed() > 15000) { m_error = QStringLiteral("No answer from the decoder."); return false; }
-        }
-        return false;
-    }
-
-    const QStringList m_hw;
-    const std::atomic<bool> &m_stop;
-    GstElement *m_pipeline = nullptr, *m_sink = nullptr;
-    GstBus *m_bus = nullptr;
-    bool m_ok = false;
-    QString m_error;
-};
+    Frame f{at, {}, cut};
+    f.g.w = p.width();
+    f.g.h = p.height();
+    f.g.p.resize(size_t(f.g.w) * size_t(f.g.h));
+    for (int y = 0; y < f.g.h; ++y) std::copy_n(p.constScanLine(y), f.g.w, f.g.p.begin() + ptrdiff_t(y) * f.g.w);
+    return f;
+}
 
 struct Job {
     QString path, direction;
@@ -156,7 +40,8 @@ struct Job {
 
 QVariantMap track(const Job &j, const std::atomic<bool> &stop, std::atomic<double> &progress)
 {
-    Frames frames(j.path, j.hw, stop);
+    MediaFrames::Sequence frames(j.path, j.hw, [&stop] { return bool(stop); },
+                                 QStringLiteral("video/x-raw,format=GRAY8,height=[16,%1],pixel-aspect-ratio=1/1").arg(kHeight));
     QList<QVariantMap> samples;
     QVariantList lost;
     QString error = frames.error();
@@ -185,7 +70,8 @@ QVariantMap track(const Job &j, const std::atomic<bool> &stop, std::atomic<doubl
         TrackMath::Tracker t;
         double turns = 0;
         int n = 0;
-        frames.read(j.at, fwd ? j.to : std::min(j.to, j.at + 0.5), [&](Frame &f) {
+        frames.read(j.at, fwd ? j.to : std::min(j.to, j.at + 0.5), [&](double at, const QImage &p, bool cut) {
+            Frame f = grey(at, p, cut);
             if (n++ == 0) {
                 W = f.g.w; H = f.g.h;
                 first = f;
@@ -210,7 +96,7 @@ QVariantMap track(const Job &j, const std::atomic<bool> &stop, std::atomic<doubl
         for (double hi = first.t; on && hi > j.from + 1e-4 && !stop;) {
             const double lo = std::max(j.from, hi - kChunk);
             std::vector<Frame> part;
-            if (!frames.read(lo, hi, [&](Frame &f) { if (f.t < hi - 1e-3) part.push_back(std::move(f)); return true; })) break;
+            if (!frames.read(lo, hi, [&](double at, const QImage &p, bool cut) { if (at < hi - 1e-3) part.push_back(grey(at, p, cut)); return true; })) break;
             if (stop) break;
             // the frame at the border comes whole with the next part
             const bool border = lo > j.from && part.size() > 1 && part.front().cut;

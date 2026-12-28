@@ -318,7 +318,7 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "tracker" ? "Tracker - Window"
-                          : root.paletteKind === "mask" ? "Object Mask  (selecting only, no effect on the node yet)"
+                          : root.paletteKind === "mask" ? "Object Mask  (no effect on the node yet)"
                           : root.paletteKind === "key" ? "Key"
                           : root.paletteKind === "lut" ? "LUT"
                           : root.paletteKind === "mixer" ? "RGB Mixer"

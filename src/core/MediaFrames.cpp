@@ -226,4 +226,102 @@ QImage Reader::at(double seconds, bool *clamped)
     return {};
 }
 
+// ---- Sequence ---------------------------------------------------------------
+
+Sequence::Sequence(const QString &path, const QStringList &hw, std::function<bool()> stopped, const QString &want)
+    : m_hw(hw), m_stopped(std::move(stopped))
+{
+    m_pipeline = gst_pipeline_new("mediasequence");
+    GstElement *convert = gst_element_factory_make("videoconvert", nullptr);
+    GstElement *flip = gst_element_factory_make("videoflip", nullptr);
+    GstElement *scale = gst_element_factory_make("videoscale", nullptr);
+    m_sink = gst_element_factory_make("appsink", nullptr);
+    gst_util_set_object_arg(G_OBJECT(flip), "video-direction", "auto");     // upright as on the timeline
+    GstCaps *caps = gst_caps_from_string(want.toUtf8().constData());
+    g_object_set(m_sink, "caps", caps, "sync", FALSE, "max-buffers", 4, "drop", FALSE, "enable-last-sample", FALSE, nullptr);
+    gst_caps_unref(caps);
+    GstElement *src = videoSource(path, &m_hw, convert);
+    gst_bin_add_many(GST_BIN(m_pipeline), src, convert, flip, scale, m_sink, nullptr);
+    gst_element_link_many(convert, flip, scale, m_sink, nullptr);
+    m_bus = gst_element_get_bus(m_pipeline);
+    gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
+    m_ok = settled();
+}
+
+Sequence::~Sequence()
+{
+    gst_element_set_state(m_pipeline, GST_STATE_NULL);
+    gst_object_unref(m_bus);
+    gst_object_unref(m_pipeline);
+}
+
+bool Sequence::read(double from, double to, const std::function<bool(double, const QImage &, bool)> &fn)
+{
+    if (!m_ok) return false;
+    gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
+    const auto ns = [](double s) { return gint64(std::llround(s * GST_SECOND)); };
+    if (!gst_element_seek(m_pipeline, 1.0, GST_FORMAT_TIME, GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+                          GST_SEEK_TYPE_SET, ns(from + 0.0005), GST_SEEK_TYPE_SET, ns(to))) {
+        m_error = QStringLiteral("The file cannot be searched.");
+        return false;
+    }
+    if (!settled()) return false;
+    gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
+    QElapsedTimer quiet;
+    quiet.start();
+    while (!m_stopped()) {
+        GstSample *s = gst_app_sink_try_pull_sample(GST_APP_SINK(m_sink), 100 * GST_MSECOND);
+        if (!s) {
+            if (gst_app_sink_is_eos(GST_APP_SINK(m_sink))) return true;
+            GstMessage *m = gst_bus_pop_filtered(m_bus, GST_MESSAGE_ERROR);
+            if (m && isError(m)) return false;
+            if (quiet.elapsed() > 15000) { m_error = QStringLiteral("The decoder gives no pictures."); return false; }
+            continue;
+        }
+        GstBuffer *b = gst_sample_get_buffer(s);
+        const guint64 st = gst_segment_to_stream_time(gst_sample_get_segment(s), GST_FORMAT_TIME, GST_BUFFER_PTS(b));
+        double at = double(st == GST_CLOCK_TIME_NONE ? GST_BUFFER_PTS(b) : st) / GST_SECOND;
+        const bool cut = at < from + 0.0006;                 // (the seek cuts the frame it lands in)
+        if (cut) at = from;
+        bool on = true;
+        GstVideoInfo info;
+        GstVideoFrame f;
+        if (gst_video_info_from_caps(&info, gst_sample_get_caps(s)) && gst_video_frame_map(&f, &info, b, GST_MAP_READ)) {
+            const QImage view(static_cast<const uchar *>(GST_VIDEO_FRAME_PLANE_DATA(&f, 0)), GST_VIDEO_FRAME_WIDTH(&f), GST_VIDEO_FRAME_HEIGHT(&f),
+                              GST_VIDEO_FRAME_PLANE_STRIDE(&f, 0), GST_VIDEO_INFO_FORMAT(&info) == GST_VIDEO_FORMAT_GRAY8 ? QImage::Format_Grayscale8 : QImage::Format_RGB32);
+            on = fn(at, view, cut);
+            gst_video_frame_unmap(&f);
+        }
+        gst_sample_unref(s);
+        if (!on) return true;
+        quiet.restart();
+    }
+    return true;
+}
+
+bool Sequence::isError(GstMessage *m)
+{
+    const bool err = GST_MESSAGE_TYPE(m) == GST_MESSAGE_ERROR;
+    if (err) {
+        GError *e = nullptr;
+        gst_message_parse_error(m, &e, nullptr);
+        m_error = QString::fromUtf8(e->message);
+        g_error_free(e);
+    }
+    gst_message_unref(m);
+    return err;
+}
+
+bool Sequence::settled()
+{
+    QElapsedTimer t;
+    t.start();
+    while (!m_stopped()) {
+        GstMessage *m = gst_bus_timed_pop_filtered(m_bus, 50 * GST_MSECOND, GstMessageType(GST_MESSAGE_ASYNC_DONE | GST_MESSAGE_ERROR));
+        if (m) return !isError(m);
+        if (t.elapsed() > 15000) { m_error = QStringLiteral("No answer from the decoder."); return false; }
+    }
+    return false;
+}
+
 } // namespace MediaFrames

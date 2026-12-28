@@ -100,7 +100,7 @@ set_target_properties(tst_speechlines PROPERTIES AUTOMOC ON)
 add_test(NAME tst_speechlines COMMAND tst_speechlines)
 
 # The arithmetic around the object mask networks.
-add_executable(tst_maskmath tst_maskmath.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp)
+add_executable(tst_maskmath tst_maskmath.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskStore.cpp)
 target_include_directories(tst_maskmath PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_maskmath PRIVATE Qt6::Test Qt6::Gui)
 target_compile_options(tst_maskmath PRIVATE -O2)

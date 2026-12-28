@@ -222,6 +222,9 @@ T("tracker", "colour", "Colour tab: window tracker",
 T("object-mask", "colour", "Colour tab: object mask palette",
   "only downloaded models in the list, clicks on the picture -> a mask, its settings, a model that needs one more file",
   [app("test_app_object_mask.py")], modes=BOTH, needs=("numpy",))
+T("mask-track", "colour", "Colour tab: following an object mask through the clip",
+  "forward / back / both, stop, lost, undo, a corrected frame on the way, the AI process killed meanwhile; the masks are where the object is",
+  [app("test_app_mask_track.py")], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",
   [app("test_app_timeline_grade.py", env={"GCS_RENDER_TAP_FRAMES": "12,40,77,100,137,180,205"})], modes=BOTH, needs=("numpy",))

@@ -1,6 +1,8 @@
 import QtQuick
+import VideoEditor 1.0
 
-// The object mask over the monitor picture: the mask in colour, with its outline, and the clicks
+// The object mask over the monitor picture: the mask in colour, with its outline (while the clip
+// plays too), and the clicks
 // (green + / red -) of this picture. Click = add (or subtract, with the - tool or
 // Shift). A point goes away, as if it had never been clicked, with the x tool, with a click
 // of the other kind on it (- on a green one, + on a red one) or a right click. `pic` is the picture's rectangle here.
@@ -20,6 +22,12 @@ Item {
     readonly property var shot: mask && nodeId !== "" ? (mask.revision, mask.shotAt(clipId, nodeId, clipPosition)) : null
     property int removable: -1           // the point under the mouse that a click would remove
     signal refused(string why)
+    readonly property bool tracking: !!mask && mask.tracking && mask.job.clip === clipId && mask.job.node === nodeId
+    readonly property string trackText: {
+        var p = MaskTracker.progress, s = MaskTracker.secondsLeft
+        return "Tracking the object... " + Math.floor(p * 100) + " %"
+               + (s < 0 ? "" : s < 90 ? ", about " + Math.max(1, Math.round(s)) + " s left" : ", about " + Math.round(s / 60) + " min left")
+    }
 
     // What the model does, in the picture: from the click until the mask is there.
     property string outcome: ""
@@ -50,14 +58,43 @@ Item {
         RotationAnimator on rotation { running: spinner.visible; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
     }
 
-    Image {
+    // Two pictures: the new one is made in the background while the last one stays, so that
+    // nothing blinks and the picture that plays need not wait. What is too late is left out.
+    Item {
+        id: over
         objectName: "maskOverlayImage"
         x: root.pic.x; y: root.pic.y; width: root.pic.width; height: root.pic.height
-        visible: root.shown && source != ""
-        cache: false
-        smooth: true
-        mipmap: true
-        source: root.mask && root.nodeId !== "" ? (root.mask.revision, root.mask.url(root.clipId, root.nodeId, root.clipPosition)) : ""
+        visible: root.shown && source !== ""
+        readonly property string source: root.mask && root.nodeId !== "" ? (root.mask.revision, root.mask.url(root.clipId, root.nodeId, root.clipPosition)) : ""
+        property int front: 0
+        readonly property string painted: visible ? String(pictures.itemAt(front) ? pictures.itemAt(front).source : "") : ""
+        onSourceChanged: load()
+        function load() {
+            var back = pictures.itemAt(1 - front), now = pictures.itemAt(front)
+            if (!back || back.status === Image.Loading) return          // (its end comes here again)
+            if (source === "") { back.source = ""; now.source = ""; return }
+            if (String(now.source) === source) return
+            if (String(back.source) === source) { front = 1 - front; return }
+            back.source = source
+        }
+        Repeater {
+            id: pictures
+            model: 2
+            Image {
+                required property int index
+                anchors.fill: parent
+                visible: over.front === index
+                asynchronous: true
+                cache: false
+                smooth: true
+                mipmap: true
+                onStatusChanged: {
+                    if (status === Image.Loading || over.front === index) return
+                    if (status === Image.Ready && over.source !== "") over.front = index
+                    Qt.callLater(over.load)
+                }
+            }
+        }
     }
 
     MouseArea {
@@ -116,25 +153,25 @@ Item {
     Rectangle {
         id: notice
         objectName: "maskNotice"
-        visible: root.busy || root.outcome !== ""
+        visible: root.busy || root.tracking || root.outcome !== ""
         x: root.pic.x + (root.pic.width - width) / 2
         y: root.pic.y + 14
         width: noticeRow.width + 32; height: noticeRow.height + 18; radius: 6
         color: "#e6202326"
         border.width: 2
-        border.color: root.busy ? "#3daee9" : root.shot && root.shot.error ? "#da4453" : "#2fae4e"
+        border.color: root.busy || root.tracking ? "#3daee9" : root.shot && root.shot.error ? "#da4453" : "#2fae4e"
         Row {
             id: noticeRow
             anchors.centerIn: parent
             spacing: 10
-            Spinner { visible: root.busy; width: 20; height: 20; line: 3; anchors.verticalCenter: parent.verticalCenter }
+            Spinner { visible: root.busy || root.tracking; width: 20; height: 20; line: 3; anchors.verticalCenter: parent.verticalCenter }
             Text {
                 objectName: "maskNoticeText"
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, root.pic.width - 90)
                 wrapMode: Text.WordWrap
                 color: "white"; font.pixelSize: 15; font.bold: true
-                text: !root.busy ? root.outcome
+                text: root.tracking ? root.trackText : !root.busy ? root.outcome
                       : root.shot && root.shot.id ? "Refining the mask..."
                       : slow.passed ? "Finding the object... (the first time the model is loaded too)" : "Finding the object..."
             }

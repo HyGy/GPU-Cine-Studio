@@ -27,6 +27,8 @@
 #include "core/SubtitlePainter.h"
 #include "core/LutLibrary.h"
 #include "core/ml/AutoColour.h"
+#include "core/ml/MaskStore.h"
+#include "core/ml/MaskTracker.h"
 #include "core/ml/ObjectMask.h"
 #include "core/ColourMatte.h"
 #include "core/WindowTracker.h"
@@ -685,8 +687,11 @@ int main(int argc, char *argv[]) {
     AutoColour autoColour(&aiModels, &aiWorker, &colourMatte, &lutLibrary);
     qmlRegisterSingletonInstance<AutoColour>("VideoEditor", 1, 0, "AutoColour", &autoColour);
     // Colour tab, Object Mask palette (src/core/ml/ObjectMask.h), image://objectmask/...
-    ObjectMask objectMask(&aiModels, &aiWorker);
+    const auto maskStore = std::make_shared<MaskStore>();
+    ObjectMask objectMask(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<ObjectMask>("VideoEditor", 1, 0, "ObjectMask", &objectMask);
+    MaskTracker maskTracker(&aiModels, &aiWorker, maskStore);
+    qmlRegisterSingletonInstance<MaskTracker>("VideoEditor", 1, 0, "MaskTracker", &maskTracker);
 
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
@@ -755,6 +760,7 @@ int main(int argc, char *argv[]) {
         auto *backend = backendId >= 0 ? engine.singletonInstance<BackendManager *>(backendId) : nullptr;
         windowTracker.setBackend(backend);
         objectMask.setBackend(backend);
+        maskTracker.setBackend(backend);
         // At the top of the log: what it runs on, should it crash later.
         if (backend) qInfo().noquote() << "System:\n" + ProblemReport(backend).systemText();
         if (backend) {
