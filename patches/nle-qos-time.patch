@@ -1,0 +1,105 @@
+Lateness (QoS) events were not translated to the running time of the part being
+played: the seek that initializes each part overwrites seek_segment->start, so
+0 was taken off instead of the time played before the part. Its elements then
+thought they were later than they were and dropped every frame to the end.
+Not fixed upstream (main, December 2026). Applied after nle-nested-seek.patch.
+
+--- a/subprojects/gst-editing-services/plugins/nle/nlecomposition.c
++++ b/subprojects/gst-editing-services/plugins/nle/nlecomposition.c
+@@ -165,16 +165,18 @@ struct _NleCompositionPrivate
+    *    otherwise, it will be the composition duration.
+    */
+   GstSegment *segment;
+ 
+   /* Segment representing the last seek. Simply initialized
+    * segment if no seek occured. */
+   GstSegment *seek_segment;
+   guint64 next_base_time;
++  /* Running time the current stack was moved by (its rewritten segment.base) */
++  guint64 stack_base_offset;
+ 
+   /*
+      OUR sync_handler on the child_bus
+      We are called before nle_object_sync_handler
+    */
+   GstPadEventFunction nle_event_pad_func;
+   gboolean send_stream_start;
+ 
+@@ -1599,16 +1601,20 @@ ghost_event_probe_handler (GstPad * ghos
+       gst_segment_copy_into (segment, &copy);
+ 
+       rstart =
+           gst_segment_to_running_time (segment, GST_FORMAT_TIME,
+           segment->start);
+       rstop =
+           gst_segment_to_running_time (segment, GST_FORMAT_TIME, segment->stop);
+       copy.base = comp->priv->next_base_time;
++      GST_OBJECT_LOCK (comp);
++      priv->stack_base_offset = copy.base > segment->base ?
++          copy.base - segment->base : 0;
++      GST_OBJECT_UNLOCK (comp);
+       GST_DEBUG_OBJECT (comp,
+           "Updating base time to %" GST_TIME_FORMAT ", next:%" GST_TIME_FORMAT,
+           GST_TIME_ARGS (comp->priv->next_base_time),
+           GST_TIME_ARGS (comp->priv->next_base_time + rstop - rstart));
+       comp->priv->next_base_time += rstop - rstart;
+ 
+       event2 = gst_event_new_segment (&copy);
+       if (comp->priv->seek_seqnum)
+@@ -2047,49 +2053,40 @@ nle_composition_event_handler (GstPad *
+        * downstream.
+        *
+        * The problem is that the QoS running timestamps we receive from
+        * downstream will not have taken into account those flush.
+        *
+        * What we need to do is to translate to our internal running timestamps
+        * which for each configured segment starts at 0 for those elements.
+        *
+-       * The generic algorithm for the incoming running timestamp translation
+-       * is therefore:
+-       *     (original_seek_time : original seek position received from usptream)
+-       *     (current_segment_start : Start position of the currently configured
+-       *                              timeline segment)
+-       *
+-       *     difference = original_seek_time - current_segment_start
+-       *     new_qos_position = upstream_qos_position - difference
+-       *
+-       * The new_qos_position is only valid when:
+-       *    * it applies to the current segment (difference > 0)
+-       *    * The QoS difference + timestamp is greater than the difference
++       * That offset is what the segment.base of the current stack was moved
++       * by in ghost_event_probe_handler(). (seek_segment->start can not be
++       * used for it: the seek that initializes each stack overwrites it.)
+        *
++       * The new position is only valid when it applies to the current stack.
+        */
+ 
+       if (comp->priv->stack_initialization_seek
+           || comp->priv->waiting_serialized_query_or_buffer) {
+         GST_INFO_OBJECT (comp,
+             "QoS event while setting up new stack... discarding");
+         gst_event_unref (event);
+         goto beach;
+       }
+ 
+       if (GST_CLOCK_TIME_IS_VALID (priv->seek_segment->start)) {
+         GstClockTimeDiff curdiff;
+ 
+         /* We'll either create a new event or discard it */
+         gst_event_unref (event);
+ 
+-        if (priv->segment->rate < 0.0)
+-          curdiff = priv->seek_segment->stop - priv->current_stack_stop;
+-        else
+-          curdiff = priv->current_stack_start - priv->seek_segment->start;
++        GST_OBJECT_LOCK (comp);
++        curdiff = priv->stack_base_offset;
++        GST_OBJECT_UNLOCK (comp);
+         GST_DEBUG_OBJECT (comp, "curdiff %" GST_TIME_FORMAT,
+             GST_TIME_ARGS (curdiff));
+         if ((curdiff != 0) && ((timestamp < curdiff)
+                 || (curdiff > timestamp + diff))) {
+           GST_DEBUG_OBJECT (comp,
+               "QoS event outside of current segment, discarding");
+           /* The QoS timestamp is before the currently set-up pipeline */
+           goto beach;

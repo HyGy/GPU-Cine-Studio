@@ -188,6 +188,9 @@ T("nested-mix", "timeline", "Clips and timelines mixed on one track",
   "dissolve at every kind of join, wipe between timelines, the linked sound's crossfades",
   [app("test_app_nested.py", env={"NESTED_PART": "mix", "GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(400)))})],
   default=False, modes=BOTH, alone=True, needs=("numpy",))
+T("nested-join", "timeline", "Playing from a clip into a nested timeline",
+  "cuts and dissolves inside it and at its start: the picture goes on past each of them",
+  [app("test_app_nested_join.py")], default=False, modes=BOTH, alone=True, needs=("numpy",))
 T("replace-and-seek", "timeline", "A jump right after the clip list was replaced",
   "a plain list with dissolves, replaced for a minute: no jump is refused or lost",
   [app("test_app_nested.py", env={"NESTED_PART": "replace"})], default=False, modes=BOTH, needs=("numpy",))
@@ -332,6 +335,9 @@ T("render-gl-backends", "render-export", "GL rendering on every graphics backend
   "GStreamer Editing Services renders on NVIDIA, Mesa and software GL (no app)",
   [sh("tests/render_equiv/run_ges.sh", env={"GCS_RENDER_EQUIV_OUT": "{work}/ges"})], timeout=1800,
   needs=("numpy",), build=("ges",), parts={b: [b] for b in ("gpu-nvidia", "gpu-mesa", "llvmpipe")})
+T("nle-qos-time", "timeline", "A late part of a timeline is told its own time",
+  "lateness events inside a GStreamer composition of three clips (no app)",
+  [sh("tests/nle_qos/run.sh")], modes="cpu", timeout=120, build=())
 T("ges-positioner-deadlock", "render-export", "Play on pictures with a keyframed size",
   "seek, play and pause over and over with GStreamer Editing Services (no app); a hang prints all stacks",
   [sh("tests/ges_deadlock/run.sh", "300")], modes=BOTH, timeout=180, build=())

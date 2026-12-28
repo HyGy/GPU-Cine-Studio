@@ -225,6 +225,20 @@ Rebuild and install only this plugin (atomically, see above):
 
     ninja -C build subprojects/gst-editing-services/plugins/nle/libgstnle.so
 
+## nle-qos-time.patch  (gst-editing-services, plugins/nle)
+
+The picture stopped for good after the playback went from a clip into a nested
+timeline, or past a join inside it, and that part was a little late to start.
+The sink's "you are late" events count from the start of the playback, a part of
+the composition from its own start; the composition should take off the
+difference, but took off 0, so the part threw all its frames away to catch up
+time it had not lost. Plain timelines have the same fault, less often. Not fixed
+upstream (main, December 2026). Applied after nle-nested-seek.patch (the names
+sort that way); rebuild and install like that one.
+
+Test: `tests/run_tests.sh nle-qos-time` (GCS_GST_EXTRA_PLUGINS tries a plugin
+before it is installed).
+
 ## ges-positioner-deadlock.patch  (gst-editing-services, ges/gstframepositioner.c)
 
 Pressing Play on a clip with a keyframed size (Position / Zoom) could freeze the
