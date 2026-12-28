@@ -239,6 +239,30 @@ sort that way); rebuild and install like that one.
 Test: `tests/run_tests.sh nle-qos-time` (GCS_GST_EXTRA_PLUGINS tries a plugin
 before it is installed).
 
+## nle-ready-actions.patch  (gst-editing-services, plugins/nle)
+
+After a clip list was replaced the preview sometimes stood still for 5 s, until
+the app's watchdog helped it on: a thread that still ran put a seek into the
+composition's queue after going to READY had emptied it, and that seek waited
+for data that a stopped pipeline never has. The queue is now emptied again when
+no thread runs any more. Not fixed upstream (main, December 2026). Applied after
+nle-qos-time.patch (the names sort that way); rebuild and install like that one.
+
+Test: `tests/run_tests.sh replace-and-seek` (before: timeouts in about every
+second run).
+
+## pulse-teardown.patch  (gst-plugins-good, ext/pulse)
+
+The app was aborted now and then when a clip list was replaced ("Assertion 'm'
+failed ... pa_threaded_mainloop_lock()"): the sound output was asked for its
+formats by one thread while another took it down. This is GStreamer's own fix,
+commit ca8c28a20537 of main (merge request 12194, October 2026), without its
+test; not in 1.28.8. Drop it when the project moves to a version that has it.
+
+Rebuild `subprojects/gst-plugins-good/ext/pulse/libgstpulseaudio.so`.
+
+Test: `tests/run_tests.sh pulse-teardown` (without the patch it aborts at once).
+
 ## ges-positioner-deadlock.patch  (gst-editing-services, ges/gstframepositioner.c)
 
 Pressing Play on a clip with a keyframed size (Position / Zoom) could freeze the

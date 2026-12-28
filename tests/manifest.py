@@ -338,6 +338,9 @@ T("render-gl-backends", "render-export", "GL rendering on every graphics backend
 T("nle-qos-time", "timeline", "A late part of a timeline is told its own time",
   "lateness events inside a GStreamer composition of three clips (no app)",
   [sh("tests/nle_qos/run.sh")], modes="cpu", timeout=120, build=())
+T("pulse-teardown", "timeline", "The sound output is taken down while it is asked",
+  "GStreamer's fix for a race that aborted the program; nothing is played",
+  [sh("tests/pulse_teardown/run.sh")], modes="cpu", timeout=120, build=())
 T("ges-positioner-deadlock", "render-export", "Play on pictures with a keyframed size",
   "seek, play and pause over and over with GStreamer Editing Services (no app); a hang prints all stacks",
   [sh("tests/ges_deadlock/run.sh", "300")], modes=BOTH, timeout=180, build=())

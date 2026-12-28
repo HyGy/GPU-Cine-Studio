@@ -1,0 +1,43 @@
+A clip list was not taken over for 5 s, now and then: a streaming thread queued
+the seek that initializes a part after PAUSED -> READY had already emptied the
+queue of actions. Executed in READY it set up a stack and paused the task until
+that stack had data, which never came, so the commit behind it was not executed
+and "commited" not emitted. The queue is emptied once more when no streaming
+thread runs. Also, removing actions stopped after the first one removed.
+Not fixed upstream (main, December 2026). Applied after nle-qos-time.patch.
+
+--- a/subprojects/gst-editing-services/plugins/nle/nlecomposition.c
++++ b/subprojects/gst-editing-services/plugins/nle/nlecomposition.c
+@@ -391,6 +391,7 @@ _remove_actions_for_type (NleComposition
+   while (tmp != NULL) {
+     Action *act = tmp->data;
+     GList *removed = NULL;
++    GList *next = g_list_next (tmp);
+ 
+     if (ACTION_CALLBACK (act) == callback) {
+       GST_LOG_OBJECT (comp, "remove action for callback %s",
+@@ -400,7 +401,8 @@ _remove_actions_for_type (NleComposition
+       comp->priv->actions = g_list_remove_link (comp->priv->actions, removed);
+     }
+ 
+-    tmp = g_list_next (tmp);
++    /* a removed link has no next any more */
++    tmp = next;
+     if (removed)
+       g_list_free (removed);
+   }
+@@ -2848,6 +2850,14 @@ nle_composition_change_state (GstElement
+       comp->priv->tearing_down_stack = FALSE;
+       nle_composition_reset (comp);
+ 
++      /* The streaming threads ran until the pads were deactivated, and may have
++       * queued a seek or an update after those were removed above. Executed in
++       * READY it sets up a stack and pauses the task until that stack has data,
++       * which never comes: a later commit would not be executed. */
++      _remove_update_actions (comp);
++      _remove_seek_actions (comp);
++      g_atomic_int_set (&comp->priv->stack_initialization_seek_sent, FALSE);
++
+       /* In READY we are still able to process actions. */
+       _start_task (comp);
+       break;
