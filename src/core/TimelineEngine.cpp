@@ -227,6 +227,29 @@ static QString sinkSeeks(GstElement *pipeline)
     return out.join("; ");
 }
 
+// For the log: the pipeline and what is in it that has not finished a state change.
+static QString unsettled(GstElement *pipeline)
+{
+    QStringList out;
+    const auto look = [&out](GstElement *e) {
+        GstState cur = GST_STATE_NULL, pend = GST_STATE_VOID_PENDING;
+        const GstStateChangeReturn ret = gst_element_get_state(e, &cur, &pend, 0);
+        if (ret == GST_STATE_CHANGE_SUCCESS || ret == GST_STATE_CHANGE_NO_PREROLL) return;
+        out << QString("%1 %2 %3>%4").arg(GST_OBJECT_NAME(e), gst_element_state_change_return_get_name(ret),
+                                          gst_element_state_get_name(cur), gst_element_state_get_name(pend));
+    };
+    look(pipeline);
+    GstIterator *it = gst_bin_iterate_recurse(GST_BIN(pipeline));
+    GValue v = G_VALUE_INIT;
+    while (gst_iterator_next(it, &v) == GST_ITERATOR_OK) {
+        look(GST_ELEMENT(g_value_get_object(&v)));
+        g_value_reset(&v);
+    }
+    g_value_unset(&v);
+    gst_iterator_free(it);
+    return out.isEmpty() ? QStringLiteral("everything settled") : "not settled: " + out.join("; ");
+}
+
 static GstBusSyncReply bus_sync_handler(GstBus *bus, GstMessage *message, gpointer user_data)
 {
     Q_UNUSED(bus);
@@ -4556,7 +4579,8 @@ gboolean TimelineEngine::asyncTimeoutCallback(gpointer data)
         return G_SOURCE_REMOVE;
     }
     qWarning() << "Async operation timed out! Pipeline may be stuck." << "running seek" << engine->m_sentSeek
-               << (engine->m_pipeline ? sinkSeeks(GST_ELEMENT(engine->m_pipeline)) : QString());
+               << (engine->m_pipeline ? sinkSeeks(GST_ELEMENT(engine->m_pipeline)) : QString())
+               << (engine->m_pipeline ? unsettled(GST_ELEMENT(engine->m_pipeline)) : QString());
     ++engine->m_asyncTimeouts;
     engine->m_asyncTimeoutId = 0;
     engine->m_restoreAfterQuiesce = false;
