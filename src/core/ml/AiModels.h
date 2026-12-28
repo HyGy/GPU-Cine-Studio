@@ -13,7 +13,7 @@ class AiModelItem : public QObject {
     // name, summary, purpose, version, author, homepage, licence, licenceUrl,
     // attribution, trainingData, files [{name, size}], folder, devices
     Q_PROPERTY(QVariantMap info READ info CONSTANT)
-    // "absent" | "downloading" | "checking" | "ready" | "damaged" | "failed"
+    // "absent" | "downloading" | "checking" | "converting" | "ready" | "damaged" | "failed"
     Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(bool waiting READ waiting NOTIFY changed)        // downloading, but another one is first
     Q_PROPERTY(bool partial READ partial NOTIFY changed)        // something of it is on the disk, not all
@@ -24,6 +24,10 @@ class AiModelItem : public QObject {
     // What a download would fetch now: [{name, size, host, licence, licenceUrl}], and in all
     Q_PROPERTY(QVariantList toDownload READ toDownload NOTIFY changed)
     Q_PROPERTY(QString downloadSize READ downloadSize NOTIFY changed)
+    // The networks with 16-bit numbers, made here from the downloaded ones (HalfPrecision.h):
+    // {can, made, original (is there), uses: "half" | "original", size, originalSize,
+    //  advised (the original does not fit), advice}
+    Q_PROPERTY(QVariantMap half READ half NOTIFY changed)
     // Where it runs: "" = as chosen for all, "gpu" = the GPU of the top bar, a GPU's id, "cpu"
     Q_PROPERTY(QString device READ device NOTIFY changed)
     // "" | "running" | "ok" | "failed" (AiWorkerHost::test)
@@ -42,6 +46,7 @@ public:
     QString note() const { return m_note; }
     QVariantList toDownload() const { return m_toDownload; }
     QString downloadSize() const { return AiStore::sizeText(m_downloadBytes); }
+    QVariantMap half() const { return m_half; }
     QString device() const { return m_device; }
     QString testState() const { return m_testState; }
     QString testText() const { return m_testText; }
@@ -52,9 +57,9 @@ signals:
 private:
     friend class AiModels;
     AiEntry m_entry;
-    QVariantMap m_info;
+    QVariantMap m_info, m_half;
     QString m_state = QStringLiteral("absent"), m_error, m_note, m_testState, m_testText, m_device;
-    bool m_waiting = false, m_partial = false, m_failed = false;
+    bool m_waiting = false, m_partial = false, m_failed = false, m_originals = false;
     qint64 m_done = 0, m_total = 0, m_downloadBytes = 0;
     double m_speed = 0;
     QVariantList m_toDownload;
@@ -90,6 +95,12 @@ public:
     Q_INVOKABLE void cancel(const QString &id);     // a download (keeps the .part) or a check
     Q_INVOKABLE void remove(const QString &id);     // and the runtimes no other model needs
     Q_INVOKABLE void check(const QString &id);      // SHA-256 of everything it needs
+    // The version with 16-bit numbers: half the size and memory, faster on a GPU.
+    Q_INVOKABLE void makeHalf(const QString &id);
+    Q_INVOKABLE void removeHalf(const QString &id);
+    Q_INVOKABLE void removeOriginal(const QString &id);     // only when the 16-bit one is there
+    Q_INVOKABLE void downloadOriginal(const QString &id);   // again
+    Q_INVOKABLE void useHalf(const QString &id, bool on);   // settings ai/half/<model>
     Q_INVOKABLE void refresh();                     // another window may have changed the folder
     Q_INVOKABLE QObject *item(const QString &id) const { return find(id); }
 
@@ -130,6 +141,10 @@ private:
     void load(const QByteArray &json, bool localHttp, QString *error);
     void scan(AiModelItem *it);
     void scanAll();
+    void readHalf(AiModelItem *it);
+    void askVideoMemory();
+    double videoMemory(const AiModelItem *it) const;            // MB in all, 0 = not known
+    void enqueue(AiModelItem *it);
     void startNext();
     void updateFrom(AiModelItem *it);
     QList<AiDownload::Part> partsOf(const AiEntry &e) const;    // the model, then its runtimes
@@ -137,6 +152,9 @@ private:
     AiCatalogue m_list;
     QVariantMap m_top;
     QVariantList m_gpus;
+    double m_nvidiaMemory = 0;              // MB
+    double m_testMemory = 0;
+    bool m_nvidiaAsked = false;
     QList<AiModelItem *> m_items;
     QNetworkAccessManager m_net;
     QStringList m_queue;                    // first = being downloaded

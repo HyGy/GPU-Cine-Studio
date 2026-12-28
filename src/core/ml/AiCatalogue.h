@@ -23,6 +23,10 @@ struct AiEntry {
     // The network itself when the author's file only has its numbers: a file of
     // the program (:/ml/<graph>) that is put beside it and refers to it.
     QString graph;
+    // Networks (names of `files`) that the program can rewrite with 16-bit numbers
+    // (HalfPrecision.h), and what the model as it is takes of a GPU's memory, in MB.
+    QStringList halves;
+    int videoMemory = 0;
     // "" = ONNX Runtime (AiWorkerHost); "whisper" = whisper.cpp, which comes with
     // the program (core/speech/Speech.h) and needs no runtime. wordTimes: the
     // model's kind, for the times of the words.

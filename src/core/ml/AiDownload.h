@@ -21,7 +21,8 @@ class QNetworkReply;
 class AiDownload : public QObject {
     Q_OBJECT
 public:
-    struct Part { AiEntry entry; bool isRuntime = false; QString folder; };
+    // originals: also the files that were deleted because their 16-bit one is enough
+    struct Part { AiEntry entry; bool isRuntime = false; QString folder; bool originals = false; QList<AiFile> kept; };
 
     AiDownload(const QList<Part> &parts, QNetworkAccessManager *net, QObject *parent = nullptr);
     ~AiDownload() override;

@@ -274,6 +274,10 @@ void AiWorkerHost::gpuFailed(const QString &why)
     // (how the GPU plugin reports a buffer it got no memory for)
     m_gpuBad = why.contains(QLatin1String("is invalid due to a previous error")) || why.contains(QLatin1String("OUT_OF_DEVICE_MEMORY"))
                ? QStringLiteral("there is not enough free video memory for this model") : why;
+    const QVariantMap half = m_active && m_models->item(m_active->model) ? m_models->item(m_active->model)->property("half").toMap() : QVariantMap();
+    if (m_gpuBad != why && half.value(QStringLiteral("uses")) == QLatin1String("original"))
+        m_gpuBad += half.value(QStringLiteral("made")).toBool() ? QStringLiteral(" (choose its faster version in Settings > AI > Models)")
+                                                                : QStringLiteral(" (make its faster version in Settings > AI > Models)");
     sendLoad();
 }
 

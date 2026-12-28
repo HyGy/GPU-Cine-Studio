@@ -1,4 +1,5 @@
 #include "AiModels.h"
+#include "HalfPrecision.h"
 #include "core/AppPaths.h"
 
 #include <QJsonObject>
@@ -9,8 +10,14 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QElapsedTimer>
 #include <QLockFile>
+#include <QPointer>
+#include <QProcess>
 #include <QSaveFile>
+#include <QStorageInfo>
+#include <algorithm>
+#include <utility>
 #include <QThread>
 #include <QUrl>
 
@@ -87,6 +94,7 @@ QString AiModels::setForTests(const QString &catalogue)
     if (qEnvironmentVariableIsEmpty("GCS_TEST_API")) return QStringLiteral("only for tests");
     QString error;
     m_builtIn = false;
+    m_testMemory = QJsonDocument::fromJson(catalogue.toUtf8()).object().value(QLatin1String("testVideoMemory")).toDouble();
     load(catalogue.toUtf8(), true, &error);
     return error;
 }
@@ -147,6 +155,7 @@ void AiModels::scan(AiModelItem *it)
         it->m_state = ready ? QStringLiteral("ready") : damaged ? QStringLiteral("damaged")
                     : it->m_failed ? QStringLiteral("failed") : QStringLiteral("absent");
     if (!ready) { it->m_testState.clear(); it->m_testText.clear(); }
+    readHalf(it);
     emit it->changed();
 }
 
@@ -157,7 +166,7 @@ void AiModels::scanAll()
     if (used != m_used) { m_used = used; emit usedChanged(); }
 }
 
-void AiModels::refresh() { scanAll(); }
+void AiModels::refresh() { askVideoMemory(); scanAll(); }
 
 bool AiModels::isReady(const QString &id) const
 {
@@ -180,8 +189,13 @@ QString AiModels::filePath(const QString &id, const QString &name) const
         QSaveFile f(there.fileName());      // the first time, or another version of the program made it
         return f.open(QIODevice::WriteOnly) && f.write(want) == want.size() && f.commit() ? there.fileName() : QString();
     }
+    const QString one = name.isEmpty() ? e->files.first().name : name;
+    if (e->halves.contains(one)) {
+        const QString half = AiStore::halfFolder(AiStore::folder(*e, false)) + QLatin1Char('/') + one;
+        if (find(id)->m_half.value(QStringLiteral("uses")) == QLatin1String("half") && QFileInfo::exists(half)) return half;
+    }
     for (const AiFile &f : e->files)
-        if (name.isEmpty() || f.name == name) return AiStore::folder(*e, false) + QLatin1Char('/') + f.name;
+        if (f.name == one) return AiStore::folder(*e, false) + QLatin1Char('/') + f.name;
     return {};
 }
 
@@ -231,7 +245,7 @@ void AiModels::setDevice(const QString &id, const QString &device)
     if (!it || it->m_device == device) return;
     QSettings().setValue(deviceKey(it->m_entry), device);
     for (AiModelItem *o : std::as_const(m_items))
-        if (deviceKey(o->m_entry) == deviceKey(it->m_entry)) { readDevice(o); emit o->changed(); }
+        if (deviceKey(o->m_entry) == deviceKey(it->m_entry)) { readDevice(o); readHalf(o); emit o->changed(); }
     emit devicesChanged();
 }
 
@@ -241,7 +255,7 @@ void AiModels::setDeviceForAll(const QString &device)
     s.remove(kDevices);
     s.setValue(kDeviceForAll, device);
     s.sync();
-    for (AiModelItem *it : std::as_const(m_items)) { readDevice(it); emit it->changed(); }
+    for (AiModelItem *it : std::as_const(m_items)) { readDevice(it); readHalf(it); emit it->changed(); }
     emit devicesChanged();
 }
 
@@ -259,6 +273,8 @@ void AiModels::setGpus(const QVariantMap &top, const QVariantList &all)
     if (top == m_top && all == m_gpus) return;
     m_top = top;
     m_gpus = all;
+    askVideoMemory();
+    for (AiModelItem *it : std::as_const(m_items)) { readHalf(it); emit it->changed(); }
     emit devicesChanged();
 }
 
@@ -277,6 +293,20 @@ void AiModels::download(const QString &id)
 {
     AiModelItem *it = find(id);
     if (!it || m_queue.contains(id) || it->m_check || isReady(id)) return;
+    enqueue(it);
+}
+
+void AiModels::downloadOriginal(const QString &id)
+{
+    AiModelItem *it = find(id);
+    if (!it || m_queue.contains(id) || it->m_check || !isReady(id) || it->m_half.value(QStringLiteral("original")).toBool()) return;
+    it->m_originals = true;
+    enqueue(it);
+}
+
+void AiModels::enqueue(AiModelItem *it)
+{
+    const QString id = it->modelId();
     it->m_error.clear();
     it->m_note.clear();
     it->m_failed = false;
@@ -304,7 +334,9 @@ void AiModels::startNext()
     const QString id = m_queue.first();
     AiModelItem *it = find(id);
     it->m_waiting = false;
-    m_download = std::make_unique<AiDownload>(partsOf(it->m_entry), &m_net);
+    auto parts = partsOf(it->m_entry);
+    parts.first().originals = std::exchange(it->m_originals, false);
+    m_download = std::make_unique<AiDownload>(parts, &m_net);
     AiDownload *d = m_download.get();
     connect(d, &AiDownload::progress, this, [this, it]() { updateFrom(it); });
     connect(d, &AiDownload::finished, this, [this, it, id](const QString &error) {
@@ -341,7 +373,7 @@ void AiModels::cancel(const QString &id)
         m_download.reset();
     }
     m_queue.removeAt(at);
-    it->m_waiting = false;
+    it->m_waiting = it->m_originals = false;
     scanAll();
     if (at == 0) startNext();
 }
@@ -386,6 +418,18 @@ void AiModels::remove(const QString &id)
     emit filesChanged(id);
 }
 
+static QString sha256(const QString &path, const std::atomic_bool &stop)
+{
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (file.open(QIODevice::ReadOnly)) {
+        QByteArray buf(1024 * 1024, Qt::Uninitialized);
+        for (qint64 n; !stop.load() && (n = file.read(buf.data(), buf.size())) > 0;)
+            hash.addData(QByteArrayView(buf.constData(), n));
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
 void AiModels::check(const QString &id)
 {
     AiModelItem *it = find(id);
@@ -404,17 +448,20 @@ void AiModels::check(const QString &id)
             if (there.state == AiStore::Installed::Absent) continue;
             QStringList damaged;
             for (const AiFile &f : std::as_const(there.files)) {
-                QFile file(p.folder + QLatin1Char('/') + f.name);
+                if (there.replaced.contains(f.name)) continue;
                 QString want = f.sha256;
                 for (const AiFile &c : p.entry.files) if (c.name == f.name) want = c.sha256;
-                QCryptographicHash hash(QCryptographicHash::Sha256);
-                if (file.open(QIODevice::ReadOnly)) {
-                    QByteArray buf(1024 * 1024, Qt::Uninitialized);
-                    for (qint64 n; !stop->load() && (n = file.read(buf.data(), buf.size())) > 0;)
-                        hash.addData(QByteArrayView(buf.constData(), n));
-                }
+                const QString sum = sha256(p.folder + QLatin1Char('/') + f.name, *stop);
                 if (stop->load()) return;
-                if (QString::fromLatin1(hash.result().toHex()) != want) damaged << f.name;
+                if (sum != want) damaged << f.name;
+            }
+            for (const AiFile &f : std::as_const(there.halves)) {
+                const QString sum = sha256(AiStore::halfFolder(p.folder) + QLatin1Char('/') + f.name, *stop);
+                if (stop->load()) return;
+                if (sum == f.sha256) continue;
+                QDir(AiStore::halfFolder(p.folder)).removeRecursively();        // made again at any time
+                *bad << QStringLiteral("half/") + f.name;
+                break;
             }
             *bad << damaged;
             if (damaged != there.damaged && QFileInfo::exists(p.folder + QStringLiteral("/installed.json"))) {
@@ -433,4 +480,166 @@ void AiModels::check(const QString &id)
         scanAll();
     });
     t->start(QThread::LowPriority);
+}
+
+// ---- 16-bit numbers --------------------------------------------------------
+
+namespace { const QString kHalf = QStringLiteral("ai/half/"); }
+
+void AiModels::readHalf(AiModelItem *it)
+{
+    const AiEntry &e = it->m_entry;
+    it->m_half.clear();
+    if (e.halves.isEmpty()) return;
+    const AiStore::Installed there = AiStore::read(e, AiStore::folder(e, false));
+    qint64 whole = 0, half = 0;
+    for (const AiFile &f : e.files) if (e.halves.contains(f.name)) whole += f.size;
+    for (const AiFile &f : there.halves) half += f.size;
+    const bool made = !there.halves.isEmpty(), original = there.replaced.isEmpty();
+    const bool gpu = !cpuMode() && it->m_device != QLatin1String("cpu");
+    // (a processor has no use of 16-bit numbers: it makes 32-bit ones of them again)
+    const bool uses = made && (!original || (gpu && QSettings().value(kHalf + e.id, true).toBool()));
+    const double have = gpu ? videoMemory(it) : 0;
+    constexpr double kEditor = 3000;                    // MB, what the program itself takes with a 4K project
+    const bool small = gpu && (have > 0 ? have < e.videoMemory + kEditor : e.videoMemory > 4000);
+    const auto gb = [](double mb) { return QString::number(mb / 1024, 'f', 1); };
+    const QString needs = QStringLiteral("the original takes about %1 GB of video memory").arg(gb(e.videoMemory));
+    it->m_half = {
+        {QStringLiteral("made"), made}, {QStringLiteral("original"), original},
+        {QStringLiteral("uses"), uses ? QStringLiteral("half") : QStringLiteral("original")},
+        {QStringLiteral("size"), AiStore::sizeText(made ? half : whole / 2)}, {QStringLiteral("originalSize"), AiStore::sizeText(whole)},
+        {QStringLiteral("advised"), small},
+        {QStringLiteral("advice"),
+         !gpu ? QStringLiteral("Not needed: this model runs on the CPU, which gains nothing from it.")
+         : small ? QStringLiteral("Recommended: %1%2.").arg(needs, have > 0 ? QStringLiteral(", this graphics card has %1 GB in all").arg(gb(have)) : QString())
+                 : QStringLiteral("Not needed: %1, that fits.").arg(needs)}};
+}
+
+double AiModels::videoMemory(const AiModelItem *it) const
+{
+    if (m_testMemory > 0) return m_testMemory;
+    const QVariantMap g = deviceFor(it->modelId());
+    const QVariantList vendors = g.value(QStringLiteral("vendors")).toList();
+    if (vendors.contains(0x10de)) return m_nvidiaMemory;
+    if (!vendors.contains(0x1002)) return 0;
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    for (const QString &card : drm.entryList({QStringLiteral("card*")}, QDir::Dirs)) {
+        QFile id(drm.filePath(card + QStringLiteral("/device/device"))), all(drm.filePath(card + QStringLiteral("/device/mem_info_vram_total")));
+        if (id.open(QIODevice::ReadOnly) && id.readAll().trimmed().toInt(nullptr, 0) == g.value(QStringLiteral("deviceId")).toInt() && all.open(QIODevice::ReadOnly))
+            return all.readAll().trimmed().toDouble() / (1024 * 1024);
+    }
+    return 0;
+}
+
+void AiModels::askVideoMemory()
+{
+    const bool nvidia = std::any_of(m_gpus.begin(), m_gpus.end(), [](const QVariant &g) { return g.toMap().value(QStringLiteral("vendors")).toList().contains(0x10de); });
+    if (cpuMode() || !nvidia || std::exchange(m_nvidiaAsked, true)) return;
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p]() {
+        m_nvidiaMemory = p->readAllStandardOutput().split('\n').first().trimmed().toDouble();
+        p->deleteLater();
+        for (AiModelItem *it : std::as_const(m_items)) { readHalf(it); emit it->changed(); }
+    });
+    connect(p, &QProcess::errorOccurred, p, &QObject::deleteLater);
+    p->start(QStringLiteral("nvidia-smi"), {QStringLiteral("--query-gpu=memory.total"), QStringLiteral("--format=csv,noheader,nounits")});
+}
+
+void AiModels::useHalf(const QString &id, bool on)
+{
+    AiModelItem *it = find(id);
+    if (!it || it->m_half.isEmpty()) return;
+    QSettings().setValue(kHalf + id, on);
+    readHalf(it);
+    emit it->changed();
+    emit filesChanged(id);
+}
+
+void AiModels::makeHalf(const QString &id)
+{
+    AiModelItem *it = find(id);
+    if (!it || m_queue.contains(id) || it->m_check || !isReady(id) || it->m_half.isEmpty() || !it->m_half.value(QStringLiteral("original")).toBool()) return;
+    auto stop = std::make_shared<std::atomic_bool>(false);
+    auto error = std::make_shared<QString>();
+    it->m_check = stop;
+    it->m_state = QStringLiteral("converting");
+    it->m_error.clear();
+    it->m_note.clear();
+    it->m_done = 0;
+    it->m_total = 1000;
+    emit it->changed();
+    QThread *t = QThread::create([e = it->m_entry, folder = AiStore::folder(it->m_entry, false), stop, error, item = QPointer<AiModelItem>(it)]() {
+        QDir().mkpath(AiStore::lockDir());
+        QLockFile lock(AiStore::lockDir() + QLatin1Char('/') + e.id + QStringLiteral(".lock"));
+        lock.setStaleLockTime(0);
+        if (!lock.tryLock(0)) { *error = QStringLiteral("%1 is in use in another window of the program.").arg(e.name); return; }
+        const QString to = AiStore::halfFolder(folder);
+        QDir(to).removeRecursively();
+        qint64 all = 0, before = 0;
+        for (const AiFile &f : e.files) if (e.halves.contains(f.name)) all += f.size;
+        if (!QDir().mkpath(to)) *error = QStringLiteral("Cannot write to ") + to;
+        else if (QStorageInfo(to).bytesAvailable() < all / 2 + 500000000)
+            *error = QStringLiteral("Not enough free disk space: %1 needed.").arg(AiStore::sizeText(all / 2 + 500000000));
+        QList<AiFile> made;
+        QElapsedTimer shown;
+        shown.start();
+        for (const AiFile &f : e.files) {
+            if (!e.halves.contains(f.name) || !error->isEmpty()) continue;
+            const QString path = to + QLatin1Char('/') + f.name;
+            const QString why = HalfPrecision::convert(folder + QLatin1Char('/') + f.name, path, *stop, [&](double p) {
+                if (shown.elapsed() < 100) return;
+                shown.restart();
+                const qint64 done = qint64(1000 * (double(before) + p * double(f.size)) / double(all));
+                QMetaObject::invokeMethod(item, [item, done] { if (item && item->m_check) { item->m_done = done; emit item->changed(); } }, Qt::QueuedConnection);
+            });
+            if (!why.isEmpty()) { *error = QStringLiteral("The faster version could not be made: %1 (%2).").arg(why, f.name); break; }
+            AiFile h;
+            h.name = f.name;
+            h.size = QFileInfo(path).size();
+            h.sha256 = sha256(path, *stop);
+            made << h;
+            before += f.size;
+        }
+        if (error->isEmpty() && !stop->load() && !AiStore::writeHalves(folder, made)) *error = QStringLiteral("Cannot write to ") + to;
+        if (!error->isEmpty() || stop->load()) QDir(to).removeRecursively();
+    });
+    connect(t, &QThread::finished, t, &QObject::deleteLater);
+    connect(t, &QThread::finished, it, [this, it, id, stop, error]() {
+        it->m_check.reset();
+        if (!stop->load()) {
+            it->m_error = *error;
+            if (error->isEmpty()) {
+                QSettings().setValue(kHalf + id, true);
+                it->m_note = QStringLiteral("The faster version is ready and in use. The original can be deleted to save disk space.");
+            }
+        }
+        scanAll();
+        emit filesChanged(id);
+    });
+    t->start(QThread::LowPriority);
+}
+
+void AiModels::removeHalf(const QString &id)
+{
+    AiModelItem *it = find(id);
+    if (!it || m_queue.contains(id) || it->m_check || !it->m_half.value(QStringLiteral("original")).toBool()) return;
+    QDir(AiStore::halfFolder(AiStore::folder(it->m_entry, false))).removeRecursively();
+    it->m_error.clear();
+    it->m_note = QStringLiteral("The faster version was deleted, the original is in use.");
+    scanAll();
+    emit filesChanged(id);
+}
+
+void AiModels::removeOriginal(const QString &id)
+{
+    AiModelItem *it = find(id);
+    if (!it || m_queue.contains(id) || it->m_check) return;
+    const QString folder = AiStore::folder(it->m_entry, false);
+    const AiStore::Installed there = AiStore::read(it->m_entry, folder);
+    if (there.state != AiStore::Installed::Ready) return;
+    for (const AiFile &f : there.halves) QFile::remove(folder + QLatin1Char('/') + f.name);
+    it->m_error.clear();
+    it->m_note = QStringLiteral("The original was deleted, the faster version is in use.");
+    scanAll();
+    emit filesChanged(id);
 }

@@ -82,7 +82,7 @@ void AiDownload::start()
     QDir().mkpath(AiStore::lockDir());
     QList<Part> missing;
     qint64 disk = 0;
-    for (const Part &p : std::as_const(m_parts)) {
+    for (Part p : std::as_const(m_parts)) {
         auto lock = std::make_unique<QLockFile>(AiStore::lockDir() + QLatin1Char('/') + p.entry.id + QStringLiteral(".lock"));
         lock->setStaleLockTime(0);      // stale only when its program is gone
         if (!lock->tryLock(0)) {
@@ -91,11 +91,16 @@ void AiDownload::start()
             return;
         }
         const AiStore::Installed there = AiStore::read(p.entry, p.folder);
-        if (there.state == AiStore::Installed::Ready) continue;     // the lock is given back here
+        const bool ready = there.state == AiStore::Installed::Ready;
+        if (ready && (!p.originals || there.replaced.isEmpty())) continue;      // the lock is given back here
+        if (ready) {                                        // it stays usable meanwhile
+            p.kept = there.files;
+            p.entry.files.removeIf([&there](const AiFile &f) { return !there.replaced.contains(f.name); });
+        }
         m_locks->push_back(std::move(lock));
         if (!QDir().mkpath(p.folder)) { fail(QStringLiteral("Cannot write to ") + p.folder); return; }
         for (const QString &bad : there.damaged) QFile::remove(p.folder + QLatin1Char('/') + QFileInfo(bad).fileName());
-        QFile::remove(p.folder + QStringLiteral("/installed.json"));
+        if (!ready) QFile::remove(p.folder + QStringLiteral("/installed.json"));
         for (const AiFile &f : p.entry.files) {
             const QString whole = p.folder + QLatin1Char('/') + f.name, part = whole + QStringLiteral(".part");
             // a complete file of an unfinished folder is checked again
@@ -293,7 +298,7 @@ void AiDownload::install()
         next();
     };
     if (!p.isRuntime) {
-        done({AiStore::Installed::Ready, p.entry.files, {}});
+        done({AiStore::Installed::Ready, p.kept.isEmpty() ? p.entry.files : p.kept, {}, {}, {}});
         return;
     }
     struct Unpacked { QString error; AiStore::Installed what; };

@@ -282,6 +282,8 @@
         "gpu",
         "cpu"
       ],
+      "halves": ["vision_encoder.onnx", "memory_attention.onnx", "memory_encoder.onnx"],
+      "videoMemory": 900,
       "files": [
         {
           "name": "vision_encoder.onnx",
@@ -344,6 +346,8 @@
         "gpu",
         "cpu"
       ],
+      "halves": ["vision_encoder.onnx", "memory_attention.onnx", "memory_encoder.onnx"],
+      "videoMemory": 6600,
       "files": [
         {
           "name": "vision_encoder.onnx",

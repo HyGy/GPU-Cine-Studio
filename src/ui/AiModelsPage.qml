@@ -22,12 +22,14 @@ Item {
         if (visible) { AiModels.refresh(); refresh(); return }
         downloadQuestion.close()
         deleteQuestion.close()
+        originalQuestion.close()
     }
 
     function stateText(m) {
         switch (m.state) {
         case "downloading": return m.waiting ? "Waiting for the other download" : "Downloading"
         case "checking": return "Checking"
+        case "converting": return "Making the faster version"
         case "ready": return "Ready"
         case "damaged": return "Damaged"
         case "failed": return "Download failed"
@@ -168,7 +170,17 @@ Item {
         Dim { text: "Its files are removed from this computer. What runs it is removed too, unless another model needs it. You can download it again at any time." }
     }
 
-    readonly property bool asking: downloadQuestion.opened || deleteQuestion.opened
+    Question {
+        id: originalQuestion
+        objectName: "aiOriginalQuestion"
+        title: item ? "Delete the original of " + item.info.name + "?" : ""
+        acceptText: "Delete"
+        acceptName: "aiOriginalAccept"
+        onAccepted: AiModels.removeOriginal(item.modelId)
+        Dim { text: "The faster version stays and is used. To have the original again, " + (originalQuestion.item ? originalQuestion.item.half.originalSize : "") + " must be downloaded again." }
+    }
+
+    readonly property bool asking: downloadQuestion.opened || deleteQuestion.opened || originalQuestion.opened
     readonly property string questionText: downloadQuestion.opened ? "download " + downloadQuestion.item.modelId : deleteQuestion.opened ? "delete " + deleteQuestion.item.modelId : ""
     function question(id, action) { var q = action === "delete" ? deleteQuestion : downloadQuestion; q.item = AiModels.item(id); q.open() }
 
@@ -285,7 +297,7 @@ Item {
                         id: card
                         readonly property var m: modelData
                         readonly property var info: modelData.info
-                        readonly property bool busy: m.state === "downloading" || m.state === "checking"
+                        readonly property bool busy: m.state === "downloading" || m.state === "checking" || m.state === "converting"
                         property bool open: false
                         objectName: "aiModel_" + m.modelId
                         width: parent.width
@@ -339,6 +351,50 @@ Item {
                                     visible: card.info.engine === "whisper" && (AiModels.cpuMode || card.m.device === "cpu")
                                     text: "slow on the CPU"
                                     color: "#f0c070"; font.pixelSize: 11
+                                }
+                            }
+
+                            // the version with 16-bit numbers
+                            Column {
+                                id: half
+                                readonly property var h: card.m.half
+                                readonly property string id: card.m.modelId
+                                objectName: "aiHalf_" + id
+                                visible: h.made !== undefined && card.m.state === "ready"
+                                width: cardCol.width
+                                spacing: 4
+                                Row {
+                                    spacing: 8
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: "Version:"; color: page.colorSubText; font.pixelSize: 11 }
+                                    ComboBox {
+                                        objectName: "aiVersion_" + half.id
+                                        visible: !!half.h.made && !!half.h.original
+                                        width: 200; implicitHeight: 24; font.pixelSize: 11
+                                        model: ["Original (" + half.h.originalSize + ")", "Faster (" + half.h.size + ")"]
+                                        currentIndex: half.h.uses === "half" ? 1 : 0
+                                        onActivated: function(i) {
+                                            AiModels.useHalf(half.id, i === 1)
+                                            currentIndex = Qt.binding(function() { return half.h.uses === "half" ? 1 : 0 })
+                                        }
+                                    }
+                                    Label {
+                                        objectName: "aiVersionText_" + half.id
+                                        visible: !half.h.made || !half.h.original
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: half.h.made ? "Faster (" + half.h.size + ")" : "Original (" + half.h.originalSize + ")"
+                                        color: page.colorText; font.pixelSize: 11
+                                    }
+                                    PageButton { objectName: "aiMakeHalf_" + half.id; visible: !half.h.made; text: "Make Faster Version (" + half.h.size + ")"; onClicked: AiModels.makeHalf(half.id) }
+                                    PageButton { objectName: "aiDeleteHalf_" + half.id; visible: !!half.h.made && !!half.h.original; text: "Delete Faster"; onClicked: AiModels.removeHalf(half.id) }
+                                    PageButton { objectName: "aiDeleteOriginal_" + half.id; visible: !!half.h.made && !!half.h.original; text: "Delete Original..."; onClicked: { originalQuestion.item = card.m; originalQuestion.open() } }
+                                    PageButton { objectName: "aiGetOriginal_" + half.id; visible: !!half.h.made && !half.h.original; text: "Download Original (" + half.h.originalSize + ")"; onClicked: AiModels.downloadOriginal(half.id) }
+                                }
+                                Dim {
+                                    objectName: "aiAdvice_" + half.id
+                                    visible: !half.h.made
+                                    width: half.width
+                                    color: half.h.advised ? "#f0c070" : page.colorSubText
+                                    text: "The faster version has 16-bit numbers instead of 32-bit ones: half the memory, hardly any difference in the mask. It is made on this computer in a few seconds. " + (half.h.advice || "")
                                 }
                             }
 

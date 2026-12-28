@@ -14,8 +14,8 @@ Item {
     // ---- the model: chosen here, downloaded and managed in Settings > AI > Models
     readonly property var models: AiModels.models.filter(function(m) { return m.info.task === "object-mask" && m.state === "ready" })
     property string wanted: String(Backend.getSetting("colour/maskModel", ""))
-    // the chosen one; without a choice the last one (the list goes from fast to accurate)
-    readonly property var model: models.find(function(m) { return m.modelId === wanted }) || models[models.length - 1] || null
+    // the chosen one; without a choice the last one that fits (the list goes from fast to accurate)
+    readonly property var model: models.find(function(m) { return m.modelId === wanted }) || models.filter(function(m) { return !m.half.advised || m.half.uses === "half" }).pop() || models[models.length - 1] || null
     readonly property bool modelReady: model !== null
     function choose(id) { wanted = id; Backend.setSetting("colour/maskModel", id) }
 

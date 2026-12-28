@@ -97,9 +97,9 @@ def model(srv, id, body, runtimes, **kw):
                  runtimes=runtimes, files=[srv.file(id + ".onnx", body)], **kw)
 
 
-def set_list(api, runtimes, models):
+def set_list(api, runtimes, models, **more):
     """Hands the list to the app (AiModels.setForTests)."""
-    error = api.eval("AiModels.setForTests(%s)" % json.dumps(json.dumps({"schema": 1, "runtimes": runtimes, "models": models})))
+    error = api.eval("AiModels.setForTests(%s)" % json.dumps(json.dumps({"schema": 1, "runtimes": runtimes, "models": models, **more})))
     if error:
         raise RuntimeError("list refused: " + error)
 
@@ -161,12 +161,12 @@ def square_model():
     return _onnx([("image", [1, 3, 512, 960])], [("Mul", ["image", "image"], "result")], [("result", [1, 3, 512, 960])])
 
 
-def sam_model(srv, id, runtimes):
+def sam_model(srv, id, runtimes, **kw):
     """The two networks a click needs, with the ports of SAM 2.1; they always answer:
     a disc in the middle of what they are shown (three sizes, inside the second one). Its table is a part of a bigger file."""
     import numpy as np
     feats = [("feats0", [1, 32, 256, 256]), ("feats1", [1, 64, 128, 128]), ("feats2", [1, 256, 64, 64])]
-    encoder = _onnx([("pixel_values", [1, 3, 1024, 1024])], [("Identity", ["c" + n], n) for n, _ in feats], feats,
+    encoder = _onnx([("pixel_values", [1, 3, 1024, 1024])], [("ReduceMax", ["pixel_values"], "most")] + [("Mul", ["most", "c" + n], n) for n, _ in feats], feats,
                     [("c" + n, s, bytes(4 * int(np.prod(s)))) for n, s in feats])
     y, x = np.mgrid[0:256, 0:256]
     disc = np.stack([np.where((x - 127.5) ** 2 + (y - 127.5) ** 2 < r ** 2, 9, -9) for r in (50, 20, 8)]).astype("<f4")
@@ -177,7 +177,7 @@ def sam_model(srv, id, runtimes):
     srv.files["weights.bin"] = b"\1" * 1000 + table + b"\2" * 5000
     part = {"name": "memory.bin", "url": srv.url + "weights.bin", "offset": 1000, "size": len(table), "sha256": hashlib.sha256(table).hexdigest()}
     return entry(srv, id, task="object-mask", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes,
-                 files=[srv.file("vision_encoder.onnx", encoder), srv.file("mask_decoder.onnx", decoder), part])
+                 files=[srv.file("vision_encoder.onnx", encoder), srv.file("mask_decoder.onnx", decoder), part], **kw)
 
 
 def real_runtimes(srv, libs):

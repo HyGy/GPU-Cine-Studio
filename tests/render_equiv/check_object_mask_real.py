@@ -49,6 +49,11 @@ def main():
     api.wait_for("!!editingWorkspaceLoader.item", 60)
     cat = install()
     F.set_list(api, cat["runtimes"], cat["models"])
+    if os.environ.get("GCS_MASK_HALF") == "1":
+        for m in MODELS:
+            t0 = time.time()
+            api.exec(f"AiModels.makeHalf({json.dumps(m)}); return true;")
+            print(m, "faster version:", F.wait_state(api, m, "ready", "damaged"), F.item(api, m, "error"), f"{time.time() - t0:.1f} s", F.item(api, m, "half"), flush=True)
     api.exec("""var p = Qt.createQmlObject('import QtQuick; import VideoEditor 1.0; Item { id: pr; property var r: []; property alias img: im; property bool saved: false; '
         + 'width: 1280; height: 720; Image { id: im; anchors.fill: parent; cache: false } '
         + 'Connections { target: ObjectMask; function onResult(x) { pr.r = pr.r.concat([x]) } } }', root.contentItem)

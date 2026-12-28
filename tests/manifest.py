@@ -102,6 +102,7 @@ for _id, _prog, _title, _desc in (
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
         ("unit-mask-math", "tst_maskmath", "Object mask: the arithmetic", "pictures for the model, masks back, the cut around the object, which answer is taken, grow and soften"),
+        ("unit-half-precision", "tst_halfprecision", "AI models with 16-bit numbers", "what gets 16 bits and what stays, inputs and outputs, broken files, stopping"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
 
@@ -312,6 +313,9 @@ T("update-notice", "windows", "Notice about a newer release",
 T("ai-models", "windows", "Settings > AI > Models: download, check, delete",
   "own file server: resume, wrong and unsafe files, no network, two windows, the runtime goes with the last model",
   [app("test_app_ai_models.py")])
+T("ai-half", "windows", "AI models: the faster version with 16-bit numbers",
+  "made here and run by the real ONNX Runtime, the choice, the advice by video memory, each deleted alone, the original downloaded again",
+  [app("test_app_ai_half.py")], needs=("numpy",))
 T("ai-worker", "windows", "AI models run in a process of their own",
   "real ONNX Runtime: the GPU chosen in the top bar, CPU mode without any GPU library, fall back, crash, time-out, end of the editor",
   [app("test_app_ai_worker.py")])
