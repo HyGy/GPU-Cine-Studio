@@ -7,6 +7,7 @@ program (same settings folder) is crashed, killed and closed.
 import glob
 import json
 import os
+import re
 import signal
 import sys
 import zipfile
@@ -43,7 +44,7 @@ def main():
     api.wait_for("!!editingWorkspaceLoader.item", 60)
     own = [f for f in glob.glob(os.path.join(LOGS, "*.txt"))]
     text = open(own[0]).read()
-    check("the start has a log with version, system and the messages", len(own) == 1 and text.startswith("GPU Cine Studio ") and "\nGStreamer: " in text
+    check("the start has a log with version, system and the messages, each with its time", len(own) == 1 and text.startswith("GPU Cine Studio ") and "\nGStreamer: " in text and re.search(r"^\d\d:\d\d:\d\d\.\d{3} CodecCheck: ", text, re.M) is not None
           and "Processor: " in text, {"files": own, "head": text[:300]})
     check("the terminal gets the same", "Processor: " in open(os.environ["GCS_APP_LOG"], errors="replace").read(), {})
     check("only the user can read it", os.stat(own[0]).st_mode & 0o77 == 0 and os.stat(LOGS).st_mode & 0o77 == 0, {})

@@ -22,7 +22,7 @@ find $TREE -type f \( -name '*.so*' -o -perm -u+x \) | while read -r f; do
 su tester -c "cd; mkdir -p /tmp/rt; chmod 700 /tmp/rt; export XDG_RUNTIME_DIR=/tmp/rt GCS_CRASH_NO_CORE=1; export DISPLAY=:50; Xvfb :50 -screen 0 1600x900x24 >/dev/null 2>&1 & sleep 1; export DISPLAY=:50 GCS_TEST_API=1 GCS_TEST_API_SOCKET=/out/$1.sock; openbox >/dev/null 2>&1 & sleep 1; dbus-run-session -- $BIN > /tmp/app.log 2>&1 & for i in \$(seq 60); do [ -S /out/$1.sock ] && break; sleep 1; done; sleep 4; import -window root /out/$1.png"
 echo "== running: $(pgrep -f usr/bin/gpu-cine-studio | wc -l), test API: $([ -S /out/$1.sock ] && echo yes || echo NO)"
 echo "== messages"; grep -iE "error|fail|cannot|not installed|unavailable|no such|crash" /tmp/app.log | sort | uniq -c | head -20
-grep -hE "^(Package|System|Mode|Video output|GStreamer|Qt):|^CodecCheck" /home/tester/.config/gpu-cine-studio/logs/*.txt
+grep -hE "^([0-9:.]+ )?((Package|System|Mode|Video output|GStreamer|Qt):|CodecCheck)" /home/tester/.config/gpu-cine-studio/logs/*.txt
 cp /tmp/app.log /out/$1.log; chmod a+rw /out/*
 # then the test on the host drives it through the socket until it writes /out/$1.done
 for i in $(seq 120); do [ -e "/out/$1.done" ] && break; sleep 1; done

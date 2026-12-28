@@ -189,6 +189,8 @@ void start()
     readBuildId();
     // Without a terminal Qt may write its messages to the system journal instead.
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    // The time in front of every message, on the terminal and in the file (QT_MESSAGE_PATTERN wins).
+    qSetMessagePattern(QStringLiteral("%{time HH:mm:ss.zzz} %{if-category}%{category}: %{endif}%{message}"));
     if (qgetenv("GCS_RUN_LOG") == "0") return;
 
     const QDir dir(folder());
