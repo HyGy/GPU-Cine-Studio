@@ -87,6 +87,25 @@ Canvas {
         } else if (kind === "modeRgb") {                       // three dots
             var dp = [[6, 3.2], [3.3, 8], [8.7, 8]]
             for (var j = 0; j < 3; j++) { c.beginPath(); c.arc(dp[j][0], dp[j][1], 2.4, 0, Math.PI * 2); c.fill() }
+        } else if (kind === "mask") {                          // a person cut out: dashed frame, head and shoulders
+            c.lineWidth = 1
+            c.beginPath(); c.arc(6, 4.4, 1.9, 0, Math.PI * 2); c.fill()
+            c.beginPath(); c.moveTo(2.6, 10); c.quadraticCurveTo(2.8, 6.9, 6, 6.9); c.quadraticCurveTo(9.2, 6.9, 9.4, 10); c.closePath(); c.fill()
+            c.beginPath()
+            ;[[0.8, 0.8, 1, 1], [11.2, 0.8, -1, 1], [0.8, 11.2, 1, -1], [11.2, 11.2, -1, -1]].forEach(function(k) {
+                c.moveTo(k[0] + 2.4 * k[2], k[1]); c.lineTo(k[0], k[1]); c.lineTo(k[0], k[1] + 2.4 * k[3])
+            })
+            c.stroke()
+        } else if (kind === "maskPlus" || kind === "maskMinus") {   // + / - in a ring
+            c.lineWidth = 1.2
+            c.beginPath(); c.arc(6, 6, 5, 0, Math.PI * 2); c.stroke()
+            c.beginPath(); c.moveTo(3.4, 6); c.lineTo(8.6, 6)
+            if (kind === "maskPlus") { c.moveTo(6, 3.4); c.lineTo(6, 8.6) }
+            c.stroke()
+        } else if (kind === "maskEye") {
+            c.lineWidth = 1.1
+            c.beginPath(); c.moveTo(0.8, 6); c.quadraticCurveTo(6, 0.6, 11.2, 6); c.quadraticCurveTo(6, 11.4, 0.8, 6); c.closePath(); c.stroke()
+            c.beginPath(); c.arc(6, 6, 1.7, 0, Math.PI * 2); c.fill()
         } else if (kind === "tracker") {                       // a cross in a ring
             c.lineWidth = 1.1
             c.beginPath(); c.arc(6, 6, 3.6, 0, Math.PI * 2); c.stroke()

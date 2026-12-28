@@ -217,6 +217,9 @@ for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, men
 T("tracker", "colour", "Colour tab: window tracker",
   "both ways, one frame, in parts, moved after it, saved, nothing to follow, AI",
   [app("test_app_tracker.py")], modes=BOTH, needs=("numpy",))
+T("object-mask", "colour", "Colour tab: object mask palette (sample data)",
+  "clicks on the picture, tracking, settings, a model to download",
+  [app("test_app_object_mask.py")], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",
   [app("test_app_timeline_grade.py", env={"GCS_RENDER_TAP_FRAMES": "12,40,77,100,137,180,205"})], modes=BOTH, needs=("numpy",))

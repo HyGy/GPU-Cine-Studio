@@ -439,6 +439,26 @@ Item {
         store: staticStore
     }
 
+    // the Object Mask palette: SAMPLE data, and the mask and the clicks over the picture
+    property alias maskSample: maskSample
+    property alias maskOverlay: maskOverlay
+    MaskSample { id: maskSample }
+    MaskOverlay {
+        id: maskOverlay
+        objectName: "maskOverlay"
+        parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
+        anchors.fill: parent
+        visible: root.active && root.middleShown === "mask" && curvesInspector.nodeType === "corrector" && curvesInspector.maskPanel.inClip
+        enabled: visible && root.lockedTrack === "" && curvesInspector.maskPanel.usable
+        mask: maskSample
+        clipId: root.clipId
+        nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
+        clipPosition: curvesInspector.maskPanel.clipPosition
+        subtract: curvesInspector.maskPanel.subtract
+        shown: curvesInspector.maskPanel.shown
+        pic: root.placedRect
+    }
+
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
     Row {
         objectName: "highlightButtons"
@@ -642,6 +662,7 @@ Item {
                 return { primaries: t.wheels, lut: t.lut || (!!n && n.type === "lut3d"), curves: t.curves, mixer: t.mixer,
                          qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
                          tracker: !!n && staticStore.windows(root.clipId, id).some(function(w) { return !!w.track }),
+                         mask: !!n && (maskSample.revision, maskSample.active(root.clipId, id)),
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
             onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
@@ -679,10 +700,11 @@ Item {
                 visible: !root.wideRight || root.wideShowsMiddle
                 enabled: root.lockedTrack === ""
                 // RGB Mixer / Curves / Qualifier / Window / Tracker / Key / LUT, the last one shown is remembered
-                paletteKind: ["mixer", "curves", "qualifier", "window", "tracker", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
+                paletteKind: ["mixer", "curves", "qualifier", "window", "tracker", "mask", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
                 trackTask: trackTask
+                maskTask: maskSample
                 keys: gradeKeyframes
                 SplitView.minimumWidth: 260
                 SplitView.preferredWidth: root.wideRight ? (root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)) : root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)

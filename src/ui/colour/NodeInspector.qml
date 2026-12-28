@@ -200,11 +200,13 @@ Rectangle {
     // The middle panel switches between "curves", "qualifier" and "window" (the icons of the PaletteBar).
     property string paletteKind: "primaries"
     property var trackTask: null         // WindowTrackTask
+    property var maskTask: null          // MaskSample
+    property alias maskPanel: maskPanel
     // page of the primaries palette: "wheels" (Lift / Gamma / Gain), "bars" (the same as sliders) or
     // "log" (Shadow / Midtone / Highlights)
     property string primariesMode: "wheels"
     readonly property bool logMode: primariesMode === "log"
-    readonly property int page: ["primaries", "curves", "qualifier", "window", "key", "lut", "mixer", "tracker"].indexOf(paletteKind)
+    readonly property int page: ["primaries", "curves", "qualifier", "window", "key", "lut", "mixer", "tracker", "mask"].indexOf(paletteKind)
     readonly property bool middle: page > 0
     // Qualifier / Window / Key values (ColourStaticStore: in the clip's grade)
     property var store: null
@@ -316,6 +318,7 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "tracker" ? "Tracker - Window"
+                          : root.paletteKind === "mask" ? "Object Mask  (sample, no AI behind it yet)"
                           : root.paletteKind === "key" ? "Key"
                           : root.paletteKind === "lut" ? "LUT"
                           : root.paletteKind === "mixer" ? "RGB Mixer"
@@ -406,6 +409,7 @@ Rectangle {
             text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply"
                    : root.paletteKind === "key" ? "Key settings apply" : root.paletteKind === "lut" ? "LUTs apply"
                    : root.paletteKind === "tracker" ? "Trackers apply"
+                   : root.paletteKind === "mask" ? "Object masks apply"
                    : root.paletteKind === "mixer" ? "The RGB Mixer applies" : "Windows apply")
                   + " to corrector nodes."
             color: "#888888"
@@ -886,6 +890,21 @@ Rectangle {
             visible: root.nodeType === "corrector" && root.page === 7
             store: root.store
             task: root.trackTask
+            timelineEngine: root.timelineEngine
+            clipId: root.clipId
+            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+        }
+
+        MaskPanel {
+            id: maskPanel
+            objectName: "maskPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "corrector" && root.page === 8
+            mask: root.maskTask
+            media: trackerPanel.media
+            clipPosition: trackerPanel.clipPosition
+            inClip: trackerPanel.inClip
             timelineEngine: root.timelineEngine
             clipId: root.clipId
             nodeId: root.nodeType === "corrector" ? root.nodeId : ""
