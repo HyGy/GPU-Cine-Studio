@@ -1,0 +1,46 @@
+{
+  "name": "set_preview_scale",
+  "title": "Preview at 1:1, 1:2 or 1:4",
+  "description": "The size the Project Monitor's preview is made at: 1 = full (1:1), 2 = half, 4 = quarter of the timeline's size. Smaller plays heavier material smoothly; judge sharpness and noise at 1. Only the preview: renders are always full size. Playback goes on after the change. No undo step, not kept in the project. The present value: get_proxies previewScale. To see proxies or the original media: manage_proxies switch.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "scale": {
+        "type": "integer",
+        "enum": [
+          1,
+          2,
+          4
+        ],
+        "description": "1 = full 1:1, 2 = half, 4 = quarter."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the edit fails with error `conflict` and changes nothing.",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "scale"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "scale": {
+        "type": "integer"
+      }
+    }
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

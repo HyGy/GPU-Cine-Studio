@@ -184,6 +184,13 @@ Rectangle {
     // cancels anything queued (proxy_build_plan.md J.3.5). Shows the
     // window-wide blocking overlay (main.qml beginProxySwitch) first; the
     // setting write + install/uninstall run after it has been painted.
+    // 1 = full, 2 = half, 4 = quarter
+    readonly property int previewScale: 1 << previewScaleCombo.currentIndex
+    function setPreviewScale(denominator) {
+        previewScaleCombo.currentIndex = denominator === 4 ? 2 : denominator === 2 ? 1 : 0
+        timelineEngine.setPreviewScale(denominator)
+    }
+
     function switchActiveProxy(variant) {
         // variant: "<WxH>@<format>", "" = the original media
         if (variant === Backend.proxyActiveVariant()) {
@@ -807,8 +814,7 @@ Rectangle {
 
                     onActivated: function(index) {
                         if (!projectMonitor.timelineEngine) return
-                        var denom = index === 1 ? 2 : (index === 2 ? 4 : 1)
-                        projectMonitor.timelineEngine.setPreviewScale(denom)
+                        projectMonitor.setPreviewScale(1 << index)
                         // A ComboBox keeps keyboard focus after selection,
                         // which steals it away from the workspace root -
                         // that's where the timeline's own shortcuts

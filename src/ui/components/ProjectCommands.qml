@@ -23,7 +23,7 @@ QtObject {
     }
     readonly property var handlers: ({
         projectOpen: openProject, projectSave: saveProject, projectNew: newProject, projectState: aboutProject,
-        proxies: proxies, proxyAction: proxyAction,
+        proxies: proxies, proxyAction: proxyAction, previewScale: previewScale,
         monitorOpen: monitorOpen, monitorState: monitorState, monitorSet: monitorSet,
         exportTimelines: exportTimelines, importTimelines: importTimelines
     })
@@ -63,10 +63,22 @@ QtObject {
     }
 
     // ---- proxies ----
+    // sets that only a linked project has: they can be shown, not made or deleted here
+    function linkedOnly() {
+        var own = Backend.proxyVariants().map(function(v) { return v.key })
+        return Array.from(Backend.linkedProxyVariants()).filter(function(k) { return own.indexOf(k) < 0 })
+    }
+    function previewScale(o) {
+        var m = workspace.projectMonitor
+        if (!m.timelineEngine) return no("busy", "The preview is still loading, try again.")
+        if (m.previewScale !== o.scale) m.setPreviewScale(o.scale)
+        return { scale: m.previewScale }
+    }
     function proxies() {
         var on = Backend.proxyActiveVariant()
         return {
             enabled: app.proxyEnabledSetting(), active: on, switching: app.proxySwitchBusy === true,
+            previewScale: workspace.projectMonitor.previewScale, onlyInLinkedProjects: linkedOnly(),
             sets: Backend.proxyVariants().map(function(v) {
                 var s = Backend.cacheManager.proxyVariantStats(v.resolution, v.format)
                 var out = { variant: v.key, resolution: v.resolution, format: v.format, active: v.key === on,
@@ -106,7 +118,7 @@ QtObject {
             projectDialog.pxRefresh()
             return Object.assign({ variant: res + "@" + o.format, queuedNow: n }, proxies())
         case "switch":
-            if (o.variant !== "" && known.indexOf(o.variant) < 0) return no("not_found", "No proxy set " + o.variant + " in this project.", { sets: known })
+            if (o.variant !== "" && known.concat(linkedOnly()).indexOf(o.variant) < 0) return no("not_found", "No proxy set " + o.variant + " in this project.", { sets: known })
             if (app.proxySwitchBusy === true) return no("busy", "A proxy switch is running, try again.")
             workspace.projectMonitor.switchActiveProxy(o.variant)
             return proxies()

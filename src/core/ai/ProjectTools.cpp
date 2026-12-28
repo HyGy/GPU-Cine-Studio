@@ -75,6 +75,11 @@ void ProjectTools::registerTools(ToolRegistry *registry)
         return m_studio->run(a, "proxyAction");
     });
 
+    registry->registerTool(spec("set_preview_scale"), Mode::Exclusive, [this, busy](const QJsonObject &a, const CallContext &) {
+        const QJsonObject g = busy(true);
+        return g.isEmpty() ? m_studio->run(a, "previewScale") : g;
+    });
+
     registry->registerTool(spec("get_clip_monitor"), Mode::Read, [this](const QJsonObject &a, const CallContext &) { return m_studio->run(a, "monitorState"); });
     registry->registerAsyncTool(spec("set_clip_monitor"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
         const bool item = a.contains(S("binItemId")), timeline = a.contains(S("timelineId"));

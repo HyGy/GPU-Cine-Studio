@@ -86,6 +86,17 @@
             }
           }
         }
+      },
+      "previewScale": {
+        "type": "integer",
+        "description": "1 = the preview is full size, 2 = half, 4 = quarter (set_preview_scale)."
+      },
+      "onlyInLinkedProjects": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Sets only a linked project has: switch can show them."
       }
     }
   },

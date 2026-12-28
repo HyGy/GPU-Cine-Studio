@@ -45,6 +45,7 @@
         <file>schemas/new_project.json</file>
         <file>schemas/save_project.json</file>
         <file>schemas/get_proxies.json</file>
+        <file>schemas/set_preview_scale.json</file>
         <file>schemas/manage_proxies.json</file>
         <file>schemas/get_clip_monitor.json</file>
         <file>schemas/set_clip_monitor.json</file>

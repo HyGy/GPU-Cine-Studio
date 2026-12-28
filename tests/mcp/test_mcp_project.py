@@ -169,6 +169,15 @@ def main():
         refused("invalid_argument", "set_clip_monitor", in_s=3, out_s=1)
         refused("invalid_argument", "set_clip_monitor", in_s=999)
 
+        # ---- the size of the preview
+        check(call("get_proxies")[0]["previewScale"] == 1, "full size at first")
+        for k, text in ((2, "Half 1:2"), (4, "Quarter 1:4"), (1, "Full 1:1")):
+            r, e = call("set_preview_scale", scale=k)
+            E.settle()
+            pic, e2 = call("preview_frame", time_s=2.5)
+            check(not e and r["scale"] == k and call("get_proxies")[0]["previewScale"] == k and not e2 and pic["previewScale"] == k, f"preview at {text} ({r}, {str(pic)[:300]})")
+        refused("invalid_argument", "set_preview_scale", scale=3)
+
         # ---- proxies
         r, e = call("get_proxies")
         check(not e and r["sets"] == [] and r["active"] == "" and any(f["format"] == "h264_intra" for f in r["formats"]), f"no proxies yet ({r})")
