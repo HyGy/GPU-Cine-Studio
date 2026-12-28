@@ -9,9 +9,12 @@ Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
 import json
 import os
+import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clip_common  # noqa: E402
 from clip_common import GcsApi, R, T, snap  # noqa: E402
 from test_app_grade_keyframes import CL, MID, click, inside, point, ready, seek  # noqa: E402
 from test_app_tracker import grade  # noqa: E402
@@ -80,15 +83,27 @@ def main():
     pic = inside(OV, "maskOverlayMouse")
     shown = lambda: api.eval(inside(OV, "maskOverlayImage") + ".visible")  # noqa: E731
     source = lambda: str(api.eval("String(" + inside(OV, "maskOverlayImage") + ".source)"))  # noqa: E731
-    idle = lambda: wait_until(lambda: api.eval("ObjectMask.working") == "" and all(s["id"] or s["error"] for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
+    idle = lambda: wait_until(lambda: api.eval("ObjectMask.asked.length") == 0 and all(s["id"] or s["error"] for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
     click(api, inside(MID, "maskSubtract")); click(api, pic, 1, 0.5, 0.5)
     check("nothing to take away from yet: says so", mask()["points"] == [] and "First click the object" in note(), {"note": note()})
     click(api, inside(MID, "maskAdd"))
-    click(api, pic, 1, 0.5, 0.5); idle()
+    # (three clicks at once, before there is an answer: the same place again, then another one)
+    second = api.eval(f"(function(){{ var a = {S}.addPoint('c3', 'n1', {OV}.clipPosition, 0.5, 0.5, true); var n = {inside(OV, 'maskNoticeText')}; "
+                      f"return [a, {inside(OV, 'maskNotice')}.visible, n.text, {S}.addPoint('c3', 'n1', {OV}.clipPosition, 0.503, 0.5, true), {S}.addPoint('c3', 'n1', {OV}.clipPosition, 0.52, 0.52, true), {inside(OV, 'maskBusyRing')} !== null] }})()")
+    time.sleep(0.4)            # (only for the picture)
+    subprocess.run(["import", "-window", "root", os.path.join(os.environ.get("GCS_SCREENSHOT_DIR", R.WORK), "mask_working.png")],
+                   env=dict(os.environ, DISPLAY=clip_common.DISP), check=False)     # (snap() would wait for the end)
+    check("the picture says at once that the model works; the same place again is no new point, another one is", second[0] == "" and second[1] is True
+          and second[2] == "Finding the object..." and "already working" in second[3] and second[4] == "", {"answer": second})
+    wait_until(lambda: api.eval(inside(OV, "maskNoticeText") + ".text") == "Object found", 60, "Object found")
+    check("and when it is done", True, {})
+    idle()
+    wait_until(lambda: api.eval(inside(OV, "maskNotice") + ".visible") is False, 10, "the notice to go")
     m = mask()
-    check("a click: a mask on this frame", len(m["points"]) == 1 and len(m["shots"]) == 1 and m["shots"][0]["error"] == "" and shown() is True, m)
+    check("a click: a mask on this frame", len(m["points"]) == 2 and len(m["shots"]) == 1 and m["shots"][0]["error"] == "" and shown() is True, m)
     check("it ran where the program runs", m["shots"][0]["note"] == "", m)
     snap("mask_one_click.png")
+    api.eval(f"{S}.removePoint('c3', 'n1', 1)"); idle()
     first = source()
     click(api, pic, 1, 0.52, 0.55); idle()
     check("a second click: a new mask in its place", len(mask()["points"]) == 2 and len(mask()["shots"]) == 1 and source() not in ("", first), mask())

@@ -25,6 +25,7 @@ class ObjectMask : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString working READ working NOTIFY workingChanged)      // key of the mask being made, "" = none
+    Q_PROPERTY(QStringList asked READ asked NOTIFY workingChanged)      // of all being made or waiting, from the click on
 public:
     ObjectMask(AiModels *models, AiWorkerHost *worker, QObject *parent = nullptr);
     ~ObjectMask() override;
@@ -33,6 +34,7 @@ public:
     QQuickImageProvider *createProvider();
 
     QString working() const;
+    QStringList asked() const;
 
     // key: names the mask; model: an id of AiModels; path, time: which picture (s, media);
     // clicks [{x, y, add}] in the order they were made, x, y 0..1 in the picture.

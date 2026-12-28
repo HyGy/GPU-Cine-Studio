@@ -2,6 +2,7 @@
 #include "AiMessage.h"
 
 #include <QJSValue>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -96,7 +97,7 @@ private:
         QPointer<QObject> context;
         Callback done;
         int timeoutMs = kTimeoutMs;
-        bool test = false;
+        bool test = false, again = false;       // again: started over once, the GPU was full
         // for the test
         double firstMs = 0;
         int runs = 0;
@@ -127,6 +128,7 @@ private:
     QTimer m_timeout, m_idle;
     qint64 m_nextId = 1, m_waitFor = 0;
     bool m_loading = false, m_retire = false, m_down = false, m_onGpu = false;
+    QElapsedTimer m_gpuFull;                // valid: the reason was its memory, which others may give back
     QString m_gpuBad;                       // why this process runs on the CPU though a GPU is chosen
     QList<int> m_tried;                     // adapter numbers that were another GPU
     int m_adapterIndex = -1;                // the right one, once known

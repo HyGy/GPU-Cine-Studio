@@ -15,7 +15,37 @@ Item {
 
     readonly property var here: mask && nodeId !== "" ? (mask.revision, mask.pointsAt(clipId, nodeId, clipPosition)) : []
     readonly property bool busy: !!mask && nodeId !== "" && (mask.revision, mask.busy(clipId, nodeId, clipPosition))
+    readonly property var shot: mask && nodeId !== "" ? (mask.revision, mask.shotAt(clipId, nodeId, clipPosition)) : null
     signal refused(string why)
+
+    // What the model does, in the picture: from the click until the mask is there.
+    property string outcome: ""
+    onBusyChanged: {
+        outcome = busy || !shot ? "" : shot.error ? shot.error : "Object found"
+        if (outcome) outcomeOver.restart()
+    }
+    onClipPositionChanged: outcome = ""
+    onNodeIdChanged: outcome = ""
+    Timer { id: outcomeOver; interval: root.shot && root.shot.error ? 6000 : 1500; onTriggered: root.outcome = "" }
+
+    // a ring with a bright part that goes round (drawn once, only turned)
+    component Spinner: Item {
+        id: spinner
+        property real line: 4
+        Canvas {
+            anchors.fill: parent
+            onVisibleChanged: if (visible) requestPaint()
+            onPaint: {
+                var c = getContext("2d"), m = width / 2, r = m - spinner.line / 2 - 1
+                c.reset()
+                function arc(from, to, colour, w) { c.beginPath(); c.arc(m, m, r, from, to); c.strokeStyle = colour; c.lineWidth = w; c.stroke() }
+                arc(0, 2 * Math.PI, "rgba(0,0,0,0.55)", spinner.line + 2)
+                arc(0, 2 * Math.PI, "rgba(255,255,255,0.35)", spinner.line)
+                arc(-Math.PI / 2, Math.PI * 0.2, "#3daee9", spinner.line)
+            }
+        }
+        RotationAnimator on rotation { running: spinner.visible; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
+    }
 
     Image {
         objectName: "maskOverlayImage"
@@ -40,7 +70,8 @@ Item {
                 return
             }
             var why = root.mask.addPoint(root.clipId, root.nodeId, root.clipPosition, e.x / width, e.y / height, root.subtract === !!(e.modifiers & Qt.ShiftModifier))
-            if (why) root.refused(why)
+            if (why && root.busy) nudge.restart()
+            else if (why) root.refused(why)
         }
     }
 
@@ -56,17 +87,53 @@ Item {
             color: add ? "#2fae4e" : "#d8433b"; border.color: "white"; border.width: 1
             Rectangle { anchors.centerIn: parent; width: 5; height: 1; color: "white" }
             Rectangle { anchors.centerIn: parent; width: 1; height: 5; color: "white"; visible: parent.add }
-            Rectangle {                             // the model is at work
+            Spinner {                               // the model is at work
                 objectName: "maskBusyRing"
                 visible: root.busy && modelData.index === root.here[root.here.length - 1].index
                 anchors.centerIn: parent
-                width: 26; height: 26; radius: 13; color: "transparent"; border.color: "white"; border.width: 2
-                SequentialAnimation on opacity {
-                    running: root.busy; loops: Animation.Infinite
-                    NumberAnimation { from: 1; to: 0.2; duration: 450 }
-                    NumberAnimation { from: 0.2; to: 1; duration: 450 }
-                }
+                width: 56; height: 56; line: 5
             }
+        }
+    }
+
+    Rectangle {
+        id: notice
+        objectName: "maskNotice"
+        visible: root.busy || root.outcome !== ""
+        x: root.pic.x + (root.pic.width - width) / 2
+        y: root.pic.y + 14
+        width: noticeRow.width + 32; height: noticeRow.height + 18; radius: 6
+        color: "#e6202326"
+        border.width: 2
+        border.color: root.busy ? "#3daee9" : root.shot && root.shot.error ? "#da4453" : "#2fae4e"
+        Row {
+            id: noticeRow
+            anchors.centerIn: parent
+            spacing: 10
+            Spinner { visible: root.busy; width: 20; height: 20; line: 3; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                objectName: "maskNoticeText"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, root.pic.width - 90)
+                wrapMode: Text.WordWrap
+                color: "white"; font.pixelSize: 15; font.bold: true
+                text: !root.busy ? root.outcome
+                      : root.shot && root.shot.id ? "Refining the mask..."
+                      : slow.passed ? "Finding the object... (the first time the model is loaded too)" : "Finding the object..."
+            }
+        }
+        Timer {
+            id: slow
+            property bool passed: false
+            interval: 2000
+            running: root.busy
+            onRunningChanged: if (running) passed = false
+            onTriggered: passed = true
+        }
+        SequentialAnimation {       // clicked again meanwhile
+            id: nudge
+            NumberAnimation { target: notice; property: "scale"; to: 1.12; duration: 90 }
+            NumberAnimation { target: notice; property: "scale"; to: 1; duration: 160 }
         }
     }
 }

@@ -39,6 +39,9 @@ Item {
     // x, y: 0..1 in the clip's picture; t: seconds in the media. "" = done, else why not
     function addPoint(clip, node, t, x, y, add) {
         var s = shotAt(clip, node, t)
+        // More clicks are welcome while the model works; only the same place again is not a new one.
+        if (busy(clip, node, t) && pointsAt(clip, node, t).some(function(h) { return h.point.add === add && Math.hypot(h.point.x - x, (h.point.y - y) * 0.56) < 0.01 }))
+            return "The model is already working on this click."
         if (!add && !pointsAt(clip, node, t).some(function(h) { return h.point.add })) return "First click the object itself (+), then what does not belong to it."
         put(clip, node, { points: mask(clip, node).points.concat([{ t: s ? s.t : t, x: x, y: y, add: add }]) })
         find(clip, node, s ? s.t : t)
@@ -75,7 +78,7 @@ Item {
         ObjectMask.find(shotKey(clip, node, t), model.modelId, timelinePanel.clipsModel.get(row).itemPath, t, here)
     }
     function again(clip, node, t) { var s = shotAt(clip, node, t); if (s) find(clip, node, s.t) }     // with another model
-    function busy(clip, node, t) { var s = shotAt(clip, node, t); return !!s && ObjectMask.working === shotKey(clip, node, s.t) }
+    function busy(clip, node, t) { var s = shotAt(clip, node, t); return !!s && ObjectMask.asked.indexOf(shotKey(clip, node, s.t)) >= 0 }
     function url(clip, node, t) {
         var s = shotAt(clip, node, t), m = mask(clip, node)
         return s && s.id ? "image://objectmask/" + s.id + "/" + m.grow + "/" + m.soft + "/" + (m.invert ? 1 : 0) : ""

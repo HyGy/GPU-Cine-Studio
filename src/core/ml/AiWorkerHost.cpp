@@ -151,6 +151,8 @@ void AiWorkerHost::pump()
     m_tried.clear();
     // (a test shows the first run too, and tries the GPU again when it had failed)
     if (m_retire || m_active->test) endWorker(false);
+    // The GPU was full a while ago: perhaps it no longer is, and the CPU takes many times as long.
+    if (m_gpuFull.isValid() && m_gpuFull.elapsed() > 15000) endWorker(false);
     const QVariantMap device = m_models->deviceFor(m_active->model);
     if (device != m_device) {           // a process can use only one
         endWorker(false);
@@ -239,6 +241,7 @@ void AiWorkerHost::endWorker(bool kill)
     m_loaded.clear();
     m_retire = false;
     m_gpuBad.clear();
+    m_gpuFull.invalidate();
     m_onGpu = false;
     if (!m_proc) return;
     QProcess *p = m_proc;
@@ -272,10 +275,17 @@ void AiWorkerHost::gpuFailed(const QString &why)
     qWarning().noquote() << "AiWorker: the GPU cannot be used:" << why;
     endWorker(true);
     // (how the GPU plugin reports a buffer it got no memory for)
-    m_gpuBad = why.contains(QLatin1String("is invalid due to a previous error")) || why.contains(QLatin1String("OUT_OF_DEVICE_MEMORY"))
-               ? QStringLiteral("there is not enough free video memory for this model") : why;
-    const QVariantMap half = m_active && m_models->item(m_active->model) ? m_models->item(m_active->model)->property("half").toMap() : QVariantMap();
-    if (m_gpuBad != why && half.value(QStringLiteral("uses")) == QLatin1String("original"))
+    const bool full = why.contains(QLatin1String("is invalid due to a previous error")) || why.contains(QLatin1String("OUT_OF_DEVICE_MEMORY"));
+    if (full && !m_active->again) {     // an empty process has more room than the one that was at work
+        m_active->again = true;
+        m_timeout.start(m_active->timeoutMs);
+        sendLoad();
+        return;
+    }
+    if (full) m_gpuFull.start();
+    m_gpuBad = full ? QStringLiteral("there is not enough free video memory for this model") : why;
+    const QVariantMap half = m_models->item(m_active->model) ? m_models->item(m_active->model)->property("half").toMap() : QVariantMap();
+    if (full && half.value(QStringLiteral("uses")) == QLatin1String("original"))
         m_gpuBad += half.value(QStringLiteral("made")).toBool() ? QStringLiteral(" (choose its faster version in Settings > AI > Models)")
                                                                 : QStringLiteral(" (make its faster version in Settings > AI > Models)");
     sendLoad();

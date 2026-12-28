@@ -131,9 +131,19 @@ template <typename T> void ObjectMask::background(std::function<T()> work, std::
 
 // ---- jobs ------------------------------------------------------------------
 
+QStringList ObjectMask::asked() const
+{
+    QStringList l;
+    if (!working().isEmpty()) l << working();
+    for (const JobPtr &j : m_queue) l << j->key;
+    return l;
+}
+
 void ObjectMask::find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks)
 {
-    cancel(key);
+    // (as cancel(), but `asked` goes on without a gap)
+    m_queue.removeIf([&key](const JobPtr &j) { return j->key == key; });
+    if (m_job && m_job->key == key) m_job->cancelled = true;
     auto j = std::make_shared<Job>();
     j->key = key;
     j->model = model;
@@ -149,13 +159,15 @@ void ObjectMask::find(const QString &key, const QString &model, const QString &p
     if (first == j->clicks.end()) j->clicks.clear();
     else std::rotate(j->clicks.begin(), first, first + 1);
     m_queue << j;
+    emit workingChanged();
     QMetaObject::invokeMethod(this, [this] { pump(); }, Qt::QueuedConnection);
 }
 
 void ObjectMask::cancel(const QString &key)
 {
     m_queue.removeIf([&key](const JobPtr &j) { return j->key == key; });
-    if (m_job && m_job->key == key && !m_job->cancelled) { m_job->cancelled = true; emit workingChanged(); }
+    if (m_job && m_job->key == key) m_job->cancelled = true;
+    emit workingChanged();
 }
 
 // A cancelled job ends at the next step (a run of the model cannot be interrupted).
@@ -325,7 +337,7 @@ void ObjectMask::step(const JobPtr &j)
                 if (f.mask.v.empty()) { end(j, QStringLiteral("The model's answer cannot be used.")); return; }
                 j->whole = f.mask;
                 j->tick("placed");
-                if (j->done == 0 && j->clicks.size() == 1) { j->mask = f.mask; publish(j, false); }
+                if (j->done == 0 && (j->clicks.size() == 1 || !m_last || m_last->key != j->key)) { j->mask = f.mask; publish(j, false); }
                 if (f.cut.isNull()) { choose(j); return; }
                 if (f.cut.x != m_shot->cut.x || f.cut.y != m_shot->cut.y || f.cut.w != m_shot->cut.w) { m_shot->cut = f.cut; m_shot->part.clear(); }
                 encode(j, true, [this, j, f] {

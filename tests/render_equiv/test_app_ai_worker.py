@@ -12,6 +12,7 @@ import signal
 import struct
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ai_fixture as F  # noqa: E402
@@ -191,6 +192,22 @@ def main():
         check("no Vulkan driver: ran on the CPU, with the reason", right(r) and r["gpu"] is False and r["device"] == "CPU"
               and r["note"].startswith("ran on the CPU: "), {"result": r})
         api.exec("AiWorker.setForTests(60000, {}); return true;")
+        # the GPU's memory is full: once more in an empty process; then the CPU; a while later the GPU again
+        full = os.path.join(os.environ["GCS_RUN_DIR"], "full")
+        os.makedirs(full)
+        api.exec(f"AiWorker.setForTests(60000, {{GCS_AI_TEST_FULL: {json.dumps(full)}}}); return true;")
+        open(full + "/1", "w").close()
+        r = run()
+        check("no video memory for a moment: the GPU does it at the second try", right(r) and r["gpu"] is True and r["note"] == "" and not os.listdir(full), {"result": r})
+        for n in "12":
+            open(full + "/" + n, "w").close()
+        r = run()
+        check("no video memory twice: the CPU, with the reason", right(r) and r["gpu"] is False and "not enough free video memory" in r["note"], {"result": r})
+        time.sleep(15.5)
+        r = run()
+        check("a while later the GPU is tried again", right(r) and r["gpu"] is True and r["note"] == "", {"result": r})
+        api.exec("AiWorker.setForTests(60000, {}); return true;")
+        r = run()
         # a crash while the GPU works: the same request again on the CPU
         r = run()
         check("the driver is back: the GPU again", r["gpu"] is True and r["note"] == "", {"result": r})

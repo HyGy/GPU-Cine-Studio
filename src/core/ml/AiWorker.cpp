@@ -4,6 +4,7 @@
 #include "third_party/onnxruntime/onnxruntime_c_api.h"
 
 #include <QElapsedTimer>
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
@@ -162,7 +163,7 @@ private:
 // ---- models ----------------------------------------------------------------
 
 struct Port { QString name, type; QList<qint64> shape; };
-struct Model { OrtSession *session = nullptr; QList<Port> inputs, outputs; };
+struct Model { OrtSession *session = nullptr; QList<Port> inputs, outputs; bool gpu = false; };
 QHash<QString, Model> models;
 
 void loadRuntime(const QString &library)
@@ -315,6 +316,7 @@ void load(const QJsonObject &rq, AiMessage *answer)
         ort->ReleaseSessionOptions(options);
         m.inputs = portsOf(m.session, true);
         m.outputs = portsOf(m.session, false);
+        m.gpu = gpu;
         models.insert(key, m);
     }
     answer->header[QStringLiteral("inputs")] = toJson(models[key].inputs);
@@ -335,6 +337,11 @@ void runModel(const AiMessage &rq, AiMessage *answer)
     const QString key = rq.header.value(QLatin1String("model")).toString();
     if (!models.contains(key)) throw Problem{QStringLiteral("the model is not loaded"), false, {}};
     const Model &m = models[key];
+    // Tests (AiWorkerHost::setForTests): the GPU is full as many times as there are files in this folder.
+    if (const QString full = qEnvironmentVariable("GCS_AI_TEST_FULL"); m.gpu && !full.isEmpty()) {
+        const QStringList left = QDir(full).entryList(QDir::Files);
+        if (!left.isEmpty() && QFile::remove(QDir(full).filePath(left.first()))) throw Problem{QStringLiteral("VK_ERROR_OUT_OF_DEVICE_MEMORY (a test)"), true, {}};
+    }
 
     // what the model asks for, checked here for a clear message
     for (const Port &in : m.inputs) {
