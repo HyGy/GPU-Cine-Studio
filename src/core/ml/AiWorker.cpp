@@ -253,6 +253,17 @@ void addGpu(OrtSessionOptions *options, const QJsonObject &rq, int *index, int *
                                                         rq.value(QLatin1String("smallMemory")).toBool() ? 2 : 1), true);
 }
 
+// An ONNX file is one protobuf message, and two messages one after the other are read as
+// one: this piece, put behind the file, adds a value of the network to its outputs.
+QByteArray outputToo(const QByteArray &name)
+{
+    const auto field = [](char number, const QByteArray &body) {
+        if (body.size() > 127) throw Problem{QStringLiteral("the name of an inner value is too long"), false, {}};
+        return QByteArray(1, char(number << 3 | 2)) + char(body.size()) + body;
+    };
+    return field(7, field(12, field(1, name) + field(2, field(1, QByteArray("\x08\x01", 2)))));     // model.graph.output{name, tensor f32}
+}
+
 void load(const QJsonObject &rq, AiMessage *answer)
 {
     const QString key = rq.value(QLatin1String("model")).toString();
@@ -268,13 +279,25 @@ void load(const QJsonObject &rq, AiMessage *answer)
         check(ort->SetIntraOpNumThreads(options, std::max(1, cpus / 2)));
         check(ort->SetInterOpNumThreads(options, 1));
         check(ort->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0"));
+        QByteArray changed;                 // the file with more outputs
+        const QJsonArray inner = rq.value(QLatin1String("inner")).toArray();
+        if (!inner.isEmpty()) {
+            QFile f(QFile::decodeName(path));
+            if (!f.open(QIODevice::ReadOnly)) throw Problem{QStringLiteral("the model's file cannot be read"), false, {}};
+            changed = f.readAll();
+            for (const QJsonValue &v : inner) changed += outputToo(v.toString().toUtf8());
+        }
+        const auto create = [&](OrtSessionOptions *o, OrtSession **s) {
+            return changed.isEmpty() ? ort->CreateSession(env, path.constData(), o, s)
+                                     : ort->CreateSessionFromArray(env, changed.constData(), size_t(changed.size()), o, s);
+        };
         int index = -1, count = 0;
         QString wanted;
         Model m;
         if (gpu) {
             DeviceNote note;
             addGpu(options, rq, &index, &count, &wanted);
-            OrtStatus *status = ort->CreateSession(env, path.constData(), options, &m.session);
+            OrtStatus *status = create(options, &m.session);
             const QString real = note.stop();
             if (!real.isEmpty()) adapterName = real;
             if (!status && adapterName != wanted) {
@@ -287,7 +310,7 @@ void load(const QJsonObject &rq, AiMessage *answer)
             }
             check(status, true);
         } else {
-            check(ort->CreateSession(env, path.constData(), options, &m.session));
+            check(create(options, &m.session));
         }
         ort->ReleaseSessionOptions(options);
         m.inputs = portsOf(m.session, true);

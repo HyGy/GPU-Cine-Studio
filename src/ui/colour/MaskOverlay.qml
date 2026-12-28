@@ -14,6 +14,7 @@ Item {
     property bool shown: true            // the coloured mask
 
     readonly property var here: mask && nodeId !== "" ? (mask.revision, mask.pointsAt(clipId, nodeId, clipPosition)) : []
+    readonly property bool busy: !!mask && nodeId !== "" && (mask.revision, mask.busy(clipId, nodeId, clipPosition))
     signal refused(string why)
 
     Image {
@@ -51,10 +52,21 @@ Item {
             objectName: "maskPoint"
             x: root.pic.x + modelData.point.x * root.pic.width - width / 2
             y: root.pic.y + modelData.point.y * root.pic.height - height / 2
-            width: 16; height: 16; radius: 8
+            width: 9; height: 9; radius: 4.5              // small: the object may be small too
             color: add ? "#2fae4e" : "#d8433b"; border.color: "white"; border.width: 1
-            Rectangle { anchors.centerIn: parent; width: 8; height: 2; color: "white" }
-            Rectangle { anchors.centerIn: parent; width: 2; height: 8; color: "white"; visible: parent.add }
+            Rectangle { anchors.centerIn: parent; width: 5; height: 1; color: "white" }
+            Rectangle { anchors.centerIn: parent; width: 1; height: 5; color: "white"; visible: parent.add }
+            Rectangle {                             // the model is at work
+                objectName: "maskBusyRing"
+                visible: root.busy && modelData.index === root.here[root.here.length - 1].index
+                anchors.centerIn: parent
+                width: 26; height: 26; radius: 13; color: "transparent"; border.color: "white"; border.width: 2
+                SequentialAnimation on opacity {
+                    running: root.busy; loops: Animation.Infinite
+                    NumberAnimation { from: 1; to: 0.2; duration: 450 }
+                    NumberAnimation { from: 0.2; to: 1; duration: 450 }
+                }
+            }
         }
     }
 }

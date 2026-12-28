@@ -203,36 +203,7 @@ QList<QPointF> corners(const Mask &m)
     return {{double(x0) / m.w, double(y0) / m.h}, {double(x1 + 1) / m.w, double(y1 + 1) / m.h}};
 }
 
-QList<QPointF> inside(const Mask &m, const QList<Click> &clicks, int count)
-{
-    std::vector<float> d(m.v.size());
-    for (size_t i = 0; i < d.size(); ++i) d[i] = m.v[i] > 0 ? kFar : 0.f;
-    distances(d, m.w, m.h);
-    const float most = *std::max_element(d.begin(), d.end());
-    if (most <= 0 || most >= kFar) return {};
-    const float least = std::max(4.f, most / 16);                // (squared: a quarter of the deepest)
-    std::vector<float> away(m.v.size(), kFar);
-    const auto closer = [&](double px, double py) {
-        for (int y = 0; y < m.h; ++y)
-            for (int x = 0; x < m.w; ++x) {
-                float &a = away[size_t(y) * m.w + x];
-                a = std::min(a, float((x - px) * (x - px) + (y - py) * (y - py)));
-            }
-    };
-    for (const Click &c : clicks) if (c.add) closer(c.x * m.w, c.y * m.h);
-    QList<QPointF> out;
-    while (out.size() < count) {
-        size_t best = d.size();
-        for (size_t i = 0; i < d.size(); ++i) if (d[i] > least && (best == d.size() || away[i] > away[best])) best = i;
-        if (best == d.size() || away[best] < 9) break;
-        const int x = int(best % size_t(m.w)), y = int(best / size_t(m.w));
-        out << QPointF((x + 0.5) / m.w, (y + 0.5) / m.h);
-        closer(x, y);
-    }
-    return out;
-}
-
-double score(const Mask &m, const QList<Click> &clicks, const Mask &before)
+double score(const Mask &m, const QList<Click> &clicks, const Mask &before, bool like)
 {
     if (clicks.isEmpty()) return 0;
     const int r = std::max(1, m.w / 380);                        // a click at the edge counts for both sides
@@ -251,7 +222,7 @@ double score(const Mask &m, const QList<Click> &clicks, const Mask &before)
             const bool a = m.v[i] > 0, b = before.v[i] > 0;
             both += a && b; any += a || b; old += b;
         }
-        s += 2.0 * both / std::max(1, clicks.last().add ? old : any);
+        s += 2.0 * both / std::max(1, clicks.last().add && !like ? old : any);
     }
     return s;
 }

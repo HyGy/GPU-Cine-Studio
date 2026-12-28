@@ -38,14 +38,12 @@ Cut around(const Mask &m, const QSize &picture, const Cut &old);
 
 // Corners of the object, 0..1.
 QList<QPointF> corners(const Mask &m);
-// Up to `count` places well inside the object, far from the clicks and from each other, 0..1.
-QList<QPointF> inside(const Mask &m, const QList<Click> &clicks, int count);
-
 // How well an answer fits: the clicks are right, and a further click only does what it
 // says (add: nothing of the mask before is lost; take away: the rest stays as it was).
+// like: `before` is not the answer to fewer clicks but what is looked for.
 // Measured 2026-12-28 on five scenes: without it a further click now and then jumps to
 // quite another object.
-double score(const Mask &m, const QList<Click> &clicks, const Mask &before);
+double score(const Mask &m, const QList<Click> &clicks, const Mask &before, bool like = false);
 
 QImage gray(const Mask &m);                                    // 0..255, soft at the edge
 // The mask in colour with its outline. grow in 1/1000 of the picture's height, soft 0..100.

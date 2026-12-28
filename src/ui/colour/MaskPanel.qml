@@ -130,7 +130,7 @@ Item {
                       : !root.usable ? "Download a model first (Models...), then click the object in the picture."
                       : root.busy ? (root.shot.id ? "Looking closer..." : "Looking for the object...")
                       : root.shot && root.shot.error ? root.shot.error
-                      : !root.has ? "Click the object in the picture."
+                      : !root.has ? "Click the object in the picture: the whole of it is looked for."
                       : !root.shot ? "No mask on this frame: click the object here too."
                       : (root.shot.note ? "It " + root.shot.note + "\n" : "")
                         + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). Right click on a point removes it."

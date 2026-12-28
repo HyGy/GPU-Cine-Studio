@@ -22,6 +22,13 @@ struct AiResult {
     QString note;               // "ran on the CPU: <reason>"
 };
 
+// One network of a model made of several. inner: values inside it that are wanted as
+// outputs too (f32), though its maker did not make them outputs.
+struct AiNetwork {
+    QString file;
+    QStringList inner;
+};
+
 // Runs downloaded AI models (AiModels) in a process of its own
 // (`gpu-cine-studio --ai-worker`, AiWorker.h). QML singleton "AiWorker".
 //
@@ -44,10 +51,10 @@ public:
 
     // C++: `inputs` must have the names, types and shapes the model reports.
     // `done` is called once, later, on the UI thread; never when `context` is
-    // gone by then. timeoutMs: for loading and running together. file: which one of
-    // a model made of several networks ("" = its only one).
+    // gone by then. timeoutMs: for loading and running together. net: which one of
+    // a model made of several networks (none = its only one).
     void submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
-                int timeoutMs = kTimeoutMs, const QStringList &outputs = {}, const QString &file = {});
+                int timeoutMs = kTimeoutMs, const QStringList &outputs = {}, const AiNetwork &net = {});
 
     // QML: inputs = [{name, shape: [..], data: ArrayBuffer, type: "f32"}],
     // done(result): {ok, error, ms, gpu, device, note,
@@ -81,8 +88,9 @@ signals:
 
 private:
     struct Request {
-        QString model, file;
-        QString key() const { return file.isEmpty() ? model : model + QLatin1Char('/') + file; }
+        QString model;
+        AiNetwork net;
+        QString key() const { return net.file.isEmpty() ? model : model + QLatin1Char('/') + net.file; }
         QList<AiTensor> inputs;
         QStringList outputs;
         QPointer<QObject> context;

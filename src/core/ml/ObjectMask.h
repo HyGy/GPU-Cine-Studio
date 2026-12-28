@@ -54,8 +54,7 @@ private:
     void pump();
     void step(const JobPtr &j);                                         // the next click of the job
     void encode(const JobPtr &j, bool cut, std::function<void()> then);
-    void decode(const JobPtr &j, bool cut, const QList<QPointF> &extra, int extraLabel, std::function<void(const AiResult &)> then);
-    void candidates(const JobPtr &j);
+    void decode(const JobPtr &j, bool cut, const QList<QPointF> &frame, std::function<void(const AiResult &)> then);
     void choose(const JobPtr &j);
     void publish(const JobPtr &j, bool last);
     void end(const JobPtr &j, const QString &error);

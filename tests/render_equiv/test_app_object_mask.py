@@ -74,7 +74,7 @@ def main():
     check("and it is", F.wait_state(api, "sam21-tiny", "ready", "failed") == "ready" and [a[0] for a in srv.asked] == ["weights.bin"], {"asked": [a[0] for a in srv.asked]})
     ready(api)
     check("only the downloaded model is in the list, and it is chosen", box("o.count") == 1 and box("o.displayText") == "Sam21-tiny model", {"box": box("o.displayText")})
-    check("the palette asks for a click", note() == "Click the object in the picture." and enabled("maskClear") is False, {"note": note()})
+    check("the palette asks for a click", note().startswith("Click the object in the picture") and enabled("maskClear") is False, {"note": note()})
     snap("mask_empty.png")
 
     pic = inside(OV, "maskOverlayMouse")

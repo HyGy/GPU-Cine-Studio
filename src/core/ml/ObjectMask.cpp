@@ -32,6 +32,9 @@ const Family *familyOf(const QString &model)
     for (const Family &f : kFamilies) if (model.startsWith(QLatin1String(f.id))) return &f;
     return nullptr;
 }
+// The network answers with one mask, the one it is most sure of: for one click mostly a
+// part (the jacket). Inside it has three, from a part to the whole thing.
+const QString kThree = QStringLiteral("/Where_output_0");
 constexpr int kTimeoutMs = 300000;                  // a big model on the processor, loading included
 
 template <typename T> QByteArray bytesOf(const std::vector<T> &v)
@@ -63,7 +66,7 @@ struct ObjectMask::Job {
     QList<Click> clicks;
     int done = 0;                                   // clicks already in `mask`
     Mask mask, whole;                               // the answer so far; that on the whole picture for this click
-    QList<Mask> answers;                            // on the cut
+    QList<Mask> answers;                            // on the cut, three for every question
     int waiting = 0;
     bool cancelled = false;
     QElapsedTimer clock;
@@ -262,11 +265,11 @@ void ObjectMask::encode(const JobPtr &j, bool cut, std::function<void()> then)
             for (int c = 0; c < 256; ++c) for (qsizetype i = 0; i < each; ++i) v[c * each + i] += none[c];
             (cut ? m_shot->part : m_shot->whole) = out;
             if (!stale(j)) then();
-        }, kTimeoutMs, {QStringLiteral("feats0"), QStringLiteral("feats1"), QStringLiteral("feats2")}, QStringLiteral("vision_encoder.onnx"));
+        }, kTimeoutMs, {QStringLiteral("feats0"), QStringLiteral("feats1"), QStringLiteral("feats2")}, {QStringLiteral("vision_encoder.onnx"), {}});
     });
 }
 
-void ObjectMask::decode(const JobPtr &j, bool cut, const QList<QPointF> &extra, int extraLabel, std::function<void(const AiResult &)> then)
+void ObjectMask::decode(const JobPtr &j, bool cut, const QList<QPointF> &frame, std::function<void(const AiResult &)> then)
 {
     const double W = m_shot->picture.width(), H = m_shot->picture.height();
     const Cut c = cut ? m_shot->cut : Cut{0, 0, W, H};
@@ -278,38 +281,44 @@ void ObjectMask::decode(const JobPtr &j, bool cut, const QList<QPointF> &extra, 
         labels.push_back(label);
     };
     for (const Click &k : j->now()) put(k.x, k.y, k.add ? 1 : 0);
-    for (int i = 0; i < extra.size(); ++i) put(extra[i].x(), extra[i].y(), extraLabel == 2 ? 2 + i : extraLabel);    // 2, 3 = corners of a frame
+    for (int i = 0; i < frame.size(); ++i) put(frame[i].x(), frame[i].y(), 2 + i);      // 2, 3 = its two corners
     QList<AiTensor> in = cut ? m_shot->part : m_shot->whole;
     in << AiTensor{QStringLiteral("input_points"), QStringLiteral("f32"), {1, 1, qint64(labels.size()), 2}, bytesOf(at)}
        << AiTensor{QStringLiteral("input_labels"), QStringLiteral("i32"), {1, 1, qint64(labels.size())}, bytesOf(labels)};
-    m_worker->submit(j->model, in, this, std::move(then), kTimeoutMs, {QStringLiteral("high_res_masks")}, QStringLiteral("mask_decoder.onnx"));
+    m_worker->submit(j->model, in, this, std::move(then), kTimeoutMs, {kThree}, {QStringLiteral("mask_decoder.onnx"), {kThree}});
 }
 
-// -> the answer in the picture; an empty one when it cannot be used
-static Mask placed(const AiResult &r, int n, const Cut &cut, const QSize &picture)
+// -> the three answers in the picture; none when they cannot be used
+static QList<Mask> placed(const AiResult &r, const Cut &cut, const QSize &picture)
 {
-    if (!r.ok || r.outputs.isEmpty() || r.outputs[0].type != QLatin1String("f32") || r.outputs[0].data.size() < qsizetype(n) * n * 4) return {};
-    return place(reinterpret_cast<const float *>(r.outputs[0].data.constData()), n, cut, picture);
+    if (r.outputs.isEmpty() || r.outputs[0].type != QLatin1String("f32")) return {};
+    const AiTensor &t = r.outputs[0];
+    const qint64 n = t.shape.isEmpty() ? 0 : t.shape.last();
+    if (n < 16 || t.data.size() != 3 * n * n * qint64(sizeof(float))) return {};
+    QList<Mask> out;
+    for (int i = 0; i < 3; ++i) out << place(reinterpret_cast<const float *>(t.data.constData()) + i * n * n, int(n), cut, picture);
+    return out;
 }
 
 void ObjectMask::step(const JobPtr &j)
 {
     j->answers.clear();
     encode(j, false, [this, j] {
-        decode(j, false, {}, 1, [this, j](const AiResult &r) {
+        decode(j, false, {}, [this, j](const AiResult &r) {
             if (!r.ok) { end(j, r.error); return; }
             j->tick("mask", r.ms);
-            const QSize size = m_shot->picture.size();
-            struct Found { Mask mask; Cut cut; QList<QPointF> frame, two, four; };
-            background<Found>([r, size, n = j->family->size, clicks = j->now(), old = m_shot->cut] {
+            struct Found { Mask mask; Cut cut; QList<QPointF> frame; };
+            background<Found>([r, size = m_shot->picture.size(), clicks = j->now(), old = m_shot->cut, before = j->done > 0 ? j->mask : Mask()] {
                 Found f;
-                f.mask = placed(r, n, {0, 0, double(size.width()), double(size.height())}, size);
+                double most = -1;
+                for (const Mask &m : placed(r, {0, 0, double(size.width()), double(size.height())}, size)) {
+                    // the first click: the whole thing; then what fits best
+                    const double s = before.v.empty() ? m.area() : score(m, clicks, before);
+                    if (s > most) { most = s; f.mask = m; }
+                }
                 if (f.mask.v.empty()) return f;
                 f.cut = around(f.mask, size, old);
-                if (f.cut.isNull()) return f;
                 f.frame = corners(f.mask);
-                f.four = inside(f.mask, clicks, 4);
-                f.two = f.four.mid(0, 2);
                 return f;
             }, [this, j](Found f) {
                 if (stale(j)) return;
@@ -320,19 +329,17 @@ void ObjectMask::step(const JobPtr &j)
                 if (f.cut.isNull()) { choose(j); return; }
                 if (f.cut.x != m_shot->cut.x || f.cut.y != m_shot->cut.y || f.cut.w != m_shot->cut.w) { m_shot->cut = f.cut; m_shot->part.clear(); }
                 encode(j, true, [this, j, f] {
-                    // the same question asked in four ways
-                    const QList<std::pair<QList<QPointF>, int>> ways{{{}, 1}, {f.frame, 2}, {f.two, 1}, {f.four, 1}};
-                    j->answers.resize(ways.size());
-                    j->waiting = int(ways.size());
-                    for (int i = 0; i < ways.size(); ++i)
-                        decode(j, true, ways[i].first, ways[i].second, [this, j, i](const AiResult &r) {
-                            if (m_job != j) return;             // another of the four failed
+                    // asked with the clicks alone, and with a frame around what was found
+                    j->waiting = 2;
+                    for (const QList<QPointF> &frame : {QList<QPointF>(), f.frame})
+                        decode(j, true, frame, [this, j](const AiResult &r) {
+                            if (m_job != j) return;             // the other one failed
                             if (!r.ok) { end(j, r.error); return; }
                             j->tick("mask", r.ms);
-                            background<Mask>([r, n = j->family->size, cut = m_shot->cut, size = m_shot->picture.size()] { return placed(r, n, cut, size); },
-                                             [this, j, i](Mask m) {
+                            background<QList<Mask>>([r, cut = m_shot->cut, size = m_shot->picture.size()] { return placed(r, cut, size); },
+                                                    [this, j](QList<Mask> m) {
                                 if (m_job != j) return;
-                                j->answers[i] = std::move(m);
+                                j->answers << m;
                                 if (--j->waiting == 0 && !stale(j)) choose(j);
                             });
                         });
@@ -345,14 +352,16 @@ void ObjectMask::step(const JobPtr &j)
 void ObjectMask::choose(const JobPtr &j)
 {
     background<Mask>([j] {
-        const Mask before = j->done > 0 ? j->mask : Mask();
-        const Mask *best = &j->whole;
-        double most = score(j->whole, j->now(), before) - 0.03;     // the cut has more detail
+        // the first click: the one on the cut that is the thing found on the whole picture
+        const bool first = j->done == 0;
+        const Mask &before = first ? j->whole : j->mask;
+        const Mask *best = nullptr;
+        double most = 0;
         for (const Mask &m : std::as_const(j->answers)) {
-            if (m.v.empty()) continue;
-            const double s = score(m, j->now(), before);
-            if (s > most) { most = s; best = &m; }
+            const double s = score(m, j->now(), before, first);
+            if (!best || s > most) { most = s; best = &m; }
         }
+        if (!best) best = &j->whole;                // (nothing there, or no usable answer)
         return *best;
     }, [this, j](Mask m) {
         j->mask = std::move(m);

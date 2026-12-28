@@ -67,16 +67,9 @@ private slots:
         QVERIFY(around(disc(960, 540, 480, 270, 0), {1920, 1080}, c).isNull());
         QCOMPARE(around(disc(960, 540, 480, 270, 260), {1920, 1080}, {}).w, 1920.0);
     }
-    void insideThePicture()
+    void corners_()
     {
         const Mask m = disc(320, 180, 160, 90, 40);
-        const QList<QPointF> p = inside(m, {{0.5, 0.5, true}}, 4);
-        QCOMPARE(p.size(), 4);
-        for (const QPointF &q : p) QVERIFY(std::hypot(q.x() * 320 - 160, q.y() * 180 - 90) < 32);
-        QVERIFY(inside(disc(320, 180, 160, 90, 0), {}, 4).isEmpty());
-        Mask full = m;
-        std::fill(full.v.begin(), full.v.end(), 1.f);
-        inside(full, {}, 4);                                      // no edge anywhere: no crash
         const QList<QPointF> c = corners(m);
         QVERIFY(std::abs(c[0].x() * 320 - 120) < 2 && std::abs(c[1].y() * 180 - 130) < 2);
     }
@@ -88,6 +81,7 @@ private slots:
         QVERIFY(score(more, add, before) > score(other, add, before));
         QVERIFY(score(less, off, before) > score(before, off, before));
         QVERIFY(score(less, off, before) > score(other, off, before));
+        QVERIFY(score(before, {add[0]}, before, true) > score(more, {add[0]}, before, true));    // looked for: not a bigger one
     }
     void finishing()
     {

@@ -67,11 +67,11 @@ void AiWorkerHost::setDevice(const QVariantMap &device)
 // ---- requests --------------------------------------------------------------
 
 void AiWorkerHost::submit(const QString &modelId, const QList<AiTensor> &inputs, QObject *context, Callback done,
-                          int timeoutMs, const QStringList &outputs, const QString &file)
+                          int timeoutMs, const QStringList &outputs, const AiNetwork &net)
 {
     auto r = std::make_unique<Request>();
     r->model = modelId;
-    r->file = file;
+    r->net = net;
     r->inputs = inputs;
     r->outputs = outputs;
     r->context = context ? context : this;
@@ -157,7 +157,7 @@ void AiWorkerHost::pump()
         m_device = device;
         m_adapterIndex = m_testAdapter;
     }
-    if (m_models->filePath(m_active->model, m_active->file).isEmpty()) {
+    if (m_models->filePath(m_active->model, m_active->net.file).isEmpty()) {
         fail(QStringLiteral("The model is not downloaded (Settings > AI > Models)."));
         return;
     }
@@ -296,7 +296,7 @@ void AiWorkerHost::sendLoad()
     m_loading = true;
     m_onGpu = useGpu();
     m.header = {{QStringLiteral("cmd"), QStringLiteral("load")}, {QStringLiteral("model"), m_active->key()},
-                {QStringLiteral("path"), m_models->filePath(m_active->model, m_active->file)},
+                {QStringLiteral("path"), m_models->filePath(m_active->model, m_active->net.file)},
                 {QStringLiteral("library"), m_models->libraryPath(m_active->model, QStringLiteral("cpu"))}};
     if (m_onGpu) {
         m.header[QStringLiteral("plugin")] = m_models->libraryPath(m_active->model, QStringLiteral("gpu"));
@@ -304,8 +304,9 @@ void AiWorkerHost::sendLoad()
         m.header[QStringLiteral("deviceId")] = m_device.value(QStringLiteral("deviceId")).toInt();
         m.header[QStringLiteral("gpuName")] = m_device.value(QStringLiteral("name")).toString();
         m.header[QStringLiteral("adapterIndex")] = m_adapterIndex;
-        if (!m_active->file.isEmpty()) m.header[QStringLiteral("smallMemory")] = true;
+        if (!m_active->net.file.isEmpty()) m.header[QStringLiteral("smallMemory")] = true;
     }
+    if (!m_active->net.inner.isEmpty()) m.header[QStringLiteral("inner")] = QJsonArray::fromStringList(m_active->net.inner);
     send(m);
 }
 

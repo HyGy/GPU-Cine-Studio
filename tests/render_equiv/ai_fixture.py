@@ -163,16 +163,16 @@ def square_model():
 
 def sam_model(srv, id, runtimes):
     """The two networks a click needs, with the ports of SAM 2.1; they always answer:
-    a disc in the middle of what they are shown. Its table is a part of a bigger file."""
+    a disc in the middle of what they are shown (three sizes, inside the second one). Its table is a part of a bigger file."""
     import numpy as np
     feats = [("feats0", [1, 32, 256, 256]), ("feats1", [1, 64, 128, 128]), ("feats2", [1, 256, 64, 64])]
     encoder = _onnx([("pixel_values", [1, 3, 1024, 1024])], [("Identity", ["c" + n], n) for n, _ in feats], feats,
                     [("c" + n, s, bytes(4 * int(np.prod(s)))) for n, s in feats])
-    y, x = np.mgrid[0:1024, 0:1024]
-    disc = np.where((x - 511.5) ** 2 + (y - 511.5) ** 2 < 200 ** 2, 9, -9).astype("<f4")
+    y, x = np.mgrid[0:256, 0:256]
+    disc = np.stack([np.where((x - 127.5) ** 2 + (y - 127.5) ** 2 < r ** 2, 9, -9) for r in (50, 20, 8)]).astype("<f4")
     decoder = _onnx(feats + [("input_points", [1, 1, "p", 2]), ("input_labels", [1, 1, "p"], 6)],
-                    [("Identity", ["disc"], "high_res_masks")], [("high_res_masks", [1, 1, 1024, 1024])],
-                    [("disc", [1, 1, 1024, 1024], disc.tobytes())])
+                    [("Identity", ["disc"], "/Where_output_0"), ("ReduceMax", ["/Where_output_0"], "high_res_masks")],
+                    [("high_res_masks", [1, 1, 1, 1])], [("disc", [1, 3, 256, 256], disc.tobytes())])
     table = np.arange(1216, dtype="<f4").tobytes()
     srv.files["weights.bin"] = b"\1" * 1000 + table + b"\2" * 5000
     part = {"name": "memory.bin", "url": srv.url + "weights.bin", "offset": 1000, "size": len(table), "sha256": hashlib.sha256(table).hexdigest()}
