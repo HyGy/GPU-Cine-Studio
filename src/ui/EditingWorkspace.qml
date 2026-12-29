@@ -702,6 +702,8 @@ Item {
                                 component MonitorTab : TabButton {
                                     id: tb
                                     implicitHeight: 25
+                                    width: implicitWidth       // as wide as its text
+                                    leftPadding: 14; rightPadding: 14
                                     focusPolicy: Qt.NoFocus
                                     contentItem: Text {
                                         text: tb.text
@@ -849,24 +851,6 @@ Item {
                     SplitView.fillWidth: true
                 }
 
-                // Title clips get their own inspector (shared with the
-                // Editing layout), here shown ONLY while one is selected.
-                // SplitView skips invisible children entirely, so for
-                // every ordinary clip this column simply isn't there.
-                // The effect stack below stays visible alongside it on
-                // purpose: a title is a normal video clip as far as GES
-                // is concerned, so video effects (fade, transform, ...)
-                // apply to it just like any other.
-                Item {
-                    id: fxTitleSlot
-                    SplitView.minimumWidth: 260
-                    SplitView.preferredWidth: 340
-                    // Shown for a selected title CLIP or a selected
-                    // title BIN item - the panel decides which of the
-                    // two it is editing (see its clipMode/binMode).
-                    visible: titleInspectorPanel.hasTitle
-                }
-
                 EffectInspectorPanel {
                     id: effectInspectorPanel
                     effectCatalog: effectBrowserPanel.categories
@@ -952,17 +936,15 @@ Item {
     TitleInspectorPanel {
         id: titleInspectorPanel
         objectName: "titlePanel"
-        parent: editingWorkspace.layoutMode === "effects" ? fxTitleSlot : edTitleSlot
-        inTab: editingWorkspace.layoutMode !== "effects"
+        parent: edTitleSlot
         anchors.fill: parent
         selectedClipId: editingWorkspace.selectedClipId
         timelinePanel: timelinePanel
         timelineEngine: timelineEngine
     }
-    // The settings of the title that was double-clicked (timeline or bin). In
-    // Effects they are there for every selected title.
+    // The settings of the title that was double-clicked (timeline or bin).
     function showTitlePanel() {
-        if (layoutMode !== "editing") return
+        root.currentWorkspace = "Editing"
         clipMonSlot.setCollapsed(false)
         monitorTabs.currentIndex = 2
     }

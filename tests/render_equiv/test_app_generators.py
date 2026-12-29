@@ -71,6 +71,9 @@ def main():
     time.sleep(0.6)     # (not the first half of the double click)
     xd("click", "--repeat", 2, "--delay", 60, 1); settle()
     check("a double click opens its settings", tab() == 2 and panel(" && o.clipMode") is True and monitor() is False, {"tab": tab()})
+    wide = find(api, W, "monitorTabs", "[o.width, o.itemAt(0).width + o.itemAt(1).width + o.itemAt(2).width, o.itemAt(2).width]")
+    check("the tabs are as wide as their texts", wide[1] < wide[0] * 0.7 and wide[2] < 80, {"bar, tabs, Title": wide})
+    check("the scroll bar is shown", find(api, W, "titleScrollBar", "o.visible && o.opacity > 0.9 && o.height > 100") is True, {})
     snap("generators_title_tab.png")
     pick("a")
     check("another clip selected: the monitor is back", tab() == 0 and monitor() is True, {"tab": tab()})
@@ -121,13 +124,14 @@ def main():
     cats = api.eval("(function(){" + "function F(o){if(!o)return null; if(o.categories&&o.applyPreset)return o; var c=o.children||[]; for(var i=0;i<c.length;i++){var r=F(c[i]); if(r)return r} return null}"
                     + f" return F({W}).categories.map(function(k){{return k.name}})}})()")
     check("the Effects list has effects only", cats == ["Video Effects", "Audio Effects"], {"categories": cats})
-    api.exec(f"{P}.selectOnly('k'); Backend.selectedProjectBinItemId = ''; root.currentWorkspace = 'Effects'; return true;"); settle()
-    plain = find(api, W, "titlePanel", "o.parent.visible")
-    api.exec(f"Backend.selectedProjectBinItemId = '{tid}'; return true;"); settle()
-    check("Effects: the panel is there only for a title", plain is False and find(api, W, "titlePanel", "o.visible && o.width > 100") is True, {"plain": plain})
+    call(api, "addTitleClip('V2', 0.5, 'Two')"); idle(api)
+    two = [k["clipId"] for k in all_clips(api) if k.get("clipKind") == "title"][0]
+    api.exec("root.currentWorkspace = 'Effects'; return true;"); settle()
+    check("Effects has no title settings", panel() is not True and api.eval(f"{P}.selectedClipId") == two, {})
     snap("generators_effects.png")
-    api.exec("root.currentWorkspace = 'Editing'; return true;"); settle()
-    check("back in Editing: in its tab again", tab() == 2 and panel() is True, {"tab": tab()})
+    x, y = clip_point(api, two)
+    xd("mousemove", x, y); settle(); xd("click", "--repeat", 2, "--delay", 60, 1); settle()
+    check("a double click there leads to them", api.eval("root.currentWorkspace") == "Editing" and tab() == 2 and panel(" && o.clipMode") is True, {"tab": tab()})
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0
 

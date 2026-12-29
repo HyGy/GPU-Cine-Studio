@@ -28,7 +28,6 @@ Rectangle {
     property string selectedClipId: ""
     property var timelinePanel: null
     property var timelineEngine: null
-    property bool inTab: false              // the tab above it says "Title"
 
     // --- TWO EDIT TARGETS -------------------------------------------
     // The same form edits either a title CLIP on the timeline or a
@@ -150,13 +149,13 @@ Rectangle {
         spacing: 6
 
         Rectangle {
-            visible: !root.inTab || root.binMode
+            visible: root.binMode
             Layout.fillWidth: true
             Layout.preferredHeight: 30
             color: "#3d3d3d"
             Text {
                 anchors.centerIn: parent
-                text: root.inTab ? "Saved in the Project Bin" : root.binMode ? "Title (Project Bin item)" : "Title"
+                text: "Saved in the Project Bin"
                 color: "white"; font.pixelSize: 13; font.bold: true
             }
         }
@@ -169,17 +168,28 @@ Rectangle {
         }
 
         ScrollView {
+            id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.hasTitle
             clip: true
-            contentWidth: availableWidth
+            contentWidth: availableWidth - 16       // (beside the bar, not under it)
+            ScrollBar.vertical: ScrollBar {
+                id: bar
+                objectName: "titleScrollBar"
+                parent: scroll
+                x: scroll.width - width
+                width: 12; height: scroll.height
+                policy: ScrollBar.AlwaysOn
+                contentItem: Rectangle { implicitWidth: 12; radius: 4; color: bar.pressed ? "#9aa0a6" : "#6b7075" }
+                background: Rectangle { color: "#1c1f22" }
+            }
             // a title on a locked track can be read, not changed
             enabled: !(root.clipMode && root.timelinePanel.lockedClipIds.has(root.selectedClipId))
             opacity: enabled ? 1.0 : 0.55
 
             ColumnLayout {
-                width: parent ? parent.width : 0
+                width: scroll.contentWidth
                 spacing: 8
 
                 Text { text: "Text"; color: "#cccccc"; font.pixelSize: 11 }

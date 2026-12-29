@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-""""Follow object" of a title (title panel, Effects workspace), with mask files made here (no
+""""Follow object" of a title (Title tab, Editing workspace), with mask files made here (no
 model): a bright ball moves over a dark ground, a red title has to keep its distance from it.
 
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
@@ -74,7 +74,7 @@ def main():
     ready(api)
     for d in (home, R.WORK):
         track(os.path.join(d, FILE), lambda t: B.RADIUS)
-    api.exec(f"{P}.selectOnly('c4'); root.currentWorkspace = 'Effects'; return true;"); ready(api)
+    api.exec(f"{P}.selectOnly('c4'); {PANEL}.showTitlePanel(); return true;"); ready(api)
     seek(api, REF)
     root = inside(PANEL, "titleFollow")
     at = lambda n: inside(PANEL, n)  # noqa: E731
