@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
 import "../components"
@@ -117,6 +118,22 @@ Item {
                     textFormat: Text.PlainText
                     text: tab.mode === "clip" && tab.clip ? "Timeline, " + tab.clip.track + ": " + tab.name : tab.mode === "file" && tab.name !== "" ? "Project Bin: " + tab.name : "Transcript"
                     color: tab.mode === "file" ? "#f0b030" : "#4a9eff"; font.pixelSize: 11; font.bold: true
+                }
+                Button {        // which picture stands at the right: the file's or the timeline's
+                    id: pictureButton
+                    objectName: "transcriptMonitorButton"
+                    visible: tab.mode === "file" && !tab.monitor.isStill
+                    checkable: true
+                    checked: tab.picture
+                    onClicked: { tab.picture = checked; checked = Qt.binding(function() { return tab.picture }) }
+                    implicitHeight: 20
+                    leftPadding: 8; rightPadding: 8
+                    focusPolicy: Qt.NoFocus
+                    text: "\u25a3 Transcript Monitor"
+                    contentItem: Text { text: pictureButton.text; color: pictureButton.checked ? "white" : "#aab0b7"; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { radius: 3; color: pictureButton.checked ? "#6b4e12" : pictureButton.hovered ? "#3c4247" : "#2a2e32"; border.color: pictureButton.checked ? "#a87c22" : "#4a5056" }
+                    ToolTip.visible: hovered; ToolTip.delay: 500
+                    ToolTip.text: checked ? "Shows the timeline in the Project Monitor again" : "Shows this file in the Project Monitor's place"
                 }
                 TranscriptSwitch { store: root.transcripts }
             }
