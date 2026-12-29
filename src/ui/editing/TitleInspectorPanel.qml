@@ -330,6 +330,14 @@ Rectangle {
                     label: "Y position"
                     value: root.num("ypos", 0.5)
                 }
+                TitleFollow {
+                    objectName: "titleFollow"
+                    Layout.fillWidth: true
+                    visible: root.clipMode
+                    titleId: root.clipMode ? root.selectedClipId : ""
+                    timelinePanel: root.timelinePanel
+                    timelineEngine: root.timelineEngine
+                }
             }
         }
     }

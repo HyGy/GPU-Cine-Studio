@@ -908,10 +908,13 @@ bool RenderJob::start()
         if (clip.isTitle()) {
             QString titleErr;
             GESAsset *titleAsset = ClipBuilder::titleAsset(&titleErr);
+            GESClip *title = titleAsset ? ClipBuilder::addTitle(targetLayer, titleAsset, clip) : nullptr;
             if (!titleAsset)
                 qWarning() << "Render: could not request title asset:" << titleErr;
-            else if (!ClipBuilder::addTitle(targetLayer, titleAsset, clip))
+            else if (!title)
                 qWarning() << "Render: layer refused title clip on" << clip.trackId;
+            else
+                ClipEffects::applyToClip(title, ClipBuilder::titleEffects(clip.effects), m_projectDir, glRender, ClipEffects::DisabledEffects::AddInactive);
             continue;
         }
 

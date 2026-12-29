@@ -17,7 +17,11 @@
 #include <QTimer>
 #include <QUrl>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <future>
+#include <map>
+#include <thread>
 
 using namespace MaskMath;
 using namespace SamFamily;
@@ -135,6 +139,51 @@ QVariantMap ObjectMask::extent(const QString &name) const
     if (!n) return {{QStringLiteral("share"), 0.0}};
     return {{QStringLiteral("x"), part(x0, g.width())}, {QStringLiteral("y"), part(y0, g.height())}, {QStringLiteral("w"), part(x1 + 1 - x0, g.width())},
             {QStringLiteral("h"), part(y1 + 1 - y0, g.height())}, {QStringLiteral("share"), std::round(1e4 * n / (double(g.width()) * g.height())) / 1e4}};
+}
+
+QVariantList ObjectMask::motion(const QStringList &files, double from, double to) const
+{
+    // the frames, each from the last file that has it (two trackings count the same frame a little apart)
+    std::map<qint64, QString> frames;
+    for (const QString &f : files) {
+        qint64 gap = 0;
+        for (const qint64 us : m_store->times(f, &gap)) {
+            if (double(us) / 1e6 < from - 1e-4 || double(us) / 1e6 > to + 1e-4) continue;
+            for (auto i = frames.lower_bound(us - gap / 2); i != frames.end() && i->first <= us + gap / 2;) i = frames.erase(i);
+            frames[us] = f + QLatin1Char('#') + QString::number(us);
+        }
+    }
+    struct Seen { qint64 us; QString name; double x = 0, y = 0, size = 0; };
+    std::vector<Seen> all;
+    for (const auto &[us, name] : frames) all.push_back({us, name});
+    const auto work = [this, &all](size_t first, size_t step) {
+        for (size_t k = first; k < all.size(); k += step) {
+            const MaskStore::Raw r = m_store->raw(all[k].name);
+            if (r.v.isEmpty() || r.picture.isEmpty()) continue;
+            double n = 0, sx = 0, sy = 0;
+            for (int y = 0; y < r.h; ++y) {
+                const uchar *l = reinterpret_cast<const uchar *>(r.v.constData()) + qsizetype(y) * r.w;
+                int c = 0;
+                qint64 at = 0;
+                for (int x = 0; x < r.w; ++x) if (l[x] > 127) { ++c; at += x; }
+                n += c;
+                sx += double(at);
+                sy += double(c) * y;
+            }
+            if (n < 4) continue;
+            all[k].x = (r.cut.x + (sx / n + 0.5) / r.w * r.cut.w) / r.picture.width();
+            all[k].y = (r.cut.y + (sy / n + 0.5) / r.h * r.cut.h) / r.picture.height();
+            all[k].size = std::sqrt(n / (double(r.w) * r.h) * r.cut.w * r.cut.h / (double(r.picture.width()) * r.picture.height()));
+        }
+    };
+    const size_t threads = std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 1, 8);
+    std::vector<std::future<void>> parts;
+    for (size_t i = 0; i < threads; ++i) parts.push_back(std::async(std::launch::async, work, i, threads));
+    for (auto &p : parts) p.get();
+    QVariantList out;
+    for (const Seen &s : all)
+        if (s.size > 0) out << QVariantMap{{QStringLiteral("t"), double(s.us) / 1e6}, {QStringLiteral("x"), s.x}, {QStringLiteral("y"), s.y}, {QStringLiteral("size"), s.size}};
+    return out;
 }
 
 QVariantList ObjectMask::ranges(const QStringList &files) const

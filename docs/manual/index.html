@@ -503,6 +503,20 @@
 <tr><td>Shaded background behind text</td><td>A dark area behind the text, for busy pictures.</td></tr>
 <tr><td>X position, Y position</td><td>The place in the picture; 0.50 is the middle.</td></tr>
 </tbody></table>
+<h4 id="follow">A title that moves with an object</h4>
+<p>A name can stay beside a person who walks, or an arrow with text at a car.</p>
+<ol class="steps">
+<li>On the <b class="ui">Colour</b> page select the object on the clip and follow it with <b class="ui">Track Clip</b>: see <a href="#object-mask">Object Mask</a>. The node need not change any colour.</li>
+<li>Back in <b class="ui">Effects</b>, select the title above that clip. Go to a frame where the object is seen well, and put the title in its place with <b class="ui">X position</b> and <b class="ui">Y position</b>.</li>
+<li>At <b class="ui">Follow an object</b> choose the object and click <b class="ui">Follow object</b>. On this frame the title stays where it is; from there it goes with the object, forward and back.</li>
+</ol>
+<table><thead><tr><th>Setting</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Grow and shrink with it</td><td>The title also gets bigger when the object comes nearer.</td></tr>
+<tr><td>Smoothness</td><td>Takes trembling out of the movement. High values make the title slower than quick turns of the object.</td></tr>
+<tr><td>Follow again from here</td><td>Makes the movement anew, after the clip was moved, trimmed or tracked again.</td></tr>
+<tr><td>Stop following</td><td>The title stands where it was before.</td></tr>
+</tbody></table>
+<p>The movement is written as keyframes of <b class="ui">Position and Zoom</b>, where you can also change it by hand. On a title, <b class="ui">Position and Zoom</b> and <b class="ui">Fade from/to Black</b> work; the colour effects do nothing, as the title has colours of its own.</p>
 
 <h3 id="transcripts">Transcripts</h3>
 <p>The program can write down what is said in a clip. You can then search the text, cut by it, and make subtitles from it. This runs on your computer; no sound is sent anywhere.</p>
@@ -814,7 +828,7 @@
 <ol class="steps">
 <li>Select a node, open the <b class="ui">Object Mask</b> palette and click the object on the monitor. After a moment it is coloured.</li>
 <li>Is something missing? Click it too. Is something too much? Click it with the <b class="ui">-</b> tool, or hold <kbd>Shift</kbd>. The <b class="ui">x</b> tool deletes a point again. You need not wait between the clicks.</li>
-<li>When the mask is right, click the button with both arrows: the object is followed to the end and back to the start of the clip. This takes one to three seconds for each frame. You can go on working; the square button stops it, and what is done stays. Click the same button again and it goes on with what is missing; the playhead may be anywhere. If the video memory gets full on the way, a warning tells you; it can go on from there, also on another graphics card of the computer.</li>
+<li>When the mask is right, click <b class="ui">Track Clip</b>: the object is followed to the end and back to the start of the clip. This takes one to three seconds for each frame. You can go on working; the square button stops it, and what is done stays. Click the same button again and it goes on with what is missing; the playhead may be anywhere. If the video memory gets full on the way, a warning tells you; it can go on from there, also on another graphics card of the computer.</li>
 <li>Now set the colours of the node. Only the object changes.</li>
 </ol>
 <figure><img src="images/mask-picture.jpg" alt="A balloon selected with one click"><figcaption>One click on the balloon has selected it with its basket.</figcaption></figure>

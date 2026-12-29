@@ -1041,13 +1041,14 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
             // always video-only regardless.
             appliedFields["hasVideo"] = hasVideo;
             appliedFields["hasAudio"] = hasAudio;
-            appliedFields["effects"] = QString();
+            appliedFields["effects"] = c.effects;
             appliedFields["clipKind"] = c.clipKind;
             appliedFields["titleParams"] = c.titleParams;
             appliedFields["wipeNick"] = wipeNickFor(clipMap);
             appliedFields["wipeParams"] = wipeParamsFor(clipMap);
             m_appliedClips.insert(clipId, appliedFields);
         }
+        ClipEffects::applyToClip(titleClip, ClipBuilder::titleEffects(c.effects), m_projectDir, m_glMode, ClipEffects::DisabledEffects::AddInactive);
         return;
     }
 

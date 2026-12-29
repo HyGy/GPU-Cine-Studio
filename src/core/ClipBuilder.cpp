@@ -3,6 +3,9 @@
 #include "TimeConv.h"
 #include "TitleClips.h"
 
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QDebug>
 #include <algorithm>
 #include <cmath>
@@ -113,6 +116,16 @@ GESAsset *titleAsset(QString *error)
     if (!asset && error) *error = err ? QString::fromUtf8(err->message) : QStringLiteral("unknown error");
     if (err) g_error_free(err);
     return asset;
+}
+
+QString titleEffects(const QString &effectsJson)
+{
+    QJsonArray out;
+    for (const QJsonValue &v : QJsonDocument::fromJson(effectsJson.toUtf8()).array()) {
+        const QString type = v.toObject().value(QLatin1String("type")).toString();
+        if (type == QLatin1String("transform") || type == QLatin1String("fade")) out.append(v);
+    }
+    return out.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
 GESClip *addTitle(GESLayer *layer, GESAsset *asset, const Clip &clip)

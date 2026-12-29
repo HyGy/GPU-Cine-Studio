@@ -46,6 +46,9 @@ GstCaps *canvasCaps(int width, int height, int fpsNum, int fpsDen, bool gl);
 // when GES has none.
 GESAsset *titleAsset(QString *error);
 // Places a title clip and sets its parameters; null when the layer refuses it.
+// The effects of a title that act: Position and Zoom, Fade. The others would work on its whole picture, which
+// is mostly see-through, and make that opaque (measured): it would hide what is under it.
+QString titleEffects(const QString &effectsJson);
 GESClip *addTitle(GESLayer *layer, GESAsset *asset, const Clip &clip);
 
 // False when the clip has neither picture nor sound.

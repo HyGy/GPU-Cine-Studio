@@ -226,7 +226,10 @@ GESTimeline *buildTimeline(const Inner &in, GESTrackType type)
             if (!video) continue;
             QString err;
             GESAsset *asset = ClipBuilder::titleAsset(&err);
-            if (!asset || !ClipBuilder::addTitle(layer, asset, c))
+            GESClip *title = asset ? ClipBuilder::addTitle(layer, asset, c) : nullptr;
+            if (title)
+                ClipEffects::applyToClip(title, ClipBuilder::titleEffects(c.effects), ctx.projectDir, ctx.gl, ClipEffects::DisabledEffects::AddInactive);
+            else
                 qWarning() << "NestedSource: title clip left out" << c.clipId << err;
             continue;
         }

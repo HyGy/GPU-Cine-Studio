@@ -78,6 +78,8 @@
         <file>ui/editing/EffectParamSlider.qml</file>
         <file>ui/editing/TitleInspectorPanel.qml</file>
         <file>ui/editing/TitlePosSlider.qml</file>
+        <file>ui/editing/TitleFollow.qml</file>
+        <file>ui/editing/FollowMath.js</file>
         <file>ui/editing/EffectKeyframeEditor.qml</file>
         <file>ui/editing/EffectCurveEditor.qml</file>
         <file>ui/colour/GradeOps.qml</file>

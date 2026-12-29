@@ -60,6 +60,9 @@ public:
     // Of a node's files (the later one counts): the name of the mask at media time t, "" = none; the parts they cover [{from, to}]
     Q_INVOKABLE QString maskAt(const QStringList &files, double t) const;
     Q_INVOKABLE QVariantList ranges(const QStringList &files) const;
+    // Where the object is, from media time `from` to `to`: [{t, x, y, size}] in time order; x, y the middle of
+    // its area, 0..1 in the picture; size the root of the share of the picture it takes. Frames without it are left out.
+    Q_INVOKABLE QVariantList motion(const QStringList &files, double from, double to) const;
     // For the cache lists (as CacheManager::cacheUsage). used: a text in which the names of the files still needed are.
     Q_INVOKABLE QVariantMap usage(const QString &used) const;
     Q_INVOKABLE bool forget(const QString &key, const QString &used);   // key: a media name, "unused", "" = all
