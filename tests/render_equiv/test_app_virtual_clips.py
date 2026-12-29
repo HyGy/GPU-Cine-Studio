@@ -326,7 +326,7 @@ def check_jumps(api):
     settle()
     x, y, w, h = row_rect(api, row)
     C.click(api, x + 120, y + h / 2, 3)
-    C.xd("key", "Down", "Return")
+    C.xd("key", "Down", "Down", "Return")       # (the first one is Show in Project Bin)
     wait_until(lambda: api.eval(f"{S}.activeId === 'tl2' && !{S}.suppressCapture") is True, 60, "switched")
     wait_until(lambda: api.eval(f"{E}.commitStats().inFlight === false && Math.abs({E}.position - 4000) < 45") is True,
                30, "playhead")

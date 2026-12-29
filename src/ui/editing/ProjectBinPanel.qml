@@ -618,6 +618,14 @@ Rectangle {
                     // requestProxyGeneration() automatically yet.
                     Menu {
                         id: proxyContextMenu
+                        property string virtualRow: ""
+                        onAboutToShow: virtualRow = projectBinPanel.clipMonitor.parts.rowOf(Backend.projectBinModel.partsOf(treeDelegate.itemId))
+                        MenuItem {
+                            objectName: "binShowInVirtual"
+                            text: "Show in Virtual"
+                            enabled: proxyContextMenu.virtualRow !== ""
+                            onTriggered: projectBinPanel.clipMonitor.showRow(proxyContextMenu.virtualRow)
+                        }
                         MenuItem {
                             objectName: "binCopy"
                             text: "Copy"
@@ -677,9 +685,16 @@ Rectangle {
                     }
 
                     Menu {
-                        id: clipRowMenu
+                        id: clipRowMenu        // of a file's row in "Virtual", too
+                        MenuItem {
+                            objectName: "binShowInBin"
+                            text: "Show in Project Bin"
+                            enabled: !!treeDelegate.clipRef && !!treeDelegate.clipRef.sourceItemId
+                            onTriggered: projectBinPanel.workspaceRoot.revealInBin(treeDelegate.clipRef.sourceItemId)
+                        }
                         MenuItem {
                             text: "Show on Timeline"
+                            enabled: treeDelegate.isClipRow
                             onTriggered: projectBinPanel.workspaceRoot.showClipOnTimeline(
                                              treeDelegate.clipRef.timelineId, treeDelegate.clipRef.clipId)
                         }
@@ -769,7 +784,7 @@ Rectangle {
                             projectBinTree.forceActiveFocus()
 
                             if (mouse.button === Qt.RightButton) {
-                                if (treeDelegate.isClipRow) {
+                                if (treeDelegate.isClipRow || treeDelegate.isWholeFile) {
                                     clipRowMenu.popup()
                                     return
                                 }

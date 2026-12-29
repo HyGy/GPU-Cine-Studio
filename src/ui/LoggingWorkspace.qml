@@ -1884,9 +1884,27 @@ Item {
                                                 onNotice: function(text) { binNotice.text = text }
                                             }
                                             Menu {
+                                                id: virtualMenu
+                                                MenuItem {
+                                                    objectName: "loggingShowInBin"
+                                                    text: "Show in Project Bin"
+                                                    enabled: !!treeDelegate.clipRef && !!treeDelegate.clipRef.sourceItemId
+                                                    onTriggered: loggingWorkspace.showRow(treeDelegate.clipRef.sourceItemId)
+                                                }
+                                            }
+                                            Menu {
                                                 id: speechMenu
+                                                property string virtualRow: ""
+                                                onAboutToShow: virtualRow = treeDelegate.itemIsFolder ? "" : clipParts.rowOf(Backend.projectBinModel.partsOf(treeDelegate.itemId))
+                                                MenuItem {
+                                                    objectName: "loggingShowInVirtual"
+                                                    text: "Show in Virtual"
+                                                    enabled: speechMenu.virtualRow !== ""
+                                                    onTriggered: loggingWorkspace.showRow(speechMenu.virtualRow)
+                                                }
                                                 MenuItem {
                                                     objectName: "loggingTranscribe"
+                                                    enabled: treeDelegate.itemIsFolder || treeDelegate.hasAudio
                                                     text: treeDelegate.itemIsFolder ? "Transcribe Folder" : "Transcribe"
                                                     onTriggered: {
                                                         if (!treeDelegate.itemIsFolder) loggingWorkspace.openItem(treeDelegate.itemId, 1, -1)
@@ -1899,10 +1917,12 @@ Item {
                                             TapHandler {
                                                 acceptedButtons: Qt.RightButton
                                                 enabled: treeDelegate.isTimelineRow || projectBinTabs.section === "files" && !treeDelegate.itemIsPseudo
-                                                         && (treeDelegate.itemIsFolder || treeDelegate.hasAudio)
+                                                         || isVirtual
+                                                readonly property bool isVirtual: treeDelegate.isWholeFile || !!treeDelegate.clipRef && treeDelegate.clipRef.clipId !== undefined
                                                 onTapped: {
                                                     Backend.loggingSelectedBinItemId = treeDelegate.itemId
                                                     if (treeDelegate.isTimelineRow) timelineRowMenu.popup()
+                                                    else if (isVirtual) virtualMenu.popup()
                                                     else speechMenu.popup()
                                                 }
                                             }
@@ -2121,7 +2141,7 @@ Item {
                     // Video info and seek bar
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 60
+                        Layout.preferredHeight: Math.max(60, seekBarRef.height + 32)
                         color: "#2d2d2d"
 
                         Column {
@@ -2148,7 +2168,9 @@ Item {
                                 frameMs: clipParts.frameMs
                                 markStart: clipParts.markStart
                                 markEnd: clipParts.markEnd
-                                used: clipParts.used
+                                lanes: clipParts.lanes
+                                parts: clipParts.used.length
+                                onPartClicked: function(ms) { clipParts.playing = null; clipParts.go(ms) }
                                 onUsedClicked: loggingWorkspace.showRow(clipParts.virtualRow())
                                 onMarkStartDragged: function(ms) { clipParts.setMark(ms, false) }
                                 onMarkEndDragged: function(ms) { clipParts.setMark(ms, true) }

@@ -9,7 +9,8 @@ Item {
     visible: false
     property string itemId: ""              // the bin's file, "" = none
     property var bar: null                  // MonitorSeekBar
-    property var range: null                // SourceMonitor.range: only this part is shown
+    property var clip: null                 // SourceMonitor.clip: a timeline clip's part is meant, the others do not count
+    property var range: null                // ... and only it is shown
     property string activeTimeline: ""
     property real fps: rate(fileRev >= 0 && itemId !== "" ? Backend.projectBinModel.data(Backend.projectBinModel.indexFromItemId(itemId), ProjectBinModel.FrameRateRole) : "")
     property int rev: 0                     // marks, timelines
@@ -18,14 +19,28 @@ Item {
     readonly property var player: bar ? bar.engine : null
 
     readonly property var marks: (rev, itemId !== "" ? Backend.binMarks(itemId) : [-1, -1])
-    readonly property real markStart: marks[0] >= 0 && !range ? marks[0] * frameMs : -1
-    readonly property real markEnd: marks[1] >= 0 && !range ? (marks[1] + 1) * frameMs : -1
+    readonly property real markStart: marks[0] >= 0 && !clip ? marks[0] * frameMs : -1
+    readonly property real markEnd: marks[1] >= 0 && !clip ? (marks[1] + 1) * frameMs : -1
     // the used ones, each once, from the front: [{ off, len (s), row, folder, timelineId }]
-    readonly property var used: (rev, itemId !== "" && !range ? Backend.projectBinModel.partsOf(itemId) : [])
+    readonly property var used: (rev, itemId !== "" && !clip ? Backend.projectBinModel.partsOf(itemId) : [])
+    // As they are drawn: a part goes into the first row where it lies over none, at most
+    // four rows (the number beside them counts all).
+    readonly property var lanes: {
+        if (clip) return range ? [] : [[{ off: clip.off, len: clip.dur }]]
+        var rows = []
+        used.forEach(function(u) {
+            for (var i = 0; i < rows.length; i++) {
+                var last = rows[i][rows[i].length - 1]
+                if (last.off + last.len <= u.off + 0.0005) { rows[i].push(u); return }
+            }
+            if (rows.length < 4) rows.push([u])
+        })
+        return rows
+    }
     readonly property bool marked: markStart >= 0 || markEnd >= 0
-    readonly property bool any: !!range || marked || used.length > 0
+    readonly property bool any: !!clip || marked || used.length > 0
     readonly property var starts: {
-        var all = used.map(function(u) { return u.off * 1000 })
+        var all = clip ? [clip.off * 1000] : used.map(function(u) { return u.off * 1000 })
         if (markStart >= 0) all.push(markStart)
         return all.sort(function(a, b) { return a - b }).filter(function(x, i) { return i === 0 || x - all[i - 1] > frameMs / 2 })
     }
@@ -39,7 +54,7 @@ Item {
     // The part the button plays: the marked one, else the used one that starts here,
     // else the one that is shown here, else the first.
     function current() {
-        if (range) return [range.off * 1000, (range.off + range.dur) * 1000]
+        if (clip) return [clip.off * 1000, (clip.off + clip.dur) * 1000]
         if (marked) return [markStart >= 0 ? markStart : 0, markEnd >= 0 ? markEnd : bar.hi]
         var at = bar.shownMs, u = used.filter(function(x) { return Math.abs(x.off * 1000 - at) <= frameMs * 1.5 })[0]
                 || used.filter(function(x) { return x.off * 1000 <= at && at < (x.off + x.len) * 1000 })[0] || used[0]
@@ -62,7 +77,7 @@ Item {
         go(dir > 0 ? l[0] : l[l.length - 1])
     }
     onItemIdChanged: playing = null
-    onRangeChanged: playing = null
+    onClipChanged: playing = null
     Timer {
         interval: 10
         repeat: true
@@ -92,9 +107,11 @@ Item {
 
     // The row of "Virtual": the clip, or the file above its clips when there are more.
     function virtualRow() {
-        if (range) return range.rowId
-        var l = used.filter(function(u) { return u.timelineId === activeTimeline })
-        if (l.length === 0) l = used
-        return l.length === 0 ? "" : used.length === 1 ? l[0].row : l[0].folder
+        return clip ? clip.rowId : rowOf(used)
+    }
+    function rowOf(all) {
+        var l = all.filter(function(u) { return u.timelineId === activeTimeline })
+        if (l.length === 0) l = all
+        return l.length === 0 ? "" : all.length === 1 ? l[0].row : l[0].folder
     }
 }

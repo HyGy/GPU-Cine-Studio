@@ -50,7 +50,7 @@ Rectangle {
         wanted(true)
         seekBar.reset()
         clipVideoEngine.pause()
-        range = null
+        clip = null
         loadedItemId = "timeline:" + id
         timelineView.open(id, autoPlay, seconds === undefined ? -1 : seconds)
         if (timelineId === "") loadedItemId = ""
@@ -82,31 +82,43 @@ Rectangle {
         if (whole.wholeFile) itemId = whole.sourceItemId        // the file above its clips in "Virtual"
         if (itemId === "") return
         wanted(false)
-        if (itemId === loadedItemId && range === null && timelineId === "") return
+        if (itemId === loadedItemId && clip === null && timelineId === "") return
         var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
         if (path) openPath(itemId, path, false)
     }
 
     // A row of "Virtual > Timeline clips": only the clip's part of its source.
-    // range = ProjectBinModel.virtualClip() plus the row's id, else null.
-    property var range: null
+    // clip = ProjectBinModel.virtualClip() plus the row's id, else null. The monitor shows
+    // only that part (range), or with wholeFile all of the file with the part drawn in it.
+    property var clip: null
+    property bool wholeFile: String(Backend.getSetting("monitor/wholeFile", false)) === "true"
+    readonly property var range: wholeFile ? null : clip
+    function setWholeFile(on) {
+        clipVideoEngine.pause()
+        clipParts.playing = null
+        wholeFile = on
+        Backend.setSetting("monitor/wholeFile", on)
+        var ms = player.position
+        if (range && (ms < range.off * 1000 - 1 || ms >= (range.off + range.dur) * 1000)) seekBar.seekTo(range.off * 1000)
+    }
     function openClip(rowId) {
         var ref = Backend.projectBinModel.virtualClip(rowId)
         if (!ref.clipId || ref.clipKind === "title" || ref.clipKind === "timeline" || !ref.sourcePath) return
         openPath(ref.sourceItemId, ref.sourcePath, false)
         ref.rowId = rowId
         ref.dur = ref.len           // of the file: the clip can have a speed
-        range = ref
-        seekBar.seekTo(range.off * 1000)
+        clip = ref
+        if (range) seekBar.seekTo(ref.off * 1000)
+        else clipParts.go(ref.off * 1000)
     }
     // trimmed or moved while it is shown
     function refreshRange() {
-        if (!range) return
-        var ref = Backend.projectBinModel.virtualClip(range.rowId)
+        if (!clip) return
+        var ref = Backend.projectBinModel.virtualClip(clip.rowId)
         if (!ref.clipId) return
-        ref.rowId = range.rowId
+        ref.rowId = clip.rowId
         ref.dur = ref.len
-        range = ref
+        clip = ref
     }
     // (also from the other end of the bar: play from the start of the part)
     function play() {
@@ -159,7 +171,7 @@ Rectangle {
         target: clipVideoEngine
         function onCurrentFileChanged() {
             timelineView.close()
-            sourceMonitor.range = null
+            sourceMonitor.clip = null
             sourceMonitor.loadedItemId = Backend.projectBinModel.itemIdForPath(clipVideoEngine.currentFile)
         }
     }
@@ -174,6 +186,7 @@ Rectangle {
         id: clipParts
         itemId: sourceMonitor.timelineId === "" && !sourceMonitor.isStill ? sourceMonitor.loadedItemId : ""
         bar: seekBar
+        clip: sourceMonitor.clip
         range: sourceMonitor.range
         fps: sourceMonitor.sourceFps
         activeTimeline: sourceMonitor.store ? sourceMonitor.store.activeId : ""
@@ -189,7 +202,7 @@ Rectangle {
         var _ = marksRev
         return loadedItemId !== "" ? Backend.binMarks(loadedItemId) : [-1, -1]
     }
-    readonly property bool canMark: loadedItemId !== "" && range === null && !isStill && player.currentFile !== ""
+    readonly property bool canMark: loadedItemId !== "" && clip === null && !isStill && player.currentFile !== ""
     readonly property real sourceFps: {
         var _ = binRev
         if (timelineId !== "") {
@@ -239,13 +252,13 @@ Rectangle {
 
     // {offset, duration} in seconds of what goes to the timeline.
     function sourcePart() {
-        if (range) return { offset: range.off, duration: range.dur }
+        if (clip) return { offset: clip.off, duration: clip.dur }
         var i = canMark ? marks[0] : -1, o = canMark ? marks[1] : -1
         var from = i >= 0 ? i / sourceFps : 0
         var to = o >= 0 ? (o + 1) / sourceFps : Math.max(wholeSeconds, from + 1 / sourceFps)
         return { offset: from, duration: to - from }
     }
-    readonly property bool canPlace: (loadedItemId !== "" || range !== null) && player.currentFile !== ""
+    readonly property bool canPlace: (loadedItemId !== "" || clip !== null) && player.currentFile !== ""
     function placeOptions() {
         var m = Backend.projectBinModel
         var idx = m.indexFromItemId(loadedItemId)
@@ -258,10 +271,10 @@ Rectangle {
             return Object.assign(r.clip, { ownStreams: true, sourceOffset: all ? 0 : part.offset,
                                            durationSeconds: all ? r.clip.nestedLength : Math.min(part.duration, r.clip.nestedLength - part.offset) })
         }
-        if (range)      // the streams of that clip, not of the whole source
-            return { sourceItemId: range.sourceItemId, itemName: range.name, itemPath: range.sourcePath,
+        if (clip)      // the streams of that clip, not of the whole source
+            return { sourceItemId: clip.sourceItemId, itemName: clip.name, itemPath: clip.sourcePath,
                      sourceOffset: part.offset, durationSeconds: part.duration,
-                     ownStreams: true, hasVideo: range.hasVideo, hasAudio: range.hasAudio }
+                     ownStreams: true, hasVideo: clip.hasVideo, hasAudio: clip.hasAudio }
         return { sourceItemId: loadedItemId, itemName: m.data(idx, ProjectBinModel.NameRole),
                  itemPath: m.data(idx, ProjectBinModel.PathRole),
                  sourceOffset: part.offset, durationSeconds: part.duration }
@@ -900,7 +913,12 @@ Rectangle {
                      ? (sourceMonitor.marks[1] + 1) * 1000 / sourceMonitor.sourceFps : -1
             extraText: markStart >= 0 || markEnd >= 0
                        ? "In-Out " + sourceMonitor.tc(sourceMonitor.sourcePart().duration) : ""
-            used: clipParts.used
+            lanes: clipParts.lanes
+            parts: clipParts.used.length
+            canWhole: sourceMonitor.clip !== null
+            whole: sourceMonitor.wholeFile
+            onWholeToggled: sourceMonitor.setWholeFile(!sourceMonitor.wholeFile)
+            onPartClicked: function(ms) { clipParts.playing = null; clipParts.go(ms) }
             onUsedClicked: sourceMonitor.showRow(clipParts.virtualRow())
             onMarkStartDragged: function(ms) {
                 var f = sourceMonitor.frameAt(ms)

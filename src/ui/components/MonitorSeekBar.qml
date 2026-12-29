@@ -19,8 +19,14 @@ Column {
     property real markStart: -1
     property real markEnd: -1
     property string extraText: ""           // shown after the time (In-Out length)
-    property var used: []                   // parts used on the timelines (ClipParts.used): one is drawn, more are counted
+    // parts used on the timelines: their rows (ClipParts.lanes) and how many there are
+    property var lanes: []
+    property int parts: 0
     signal usedClicked()
+    signal partClicked(real ms)
+    property bool canWhole: false           // a clip's part: "Whole file" to see all of its file
+    property bool whole: false
+    signal wholeToggled()
     signal markStartDragged(real ms)
     signal markEndDragged(real ms)
 
@@ -95,17 +101,6 @@ Column {
                 height: parent.height
                 radius: 2
                 color: "#4a9eff"
-            }
-            Rectangle {
-                objectName: "seekBarUsed"
-                readonly property var part: bar.used.length === 1 ? bar.used[0] : null
-                visible: bar.usable && part !== null
-                x: part ? bar.xAt(part.off * 1000) : 0
-                width: part ? Math.max(2, Math.min(parent.width, bar.xAt((part.off + part.len) * 1000)) - x) : 0
-                y: parent.height + 1
-                height: 3
-                radius: 1
-                color: "#5fbf8f"
             }
             Rectangle {
                 objectName: "seekBarRange"
@@ -190,20 +185,73 @@ Column {
     }
 
     Item {
+        objectName: "seekBarLanes"
         width: bar.width
-        height: 14
+        height: Math.max(1, bar.lanes.length) * 5       // (one is always there: less jumping)
+        Repeater {
+            model: bar.usable ? bar.lanes : []
+            Item {
+                id: lane
+                required property int index
+                required property var modelData
+                x: groove.x
+                y: index * 5
+                width: groove.width
+                height: 5
+                Repeater {
+                    model: lane.modelData
+                    Rectangle {
+                        id: used
+                        required property var modelData
+                        readonly property real from: bar.xAt(modelData.off * 1000)
+                        readonly property bool here: bar.shownMs >= modelData.off * 1000 - bar.frameMs / 2 && bar.shownMs < (modelData.off + modelData.len) * 1000 - 1
+                        x: Math.min(from, lane.width - 2)
+                        // (a small gap: two that touch are two)
+                        width: Math.max(2, Math.min(lane.width, bar.xAt((modelData.off + modelData.len) * 1000)) - from - 1)
+                        height: 4
+                        radius: 1
+                        color: usedArea.containsMouse ? "#c8f0dc" : here ? "#7fe0b0" : "#3f8f6b"
+                        MouseArea { id: usedArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bar.partClicked(used.modelData.off * 1000) }
+                        ToolTip.visible: usedArea.containsMouse
+                        ToolTip.delay: 300
+                        ToolTip.text: "Used on a timeline: " + bar.formatTime(modelData.off * 1000) + " \u2013 " + bar.formatTime((modelData.off + modelData.len) * 1000)
+                    }
+                }
+            }
+        }
+    }
+
+    Item {
+        width: bar.width
+        height: 16
+        Rectangle {
+            objectName: "seekBarWhole"
+            visible: bar.canWhole && bar.usable
+            anchors { left: parent.left; leftMargin: 7; verticalCenter: parent.verticalCenter }
+            width: wholeText.implicitWidth + 10
+            height: 16
+            radius: 3
+            color: bar.whole ? "#2f5d8c" : wholeArea.containsMouse ? "#3c4247" : "#26292c"
+            border.color: bar.whole ? "#4a9eff" : "#4a5056"
+            Text { id: wholeText; anchors.centerIn: parent; text: "Whole file"; color: bar.whole ? "white" : "#b8bcc2"; font.pixelSize: 10 }
+            MouseArea { id: wholeArea; anchors.fill: parent; hoverEnabled: true; onClicked: bar.wholeToggled() }
+            ToolTip.visible: wholeArea.containsMouse
+            ToolTip.delay: 500
+            ToolTip.text: "On: all of the file, with this clip's part marked green in it.\nOff: only this clip's part."
+        }
         Text {
             objectName: "seekBarParts"
-            visible: bar.usable && bar.used.length > 0
+            visible: bar.usable && bar.parts > 0
             anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
-            text: bar.used.length === 1 ? "used" : bar.used.length + " parts"
+            text: bar.parts === 1 ? "used" : bar.parts + " parts"
             color: partsArea.containsMouse ? "white" : "#5fbf8f"
             font.pixelSize: 11
             font.underline: partsArea.containsMouse
             MouseArea { id: partsArea; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bar.usedClicked() }
             ToolTip.visible: partsArea.containsMouse
             ToolTip.delay: 500
-            ToolTip.text: (bar.used.length === 1 ? "The green part is used on a timeline." : bar.used.length + " different parts of this file are used on the timelines.")
+            ToolTip.text: (bar.parts === 1 ? "The green part is used on a timeline." : bar.parts + " different parts of this file are used on the timelines (green; those that overlap are under each other"
+                                + (bar.lanes.length === 4 ? ", at most four rows" : "") + ").")
                           + "\nClick: show it in Virtual"
         }
         Row {

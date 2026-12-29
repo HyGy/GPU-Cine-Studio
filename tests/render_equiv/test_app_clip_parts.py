@@ -53,15 +53,22 @@ def main():
         wait_until(lambda: api.eval(f"{SM}.parts.playing === null && !{CE}.playing"), 10, "stops by itself"); idle(api); settle()
 
     show(item("bars.mp4"))
-    band = find(api, W, "seekBarUsed", "[o.visible, o.x / o.parent.width, o.width / o.parent.width]")
-    check("one used part: drawn at its place", band[0] is True and near(band[1], 0.25) and near(band[2], 0.25) and find(api, W, "seekBarParts", "o.text") == "used", {"band": band})
+    def lanes(root=W):
+        """the green rows as drawn: [[from, to], ...] of each, in seconds of the 4 s file"""
+        return find(api, root, "seekBarLanes", "(function(){var out=[];for(var i=0;i<o.children.length;i++){var l=o.children[i],r=[];if(l.modelData===undefined)continue;"
+                    "for(var k=0;k<l.children.length;k++){var b=l.children[k];if(b.modelData!==undefined)r.push([b.x/l.width*4,(b.x+b.width)/l.width*4])}out.push(r)}return out})()")
+
+    def drawn(want, root=W):
+        got = lanes(root)
+        return [len(x) for x in got] == [len(x) for x in want] and all(near(a, b, 0.05) for g, w in zip(got, want) for p, q in zip(g, w) for a, b in zip(p, q))
+    check("one used part: drawn at its place", drawn([[(1, 2)]]) and find(api, W, "seekBarParts", "o.text") == "used", {"lanes": lanes()})
     press("playInOutButton"); until_stop()
     check("without marks: the used part, up to its last frame", near(pos(), 2.0 - F25, 0.021), {"pos": pos()})
     press("prevInButton"); idle(api); settle()
     check("previous In", near(pos(), 1.0, 0.021), {"pos": pos()})
 
     show(item("full.mp4"))
-    check("more parts, one of them twice: counted once each, none drawn", find(api, W, "seekBarParts", "o.text") == "3 parts" and find(api, W, "seekBarUsed", "o.visible") is False, {})
+    check("more parts, one of them twice: counted once each; the overlapping one has a row of its own", find(api, W, "seekBarParts", "o.text") == "3 parts" and drawn([[(0.4, 1.4), (2, 3)], [(2.4, 3.4)]]), {"lanes": lanes()})
     snap("clip_parts.png")
     got = []
     for _ in range(3):
@@ -91,6 +98,19 @@ def main():
     clip_row = kids()[1][0]
     api.exec(f"{SM}.openClip({J(clip_row)}); return true;"); idle(api); settle()
     part = api.eval(f"{SM}.range !== null")
+    seen = lambda: [find(api, W, "clipMonitorDuration", "o.text"), api.eval(f"{SM}.sourcePart()"), len(lanes())]  # noqa: E731
+    only = seen()
+    press("seekBarWhole"); idle(api); settle()
+    whole = seen()
+    check("Whole file: all of it with this part alone drawn; Insert still takes the part", only[0] == "/ 00:00:01:00" and whole[0] == "/ 00:00:04:00" and drawn([[(2, 3)]])
+          and only[1] == whole[1] == {"offset": 2, "duration": 1} and only[2] == 0 and near(pos(), 2.0, 0.021), {"only": only, "whole": whole, "lanes": lanes(), "pos": pos()})
+    snap("clip_parts_whole.png")
+    press("playInOutButton"); until_stop()
+    check("... and In to Out plays it", near(pos(), 3.0 - F25, 0.021), {"pos": pos()})
+    api.exec(f"{SM}.openClip({J(kids()[2][0])}); return true;"); idle(api); settle()
+    check("the choice stays for the next clip", drawn([[(2, 3)]]) or drawn([[(2.4, 3.4)]]), {"lanes": lanes()})
+    press("seekBarWhole"); idle(api); settle()
+    check("only the part again", seen()[0] == "/ 00:00:01:00", {"seen": seen()})
     x, y, w, h = api.eval("(function(){function G(o){if(!o)return null;if(o.itemId===" + J(row) + "&&o.itemName!==undefined&&o.visible)return o;var c=o.children||[];"
                           "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}" + f"var o=G({W}),p=o.mapToGlobal(0,0);return [p.x,p.y,o.width,o.height]}})()")
     xd("mousemove", "--sync", int(x + w * 0.6), int(y + h / 2)); xd("click", 1); settle(); idle(api)
@@ -110,6 +130,18 @@ def main():
     check("... and back", menu("monitorShowInVirtual") is True and menu("monitorShowInBin") is False, {})
     xd("key", "Escape"); settle()
 
+    # ---- the bin rows' menus
+    def bin_row(id_, button):
+        x, y, w, h = api.eval("(function(){function G(o){if(!o)return null;if(o.itemId===" + J(id_) + "&&o.itemName!==undefined&&o.visible)return o;var c=o.children||[];"
+                              "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}" + f"var o=G({W}),p=o.mapToGlobal(0,0);return [p.x,p.y,o.width,o.height]}})()")
+        xd("mousemove", "--sync", int(x + w * 0.6), int(y + h / 2)); xd("click", button); settle()
+    bin_row(item("full.mp4"), 3); snap("clip_parts_binmenu.png")
+    xd("key", "Down"); xd("key", "Return"); settle()
+    check("a file's menu: Show in Virtual", find(api, W, "binTabs", "o.section") == "virtual" and api.eval("Backend.selectedProjectBinItemId") == row, {})
+    bin_row(row, 3)
+    xd("key", "Down"); xd("key", "Return"); settle()
+    check("the menu of a file in Virtual: Show in Project Bin", find(api, W, "binTabs", "o.section") == "files" and api.eval("Backend.selectedProjectBinItemId") == item("full.mp4"), {})
+
     # ---- Logging
     tab = lambda name: api.eval("(function(){function G(o){if(!o)return null;if(o.Accessible&&o.Accessible.name==='Workspace " + name + "')return o;var c=o.children||[];"  # noqa: E731
                                 "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}var o=G(root.contentItem);var p=o?o.mapToGlobal(o.width/2,o.height/2):null;return o?[String(o.color),p.x,p.y]:null})()")
@@ -121,7 +153,7 @@ def main():
     check("a button leads to Logging: its tab is the lit one", tab("Logging")[0] == "#3daee9" and tab("Editing")[0] != "#3daee9", {"l": tab("Logging"), "e": tab("Editing")})
     LE = f"{L}.player"
     wait_until(lambda: api.eval(f"{LE}.duration") > 0 and api.eval(f"{LE}.isBusy()") is False, 20, "load"); settle()
-    check("the marks and the number are in Logging too", find(api, L, "seekBarRange", "o.visible") is True and find(api, L, "seekBarParts", "o.text") == "3 parts", {})
+    check("the marks and the number are in Logging too", find(api, L, "seekBarRange", "o.visible") is True and find(api, L, "seekBarParts", "o.text") == "3 parts" and drawn([[(0.4, 1.4), (2, 3)], [(2.4, 3.4)]], L), {})
     press("playInOutButton", L)
     wait_until(lambda: api.eval(f"{LE}.playing") is False and near(api.eval(f"{LE}.position") / 1000, 29 * F25, 0.05), 10, "stops at Out"); settle()
     at = api.eval(f"{LE}.position") / 1000
