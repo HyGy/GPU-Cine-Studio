@@ -595,6 +595,8 @@ private:
     QElapsedTimer m_frameWatchClock;
     bool m_playing;
     qint64 m_position;
+    qint64 m_pausedAt = -1;         // pause() is on its way: the playhead when it was asked for
+    void settlePausedPosition();
     qint64 m_totalDuration;
     // Project frame duration in ms, kept in sync with the fps setClips()
     // applies to the video tracks' restriction caps - used to keep a

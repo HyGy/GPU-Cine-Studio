@@ -2727,6 +2727,7 @@ void TimelineEngine::play() {
     }
 
     m_playing = true;
+    m_pausedAt = -1;
     drResetAnchor(m_position);
     connectFrameTicks();
     m_positionTimer->start();
@@ -2777,13 +2778,35 @@ void TimelineEngine::pause() {
     m_playing = false;
     m_positionTimer->stop();
     drInvalidate();
-    emit playingChanged();
     // Ha a state-change async, jelezzük hogy ASYNC_DONE várható.
     // Ezzel a seek() tudni fogja, hogy isBusyAsync() és defer-eli magát,
     // így a pause ASYNC_DONE nem írja felül a seek célpozícióját.
+    // Before playingChanged(): what listens to that may re-render the held
+    // frame with a seek to position(), and that has to wait for the frame the
+    // sinks stop on (settlePausedPosition()), or the picture steps back.
     if (ret == GST_STATE_CHANGE_ASYNC && hasLiveClips()) {
         addAsyncTimeout("pause", 2);
+        m_pausedAt = m_position;
     }
+    emit playingChanged();
+}
+
+// The playhead runs by the clock while playing, a frame or two beside the
+// picture. When the sinks have stopped it goes onto the frame that is seen;
+// so does a seek that only wanted to render the held frame again.
+void TimelineEngine::settlePausedPosition()
+{
+    const qint64 from = m_pausedAt;
+    m_pausedAt = -1;
+    if (from < 0 || m_playing || m_position != from || (m_nextSeek >= 0 && m_nextSeek != from)) return;   // moved meanwhile
+    const qint64 pts = lastCanvasPtsNs();
+    if (pts < 0) return;
+    const qint64 shown = (pts + GST_MSECOND - 1) / GST_MSECOND;
+    if (qAbs(shown - from) > DR_SEEK_THRESHOLD_MS) return;   // not a frame of this playback
+    qDebug() << "pause(): the picture stopped at" << shown << "ms, the playhead was at" << from;
+    if (m_nextSeek >= 0) m_nextSeek = shown;
+    m_position = shown;
+    emit positionChanged();
 }
 
 bool TimelineEngine::hasLiveClips() const {
@@ -4087,6 +4110,8 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
             // ASYNC_DONE (from the commit's own re-preroll, or an earlier
             // operation) does not confirm it. Keep m_isSeeking so the
             // playhead stays at the queued target until the seek lands.
+            const bool pausing = engine->m_pausedAt >= 0;
+            engine->settlePausedPosition();
             const bool seekHeldForCommit = engine->m_commitInFlight && engine->m_nextSeek >= 0;
             if (!seekHeldForCommit) engine->m_isSeeking = false;
 
@@ -4119,7 +4144,7 @@ gboolean TimelineEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data
                     // reads ~0 here; the queued m_nextSeek below restores the
                     // real position, so keep the playhead where it is.
                     engine->m_restoreAfterQuiesce = false;
-                } else {
+                } else if (!pausing || engine->lastCanvasPtsNs() < 0) {
                     engine->emitPosition();
                 }
                 if (engine->m_playing) {
