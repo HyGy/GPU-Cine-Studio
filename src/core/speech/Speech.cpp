@@ -1,6 +1,7 @@
 #include "Speech.h"
 #include "SpeechLines.h"
 #include "core/ml/AiModels.h"
+#include "core/MediaAvailability.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -85,8 +86,9 @@ QVariantList Speech::languages() const
 
 // ---- recognition -------------------------------------------------------------
 
-QString Speech::start(const QString &file, const QString &modelId, const QString &lang)
+QString Speech::start(const QString &path, const QString &modelId, const QString &lang)
 {
+    const QString file = plainPath(path);
     if (m_proc) return QStringLiteral("Another recognition is running.");
     if (m_testProgram.isEmpty()) {
         if (!available()) return QStringLiteral("The speech recognition (whisper.cpp) is missing from this build: scripts/build-whisper.sh makes it.");
@@ -293,8 +295,12 @@ QString Speech::pathFor(const QString &file) const
     return dir(n) + QLatin1Char('/') + name;
 }
 
-bool Speech::has(const QString &file)
+// (a file imported just now is a file:// URL until the project is saved)
+QString Speech::plainPath(const QString &path) const { return MediaPaths::toLocalPath(path); }
+
+bool Speech::has(const QString &path)
 {
+    const QString file = plainPath(path);
     scan();
     return m_byPath.contains(file) || (!m_byName.isEmpty() && m_byName.contains(nameKey(file, QFileInfo(file).size())));
 }
@@ -322,8 +328,9 @@ QVariantMap Speech::usage()
             {QStringLiteral("files"), double(names.size())}, {QStringLiteral("deletable"), true}, {QStringLiteral("busy"), !m_file.isEmpty()}, {QStringLiteral("children"), kids}};
 }
 
-QVariantMap Speech::load(const QString &file)
+QVariantMap Speech::load(const QString &path)
 {
+    const QString file = plainPath(path);
     scan();
     QString p = m_byPath.value(file);
     if (p.isEmpty()) p = m_byName.value(nameKey(file, QFileInfo(file).size()));
@@ -334,8 +341,9 @@ QVariantMap Speech::load(const QString &file)
     return o.toVariantMap();
 }
 
-bool Speech::save(const QString &file, const QVariantMap &text)
+bool Speech::save(const QString &path, const QVariantMap &text)
 {
+    const QString file = plainPath(path);
     if (m_dir.isEmpty() || file.isEmpty()) return false;
     scan();
     const qint64 size = QFileInfo(file).size();

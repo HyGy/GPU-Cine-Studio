@@ -35,6 +35,7 @@
         <file>ui/components/FitControls.qml</file>
         <file>ui/components/WheelStep.qml</file>
         <file>ui/components/ScrollWheel.qml</file>
+        <file>ui/components/BinTranscriptMark.qml</file>
         <file>ui/components/InfoTabs.qml</file>
         <file>ui/components/TranscriptPanel.qml</file>
         <file>ui/components/TranscriptOverlay.qml</file>
@@ -74,6 +75,7 @@
         <file>ui/editing/TimelineDropArea.qml</file>
         <file>ui/editing/WaveformView.qml</file>
         <file>ui/editing/EffectBrowserPanel.qml</file>
+        <file>ui/editing/GeneratorList.qml</file>
         <file>ui/editing/EffectInspectorPanel.qml</file>
         <file>ui/editing/EffectParamSlider.qml</file>
         <file>ui/editing/TitleInspectorPanel.qml</file>

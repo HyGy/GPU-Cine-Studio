@@ -742,7 +742,7 @@ Item {
                         height: parent.height
                         collapsed: rightPanel.collapsed
                         collapseToLeft: false
-                        what: "Audio Mixer / Transition"
+                        what: "Audio Mixer / Transition / Title"
                         onToggled: rightPanel.setCollapsed(!rightPanel.collapsed)
                     }
 
@@ -756,6 +756,7 @@ Item {
                             currentIndex: rightTabs.currentIndex
                             AudioMixerPanel { timelinePanel: timelinePanel; workspace: editingWorkspace }
                             TransitionPanel { timelinePanel: timelinePanel; workspace: editingWorkspace }
+                            Item { id: edTitleSlot }
                         }
                         TabBar {
                             id: rightTabs
@@ -766,7 +767,18 @@ Item {
                                 var v = parseInt(Backend.getSetting("editing/rightTab", 0))
                                 return v === 1 ? 1 : 0
                             }
-                            onCurrentIndexChanged: Backend.setSetting("editing/rightTab", currentIndex)
+                            onCurrentIndexChanged: if (currentIndex < 2) Backend.setSetting("editing/rightTab", currentIndex)
+                            // A selected title brings its settings up, too; afterwards the tab from before is back.
+                            property int beforeTitle: 0
+                            function showTitle() {
+                                if (currentIndex !== 2) beforeTitle = currentIndex
+                                currentIndex = 2
+                            }
+                            readonly property string titleClip: titleInspectorPanel.clipMode ? editingWorkspace.selectedClipId : ""
+                            onTitleClipChanged: {
+                                if (titleClip !== "") showTitle()
+                                else if (currentIndex === 2) currentIndex = beforeTitle
+                            }
                             // A clicked transition brings its settings up.
                             Connections {
                                 target: timelinePanel
@@ -797,6 +809,7 @@ Item {
                             }
                             BottomTab { text: "Audio Mixer" }
                             BottomTab { text: "Transition" }
+                            BottomTab { objectName: "rightTabTitle"; text: "Title" }
                         }
                     }
                 }
@@ -831,26 +844,22 @@ Item {
                     SplitView.fillWidth: true
                 }
 
-                // Title clips get their own inspector, shown ONLY while
-                // one is selected - selection-driven, same pattern as
-                // EffectInspectorPanel's own selectedClipId binding.
+                // Title clips get their own inspector (shared with the
+                // Editing layout), here shown ONLY while one is selected.
                 // SplitView skips invisible children entirely, so for
                 // every ordinary clip this column simply isn't there.
                 // The effect stack below stays visible alongside it on
                 // purpose: a title is a normal video clip as far as GES
                 // is concerned, so video effects (fade, transform, ...)
                 // apply to it just like any other.
-                TitleInspectorPanel {
-                    id: titleInspectorPanel
+                Item {
+                    id: fxTitleSlot
                     SplitView.minimumWidth: 260
                     SplitView.preferredWidth: 340
                     // Shown for a selected title CLIP or a selected
                     // title BIN item - the panel decides which of the
                     // two it is editing (see its clipMode/binMode).
                     visible: titleInspectorPanel.hasTitle
-                    selectedClipId: editingWorkspace.selectedClipId
-                    timelinePanel: timelinePanel
-                    timelineEngine: timelineEngine
                 }
 
                 EffectInspectorPanel {
@@ -933,6 +942,22 @@ Item {
         // invisible, whenever layoutMode is "effects".
         parent: edBinContent
         anchors.fill: parent
+    }
+
+    TitleInspectorPanel {
+        id: titleInspectorPanel
+        objectName: "titlePanel"
+        parent: editingWorkspace.layoutMode === "effects" ? fxTitleSlot : edTitleSlot
+        anchors.fill: parent
+        selectedClipId: editingWorkspace.selectedClipId
+        timelinePanel: timelinePanel
+        timelineEngine: timelineEngine
+    }
+    // The title chosen in the bin: its settings, where the user is.
+    function showTitlePanel() {
+        if (layoutMode !== "editing") return
+        rightPanel.setCollapsed(false)
+        rightTabs.showTitle()
     }
 
     // Editing layout only: resize the panes so the picture shown in the
@@ -1091,13 +1116,11 @@ Item {
         Backend.projectBinModel.setTimelineClips(timelineStore.virtualClipData())
         revealInBin(Backend.projectBinModel.virtualClipItemId(timelineStore.activeId, clipId))
     }
-    // The Transcript tab for clips of the timeline, or files of the bin: the
-    // first one is shown (of a timeline clip the used part), every file that has
-    // no text yet is transcribed, one after the other.
-    function transcribe(files) {
-        clipMonSlot.setCollapsed(false)
-        sourceMonitor.infoCollapsed = false
-        sourceMonitor.showInfoTab(1)
+    // Transcripts are made in Logging: the first of the files is shown there, every
+    // one that has no text yet is transcribed, one after the other.
+    function transcribe(files, seconds) {
+        if (files.length === 0) return
+        root.openInLogging(Backend.projectBinModel.itemIdForPath(files[0]), 1, seconds === undefined ? -1 : seconds)
         if (!root.transcripts.ask(files)) root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
     }
     function filesOfClips(ids) {
@@ -1113,15 +1136,12 @@ Item {
     function transcribeClips(clipId, ids) {
         var files = filesOfClips([clipId].concat(ids))
         if (files.length === 0) return
-        root.currentWorkspace = "Editing"
-        var m = Backend.projectBinModel
-        m.setTimelineClips(timelineStore.virtualClipData())
-        sourceMonitor.openClip(m.virtualClipItemId(timelineStore.activeId, clipId))
-        transcribe(files)
+        var row = timelinePanel.findClipRowById(clipId)
+        // (at the clip's first picture, if the first file is this clip's)
+        transcribe(files, filesOfClips([clipId])[0] === files[0] && row >= 0 ? timelinePanel.clipsModel.get(row).sourceOffset || 0 : -1)
     }
     function transcribeBinItem(itemId) {
         var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
-        sourceMonitor.openPath(itemId, path, false)
         transcribe([path])
     }
     // Of a folder of the bin; "" = of the whole bin.

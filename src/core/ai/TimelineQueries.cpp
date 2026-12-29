@@ -1332,7 +1332,7 @@ QJsonObject TimelineQueries::listEffectTypes(const QJsonObject &args) const
         const QJsonObject cat = cv.toObject();
         for (const QJsonValue &iv : cat.value(QStringLiteral("items")).toArray()) {
             const QJsonObject it = iv.toObject();
-            if (str(it, "type").isEmpty()) continue;   // "Titles": a clip generator, not an effect
+            if (str(it, "type").isEmpty()) continue;
             if (!media.isEmpty() && str(it, "mediaType") != media) continue;
             out.append(QJsonObject{
                 {QStringLiteral("type"), str(it, "type")},

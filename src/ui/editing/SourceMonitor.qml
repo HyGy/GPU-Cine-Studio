@@ -251,7 +251,7 @@ Rectangle {
     // ---- the Transcript tab ----
     property int infoPage: Number(Backend.getSetting("monitor/infoTab", 0)) === 1 ? 1 : 0       // 0 Clip Information, 1 Transcript
     function showInfoTab(i) { infoPage = i; Backend.setSetting("monitor/infoTab", i) }
-    readonly property string transcriptFile: timelineId !== "" || isStill ? "" : clipVideoEngine.currentFile
+    readonly property string transcriptFile: timelineId !== "" || isStill ? "" : Speech.plainPath(clipVideoEngine.currentFile)
     // seconds -> whole frames of the source, inside what is shown
     function framePart(from, to) {
         var lo = range ? Math.round(range.off * sourceFps) : 0, hi = range ? Math.round((range.off + range.dur) * sourceFps) : sourceFrames
@@ -1183,6 +1183,8 @@ Rectangle {
                     rangeStart: sourceMonitor.range ? sourceMonitor.range.off : 0
                     rangeEnd: sourceMonitor.range ? sourceMonitor.range.off + sourceMonitor.range.dur : -1
                     placing: true
+                    editable: false
+                    onLoggingRequested: function(s) { root.openInLogging(sourceMonitor.loadedItemId, 1, s) }
                     canMark: sourceMonitor.canMark
                     tc: sourceMonitor.tc
                     onSeekRequested: function(s) { sourceMonitor.goTo(s) }

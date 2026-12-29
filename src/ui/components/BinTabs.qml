@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import VideoEditor 1.0
 
-// The three tabs of a Project Bin (Files | Virtual | Timelines) and what its
+// The tabs of a Project Bin (Files | Virtual | Timelines, and with a timeline
+// beside it Generators, which is no part of the bin's model) and what its
 // TreeView needs from them: the model of the shown tab, the saved expanded
 // folders (Backend.expandedItemIds(view)) and the scroll position per tab.
 TabBar {
@@ -10,12 +11,14 @@ TabBar {
     property string view: "editing"         // whose saved folders: "editing" | "logging"
     property var tree: null
     readonly property alias binModel: sectionModel
-    readonly property var sections: ["files", "virtual", "timelines"]
+    property bool generators: false         // set once
+    readonly property var sections: ["files", "virtual", "timelines", "generators"]
     readonly property string section: sections[currentIndex]
     property var scrollOf: ({ files: 0, virtual: 0, timelines: 0 })
 
     BinSectionModel { id: sectionModel; bin: Backend.projectBinModel }
     onSectionChanged: {
+        if (section === "generators") return      // the tree is hidden and stays as it is
         if (tree) scrollOf[sectionModel.section] = tree.contentY
         sectionModel.section = section
         restore.scroll = true
@@ -71,7 +74,7 @@ TabBar {
         function onModelReset() { tabs.restoreSoon() }
         function onRowsInserted() { tabs.restoreSoon() }
     }
-    Component.onCompleted: restoreSoon()
+    Component.onCompleted: { if (!generators) removeItem(generatorsTab); restoreSoon() }
 
     background: Rectangle { color: "#1a1c1f" }
     component BinTab : TabButton {
@@ -95,4 +98,5 @@ TabBar {
     BinTab { objectName: "binTabFiles"; text: "Files" }
     BinTab { objectName: "binTabVirtual"; text: "Virtual" }
     BinTab { objectName: "binTabTimelines"; text: "Timelines" }
+    BinTab { id: generatorsTab; objectName: "binTabGenerators"; text: "Generators" }
 }

@@ -34,17 +34,10 @@ Rectangle {
     // selection path (TimelinePanel.applyPresetToClips() filters its
     // target list by this).
     //
-    // Three top-level categories. Within a category an item may carry a
+    // Two top-level categories. Within a category an item may carry a
     // `group` (a second, nested expand/collapse level - see buildRows()):
     // "Video Effects" keeps the old "Color"/"Compositing" split that way,
-    // the other two categories are flat (no `group` on their items).
-    //
-    // The "Titles" category's single entry is NOT an effect at all - it
-    // has `kind: "title"` instead of a type/params pair, no "+" button,
-    // and its drag carries the "new-title-clip" key, which only
-    // TimelineDropArea (the timeline's track-area drop target) accepts:
-    // dropping it CREATES a new title clip, it never applies anything to
-    // an existing clip.
+    // the other one is flat (no `group` on its items).
     readonly property var categories: [
         { name: "Video Effects", items: [
             { group: "Color", type: "colorbalance", name: "Color Balance", mediaType: "video",
@@ -98,13 +91,6 @@ Rectangle {
             // dB - see ClipEffects.cpp's "volume" registry entry.
             { type: "volume", name: "Volume", mediaType: "audio",
               params: { volume: 1.0 } }
-        ] },
-        { name: "Titles", items: [
-            // Drag-only "clip generator" entry (see the block comment
-            // above): dropped on a video track it stamps a fresh
-            // GESTitleClip with Backend.defaultTitleParams(), which the
-            // Title inspector then edits.
-            { kind: "title", name: "Title", mediaType: "video" }
         ] }
     ]
 
@@ -149,7 +135,7 @@ Rectangle {
             if (expanded) {
                 // Second (optional) level: consecutive items sharing the
                 // same `group` get one collapsible sub-header. Items with
-                // no `group` (Audio Effects, Titles) render directly under
+                // no `group` (Audio Effects) render directly under
                 // the category, exactly as before.
                 var curGroup = ""
                 var groupOpen = true
@@ -186,18 +172,6 @@ Rectangle {
         if (timelinePanel && timelinePanel.selectedClipIds && timelinePanel.selectedClipIds.length > 0)
             return timelinePanel.selectedClipIds.slice()
         return root.selectedClipId !== "" ? [root.selectedClipId] : []
-    }
-
-    // "HH:MM:SS.mmm" - the duration format TimelinePanel.durationToSeconds()
-    // (and therefore TimelineDropArea) expects, same as a bin item's.
-    function titleDurationString() {
-        var secs = (root.timelinePanel && root.timelinePanel.defaultTitleDuration)
-                   ? root.timelinePanel.defaultTitleDuration : 5.0
-        var h = Math.floor(secs / 3600)
-        var m = Math.floor((secs % 3600) / 60)
-        var s = secs - h * 3600 - m * 60
-        function p2(n) { return (n < 10 ? "0" : "") + n }
-        return p2(h) + ":" + p2(m) + ":" + (s < 10 ? "0" : "") + s.toFixed(3)
     }
 
     function applyPreset(preset) {
@@ -330,12 +304,8 @@ Rectangle {
                         height: 32
                         width: parent.width
                         color: itemArea.containsMouse ? "#4a4f55" : "transparent"
-                        // A "clip generator" row (Titles) isn't applied to
-                        // anything, so it is never dimmed and never shows
-                        // the "+" button - drag it to the timeline instead.
-                        readonly property bool isGenerator: rowData.preset.kind === "title"
-                        readonly property bool hasTarget: isGenerator || (root.timelinePanel
-                            && root.timelinePanel.hasCompatibleTarget(root.targetClipIds(), rowData.preset.mediaType))
+                        readonly property bool hasTarget: !!root.timelinePanel
+                            && root.timelinePanel.hasCompatibleTarget(root.targetClipIds(), rowData.preset.mediaType)
                         opacity: hasTarget ? 1.0 : 0.5
 
                         // Drag proxy - reparented to workspaceRoot so the
@@ -355,43 +325,18 @@ Rectangle {
                             Drag.active: itemArea.dragActive
                             Drag.dragType: Drag.Internal
                             Drag.supportedActions: Qt.CopyAction
-                            // Two different drags share this one proxy:
-                            //  - "effect-preset" -> TimelineClip.qml's
-                            //    DropArea (apply onto THAT clip).
-                            //  - "new-title-clip" -> TimelineDropArea.qml
-                            //    (the track area; CREATE a title clip).
-                            // Distinct keys, so neither target can ever
-                            // see the other's drag.
-                            Drag.keys: itemRowRoot.isGenerator ? ["new-title-clip"] : ["effect-preset"]
+                            // TimelineClip.qml's DropArea: applied to THAT clip
+                            Drag.keys: ["effect-preset"]
                             Drag.hotSpot.x: 12
                             Drag.hotSpot.y: height / 2
                             // The preset objects in root.categories are
                             // plain JSON-safe literals, so this round-
                             // trips losslessly - the drop side needs no
                             // registry lookup, just JSON.parse().
-                            // The title drag instead speaks the SAME
-                            // "application/x-video-clip" payload a
-                            // Project Bin item drag uses, so
-                            // TimelineDropArea's existing preview +
-                            // clipKind==="title" placement code works
-                            // unchanged (itemId is deliberately absent -
-                            // the drop creates the bin item itself).
-                            Drag.mimeData: itemRowRoot.isGenerator
-                                ? ({
-                                    "text/plain": rowData.preset.name,
-                                    "application/x-video-clip": JSON.stringify({
-                                        clipKind: "title",
-                                        itemName: "Title",
-                                        itemPath: "",
-                                        duration: root.titleDurationString(),
-                                        hasVideo: true,
-                                        hasAudio: false
-                                    })
-                                })
-                                : ({
-                                    "text/plain": rowData.preset.name,
-                                    "application/x-effect-preset": JSON.stringify(rowData.preset)
-                                })
+                            Drag.mimeData: ({
+                                "text/plain": rowData.preset.name,
+                                "application/x-effect-preset": JSON.stringify(rowData.preset)
+                            })
 
                             Rectangle {
                                 anchors.fill: parent
@@ -500,7 +445,7 @@ Rectangle {
                                 font.bold: true
                             }
 
-                            visible: !itemRowRoot.isGenerator && (itemArea.containsMouse || plusArea.containsMouse)
+                            visible: itemArea.containsMouse || plusArea.containsMouse
 
                             MouseArea {
                                 id: plusArea

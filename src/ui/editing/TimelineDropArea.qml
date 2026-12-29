@@ -23,6 +23,8 @@ DropArea {
     property bool previewHasAudio: true
     property bool previewHasVideo: true
     property string lockedTrack: ""   // the lock that refuses the hovered place
+    property bool isTitle: false      // it may be let go on a clip: it goes above that
+    property bool noRoomAbove: false
     // Push: the plan of the hovered place when it only fits by moving clips.
     property var pushPlan: null
     property real pushStart: 0
@@ -36,9 +38,8 @@ DropArea {
     property real lastDragY: 0
 
     // "project-bin-clip": an item dragged out of the Project Bin.
-    // "new-title-clip":   the Effects panel's "Titles" entry - a clip
-    //                     GENERATOR, not an effect (see
-    //                     EffectBrowserPanel.qml). It speaks the same
+    // "new-title-clip":   the Title of the Generators tab
+    //                     (GeneratorList.qml). It speaks the same
     //                     "application/x-video-clip" payload, with
     //                     clipKind "title" and no itemId, so everything
     //                     below (preview, wall-snapping, placement) is
@@ -103,6 +104,7 @@ DropArea {
                         Object.assign(nested.clip, { sourceOffset: cd.sourceOffset, durationSeconds: cd.durationSeconds })
                     cd = nested.ok ? nested.clip : { durationSeconds: 0, itemName: "" }
                 } else nested = null
+                isTitle = cd.clipKind === "title"
                 // (the Clip Monitor drags a part of the source)
                 previewDuration = cd.durationSeconds !== undefined ? cd.durationSeconds
                                                                    : timeline.durationToSeconds(cd.duration)
@@ -162,6 +164,7 @@ DropArea {
         var dropX = Math.max(0, contentX)
         var targetTrackId = timeline.getTrackIdFromY(dragY)
         lockedTrack = ""
+        noRoomAbove = false
         pushPlan = null
 
         if (!targetTrackId || refusal !== "") {
@@ -190,6 +193,19 @@ DropArea {
         } else {
             previewIsValid = false
             hidePreviewShowProxy()
+            return
+        }
+
+        if (isTitle && !timeline.pushEnabled
+                && timeline.hasOverlapInRange(targetTrackId, dropX / timeline.pixelsPerSecond, dropX / timeline.pixelsPerSecond + 1e-3, null)) {
+            var above = roomAbove(targetTrackId, dropX)
+            noRoomAbove = above === null
+            previewIsValid = !noRoomAbove
+            if (noRoomAbove) { hidePreviewShowProxy(); return }
+            previewVideoTrackId = above.trackId
+            previewAudioTrackId = ""
+            previewX = above.x
+            if (workspace) workspace.timelineDropActive = true
             return
         }
 
@@ -234,6 +250,20 @@ DropArea {
             previewIsValid = false
             hidePreviewShowProxy()
         }
+    }
+
+    // The nearest video track above this one that is not locked and has room
+    // there: { trackId, x }, else null. No track is made for it.
+    function roomAbove(trackId, leftX) {
+        var tracks = timeline.tracksModel, at = -1
+        for (var i = 0; i < tracks.count; i++) if (tracks.get(i).trackId === trackId) at = i
+        for (i = at - 1; i >= 0; i--) {
+            var t = tracks.get(i)
+            if (t.type !== "video" || t.locked) continue
+            var place = findValidDropPosition(leftX, previewDuration * timeline.pixelsPerSecond, t.trackId, "")
+            if (place.valid && Math.abs(place.x - leftX) <= magnet) return { trackId: t.trackId, x: place.x }
+        }
+        return null
     }
 
     // The dragged item's left edge, put on a clip edge of the target track
@@ -382,6 +412,7 @@ DropArea {
         // Only accept if preview was valid
         if (!previewIsValid) {
             if (refusal !== "") timeline.showTimelineNotice(refusal)
+            else if (noRoomAbove) timeline.showTimelineNotice("There is no free place on a video track above this clip. Add a video track first.")
             else if (lockedTrack !== "") timeline.lockedNotice(lockedTrack)
             else if (drop.source.Drag.keys.indexOf("project-bin-clip") >= 0
                      && String(drop.source.Drag.mimeData["application/x-video-clip"] || "").indexOf('"fromMonitor":true') >= 0)
@@ -421,8 +452,8 @@ DropArea {
                 hasVideo: cd.hasVideo,
                 logKind: "drop"
             }
-            if (pushPlan) timeline.clipboard.placeWithPlan(placement, pushPlan)
-            else timeline.placeBinClip(placement)
+            var made = pushPlan ? timeline.clipboard.placeWithPlan(placement, pushPlan) : timeline.placeBinClip(placement)
+            if (isTitle && made && made.clipId) timeline.selectOnly(made.clipId)      // its settings come up
             drop.accept(Qt.CopyAction)
         }
     }

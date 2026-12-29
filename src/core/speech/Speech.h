@@ -53,6 +53,7 @@ public:
     // ---- the files
     Q_INVOKABLE void open(const QString &projectDir);
     Q_INVOKABLE bool copyTo(const QString &newProjectDir);
+    Q_INVOKABLE QString plainPath(const QString &path) const;   // the name a file's text goes by
     Q_INVOKABLE bool has(const QString &file);                  // without reading it
     Q_INVOKABLE QStringList files();                            // those with a text
     // As an entry of CacheManager::cacheUsage, one child for each file.

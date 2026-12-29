@@ -162,7 +162,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: !root.hasTitle
-            text: "Select a title clip on the timeline, or a title item in the Project Bin's Virtual group, to edit it."
+            text: "Select a title clip on the timeline, or a title item in the Project Bin's Virtual tab, to edit it."
             color: "#888888"; font.pixelSize: 11; wrapMode: Text.WordWrap
         }
 

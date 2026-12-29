@@ -641,7 +641,7 @@ Rectangle {
         }
         MenuItem {
             objectName: "menuTranscribe"
-            text: "Transcribe"
+            text: "Transcribe in Logging"
             enabled: timelineContainer.workspace.filesOfClips([timelineContainer.menuClipId]).length > 0
             onTriggered: timelineContainer.workspace.transcribeClips(timelineContainer.menuClipId, timelineContainer.selectedClipIds)
         }
@@ -2616,8 +2616,8 @@ Rectangle {
             var titleLabel = (o.itemName || "Title").substring(0, 24)
             var titleJson = o.titleParams || Backend.defaultTitleParams(titleLabel)
             // Every clip is sourced from a Project Bin item. Dragged FROM
-            // the bin it exists already; dragged from the Effects panel's
-            // "Titles" entry there is none yet, so mint one here (it lands in
+            // the bin it exists already; dragged from the Generators
+            // tab there is none yet, so mint one here (it lands in
             // the "Virtual" pseudo-folder).
             var titleItemId = sourceItemId
             if (!titleItemId && Backend.projectBinModel.addTitleItem)

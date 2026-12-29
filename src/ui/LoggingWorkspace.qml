@@ -43,6 +43,27 @@ Item {
         videoEngine.pause()
         timelineView.open(id, true, -1)
     }
+    // A file of the bin, paused (root.openInLogging()); what is shown already stays where it is.
+    function openItem(itemId, tab, seconds) {
+        var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
+        if (!path) return
+        showInfoTab(tab)
+        videoEngine.pause()
+        timelineView.close()
+        if (Speech.plainPath(videoEngine.currentFile) !== Speech.plainPath(path)) videoEngine.loadVideo(path, false)
+        if (seconds >= 0) seekBarRef.seekTo(seconds * 1000)
+        projectBinTabs.showItem(itemId)
+        m.ancestorIds(itemId).forEach(function(id) { Backend.setItemExpanded("logging", id, true) })
+        projectBinTabs.restoreSoon()
+        Backend.loggingSelectedBinItemId = itemId
+        binRevealTimer.tries = 0
+        binRevealTimer.targetId = itemId
+        binRevealTimer.restart()
+    }
+    function showInfoTab(i) { infoTab = i; Backend.setSetting("logging/infoTab", i) }
+    function transcribe(files) {
+        if (!root.transcripts.ask(files)) root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
+    }
     function playPause() {
         if (player.playing) player.pause()
         else if (timelineId !== "" && player.duration > 0 && player.position >= player.duration - 60) {
@@ -1451,11 +1472,13 @@ Item {
                                         Timer {
                                             id: binRevealTimer
                                             property string targetId: ""
+                                            property int tries: 0
                                             interval: 80
                                             onTriggered: {
                                                 if (projectBinTabs.restoring) { restart(); return }     // its folders are still being opened
                                                 var r = projectBinTree.rowAtIndex(projectBinTabs.binModel.indexFromItemId(targetId))
                                                 if (r >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
+                                                else if (++tries < 40) restart()    // the folders above it open one after the other
                                             }
                                         }
 
@@ -1770,6 +1793,14 @@ Item {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     spacing: 6
 
+                                                    BinTranscriptMark {
+                                                        objectName: "loggingHasTranscript"
+                                                        store: root.transcripts
+                                                        path: treeDelegate.hasAudio && !treeDelegate.itemIsFolder ? treeDelegate.itemPath : ""
+                                                        selected: treeDelegate.isSelected
+                                                        onOpenRequested: loggingWorkspace.openItem(treeDelegate.itemId, 1, -1)
+                                                    }
+
                                                     Text {
                                                         visible: treeDelegate.hasAudio
                                                         text: "♪"
@@ -1802,12 +1833,27 @@ Item {
                                                 onPlayRequested: function(id) { loggingWorkspace.playTimeline(id) }
                                                 onNotice: function(text) { binNotice.text = text }
                                             }
+                                            Menu {
+                                                id: speechMenu
+                                                MenuItem {
+                                                    objectName: "loggingTranscribe"
+                                                    text: treeDelegate.itemIsFolder ? "Transcribe Folder" : "Transcribe"
+                                                    onTriggered: {
+                                                        if (!treeDelegate.itemIsFolder) loggingWorkspace.openItem(treeDelegate.itemId, 1, -1)
+                                                        else loggingWorkspace.showInfoTab(1)
+                                                        loggingWorkspace.transcribe(treeDelegate.itemIsFolder ? editingWorkspaceLoader.item.filesOfFolder(treeDelegate.itemId)
+                                                                                                              : [treeDelegate.itemPath])
+                                                    }
+                                                }
+                                            }
                                             TapHandler {
                                                 acceptedButtons: Qt.RightButton
-                                                enabled: treeDelegate.isTimelineRow
+                                                enabled: treeDelegate.isTimelineRow || projectBinTabs.section === "files" && !treeDelegate.itemIsPseudo
+                                                         && (treeDelegate.itemIsFolder || treeDelegate.hasAudio)
                                                 onTapped: {
                                                     Backend.loggingSelectedBinItemId = treeDelegate.itemId
-                                                    timelineRowMenu.popup()
+                                                    if (treeDelegate.isTimelineRow) timelineRowMenu.popup()
+                                                    else speechMenu.popup()
                                                 }
                                             }
 
@@ -2193,7 +2239,7 @@ Item {
                             anchors { left: parent.left; right: loggingSwitch.visible ? loggingSwitch.left : parent.right; leftMargin: 8; rightMargin: 8; verticalCenter: parent.verticalCenter }
                             titles: ["Clip Information", "Transcript"]
                             current: loggingWorkspace.infoTab
-                            onPicked: function(i) { loggingWorkspace.infoTab = i; Backend.setSetting("logging/infoTab", i) }
+                            onPicked: function(i) { loggingWorkspace.showInfoTab(i) }
                         }
                         TranscriptSwitch {
                             id: loggingSwitch
@@ -2230,7 +2276,7 @@ Item {
                             anchors.margins: 8
                             store: root.transcripts
                             engine: loggingWorkspace.player
-                            file: loggingWorkspace.timelineId !== "" || loggingWorkspace.isImageFile(videoEngine.currentFile) ? "" : videoEngine.currentFile
+                            file: loggingWorkspace.timelineId !== "" || loggingWorkspace.isImageFile(videoEngine.currentFile) ? "" : Speech.plainPath(videoEngine.currentFile)
                             why: loggingWorkspace.timelineId !== "" ? "Timelines cannot be transcribed yet." : "Load a clip with sound into the Clip Monitor."
                             seconds: loggingWorkspace.player.duration / 1000
                             tc: function(s) { return loggingWorkspace.formatTime(s * 1000) }

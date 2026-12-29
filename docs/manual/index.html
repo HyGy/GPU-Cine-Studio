@@ -233,15 +233,15 @@
 <li><b>Clip Monitor:</b> shows one file.</li>
 <li><b>Project Monitor:</b> shows your film.</li>
 <li><b>Timeline:</b> where you cut.</li>
-<li><b>Audio Mixer</b> and <b>Transition</b> tabs.</li>
+<li>The tabs <b>Audio Mixer</b>, <b>Transition</b> and <b>Title</b> (for a selected title).</li>
 </ol>
 <p>Drag the lines between the panels to change their sizes. The small bars with an arrow fold the Project Bin, the Clip Monitor and the right panel away.</p>
 
 <h3 id="workspaces">Workspaces</h3>
 <table><thead><tr><th>Workspace</th><th>Use it to</th></tr></thead><tbody>
 <tr><td><a href="#logging">Logging</a></td><td>find files on your disk, watch them and collect them</td></tr>
-<tr><td><a href="#editing">Editing</a></td><td>cut the film, mix the sound, make subtitles</td></tr>
-<tr><td><a href="#effects">Effects</a></td><td>add effects and titles, animate them</td></tr>
+<tr><td><a href="#editing">Editing</a></td><td>cut the film, mix the sound, add titles and subtitles</td></tr>
+<tr><td><a href="#effects">Effects</a></td><td>add effects, animate them and titles</td></tr>
 <tr><td><a href="#colour">Colour</a></td><td>grade the picture</td></tr>
 <tr><td><a href="#render">Render &amp; Jobs</a></td><td>make the finished file; see proxies and transcripts being made</td></tr>
 </tbody></table>
@@ -295,11 +295,12 @@
 <p>This is the main workspace. It has the <a href="#bin">Project Bin</a>, two monitors, the timeline and the audio mixer. See the numbered picture in <a href="#window">The window</a>.</p>
 
 <h3 id="bin">Project Bin</h3>
-<figure><img src="images/bin.jpg" alt="The three tabs of the Project Bin"><figcaption>The three tabs of the Project Bin.</figcaption></figure>
+<figure><img src="images/bin.jpg" alt="Tabs of the Project Bin"><figcaption>Tabs of the Project Bin.</figcaption></figure>
 <table><thead><tr><th>Tab</th><th>What it shows</th></tr></thead><tbody>
 <tr><td>Files</td><td>The files and folders you collected.</td></tr>
 <tr><td>Virtual</td><td>What is made inside the project: your titles, and under <b class="ui">Timeline clips</b> the clips that are used on the timeline.</td></tr>
 <tr><td>Timelines</td><td>The timelines of the project and <a href="#linked">linked ones</a> of other projects.</td></tr>
+<tr><td>Generators</td><td>What the program itself can make, such as a <a href="#titles">title</a>. Drag it onto the timeline. Only in Editing.</td></tr>
 </tbody></table>
 <table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
 <tr><td>Make a folder</td><td>Click <b class="ui">+ Folder</b>. Double-click a folder to rename it. Drag files into it.</td></tr>
@@ -307,7 +308,7 @@
 <tr><td>Use a file</td><td>Drag it onto a track of the timeline.</td></tr>
 <tr><td>Take files out of the project</td><td>Select them and click <b class="ui">Delete</b>. The files on the disk stay.</td></tr>
 </tbody></table>
-<p>The right-click menu of a file has <b class="ui">Copy</b>, <b class="ui">Transcribe</b>, <b class="ui">Generate Proxy</b> and <b class="ui">Show on Timeline</b>. Small signs in the rows tell you that a file has sound, a picture, a proxy (⚡) or a transcript (t), or that it is missing (⚠).</p>
+<p>The right-click menu of a file has <b class="ui">Copy</b>, <b class="ui">Transcribe in Logging</b>, <b class="ui">Generate Proxy</b> and <b class="ui">Show on Timeline</b>. Small signs in the rows tell you that a file has sound, a picture, a proxy (⚡) or a transcript (“t”), or that it is missing (⚠). Click the sign of the transcript to open it in Logging.</p>
 
 <h3 id="clip-monitor">Clip Monitor</h3>
 <figure><img src="images/clip-monitor.jpg" alt="The Clip Monitor with numbers"><figcaption>The Clip Monitor with a marked part.</figcaption></figure>
@@ -490,9 +491,9 @@
 
 <h3 id="titles" class="newpage">Titles</h3>
 <ol class="steps">
-<li>Click <b class="ui">Effects</b>. At the end of the list of effects, under <b class="ui">Titles</b>, is <b class="ui">Title</b>.</li>
-<li>Drag it onto a video track. Use a track above your pictures, so that they show behind the text.</li>
-<li>Select the title. The <b class="ui">Title</b> panel opens beside the monitor.</li>
+<li>In Editing, click the <b class="ui">Generators</b> tab of the Project Bin.</li>
+<li>Drag <b class="ui">Title</b> onto the clip it should lie over: it goes onto the free video track above that clip. You can also drag it to an empty place of a video track. If there is no free place above the clip, add a video track with <b class="ui">+ Track</b> first.</li>
+<li>The <b class="ui">Title</b> tab opens at the lower right. It opens again whenever you select a title, in Effects beside the monitor.</li>
 <li>Write your text and set the look.</li>
 </ol>
 <figure><img src="images/title.jpg" alt="A title and its settings"><figcaption>A title over a clip, with its settings.</figcaption></figure>
@@ -533,20 +534,21 @@
 </tbody></table>
 <h4>Write down a clip</h4>
 <ol class="steps">
-<li>Click the file in the Project Bin and open the <b class="ui">Transcript</b> tab under the Clip Monitor.</li>
+<li>In <a href="#logging">Logging</a>, click the file in the Project Bin and open the <b class="ui">Transcript</b> tab under the Clip Monitor. From a clip in Editing, <b class="ui">Transcribe in Logging</b> brings you there.</li>
 <li>Choose the language and the model.</li>
 <li>Click <b class="ui">Transcribe</b>.</li>
 </ol>
 <figure><img src="images/transcribe.jpg" alt="The Transcript tab before transcribing"><figcaption>A clip without a transcript.</figcaption></figure>
-<p>For many files use the <b class="ui">Timeline</b> menu: <b class="ui">Transcribe Selected Clips</b>, <b class="ui">Transcribe the Timeline's Clips</b> or <b class="ui">Transcribe All Files of the Project Bin</b>. They are done one after the other; see the <a href="#queues">Transcript Queue</a>.</p>
+<p>For many files use the <b class="ui">Timeline</b> menu: <b class="ui">Transcribe Selected Clips in Logging</b>, <b class="ui">Transcribe the Timeline's Clips</b> or <b class="ui">Transcribe All Files of the Project Bin</b>. They are done one after the other; see the <a href="#queues">Transcript Queue</a>. In Logging, a folder of the bin can be transcribed with a right click.</p>
 <h4>Use the text</h4>
+<p>Editing shows the same text under its Clip Monitor, to search it and to cut by it. The text itself is changed in Logging; <b class="ui">Edit in Logging</b> opens it there at the same line.</p>
 <figure><img src="images/transcript.jpg" alt="A finished transcript"><figcaption>The finished text. The marked line is selected.</figcaption></figure>
 <table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
 <tr><td>Go to a sentence</td><td>Click it. <kbd>Shift</kbd>+click or dragging selects several.</td></tr>
-<tr><td>Correct a sentence</td><td>Double-click it.</td></tr>
-<tr><td>Mark the part</td><td><b class="ui">Set In</b>, <b class="ui">Set Out</b> or <b class="ui">Set In/Out</b></td></tr>
-<tr><td>Put the part on the timeline</td><td><b class="ui">Insert</b> puts it at the playhead, <b class="ui">Append</b> at the end of the active track.</td></tr>
-<tr><td>Try another model</td><td><b class="ui">+</b>. All texts are kept; the list above chooses which one is used. ⟳ repeats the same model.</td></tr>
+<tr><td>Correct a sentence</td><td>In Logging, double-click it.</td></tr>
+<tr><td>Mark the part</td><td>In Editing: <b class="ui">Set In</b>, <b class="ui">Set Out</b> or <b class="ui">Set In/Out</b></td></tr>
+<tr><td>Put the part on the timeline</td><td>In Editing: <b class="ui">Insert</b> puts it at the playhead, <b class="ui">Append</b> at the end of the active track.</td></tr>
+<tr><td>Try another model</td><td>In Logging: <b class="ui">+</b>. All texts are kept; the list above chooses which one is used. ⟳ repeats the same model.</td></tr>
 <tr><td>Load or save subtitles</td><td>The ⋯ menu: <b class="ui">Load Subtitles...</b> (<code>.srt</code>, <code>.vtt</code>), <b class="ui">Save as .srt...</b></td></tr>
 <tr><td>Read along on the monitors</td><td><b class="ui">Show on Monitors</b>. This is only for you; it is not in the rendered film.</td></tr>
 </tbody></table>
@@ -633,7 +635,6 @@
 <tr><td>Position and Zoom</td><td>Moves the picture and changes its size.</td></tr>
 <tr><td>Fade from/to Black</td><td>Seconds of fading at the start (in) and at the end (out).</td></tr>
 <tr><td>Volume</td><td>Loudness of a sound clip. 1.0 changes nothing.</td></tr>
-<tr><td>Title</td><td>Not an effect but a <a href="#titles">title</a>: drag it onto a video track.</td></tr>
 </tbody></table>
 <p>In CPU mode Brightness, Contrast and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
 <h3 id="effect-stack">The Effect Stack</h3>

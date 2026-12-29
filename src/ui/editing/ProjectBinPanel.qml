@@ -132,7 +132,7 @@ Rectangle {
             return
         }
         if (type === "title") {
-            if (projectBinPanel.workspaceRoot) projectBinPanel.workspaceRoot.layoutMode = "effects"
+            if (projectBinPanel.workspaceRoot) projectBinPanel.workspaceRoot.showTitlePanel()
             return
         }
         projectBinPanel.loadIntoClipMonitor(type, m.data(idx, ProjectBinModel.PathRole))
@@ -195,6 +195,7 @@ Rectangle {
             Layout.fillWidth: true
             view: "editing"
             tree: projectBinTree
+            generators: true
         }
 
         Button {
@@ -213,7 +214,7 @@ Rectangle {
         Row {
             Layout.fillWidth: true
             spacing: 5
-            visible: binTabs.section !== "timelines"
+            visible: binTabs.section === "files" || binTabs.section === "virtual"
 
             Button {
                 visible: binTabs.section === "files"
@@ -268,7 +269,7 @@ Rectangle {
             // Empty state background text
             Text {
                 anchors.centerIn: parent
-                visible: projectBinTree.rows === 0
+                visible: projectBinTree.visible && projectBinTree.rows === 0
                 text: binTabs.section === "files" ? "Project Bin\n(add folders and media)"
                       : binTabs.section === "virtual" ? "No titles or timeline clips yet" : "No timelines"
                 color: "#888888"
@@ -276,9 +277,18 @@ Rectangle {
                 z: 0
             }
 
+            GeneratorList {
+                objectName: "generatorList"
+                anchors.fill: parent
+                visible: binTabs.section === "generators"
+                timelinePanel: projectBinPanel.workspaceRoot ? projectBinPanel.workspaceRoot.timelinePanel : null
+                workspaceRoot: projectBinPanel.workspaceRoot
+            }
+
             TreeView {
                 id: projectBinTree
                 anchors.fill: parent
+                visible: binTabs.section !== "generators"
                 model: binTabs.binModel
                 clip: true
                 z: 1
@@ -605,7 +615,7 @@ Rectangle {
                         }
                         MenuItem {
                             objectName: "binTranscribe"
-                            text: "Transcribe"
+                            text: "Transcribe in Logging"
                             enabled: treeDelegate.hasAudio
                             onTriggered: projectBinPanel.workspaceRoot.transcribeBinItem(treeDelegate.itemId)
                         }
@@ -640,7 +650,7 @@ Rectangle {
                         id: folderMenu
                         MenuItem {
                             objectName: "binTranscribeFolder"
-                            text: "Transcribe Folder"
+                            text: "Transcribe Folder in Logging"
                             onTriggered: projectBinPanel.workspaceRoot.transcribe(projectBinPanel.workspaceRoot.filesOfFolder(treeDelegate.itemId))
                         }
                     }
@@ -809,13 +819,8 @@ Rectangle {
                                 // Synthetic group folder: not renameable.
                                 return
                             } else if (treeDelegate.itemType === "title") {
-                                // The Title inspector lives in the
-                                // Effects layout; switch to it so a
-                                // double-click actually reveals the
-                                // editor for the item just selected.
                                 Backend.selectedProjectBinItemId = treeDelegate.itemId
-                                if (projectBinPanel.workspaceRoot)
-                                    projectBinPanel.workspaceRoot.layoutMode = "effects"
+                                if (projectBinPanel.workspaceRoot) projectBinPanel.workspaceRoot.showTitlePanel()
                             } else if (treeDelegate.itemIsFolder) {
                                 projectBinPanel.editingItemId = treeDelegate.itemId
                             } else {
@@ -1084,17 +1089,12 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 6
 
-                                Text {
+                                BinTranscriptMark {
                                     objectName: "binHasTranscript"
-                                    visible: treeDelegate.hasAudio && !treeDelegate.itemIsFolder && (root.transcripts.revision, Speech.has(treeDelegate.itemPath))
-                                    text: "\u201ct\u201d"
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                    color: "#e0b060"
-                                    HoverHandler { id: textHover }
-                                    ToolTip.visible: textHover.hovered
-                                    ToolTip.delay: 500
-                                    ToolTip.text: "Has a transcript"
+                                    store: root.transcripts
+                                    path: treeDelegate.hasAudio && !treeDelegate.itemIsFolder ? treeDelegate.itemPath : ""
+                                    selected: Backend.selectedProjectBinItemId === treeDelegate.itemId
+                                    onOpenRequested: root.openInLogging(treeDelegate.itemId, 1, -1)
                                 }
 
                                 Text {

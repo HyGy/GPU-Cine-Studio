@@ -80,6 +80,7 @@ QtObject {
     }
     function of(file) {
         if (file === "") return null
+        file = Speech.plainPath(file)
         if (!texts.has(file)) { var t = Speech.load(file); texts.set(file, t.lines ? t : null) }
         return texts.get(file)
     }
@@ -150,7 +151,7 @@ QtObject {
 
     // What waits for the running one, in order: [{file, model, language}]
     property var queue: []
-    function waiting(file) { return queue.some(function(q) { return q.file === file }) }
+    function waiting(file) { file = Speech.plainPath(file); return queue.some(function(q) { return q.file === file }) }
     // Those without a text yet (another: also with one), with the chosen model,
     // one after the other. false = there is no model.
     function ask(files, another) {
@@ -165,7 +166,7 @@ QtObject {
     }
     function enqueue(files, another, id, language, ready) {
         var l = queue.slice(), fresh = []
-        files.forEach(function(f) {
+        files.map(function(f) { return Speech.plainPath(f) }).forEach(function(f) {
             if (f === "" || l.concat(fresh).some(function(q) { return q.file === f && (!another || q.model === id && q.language === language) })) return
             if (another || f !== running && !of(f)) fresh.push({ file: f, model: id, language: language })
         })

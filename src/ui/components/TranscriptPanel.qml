@@ -6,7 +6,7 @@ import VideoEditor 1.0
 
 // The Transcript tab under a Clip Monitor: what is said in the clip, line by
 // line, with the silences between them. Click = go there, Shift+click or drag =
-// several lines, double click = correct the text.
+// several lines, double click = correct the text (in Logging).
 Item {
     id: root
     property var store: null
@@ -17,6 +17,7 @@ Item {
     property real rangeStart: 0             // the part of the source that is shown
     property real rangeEnd: -1
     property bool placing: false            // In / Out and the timeline are there (Editing)
+    property bool editable: true            // false: read, search and use it; made and corrected in Logging
     property bool canMark: true
     property var tc: function(s) { return s.toFixed(2) }
     signal seekRequested(real seconds)
@@ -25,6 +26,7 @@ Item {
     signal outRequested(real seconds)
     signal modelsRequested()                // the model must be downloaded first
     signal placeRequested(real from, real to, bool atEnd)
+    signal loggingRequested(real seconds)   // (editable: false) this file there, at this second
 
     readonly property real silence: 1       // seconds; a shorter one is not listed
     readonly property var text: (store ? store.revision : 0, store && file !== "" ? store.of(file) : null)
@@ -44,6 +46,9 @@ Item {
     property int editing: -1
     property bool another: false            // choosing how to transcribe it once more
     readonly property bool choosing: !text || another
+    // what Undo takes back here: a text is only changed where it can be edited
+    readonly property bool canUndo: undoLabel !== "" && (editable || undoLabel.indexOf("Set ") === 0)
+    function toLogging() { loggingRequested(part ? part.s : engine ? engine.position / 1000 : 0) }
     readonly property var versions: (store ? store.revision : 0, store && file !== "" ? store.versions(file) : [])
     readonly property int from: Math.min(first, last)
     readonly property int to: Math.max(first, last)
@@ -121,6 +126,9 @@ Item {
         ToolTip.visible: hovered && tip !== ""; ToolTip.delay: 500; ToolTip.text: tip
     }
 
+    // (of the menu, only where the text can be changed)
+    component Making: MenuItem { visible: root.editable; height: visible ? implicitHeight : 0 }
+
     component Choice: ComboBox {
         id: choice
         implicitHeight: 24; font.pixelSize: 11
@@ -154,11 +162,20 @@ Item {
             visible: text !== ""
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: root.note !== "" && !root.text ? root.note : root.file !== "" && root.store ? root.store.advice : ""
+            text: root.note !== "" && !root.text ? root.note : root.editable && root.file !== "" && root.store ? root.store.advice : ""
             color: "#f0c070"; font.pixelSize: 11
         }
+        Small {
+            objectName: "transcribeInLogging"
+            visible: !root.editable && root.file !== ""
+            Layout.alignment: Qt.AlignHCenter
+            implicitHeight: 24
+            text: root.queued ? "Show in Logging" : "Transcribe in Logging"
+            tip: "Opens this clip in the Logging workspace, where transcripts are made and corrected"
+            onClicked: root.toLogging()
+        }
         RowLayout {
-            visible: root.file !== ""
+            visible: root.editable && root.file !== ""
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: parent.width
             spacing: 6
@@ -193,7 +210,7 @@ Item {
             }
         }
         RowLayout {
-            visible: root.file !== ""
+            visible: root.editable && root.file !== ""
             Layout.alignment: Qt.AlignHCenter
             spacing: 6
             Small {
@@ -206,7 +223,7 @@ Item {
             Small { objectName: "transcriptLeaveQueue"; visible: root.queued && !root.another; text: "Cancel"; onClicked: root.store.leaveQueue(root.file) }
             Small {
                 objectName: "transcriptUndoButton"
-                visible: root.undoLabel !== "" && !root.another
+                visible: root.canUndo && !root.another
                 text: "Undo " + root.undoLabel
                 onClicked: root.store.undo(root.file)
             }
@@ -249,6 +266,7 @@ Item {
                 objectName: "transcriptVersion"
                 Layout.fillWidth: true; Layout.preferredWidth: 150; Layout.minimumWidth: 60
                 implicitHeight: 22
+                visible: root.editable
                 enabled: !root.working
                 model: root.versions
                 textRole: "name"
@@ -265,6 +283,7 @@ Item {
             }
             Small {
                 objectName: "transcriptAgain"; text: "\u27f3"
+                visible: root.editable
                 enabled: root.canRepeat
                 tip: "Transcribe again with the same model and language. The new text takes this one's place"
                      + (root.edited ? "; as this one was corrected by hand, it stays beside it." : ".")
@@ -272,8 +291,15 @@ Item {
             }
             Small {
                 objectName: "transcriptAnother"; text: "+"
+                visible: root.editable
                 tip: "Transcribe with another model or language too; this text stays"
                 onClicked: root.another = true
+            }
+            Small {
+                objectName: "transcriptEditInLogging"; text: "Edit in Logging"
+                visible: !root.editable
+                tip: "Opens this clip at this line in the Logging workspace, where the text is corrected"
+                onClicked: root.toLogging()
             }
             Small {
                 objectName: "transcriptMenuButton"; text: "\u22ef"
@@ -281,16 +307,16 @@ Item {
                 Menu {
                     id: menu
                     objectName: "transcriptMenu"
-                    MenuItem { objectName: "transcriptUndo"; text: root.undoLabel === "" ? "Undo" : "Undo " + root.undoLabel; enabled: root.undoLabel !== "" && !root.working
+                    MenuItem { objectName: "transcriptUndo"; text: root.canUndo ? "Undo " + root.undoLabel : "Undo"; enabled: root.canUndo && !root.working
                                onTriggered: root.store.undo(root.file) }
                     MenuSeparator {}
-                    MenuItem { text: "Transcribe Again"; enabled: root.canRepeat; onTriggered: root.again() }
-                    MenuItem { text: "Transcribe with Another Model..."; onTriggered: root.another = true }
-                    MenuSeparator {}
-                    MenuItem { text: "Load Subtitles..."; enabled: !root.working; onTriggered: loadDialog.open() }
+                    Making { text: "Transcribe Again"; enabled: root.canRepeat; onTriggered: root.again() }
+                    Making { text: "Transcribe with Another Model..."; onTriggered: root.another = true }
+                    MenuSeparator { visible: root.editable; height: visible ? implicitHeight : 0 }
+                    Making { text: "Load Subtitles..."; enabled: !root.working; onTriggered: loadDialog.open() }
                     MenuItem { text: "Save as .srt..."; onTriggered: root.saveAs() }
-                    MenuSeparator {}
-                    MenuItem { text: "Delete Transcript"; enabled: !root.working; onTriggered: root.store.editedCount(root.file) > 0 ? del.open() : del.accepted() }
+                    MenuSeparator { visible: root.editable; height: visible ? implicitHeight : 0 }
+                    Making { text: "Delete Transcript"; enabled: !root.working; onTriggered: root.store.editedCount(root.file) > 0 ? del.open() : del.accepted() }
                 }
             }
         }
@@ -440,7 +466,7 @@ Item {
                 }
                 onDoubleClicked: function(m) {
                     var l = lineAt(m.y)
-                    if (l < 0 || root.working) return
+                    if (l < 0 || root.working || !root.editable) return
                     if (root.engine.playing) root.engine.pause()
                     root.editing = l
                 }

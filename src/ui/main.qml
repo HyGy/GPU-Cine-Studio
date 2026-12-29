@@ -1083,6 +1083,13 @@ ApplicationWindow {
         currentWorkspace = "Render"
         Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
     }
+    // A file of the bin in the Logging workspace, paused; tab: 0 Clip Information,
+    // 1 Transcript; seconds: where, -1 = where it is / its start.
+    function openInLogging(itemId, tab, seconds) {
+        if (!loggingWorkspaceLoader.item || !itemId) return
+        currentWorkspace = "Logging"
+        loggingWorkspaceLoader.item.openItem(itemId, tab, seconds)
+    }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
     ProjectCommands {
         id: projectCommands
@@ -2983,7 +2990,7 @@ ApplicationWindow {
             MenuItem {
                 objectName: "menuTranscribeSelected"
                 readonly property string clip: root.timelinePanelRef ? root.timelinePanelRef.selectedClipId : ""
-                text: "Transcribe Selected Clips"
+                text: "Transcribe Selected Clips in Logging"
                 enabled: isProjectOpen && clip !== "" && editingWorkspaceLoader.item.filesOfClips([clip]).length > 0
                 opacity: enabled ? 1.0 : 0.5
                 onTriggered: editingWorkspaceLoader.item.transcribeClips(clip, root.timelinePanelRef.selectedClipIds)
