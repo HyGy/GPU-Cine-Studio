@@ -57,10 +57,10 @@ def main():
     api.exec("settingsWindow.showAiModelsPage('auto-balance'); return true;")
     api.wait_for("settingsWindow.visible", 10)
     settle()
-    check("built-in list: eight models, not downloaded", api.eval("AiModels.models.filter(function(m){return m.info.family===''}).map(function(m){return m.modelId + ' ' + m.state})")
+    check("built-in list: nine models, not downloaded", api.eval("AiModels.models.filter(function(m){return m.info.family===''}).map(function(m){return m.modelId + ' ' + m.state})")
           == ["autolut-v4-small absent", "autolut-v4-base absent", "deeplpf absent",
               "whisper-large-v3 absent", "whisper-large-v3-turbo absent", "whisper-small absent",
-              "sam21-tiny absent", "sam3 absent"], {})
+              "sam21-tiny absent", "sam3 absent", "vitmatte-small absent"], {})
     check("says what uses them", "A button of the Primaries" in text(api, "aiModelsUse"), {})
     C.snap("ai_models_builtin.png")
 
@@ -106,9 +106,9 @@ def main():
     # -- where they run
     dev = lambda: api.eval("AiModels.models.filter(function(m){return m.info.family===''||m.info.language==='hu'}).map(function(m){return m.device})")  # noqa: E731
     ids = [d["id"] for d in api.eval("AiModels.devices")]
-    check("devices: as in the top bar, the GPUs, the CPU", ids[0] == "gpu" and ids[-1] == "cpu" and dev() == ["gpu"] * 9, {"devices": api.eval("AiModels.devices")})
+    check("devices: as in the top bar, the GPUs, the CPU", ids[0] == "gpu" and ids[-1] == "cpu" and dev() == ["gpu"] * 10, {"devices": api.eval("AiModels.devices")})
     api.exec("AiModels.setDevice('deeplpf', 'cpu'); AiModels.setDevice('buzzasr-hu', 'cpu'); return true;")
-    check("one model on the CPU, the languages of a family together", dev() == ["gpu", "gpu", "cpu", "gpu", "gpu", "gpu", "gpu", "gpu", "cpu"]
+    check("one model on the CPU, the languages of a family together", dev() == ["gpu", "gpu", "cpu", "gpu", "gpu", "gpu", "gpu", "gpu", "gpu", "cpu"]
           and api.eval("AiModels.item('buzzasr-de').device") == "cpu", {"now": dev()})
     cards = lambda: [look("aiModel_" + m) for m in ("deeplpf", "whisper-small")]  # noqa: E731
     in_speech = cards(), look("aiMoreLanguages")
@@ -120,7 +120,7 @@ def main():
     C.xd("key", "End"); C.xd("key", "Return")
     settle()
     click(api, "aiDeviceApply")
-    check("Apply to All Models: the chosen one for every model", dev() == ["cpu"] * 9, {"now": dev()})
+    check("Apply to All Models: the chosen one for every model", dev() == ["cpu"] * 10, {"now": dev()})
     api.exec("AiModels.setDevice('whisper-small', 'gone-7'); return true;")
     top = api.eval("Backend.cpuMode")
     check("a GPU that is no longer there: the one of the top bar", api.eval("AiModels.cpuMode") == top and "gone-7" in dev(), {})
