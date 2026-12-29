@@ -140,7 +140,8 @@ QVariantMap TitleFonts::parse(const QString &description)
             if (best < 0 || away < best) { best = away; style = faceName(face); }
         }
     }
+    const bool bold = pango_font_description_get_weight(d) >= PANGO_WEIGHT_SEMIBOLD, italic = pango_font_description_get_style(d) != PANGO_STYLE_NORMAL;
     pango_font_description_free(d);
-    return {{QStringLiteral("family"), family}, {QStringLiteral("style"), style},
+    return {{QStringLiteral("bold"), bold}, {QStringLiteral("italic"), italic}, {QStringLiteral("family"), family}, {QStringLiteral("style"), style},
             {QStringLiteral("size"), size > 0 ? size : 36}, {QStringLiteral("installed"), f != nullptr}};
 }

@@ -391,11 +391,11 @@ def check_logging(api):
     api.exec("root.currentWorkspace = 'Logging'; return true;")
     api.wait_for("!!loggingWorkspaceLoader.item && loggingWorkspaceLoader.item.visible", 30)
     settle()
-    names_ = ("function T(o){if(!o)return null;if(o.rowAtIndex&&o.isExpanded&&o.model&&o.model.section!==undefined)return o;"
+    names_ = ("function T(o){if(!o)return null;if(o.rowAtIndex&&o.isExpanded&&o.model&&o.model.tab)return o;"
               "var c=o.children||[];for(var i=0;i<c.length;i++){var r=T(c[i]);if(r)return r}return null}")
     state = lambda: api.eval("(function(){" + names_ + "var t=T(loggingWorkspaceLoader.item), o=[];"
                              "for(var i=0;i<t.rows;i++) o.push(t.model.data(t.modelIndex(0,i), ProjectBinModel.NameRole));"
-                             "return [t.model.section, o]})()")
+                             "return [t.model.tab.section, o]})()")
     files = state()
     click_tab(api, "binTabTimelines", "loggingWorkspaceLoader.item")
     tls = state()

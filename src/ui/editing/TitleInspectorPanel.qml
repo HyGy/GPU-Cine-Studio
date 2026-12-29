@@ -90,21 +90,24 @@ Rectangle {
     }
 
     // Model write (+ undo entry and engine re-apply in clip mode).
-    function commit(key, value, label) {
+    function commit(key, value, label) { commitAll({ [key]: value }, label) }
+    // Several at once; undefined takes a key out.
+    function commitAll(values, label) {
+        if (!clipMode && !binMode) return
+        var p = (clipMode ? timelinePanel.clipTitleParams(selectedClipId) : root.params) || {}
+        var keys = Object.keys(values).filter(function(k) { return JSON.stringify(p[k]) !== JSON.stringify(values[k]) })
+        if (keys.length === 0) return
+        // (a new object: `delete` on one that gets keys later crashes Qt 6.4)
+        var out = {}
+        Object.keys(p).concat(keys).forEach(function(k) { var v = keys.indexOf(k) >= 0 ? values[k] : p[k]; if (v !== undefined) out[k] = v })
         if (clipMode) {
-            var p = timelinePanel.clipTitleParams(selectedClipId) || {}
-            if (p[key] === value) return
-            p[key] = value
             timelinePanel.beginUndoableEdit()
-            timelinePanel.setClipTitleParams(selectedClipId, p, true)
+            timelinePanel.setClipTitleParams(selectedClipId, out, true)
             timelinePanel.commitUndoableEdit(label || "Edit title")
-        } else if (binMode) {
+        } else {
             // No undo scope: the timeline's undo stack covers timeline
             // state, and a bin item isn't part of it.
-            var bp = root.params || {}
-            if (bp[key] === value) return
-            bp[key] = value
-            Backend.projectBinModel.setItemTitleParams(binTitleId, JSON.stringify(bp))
+            Backend.projectBinModel.setItemTitleParams(binTitleId, JSON.stringify(out))
             root.binParamsRevision++
         }
     }
@@ -192,28 +195,7 @@ Rectangle {
                 width: scroll.contentWidth
                 spacing: 8
 
-                Text { text: "Text"; color: "#cccccc"; font.pixelSize: 11 }
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 80
-                    color: "#1e1e1e"; border.color: "#3a3a3a"
-                    TextArea {
-                        id: textArea
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        color: "white"
-                        wrapMode: TextArea.Wrap
-                        selectByMouse: true
-                        // Only re-seed from the model when the user isn't
-                        // typing - otherwise the commit below would reset
-                        // the cursor mid-edit.
-                        text: root.str("text", "")
-                        onTextChanged: if (activeFocus) root.pushLive("text", text)
-                        onEditingFinished: root.commit("text", text, "Set title text")
-                        // Enter is a new line here; Esc ends editing (commits).
-                        Keys.onEscapePressed: Backend.shortcuts.releaseTextFocus()
-                    }
-                }
+                TitleText { objectName: "titleText"; Layout.fillWidth: true; panel: root }
 
                 TitleFont { objectName: "titleFont"; Layout.fillWidth: true; panel: root }
 

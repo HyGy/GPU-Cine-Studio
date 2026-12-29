@@ -792,22 +792,12 @@ Item {
                                     color: "#6b4e12"
                                     Text {
                                         objectName: "transcriptMonitorTitle"
-                                        anchors { fill: parent; leftMargin: 8; rightMargin: 110 }
+                                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
                                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                                         elide: Text.ElideMiddle
                                         textFormat: Text.PlainText
                                         text: "Transcript Monitor: " + transcriptTab.name
                                         color: "white"; font.pixelSize: 12
-                                    }
-                                    Button {
-                                        objectName: "backToProjectMonitor"
-                                        anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
-                                        height: 20; leftPadding: 8; rightPadding: 8
-                                        focusPolicy: Qt.NoFocus
-                                        font.pixelSize: 11
-                                        text: "Project Monitor"
-                                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Shows the timeline's picture again; a click on a line brings the file back"
-                                        onClicked: transcriptTab.picture = false
                                     }
                                 }
                                 Item { id: transcriptMonitorPlace; anchors { left: parent.left; right: parent.right; top: transcriptMonitorHead.bottom; bottom: parent.bottom } }

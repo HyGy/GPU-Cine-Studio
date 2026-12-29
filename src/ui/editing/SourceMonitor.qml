@@ -767,7 +767,7 @@ Rectangle {
                 height: Math.min(parent.height, parent.width / shape)
                 z: 1
                 look: root.transcripts.look
-                text: root.transcripts.onMonitors && sourceMonitor.transcriptFile !== "" ? (root.transcripts.revision, root.transcripts.textAt(clipVideoEngine.currentFile, clipVideoEngine.position / 1000 + 0.001)) : ""
+                text: root.transcripts.onMonitors && sourceMonitor.transcriptFile !== "" ? (root.transcripts.revision, root.transcripts.textAt(clipVideoEngine.currentFile, clipVideoEngine.position / 1000 + 0.001, 0.98 / sourceMonitor.sourceFps)) : ""
             }
             // Dragging the picture drags the In-Out part onto a track, with
             // the same payload and drop code as a bin item.

@@ -880,7 +880,8 @@ QtObject {
                              track: c.trackId, start: c.startTime, dur: c.durationSeconds,
                              off: c.sourceOffset || 0, v: c.hasVideo === true, a: c.hasAudio === true,
                              link: c.linkedClipId || "", clipKind: c.clipKind || "", titleParams: c.titleParams || "",
-                             timelineRef: c.timelineRef || "" })
+                             timelineRef: c.timelineRef || "",
+                             fx: !!p && p.hasListEffects(c.effects || ""), grade: !!p && p.hasActiveGrade(c.effects || "") })
             }
             out.push({ id: id, name: it.name, clips: clips })
         }

@@ -12,6 +12,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clip_common import GcsApi, P, R, T, all_clips, check, clear_notice, clip_point, idle, notice, undo_count, undo_label, wait_until, call, load  # noqa: E402
+import test_app_clip_monitor as C  # noqa: E402
 from test_app_clip_monitor import drag, find, rect, settle, click, snap, xd  # noqa: E402
 
 W = "editingWorkspaceLoader.item"
@@ -62,6 +63,81 @@ def fonts(api, title):
     xd("key", "Return"); settle()
     check("... taken with Enter", desc() == "Sans Bold 40", {"desc": desc()})
     call(api, "undo()"); idle(api)
+    api.exec(f"{P}.selectOnly({title!r}); {W}.showTitlePanel(); return true;"); settle()
+
+
+def words(api, title):
+    """Formatted words, the lines' alignment, and & in a title."""
+    params = lambda: json.loads(api.eval(f"JSON.stringify({P}.clipTitleParams({title!r}))"))  # noqa: E731
+    look = lambda name: find(api, W, name, "o.on")  # noqa: E731
+
+    def picture():
+        time.sleep(0.8)      # (the redraw of the paused picture is delayed on purpose, there is no signal for it)
+        out = subprocess.run(["import", "-window", "root", "-crop", "627x352+968+168", "rgb:-"], capture_output=True, check=True).stdout
+        return hashlib.md5(out).hexdigest()
+
+    def press(name, fx=0.5):
+        x, y, w, h, _ = rect(api, W, name)
+        click(api, x + w * fx, y + h / 2)
+
+    def write(text):
+        press("titleTextArea"); xd("key", "ctrl+a"); 
+        for i, line in enumerate(text.split("\n")):
+            if i:
+                xd("key", "Return")
+            xd("type", "--delay", 15, line)
+        settle()
+    old = params()
+    n0 = undo_count(api)
+    write("Tom & Jerry <3")
+    a = picture()
+    snap("generators_amp.png")
+    xd("key", "Escape"); settle()
+    b = picture()
+    write("Tom   Jerry   "); c = picture()
+    check("& and < are drawn, while typing and after it", a == b != c and params()["text"] in ("Tom & Jerry <3",), {"text": params()["text"]})
+    write("one two\nthree"); xd("key", "Escape"); settle()
+    check("the text is one undo step each", undo_count(api) == n0 + 2 and "spans" not in params(), {"n": undo_count(api) - n0, "p": params()})
+    plain = picture()
+    # the second word, with the keyboard
+    press("titleTextArea"); xd("key", "ctrl+Home"); xd("key", "Right", "Right", "Right", "Right", "shift+Right", "shift+Right", "shift+Right"); settle()
+    check("nothing is formatted yet; the font is bold", [look("titleBold"), look("titleItalic")] == [True, False], {})
+    press("titleItalic")
+    check("Italic for the selected word", params().get("spans") == [{"from": 4, "to": 7, "i": True}] and look("titleItalic") is True, {"spans": params().get("spans")})
+    ital = picture()
+    check("... on the picture", ital != plain, {})
+    xd("key", "ctrl+b"); settle()
+    check("Ctrl+B takes the font's bold off the word", params()["spans"] == [{"from": 4, "to": 7, "b": False, "i": True}] and look("titleBold") is False, {"spans": params()["spans"]})
+    xd("key", "ctrl+z"); settle()
+    check("Ctrl+Z in the field takes the style back, Ctrl+Shift+Z puts it on", params()["spans"] == [{"from": 4, "to": 7, "i": True}] and undo_count(api) == n0 + 3, {"p": params()})
+    xd("key", "ctrl+shift+z"); settle()
+    press("titleTextArea"); xd("key", "ctrl+Home"); xd("key", "Right", "Right", "Right", "Right", "shift+Right", "shift+Right", "shift+Right"); settle()
+    press("titleUnderline")
+    api.exec(f"(function(){{{C.FIND} var o=F({W},'titleText'); o.styled('color', '#ff4040', 'Title word colour')}})(); return true;"); settle()
+    check("underline and colour", params()["spans"] == [{"from": 4, "to": 7, "b": False, "i": True, "u": True, "color": "#ff4040"}] and picture() != ital, {"spans": params()["spans"]})
+    snap("generators_words.png")
+    # typing before, in and behind the word
+    xd("key", "ctrl+Home"); xd("type", "ab"); settle()
+    xd("key", "Escape"); settle()
+    check("text typed before it moves the formatted word", params()["text"] == "abone two\nthree" and [(x["from"], x["to"]) for x in params()["spans"]] == [(6, 9)], {"p": params()})
+    press("titleTextArea"); xd("key", "ctrl+Home"); xd("key", *["Right"] * 9); xd("type", "XY"); xd("key", "BackSpace"); settle(); xd("key", "Escape"); settle()
+    check("typed at its end: the same look", params()["text"] == "abone twoX\nthree" and [(x["from"], x["to"]) for x in params()["spans"]] == [(6, 10)], {"p": params()})
+    mid = picture()
+    press("titleAlignLeft"); left = picture()
+    press("titleAlignRight"); right = picture()
+    check("the lines to the left, to the right", len({mid, left, right}) == 3 and params()["line-alignment"] == "right" and look("titleAlignRight") is True, {})
+    snap("generators_align.png")
+    press("titleAlignCenter")
+    check("... and back to the middle", picture() == mid, {})
+    n = undo_count(api)
+    press("titleTextArea"); xd("key", "ctrl+Home"); press("titleClearFormat")
+    check("Clear: no formatting is left", "spans" not in params() and undo_count(api) == n + 1, {"p": params()})
+    call(api, "undo()"); idle(api); settle()
+    check("undo brings it back", len(params().get("spans", [])) == 1, {"p": params()})
+    while undo_count(api) > n0:
+        call(api, "undo()"); idle(api)
+    settle()
+    check("all undone: the old title", params() == old, {"p": params()})
     api.exec(f"{P}.selectOnly({title!r}); {W}.showTitlePanel(); return true;"); settle()
 
 
@@ -121,6 +197,7 @@ def main():
     check("the scroll bar is shown", find(api, W, "titleScrollBar", "o.visible && o.opacity > 0.9 && o.height > 100") is True, {})
     snap("generators_title_tab.png")
     fonts(api, title)
+    words(api, title)
     pick("a")
     check("another clip selected: the monitor is back", tab() == 0 and monitor() is True, {"tab": tab()})
     x, y = clip_point(api, "d")

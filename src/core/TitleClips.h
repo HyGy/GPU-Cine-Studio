@@ -1,6 +1,7 @@
 #ifndef TITLECLIPS_H
 #define TITLECLIPS_H
 
+#include <QJsonArray>
 #include <QString>
 #include <QVariant>
 
@@ -42,14 +43,20 @@
 //    proportionally at 1280x720 / 1920x1080 / 3840x2160 (measured cap
 //    box 183 / 274 / 549 px for "Sans Bold 72"), i.e. ~25% of frame
 //    height for size 72. kDefaults uses a more title-sized 36.
-//  * NOT EXPOSED by GES 1.24's child-property API, despite existing on
+//  * NOT EXPOSED by GES's child-property API, despite existing on
 //    textoverlay itself: wrap-mode, line-alignment, auto-resize,
-//    draw-outline, deltax/deltay, shading-value, silent. Do not put them
-//    in titleParams - ges_timeline_element_lookup_child() cannot find
-//    them and the write is a no-op + warning.
+//    draw-outline, deltax/deltay, shading-value, silent. line-alignment
+//    ("left" / "center" / "right") is set on the textoverlay itself, found
+//    as the owner of "font-desc"; do not put the others in titleParams.
+//  * TEXT: the textoverlay reads its text as Pango markup, so "&" and "<"
+//    of a plain text made the whole title disappear. titleParams' "text" is
+//    always plain; markup() escapes it and adds "spans", the formatted words
+//    (src/ui/editing/TitleSpans.js).
 //  * ENUM child properties only became settable at all after the
 //    G_TYPE_ENUM case was added to ClipEffects' setChildProperty().
 namespace TitleClips {
+
+QString markup(const QString &text, const QJsonArray &spans);
 
 // Default titleParams JSON for a freshly created title clip. Keys are
 // 1:1 GES child-property names on the title source.
@@ -63,7 +70,8 @@ void applyToClip(GESClip *clip, const QString &titleParamsJson);
 
 // Live-updates a single title parameter on an already-placed title clip
 // (used by TimelineEngine::setTitleParam() for responsive side-panel
-// editing without a full timeline rebuild). NOTE: on a PAUSED pipeline
+// editing without a full timeline rebuild). "text" is a JSON object
+// {text, spans}. NOTE: on a PAUSED pipeline
 // the new value does NOT reach the screen until a flushing seek - the
 // caller must re-seek to the current position, exactly like
 // EffectParamSlider.qml already does for effect params.

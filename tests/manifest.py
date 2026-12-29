@@ -318,6 +318,9 @@ T("saved-settings", "timeline", "Settings after a restart",
 T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
   "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
   [app("test_app_virtual_clips.py")])
+T("bin-filter", "timeline", "Filter of the Project Bin: names, what is said, effects, used",
+  "words and switches, folders open and back, tabs, new files, reveal, Logging",
+  [app("test_app_bin_filter.py")])
 T("generators", "timeline", "Generators tab of the Project Bin; Transition and Title tabs beside the Clip Monitor",
   "Title dragged to an empty place, not onto a clip, nothing is pushed away; double click opens its settings, a transition's click its own, a file the monitor",
   [app("test_app_generators.py")])

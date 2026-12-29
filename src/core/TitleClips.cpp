@@ -4,6 +4,7 @@
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 
 namespace TitleClips {
 
@@ -31,7 +32,45 @@ bool isKnownKey(const QString &k)
     return false;
 }
 
+void setLineAlignment(GESTimelineElement *el, const QString &side)
+{
+    GObject *overlay = nullptr;
+    GParamSpec *spec = nullptr;
+    if (!ges_timeline_element_lookup_child(el, "font-desc", &overlay, &spec)) return;
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(overlay), "line-alignment"))
+        gst_util_set_object_arg(overlay, "line-alignment", side == QLatin1String("left") || side == QLatin1String("right") ? qPrintable(side) : "center");
+    g_param_spec_unref(spec);       // (transfer full, both)
+    g_object_unref(overlay);
+}
+
 } // namespace
+
+QString markup(const QString &plain, const QJsonArray &spans)
+{
+    QString text = plain;
+    for (QChar &c : text)       // not allowed in markup; one for one, the spans count characters
+        if (c < QLatin1Char(' ') && c != QLatin1Char('\n') && c != QLatin1Char('\t')) c = QLatin1Char(' ');
+    QString out;
+    int at = 0;
+    const int length = int(text.length());
+    for (const QJsonValue &v : spans) {
+        const QJsonObject s = v.toObject();
+        const int from = qBound(at, s.value(QStringLiteral("from")).toInt(), length), to = qBound(from, s.value(QStringLiteral("to")).toInt(), length);
+        if (to == from) continue;
+        QString look;
+        const QJsonValue b = s.value(QStringLiteral("b")), i = s.value(QStringLiteral("i"));
+        if (b.isBool()) look += b.toBool() ? QStringLiteral(" weight=\"bold\"") : QStringLiteral(" weight=\"normal\"");
+        if (i.isBool()) look += i.toBool() ? QStringLiteral(" style=\"italic\"") : QStringLiteral(" style=\"normal\"");
+        if (s.value(QStringLiteral("u")).toBool()) look += QStringLiteral(" underline=\"single\"");
+        const QString colour = s.value(QStringLiteral("color")).toString();
+        static const QRegularExpression rgb(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+        if (rgb.match(colour).hasMatch()) look += QStringLiteral(" foreground=\"%1\"").arg(colour);
+        out += text.mid(at, from - at).toHtmlEscaped() + QStringLiteral("<span") + look + QLatin1Char('>')
+             + text.mid(from, to - from).toHtmlEscaped() + QStringLiteral("</span>");
+        at = to;
+    }
+    return out + text.mid(at).toHtmlEscaped();
+}
 
 QString defaultParamsJson(const QString &text)
 {
@@ -74,6 +113,7 @@ void applyToClip(GESClip *clip, const QString &titleParamsJson)
     }
     const QJsonObject obj = doc.object();
     GESTimelineElement *el = GES_TIMELINE_ELEMENT(clip);
+    setLineAlignment(el, obj.value(QStringLiteral("line-alignment")).toString());
 
     // Ordered pass first, then anything else the caller supplied (so a
     // future key needs no change here, it just loses the ordering
@@ -81,10 +121,12 @@ void applyToClip(GESClip *clip, const QString &titleParamsJson)
     for (int i = 0; kOrderedKeys[i]; i++) {
         const QString key = QString::fromLatin1(kOrderedKeys[i]);
         if (!obj.contains(key)) continue;
-        ClipEffects::setChildProperty(el, key, obj.value(key).toVariant());
+        if (key == QLatin1String("text"))
+            ClipEffects::setChildProperty(el, key, markup(obj.value(key).toString(), obj.value(QStringLiteral("spans")).toArray()));
+        else ClipEffects::setChildProperty(el, key, obj.value(key).toVariant());
     }
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
-        if (isKnownKey(it.key())) continue;
+        if (isKnownKey(it.key()) || it.key() == QLatin1String("spans") || it.key() == QLatin1String("line-alignment")) continue;
         ClipEffects::setChildProperty(el, it.key(), it.value().toVariant());
     }
 }
@@ -92,6 +134,11 @@ void applyToClip(GESClip *clip, const QString &titleParamsJson)
 bool setParam(GESClip *clip, const QString &param, const QVariant &value)
 {
     if (!clip || param.isEmpty()) return false;
+    if (param == QLatin1String("text")) {
+        const QJsonObject o = QJsonDocument::fromJson(value.toString().toUtf8()).object();
+        return ClipEffects::setChildProperty(GES_TIMELINE_ELEMENT(clip), param,
+                                             markup(o.value(QStringLiteral("text")).toString(), o.value(QStringLiteral("spans")).toArray()));
+    }
     return ClipEffects::setChildProperty(GES_TIMELINE_ELEMENT(clip), param, value);
 }
 

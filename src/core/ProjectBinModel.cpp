@@ -1788,6 +1788,41 @@ void ProjectBinModel::setTimelineClips(const QString &json)
     syncVirtualClips();
 }
 
+QVariantList ProjectBinModel::filterRows() const
+{
+    struct Uses { bool fx = false, grade = false; };
+    QHash<QString, Uses> uses;                  // file -> what its clips have
+    const auto flag = [](const ProjectBinItem *i, const char *k) { return i->clipRef().value(QLatin1String(k)).toBool(); };
+    const std::function<void(ProjectBinItem *)> collect = [&](ProjectBinItem *item) {
+        const QString source = item->clipRef().value(QLatin1String("sourceItemId")).toString();
+        if (!source.isEmpty()) {
+            Uses &u = uses[source];
+            u.fx |= flag(item, "fx");
+            u.grade |= flag(item, "grade");
+        }
+        for (int i = 0; i < item->childCount(); ++i) collect(item->child(i));
+    };
+    collect(m_virtualRoot);
+
+    QVariantList out;
+    const std::function<void(ProjectBinItem *, const QString &)> walk = [&](ProjectBinItem *item, const QString &parent) {
+        for (int i = 0; i < item->childCount(); ++i) {
+            ProjectBinItem *c = item->child(i);
+            const bool clip = c->clipRef().contains(QLatin1String("clipId"));
+            const auto u = uses.constFind(c->id());
+            out << QVariantMap{{QStringLiteral("id"), c->id()}, {QStringLiteral("parent"), parent}, {QStringLiteral("folder"), c->isFolder()},
+                               {QStringLiteral("name"), c->name()}, {QStringLiteral("path"), c->isFolder() ? QString() : toLocalPath(c->path())},
+                               {QStringLiteral("timeline"), item == m_timelinesRoot},
+                               {QStringLiteral("used"), clip || u != uses.constEnd()},
+                               {QStringLiteral("fx"), clip ? flag(c, "fx") : u != uses.constEnd() && u->fx},
+                               {QStringLiteral("grade"), clip ? flag(c, "grade") : u != uses.constEnd() && u->grade}};
+            walk(c, c->id());
+        }
+    };
+    for (ProjectBinItem *root : {m_fsRoot, m_virtualRoot, m_timelinesRoot}) walk(root, QString());
+    return out;
+}
+
 void ProjectBinModel::scheduleVirtualSync()
 {
     if (m_virtualSyncPending) return;
@@ -1840,12 +1875,14 @@ void ProjectBinModel::syncVirtualClips()
         const QJsonArray clips = tl.value(QLatin1String("clips")).toArray();
         QList<std::pair<double, QJsonObject>> list;     // by start
         list.reserve(clips.size());
-        QSet<QString> withVideo;
+        QSet<QString> withVideo, soundFx;       // soundFx: videos whose sound has an effect
         for (const QJsonValue &v : clips) {
             const QJsonObject c = v.toObject();
             list.append({c.value(QLatin1String("start")).toDouble(), c});
             if (c.value(QLatin1String("v")).toBool())
                 withVideo.insert(c.value(QLatin1String("clipId")).toString());
+            else if (c.value(QLatin1String("fx")).toBool())
+                soundFx.insert(c.value(QLatin1String("link")).toString());
         }
         std::stable_sort(list.begin(), list.end(),
                          [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -1883,6 +1920,7 @@ void ProjectBinModel::syncVirtualClips()
             n.ref.insert(QLatin1String("timelineId"), tlId);
             n.ref.insert(QLatin1String("timeline"), folder.name);
             n.ref.insert(QLatin1String("sourceItemId"), source);
+            if (video && soundFx.contains(clipId)) n.ref.insert(QLatin1String("fx"), true);
             n.ref.insert(QLatin1String("hasVideo"), video || made == QLatin1String("title"));
             n.ref.insert(QLatin1String("hasAudio"),
                          c.value(QLatin1String("a")).toBool() || (video && !link.isEmpty()));

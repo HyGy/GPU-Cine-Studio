@@ -1,4 +1,5 @@
 #include "core/TitleFonts.h"
+#include "core/TitleHighlighter.h"
 #include "core/X11ThreadInit.h"
 #include "core/AppPaths.h"
 #include <QFont>
@@ -36,6 +37,7 @@
 #include "core/WindowTracker.h"
 #include "core/ProjectBinModel.h"
 #include "core/BinSectionModel.h"
+#include "core/BinFilterModel.h"
 #include "core/UpdateChecker.h"
 #include "core/BackendManager.h"
 #include "core/GpuLoadMonitor.h"
@@ -602,6 +604,7 @@ int main(int argc, char *argv[]) {
     // every SourceMonitor.qml metadata field was reading back role 0 /
     // Qt::DisplayRole instead, i.e. showing the filename for every field).
     qmlRegisterType<BinSectionModel>("VideoEditor", 1, 0, "BinSectionModel");
+    qmlRegisterType<BinFilterModel>("VideoEditor", 1, 0, "BinFilterModel");
     qmlRegisterUncreatableType<ProjectBinModel>("VideoEditor", 1, 0, "ProjectBinModel",
         "ProjectBinModel is only accessible via Backend.projectBinModel");
 
@@ -697,6 +700,7 @@ int main(int argc, char *argv[]) {
     MaskEdges maskEdges(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<MaskEdges>("VideoEditor", 1, 0, "MaskEdges", &maskEdges);
 
+    qmlRegisterType<TitleHighlighter>("VideoEditor", 1, 0, "TitleHighlighter");
     TitleFonts titleFonts;
     qmlRegisterSingletonInstance<TitleFonts>("VideoEditor", 1, 0, "TitleFonts", &titleFonts);
 

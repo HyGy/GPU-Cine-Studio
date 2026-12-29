@@ -49,6 +49,8 @@ def main():
     T.load_fixture(api, "drag")
     sources = api.eval(f"(function(){{var o=[];for(var i=0;i<{P}.clipsModel.count;i++)o.push({P}.sourceItemOf({P}.clipsModel.get(i).clipId));return o}})()")
     a, b = api.exec(f"var a={M}.addFolder('A'), b={M}.addFolder('B'); return [a,b];")
+    # (into a closed folder, not by the mouse: there must be room under the list)
+    api.exec(f"{M}.moveItems(['item_rot.mp4', 'item_pic_a.mp4'], {M}.addFolder('C')); return true;")
     settle()
 
     start = api.eval(f"(function(){{var o=[];(function w(l,p){{l.forEach(function(x){{o.push(p+x.id);w(x.children||[],p+x.id+'/')}})}})(JSON.parse({M}.toJson()),'');return o}})()")

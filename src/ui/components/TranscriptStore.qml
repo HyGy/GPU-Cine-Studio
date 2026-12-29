@@ -53,11 +53,13 @@ QtObject {
         look = Object.assign({}, look, change)
         Backend.setSetting("transcript/look", JSON.stringify(look))
     }
-    // The line that is said at this second of the file, "" = none.
-    function textAt(file, seconds) {
+    // The line that is said at this second of the file, "" = none. frame: how long the
+    // picture there is shown; a line that starts within it counts (a click on a line
+    // goes to the picture in which it starts).
+    function textAt(file, seconds, frame) {
         var t = of(file), lo = 0
         if (!t) return ""
-        for (var hi = t.lines.length; lo < hi;) { var mid = (lo + hi) >> 1; if (t.lines[mid].s <= seconds) lo = mid + 1; else hi = mid }
+        for (var hi = t.lines.length; lo < hi;) { var mid = (lo + hi) >> 1; if (t.lines[mid].s <= seconds || t.lines[mid].s < seconds + (frame || 0)) lo = mid + 1; else hi = mid }
         return lo > 0 && seconds < t.lines[lo - 1].e ? t.lines[lo - 1].text : ""
     }
 

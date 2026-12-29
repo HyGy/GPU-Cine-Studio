@@ -959,6 +959,7 @@ QJsonObject compactTitle(const QJsonObject &tp)
         {QStringLiteral("valignment"), QStringLiteral("position")},
         {QStringLiteral("xpos"), 0.5},
         {QStringLiteral("ypos"), 0.5},
+        {QStringLiteral("line-alignment"), QStringLiteral("center")},
     };
     QJsonObject o{{QStringLiteral("text"), tp.value(QStringLiteral("text")).toString()}};
     for (auto it = tp.begin(); it != tp.end(); ++it) {

@@ -483,8 +483,34 @@ def main():
     check("a click on the ruler: the Project Monitor is back, the text stays", title() == "" and get(api, "transcriptPanel", "file") == FILE and get(api, "transcriptInsert", "visible") is True, {"title": title()})
     press(api, "transcriptLine_2", 0.5); idle(api)
     check("a line brings the file's picture back", title() != "", {})
-    press(api, "backToProjectMonitor")
-    check("the button: the Project Monitor", title() == "", {})
+    # what is said, over this picture too: after a click on a line and while it plays
+    api.exec("root.transcripts.setOnMonitors(true); return true;"); settle()
+    press(api, "transcriptLine_1", 0.5); idle(api); settle()
+
+    def drawn():
+        """the box behind the letters is on the screen: [the overlay's own words, how dark the place is]"""
+        o = api.eval(f"(function(){{{C.FIND} var o=F({ROOT},'clipMonitorTranscript'), b=o.box, p=o.mapToGlobal(b.x,b.y); return [o.visible?o.text:'', p.x, p.y, b.width, b.height, o.width, o.height]}})()")
+        if o[3] < 1:
+            return o, None
+        raw = lambda: subprocess.run(["import", "-window", "root", "-crop", f"{int(o[3])}x{int(o[4])}+{int(o[1])}+{int(o[2])}", "rgb:-"], capture_output=True, check=True).stdout  # noqa: E731
+        with_ = raw()
+        api.exec("root.transcripts.setOnMonitors(false); return true;"); settle()
+        without = raw()
+        api.exec("root.transcripts.setOnMonitors(true); return true;"); settle()
+        return o, sum(abs(a - b) for a, b in zip(with_, without)) / max(1, len(with_))
+    o, diff = drawn()
+    snap("transcript_monitor_text.png")
+    check("Show on Monitors: the line is on the Transcript Monitor's picture", title() != "" and o[0] == L[1]["text"] and diff is not None and diff > 10, {"overlay": o, "diff": diff})
+    at = lambda t, frame: api.eval(f"root.transcripts.textAt({J(FILE)}, {t}, {frame})")  # noqa: E731
+    check("a line that starts within the picture is shown on it", at(L[1]["s"] - 0.02, 0.04) == L[1]["text"] and at(L[1]["s"] - 0.02, 0) != L[1]["text"], {})
+    press(api, "transcriptLine_0", 0.5); idle(api); xd("key", "space")
+    wait_until(lambda: over("clipMonitorTranscript") == L[1]["text"], 20, "the next line comes while it plays")
+    snap("transcript_monitor_playing.png")
+    xd("key", "space"); settle()
+    check("... also while it plays", title() != "", {})
+    api.exec("root.transcripts.setOnMonitors(false); return true;"); settle()
+    press(api, "transcriptMonitorButton")
+    check("the tab's switch: the Project Monitor", title() == "", {})
     press(api, "transcriptMonitorButton")
     on = title()
     press(api, "transcriptMonitorButton"); off_ = title()

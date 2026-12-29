@@ -196,6 +196,15 @@ Rectangle {
             view: "editing"
             tree: projectBinTree
             generators: true
+            filter: binFilter
+        }
+        BinFilter {
+            id: binFilter
+            objectName: "binFilter"
+            Layout.fillWidth: true
+            visible: binTabs.section !== "generators"
+            tabs: binTabs
+            store: root.transcripts
         }
 
         Button {
@@ -227,6 +236,7 @@ Rectangle {
                     // A file selected: create the folder next to it, in its own folder
                     if (target !== "" && !m.data(m.indexFromItemId(target), ProjectBinModel.IsFolderRole))
                         target = m.parentFolderId(target)
+                    if (binTabs.filtering) binTabs.filter.clear()
                     var newId = m.addFolder("New Folder", target)
                     // Make the new folder visible: expand its real parent (pseudo
                     // groups resolve to "" and are always expanded), select it and
@@ -270,7 +280,8 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 visible: projectBinTree.visible && projectBinTree.rows === 0
-                text: binTabs.section === "files" ? "Project Bin\n(add folders and media)"
+                text: binTabs.filtering ? "Nothing here matches the filter"
+                      : binTabs.section === "files" ? "Project Bin\n(add folders and media)"
                       : binTabs.section === "virtual" ? "No titles or timeline clips yet" : "No timelines"
                 color: "#888888"
                 horizontalAlignment: Text.AlignHCenter
@@ -463,6 +474,7 @@ Rectangle {
 
                 // Save expand state to Backend when user expands/collapses
                 onExpanded: function(row, depth) {
+                    if (binTabs.filtering) return      // (not the user's choice)
                     var modelIndex = projectBinTree.modelIndex(0, row)
                     if (modelIndex.valid) {
                         var itemId = binTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
@@ -471,6 +483,7 @@ Rectangle {
                 }
 
                 onCollapsed: function(row, depth) {
+                    if (binTabs.filtering) return      // (not the user's choice)
                     var modelIndex = projectBinTree.modelIndex(0, row)
                     if (modelIndex.valid) {
                         var itemId = binTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)

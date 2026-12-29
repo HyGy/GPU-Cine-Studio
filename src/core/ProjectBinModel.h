@@ -375,6 +375,10 @@ public:
     // difference (ids from timeline id + clip id): no reset, the view keeps its
     // expanded folders, selection and scroll position.
     Q_INVOKABLE void setTimelineClips(const QString &json);
+    // Every row for the filter (BinFilter.qml), a folder before what is in it:
+    // {id, parent, folder, name, path, timeline, used, fx, grade}; used / fx /
+    // grade of a file: of any of its clips.
+    Q_INVOKABLE QVariantList filterRows() const;
     // What a clip row mirrors: {timelineId, timeline, clipId, track, start,
     // dur, off, sourceItemId, sourcePath, hasVideo, hasAudio, clipKind,
     // titleParams, name}; empty for any other item.

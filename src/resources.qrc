@@ -47,6 +47,7 @@
         <file>ui/components/BinRowInfo.qml</file>
         <file>ui/components/TimelineRowMenu.qml</file>
         <file>ui/components/BinTabs.qml</file>
+        <file>ui/components/BinFilter.qml</file>
         <file>ui/components/VideoUnavailableOverlay.qml</file>
         <file>ui/components/CodecStatusList.qml</file>
         <file>ui/components/AiStatusIndicator.qml</file>
@@ -81,6 +82,8 @@
         <file>ui/editing/TitleInspectorPanel.qml</file>
         <file>ui/editing/TitlePosSlider.qml</file>
         <file>ui/editing/TitleFont.qml</file>
+        <file>ui/editing/TitleText.qml</file>
+        <file>ui/editing/TitleSpans.js</file>
         <file>ui/editing/TranscriptTab.qml</file>
         <file>ui/editing/LivePick.qml</file>
         <file>ui/editing/TitleFollow.qml</file>

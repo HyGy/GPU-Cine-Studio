@@ -1245,6 +1245,17 @@ Item {
                         Layout.fillWidth: true
                         view: "logging"
                         tree: projectBinTree
+                        filter: loggingBinFilter
+                    }
+                    BinFilter {
+                        id: loggingBinFilter
+                        objectName: "loggingBinFilter"
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 5
+                        Layout.rightMargin: 5
+                        Layout.topMargin: 5
+                        tabs: projectBinTabs
+                        store: root.transcripts
                     }
 
                     // the shown tab's content
@@ -1278,7 +1289,8 @@ Item {
                                             // A file selected: create the folder next to it, in its own folder
                                             if (target !== "" && !m.data(m.indexFromItemId(target), ProjectBinModel.IsFolderRole))
                                                 target = m.parentFolderId(target)
-                                            var newId = m.addFolder("New Folder", target)
+                                            if (projectBinTabs.filtering) projectBinTabs.filter.clear()
+                    var newId = m.addFolder("New Folder", target)
                                             // Make the new folder visible: expand its real parent (pseudo
                                             // groups resolve to "" and are always expanded), select it and
                                             // go straight into rename mode.
@@ -1358,7 +1370,8 @@ Item {
                                     Text {
                                         anchors.centerIn: parent
                                         visible: projectBinTree.rows === 0
-                                        text: projectBinTabs.section === "files" ? "Project Bin\n(drag files from Media Browser)"
+                                        text: projectBinTabs.filtering ? "Nothing here matches the filter"
+                      : projectBinTabs.section === "files" ? "Project Bin\n(drag files from Media Browser)"
                                               : projectBinTabs.section === "virtual" ? "No titles or timeline clips yet" : "No timelines"
                                         color: "#888888"
                                         horizontalAlignment: Text.AlignHCenter
@@ -1514,6 +1527,7 @@ Item {
 
                                         // Save expand state to Backend when user expands/collapses
                                         onExpanded: function(row, depth) {
+                    if (projectBinTabs.filtering) return      // (not the user's choice)
                                             var modelIndex = projectBinTree.modelIndex(0, row)
                                             if (modelIndex.valid) {
                                                 var itemId = projectBinTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
@@ -1522,6 +1536,7 @@ Item {
                                         }
 
                                         onCollapsed: function(row, depth) {
+                    if (projectBinTabs.filtering) return      // (not the user's choice)
                                             var modelIndex = projectBinTree.modelIndex(0, row)
                                             if (modelIndex.valid) {
                                                 var itemId = projectBinTabs.binModel.data(modelIndex, ProjectBinModel.IdRole)
@@ -1987,7 +2002,7 @@ Item {
                             height: Math.min(parent.height, parent.width / shape)
                             z: 1
                             look: root.transcripts.look
-                            text: root.transcripts.onMonitors && loggingWorkspace.timelineId === "" && !loggingWorkspace.isImageFile(videoEngine.currentFile) ? (root.transcripts.revision, root.transcripts.textAt(videoEngine.currentFile, videoEngine.position / 1000 + 0.001)) : ""
+                            text: root.transcripts.onMonitors && loggingWorkspace.timelineId === "" && !loggingWorkspace.isImageFile(videoEngine.currentFile) ? (root.transcripts.revision, root.transcripts.textAt(videoEngine.currentFile, videoEngine.position / 1000 + 0.001, 0.98 * seekBarRef.frameMs / 1000)) : ""
                         }
                         // Native-window path: only exists on Qt's xcb platform.
                         Loader {

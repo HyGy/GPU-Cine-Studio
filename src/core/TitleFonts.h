@@ -21,7 +21,7 @@ public:
     Q_INVOKABLE QStringList styles(const QString &family);      // "Regular", "Bold Italic" ...
     // "" for a family that is not there. An unknown style gives the family's first one.
     Q_INVOKABLE QString describe(const QString &family, const QString &style, int size);
-    // { family, style, size, installed }
+    // { family, style, size, installed, bold, italic }
     Q_INVOKABLE QVariantMap parse(const QString &description);
 
 private:
