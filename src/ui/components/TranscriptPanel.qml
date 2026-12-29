@@ -16,12 +16,14 @@ Item {
     property real seconds: 0                // the clip's length
     property real rangeStart: 0             // the part of the source that is shown
     property real rangeEnd: -1
-    property bool placing: false            // the timeline can be reached: Insert, Append
+    property bool placing: false            // Insert, Append
     property bool editable: true            // false: read, search and use it; made and corrected in Logging
-    property bool canMark: false            // In / Out of a whole file (Logging)
-    property string said: ""                // what became of the last Insert, where the timeline is not in view
-    onSaidChanged: if (said !== "") saidTimer.restart()
-    Timer { id: saidTimer; interval: 8000; onTriggered: root.said = "" }
+    property bool canMark: false            // In / Out of a whole file
+    property var heard: []                  // where the file is on the timeline (TimelinePanel.heardClips())
+    property var placesOf: null             // function(heard, from, to) -> [{ trackId, start_s, clipId }]
+    property int placesFrom: 1              // so many places of a line are worth a mark
+    function places(line) { return placesOf && line >= 0 && text && text.lines[line] ? placesOf(heard, text.lines[line].s, text.lines[line].e) : [] }
+    signal placeChosen(var place)
     property var tc: function(s) { return s.toFixed(2) }
     signal seekRequested(real seconds)
     signal marksRequested(real from, real to)
@@ -49,9 +51,9 @@ Item {
     property int editing: -1
     property bool another: false            // choosing how to transcribe it once more
     readonly property bool choosing: !text || another
-    // a text, and In / Out by it, are only changed where it can be edited
-    readonly property bool canUndo: undoLabel !== "" && editable
-    function toLogging() { loggingRequested(part ? part.s : engine ? engine.position / 1000 : 0) }
+    // what Undo takes back here: a text is only changed where it can be edited
+    readonly property bool canUndo: undoLabel !== "" && (editable || undoLabel.indexOf("Set ") === 0)
+    function toLogging() { loggingRequested(part ? part.s : Math.max(rangeStart, engine ? engine.position / 1000 : 0)) }
     readonly property var versions: (store ? store.revision : 0, store && file !== "" ? store.versions(file) : [])
     readonly property int from: Math.min(first, last)
     readonly property int to: Math.max(first, last)
@@ -105,7 +107,7 @@ Item {
         if (body === "" || body === text.lines[line].text) return
         store.setLine(file, line, body)
     }
-    onFileChanged: { said = ""; another = false; first = last = editing = -1; query = ""; Qt.callLater(rebuild) }
+    onFileChanged: { another = false; first = last = editing = -1; query = ""; Qt.callLater(rebuild) }
     onRangeStartChanged: rebuild()
     onRangeEndChanged: rebuild()
     Component.onCompleted: rebuild()
@@ -360,14 +362,6 @@ Item {
                 onClicked: root.placeRequested(root.part.s, root.part.e, true)
             }
         }
-        Text {
-            objectName: "transcriptSaid"
-            visible: root.said !== ""
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: root.said
-            color: "#8ab4f8"; font.pixelSize: 11
-        }
         RowLayout {
             visible: root.working
             Layout.fillWidth: true
@@ -408,6 +402,9 @@ Item {
                 required property bool edited
                 readonly property bool on: line >= 0 && line >= root.from && line <= root.to && root.from >= 0
                 readonly property bool playing: line >= 0 && line === root.current
+                readonly property var places: (root.heard, line >= 0 ? root.places(line) : [])
+                readonly property bool marked: places.length >= root.placesFrom
+                readonly property real side: (marked ? 34 : 0) + (edited ? 20 : 6)      // kept free at the right
                 objectName: line >= 0 ? "transcriptLine_" + line : "transcriptSilence_" + index
                 width: list.width - 12           // (the scroll bar's place, also without one: the rows' height depends on it)
                 height: line < 0 ? 16 : Math.max(20, body_.implicitHeight + 6)
@@ -421,7 +418,7 @@ Item {
                 Text {
                     id: body_
                     x: 92; y: row.line < 0 ? 1 : 3
-                    width: row.width - x - (row.edited ? 20 : 6)
+                    width: row.width - x - row.side
                     visible: root.editing !== row.line || row.line < 0
                     textFormat: Text.StyledText
                     text: row.line < 0 ? (row.e - row.s).toFixed(1) + " s" : root.marked(row.body, root.query)
@@ -431,9 +428,20 @@ Item {
                 }
                 Text {
                     objectName: "transcriptEdited_" + row.line
-                    visible: row.edited; anchors.right: parent.right; anchors.rightMargin: 6; y: 3; text: "\u270e"; color: "#9aa0a6"; font.pixelSize: 11
+                    visible: row.edited; anchors.right: parent.right; anchors.rightMargin: row.marked ? 38 : 6; y: 3; text: "\u270e"; color: "#9aa0a6"; font.pixelSize: 11
                     ToolTip.visible: editedHover.hovered; ToolTip.text: "Corrected by hand"
                     HoverHandler { id: editedHover }
+                }
+                Rectangle {
+                    objectName: "transcriptPlaces_" + row.line
+                    visible: row.marked
+                    anchors { right: parent.right; rightMargin: 4 }
+                    y: 2; width: 28; height: 16; radius: 3
+                    color: placesHover.hovered ? "#4a5a6c" : "#3a444f"
+                    Text { anchors.centerIn: parent; text: row.places.length + "\u00d7"; color: "#a9c8ee"; font.pixelSize: 10 }
+                    HoverHandler { id: placesHover; cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: placesHover.hovered; ToolTip.delay: 500
+                    ToolTip.text: "Heard " + (row.places.length === 1 ? "once" : row.places.length + " times") + " on the timeline: click for the places"
                 }
                 Loader {
                     x: 88; width: row.width - x - 4; height: 20
@@ -465,7 +473,8 @@ Item {
                 }
                 onPressed: function(m) {
                     root.forceActiveFocus()
-                    var l = lineAt(m.y)
+                    var l = lineAt(m.y), r = list.itemAt(4, m.y + list.contentY)
+                    if (r && r.marked && m.x >= r.width - 34) { placesMenu.openAt(r.places, this, m.x, m.y); m.accepted = false; return }
                     if (l < 0) root.first = root.last = -1
                     else root.pick(l, (m.modifiers & Qt.ShiftModifier) !== 0)
                 }
@@ -480,6 +489,22 @@ Item {
                     if (l < 0 || root.working || !root.editable) return
                     if (root.engine.playing) root.engine.pause()
                     root.editing = l
+                }
+            }
+            Menu {
+                id: placesMenu
+                objectName: "transcriptPlacesMenu"
+                property var places: []
+                function openAt(all, item, x, y) { places = all; popup(item, x, y) }
+                Instantiator {
+                    model: placesMenu.places
+                    delegate: MenuItem {
+                        required property var modelData
+                        text: modelData.trackId + "   " + root.tc(modelData.start_s)
+                        onTriggered: root.placeChosen(modelData)
+                    }
+                    onObjectAdded: function(i, o) { placesMenu.insertItem(i, o) }
+                    onObjectRemoved: function(i, o) { placesMenu.removeItem(o) }
                 }
             }
             // a click elsewhere in the list ends the correction

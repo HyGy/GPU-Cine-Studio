@@ -21,6 +21,7 @@ from test_app_clip_monitor import SM, CE, P, R, T, GcsApi, check, find, idle, ma
 
 J = json.dumps
 FILE = os.path.join(R.WORK, "talk.mp4")
+W = "editingWorkspaceLoader.item"
 LINES = "root.transcripts.of(%s)" % J(FILE)
 
 
@@ -36,7 +37,6 @@ def files():
 
 
 PROJECT = [""]
-W = "editingWorkspaceLoader.item"
 LG = f"(function(){{{C.FIND} return F(root.contentItem,'loggingTranscriptPanel')}})()"
 
 
@@ -45,7 +45,7 @@ def snap(name):
     print("SCREENSHOT", name)
 
 
-def press(api, name, fx=0.5, root=SM, n=1, keys=()):
+def press(api, name, fx=0.5, root=W, n=1, keys=()):
     x, y, w, h, vis = rect(api, root, name)
     assert vis, name + " is not visible"
     xd("mousemove", "--sync", int(x + w * fx), int(y + h / 2))
@@ -57,13 +57,13 @@ def press(api, name, fx=0.5, root=SM, n=1, keys=()):
     settle()
 
 
-def get(api, name, prop, root=SM):
+def get(api, name, prop, root=W):
     return find(api, root, name, "o." + prop)
 
 
 def menu(api, text):
     press(api, "transcriptMenuButton")
-    x, y = api.eval(f"(function(){{{C.FIND} var b=F({SM},'transcriptPanel'); var d=b.data; function G(o){{if(!o)return null; if(o.objectName==='transcriptMenu')return o;"
+    x, y = api.eval(f"(function(){{{C.FIND} var b=F({W},'transcriptPanel'); var d=b.data; function G(o){{if(!o)return null; if(o.objectName==='transcriptMenu')return o;"
                     " var c=o.data||o.resources||[]; for(var i=0;i<c.length;i++){var r=G(c[i]); if(r)return r} return null}"
                     f" var m=G(b); for(var i=0;i<m.count;i++){{var it=m.itemAt(i); if(it.text&&it.text.indexOf({J(text)})===0){{var p=it.mapToGlobal(it.width/2,it.height/2);return [p.x,p.y]}}}} return null}})()")
     xd("mousemove", "--sync", int(x), int(y))
@@ -88,14 +88,15 @@ def main():
 
     api.exec(f"Speech.setForTests({J(os.path.join(HERE, 'speech_stub.py'))}); return true;")
     press(api, "monitorTabTranscript", root=W)
-    check("no clip is selected on the timeline: the tab says so", get(api, "transcriptHint", "text") == "Select a clip on the timeline.", {"text": get(api, "transcriptHint", "text")})
-    api.exec(f"{SM}.follows = false; return true;")
     # (the panel is the one of both Clip Monitors; here it does what it does in Logging, too)
-    api.exec(f"(function(){{{C.FIND} F({SM},'transcriptPanel').editable = true}})(); return true;"); settle()
-    check("the tab without a clip says what to do", get(api, "transcriptHint", "text") == "Select a clip on the timeline." and get(api, "transcriptHint", "visible") is True, {})
+    api.exec(f"(function(){{{C.FIND} F({W},'transcriptPanel').editable = true}})(); return true;"); settle()
+    check("the tab without a clip says what to do", get(api, "transcriptHint", "text") == "Click a clip on the timeline, or a file in the Project Bin." and get(api, "transcriptHint", "visible") is True, {})
     api.exec(f"{SM}.openPath({J(item)}, {J(FILE)}, false); return true;")
     wait_until(lambda: api.eval(f"{CE}.duration") > 0 and api.eval(f"{CE}.isBusy()") is False, 30, "load")
     settle()
+    title = lambda: find(api, W, "transcriptMonitorTitle", "o.visible ? o.text : ''")  # noqa: E731
+    check("a file of the bin: its picture is in the Project Monitor's place, with its name", title() == "Transcript Monitor: talk.mp4" and get(api, "transcriptOf", "text") == "Project Bin: talk.mp4"
+          and api.eval(f"{SM}.visible && {SM}.big && {SM}.width > 700") is True, {"title": title(), "w": api.eval(f"{SM}.width")})
     check("a clip without a text; the model is not there: the button leads to it", get(api, "transcribeButton", "text") == "Get the Model...", {})
     press(api, "transcribeButton")
     check("Settings > AI > Models opens, with the speech models", api.eval("settingsWindow.visible") is True and api.eval("root.transcripts.models.map(function(m){return m.id})") ==
@@ -168,49 +169,31 @@ def main():
     check("Shift+click: two lines, In / Out untouched", [get(api, "transcriptPanel", "from"), get(api, "transcriptPanel", "to")] == [2, 3] and marks(api, item) == [-1, -1], {})
     snap("transcript_lines.png")
     first, end = int(L[2]["s"] * 25 + 0.001), int(-(-(L[3]["e"] * 25 - 0.001) // 1))
-    check("no In / Out in Editing", get(api, "transcriptOut", "visible") is False, {})
-    # In / Out: in Logging, of the whole file
-    api.exec(f"root.openInLogging({J(item)}, 1, 0); return true;")
-    wait_until(lambda: api.eval(f"{LG} && {LG}.engine.duration") and api.eval(f"{LG}.engine.isBusy()") is False and api.eval(f"{LG}.canMark"), 30, "the file in Logging"); settle()
-    press(api, "transcriptLine_2", 0.6, root=LG); press(api, "transcriptLine_3", 0.6, root=LG, keys=("shift",))
-    press(api, "transcriptOut", root=LG)
+    press(api, "transcriptOut")
     check("Set Out alone: the end of the last line", marks(api, item) == [-1, end - 1], {"marks": marks(api, item), "want": end - 1})
-    press(api, "transcriptIn", root=LG)
+    press(api, "transcriptIn")
     check("Set In alone: the start of the first line, Out stays", marks(api, item) == [first, end - 1], {"marks": marks(api, item)})
-    press(api, "transcriptLine_0", 0.6, root=LG); press(api, "transcriptIn", root=LG)
+    press(api, "transcriptLine_0", 0.6); press(api, "transcriptIn")
     check("an earlier In: a part over several texts", marks(api, item) == [int(L[0]["s"] * 25 + 0.001), end - 1], {"marks": marks(api, item)})
-    press(api, "transcriptLine_4", 0.6, root=LG); press(api, "transcriptIn", root=LG)
+    press(api, "transcriptLine_4", 0.6); press(api, "transcriptIn")
     check("In after Out: Out goes, as with I and O", marks(api, item) == [int(L[4]["s"] * 25 + 0.001), -1], {"marks": marks(api, item)})
     for _ in range(4):
         api.exec(f"root.transcripts.undo({J(FILE)}); return true;")
     check("each of them can be undone", marks(api, item) == [-1, -1], {"marks": marks(api, item)})
-    press(api, "transcriptLine_2", 0.6, root=LG); press(api, "transcriptLine_3", 0.6, root=LG, keys=("shift",))
-    press(api, "transcriptMarks", root=LG)
+    press(api, "transcriptLine_2", 0.6); press(api, "transcriptLine_3", 0.6, keys=("shift",))
+    press(api, "transcriptMarks")
     check("Set In/Out: whole frames around the lines", marks(api, item) == [first, end - 1], {"marks": marks(api, item), "want": [first, end - 1]})
-
-    bar = find(api, "root.contentItem", "loggingSeekBar", "[o.markStart, o.markEnd]")
-    check("the seek bar of Logging shows them", abs(bar[0] - first * 40) < 1 and abs(bar[1] - end * 40) < 1, {"bar": bar})
 
     # --- to the timeline
     api.tool("add_track", {"type": "video"}); api.tool("add_track", {"type": "audio"}); settle()
     api.exec(f"{P}.setActiveTrack('V2'); return true;")
     playhead(api, 2.0)
     base, before = T.labels(api)[0], clips(api)
-    press(api, "transcriptInsert", root=LG)
-    n = [c for c in new_clips(api, before) if c["track"] == "V2"]
-    check("Insert in Logging: the lines' part at the playhead; it says where", len(n) == 1 and abs(n[0]["start"] - 2) < 0.001 and abs(n[0]["off"] - first / 25) < 0.001
-          and abs(n[0]["dur"] - (end - first) / 25) < 0.001 and get(api, "transcriptSaid", "text", LG).startswith("Placed on V2 at 00:00:02"), {"new": n, "said": get(api, "transcriptSaid", "text", LG)})
-    snap("transcript_logging_insert.png")
-    api.exec(f"{P}.setActiveTrack('A1'); return true;"); settle()
-    press(api, "transcriptAppend", root=LG)
-    check("... or why not", "track active" in get(api, "transcriptSaid", "text", LG) and len(clips(api)) == len(before) + len(new_clips(api, before)), {"said": get(api, "transcriptSaid", "text", LG)})
-    api.exec(f"{P}.setActiveTrack('V2'); root.currentWorkspace = 'Editing'; return true;"); settle()
-    undo(api)
-    before = clips(api)
     press(api, "transcriptInsert")
     n = [c for c in new_clips(api, before) if c["track"] == "V2"]
     check("Insert: the lines' part at the playhead, one undo step", len(n) == 1 and abs(n[0]["start"] - 2) < 0.001 and abs(n[0]["off"] - first / 25) < 0.001
           and abs(n[0]["dur"] - (end - first) / 25) < 0.001 and T.labels(api)[0] == base + ["Add clip"], {"new": n, "labels": T.labels(api)[0], "notice": api.eval(f"{P}.lastNotice"), "tracks": api.eval(f"{P}.tracksArray()")})
+    check("... the file's text and picture stay for the next line", title() != "" and get(api, "transcriptPanel", "file") == FILE, {"title": title()})
     undo(api)
     tail = api.eval(f"Math.max.apply(null, {P}.clipsArray().map(function(c){{return c.startTime+c.durationSeconds}}))")
     before = clips(api)
@@ -445,10 +428,10 @@ def main():
     api.exec(f"{SM}.openPath({J(item)}, {J(FILE)}, false); return true;"); settle()
 
     # --- Editing only reads and uses it
-    api.exec(f"(function(){{{C.FIND} F({SM},'transcriptPanel').editable = false}})(); return true;"); settle()
+    api.exec(f"(function(){{{C.FIND} F({W},'transcriptPanel').editable = false}})(); return true;"); settle()
     api.exec(f"root.transcripts.steps = new Map(); root.transcripts.setLine({J(FILE)}, 0, 'changed in Logging'); return true;"); settle()
     shown = {k: get(api, k, "visible") for k in ("transcriptSearch", "transcriptIn", "transcriptInsert", "transcriptEditInLogging", "transcriptVersion", "transcriptAgain", "transcriptAnother")}
-    check("Editing: search, Insert and the way to Logging; nothing that makes a text", shown == {"transcriptSearch": True, "transcriptIn": False, "transcriptInsert": True,
+    check("Editing: search, In / Out, Insert and the way to Logging; nothing that makes a text", shown == {"transcriptSearch": True, "transcriptIn": True, "transcriptInsert": True,
           "transcriptEditInLogging": True, "transcriptVersion": False, "transcriptAgain": False, "transcriptAnother": False}, shown)
     press(api, "transcriptLine_1", 0.6, n=2)
     check("a double click does not open the line; a correction made in Logging is not undone here", get(api, "transcriptPanel", "editing") == -1 and get(api, "transcriptPanel", "canUndo") is False, {})
@@ -463,22 +446,49 @@ def main():
     pic = [a for a in api.eval(f"{W}.filesOfFolder('')") if a not in more + [FILE]][0]
     api.exec(f"root.currentWorkspace = 'Editing'; {SM}.openPath(Backend.projectBinModel.itemIdForPath({J(pic)}), {J(pic)}, false); return true;"); settle()
     check("a clip without a text: only the way to Logging", get(api, "transcribeInLogging", "visible") is True and get(api, "transcribeButton", "visible") is False and get(api, "transcriptLoadButton", "visible") is False, {})
-    top = lambda n, r=SM: rect(api, r, n)[1]  # noqa: E731
+    top = lambda n, r=W: rect(api, r, n)[1]  # noqa: E731
     check("the hint is at the top of its place, not in the middle", 0 <= top("transcriptHint") - top("transcriptPanel") < 30, {"y": [top("transcriptHint"), top("transcriptPanel")]})
     # the tab is about the clip that is selected on the timeline, and its part of the file
     at = api.eval(LINES + ".lines")[1]["s"]
     api.exec(f"{P}.setActiveTrack('V2'); {P}.insertAtPlayhead({{sourceItemId: {J(item)}, itemName: 'said', itemPath: {J(FILE)}, sourceOffset: {at}, durationSeconds: 6}}, true); return true;"); idle(api)
     cid, off, dur = api.eval(f"(function(){{var m={P}.clipsModel; for(var i=0;i<m.count;i++){{var c=m.get(i); if(c.itemPath==={J(FILE)}) return [c.clipId,c.sourceOffset,c.durationSeconds]}} return null}})()")
-    api.exec(f"{SM}.follows = true; {P}.selectOnly({J(cid)}); return true;"); settle(); settle()
+    # a clip of the timeline: its part of the text, on the Project Monitor
+    api.exec(f"{P}.selectOnly({J(cid)}); return true;"); settle()
     want = [ln["s"] for ln in api.eval(LINES + ".lines") if ln["e"] > off and ln["s"] < off + dur]
-    got = api.eval(f"(function(){{{C.FIND} var p=F({SM},'transcriptPanel'), o=[]; for(var i=0;i<p.text.lines.length;i++) if(p.inRange(p.text.lines[i])) o.push(p.text.lines[i].s); return [p.file, p.visible, o]}})()")
-    check("a clip selected on the timeline: the text of its part, beside its picture", got == [FILE, True, want] and api.eval(f"{SM}.visible") is True, {"got": got, "want": want, "clip": [cid, off, dur]})
-    check("no In / Out buttons for a timeline's clip", get(api, "transcriptMarks", "visible") is False, {})
-    wait_until(lambda: api.eval(f"{CE}.isBusy()") is False and abs(api.eval(f"{CE}.position") / 1000 - off) < 0.05, 15, "the picture of the clip's start"); settle()
+    got = api.eval(f"(function(){{{C.FIND} var p=F({W},'transcriptPanel'), o=[]; for(var i=0;i<p.text.lines.length;i++) if(p.inRange(p.text.lines[i])) o.push(p.text.lines[i].s); return [p.file, p.visible, o]}})()")
+    check("a clip selected on the timeline: the text of its part, the Project Monitor is back", got == [FILE, True, want] and title() == "" and api.eval(f"{SM}.visible") is False
+          and get(api, "transcriptOf", "text") == "Timeline, V2: talk.mp4", {"got": got, "want": want, "of": get(api, "transcriptOf", "text")})
+    check("no In / Out, Insert or Append there", [get(api, k, "visible") for k in ("transcriptMarks", "transcriptInsert", "transcriptAppend")] == [False] * 3, {})
+    start = api.eval(f"{P}.clipsModel.get({P}.findClipRowById({J(cid)})).startTime")
+    pos = lambda: api.eval(f"{W}.timelineEngine.position") / 1000  # noqa: E731
+    press(api, "transcriptLine_2", 0.5); idle(api); settle()
+    check("a click on a line: the playhead goes to where it is said, the line is the current one", 0 <= pos() - (start + L[2]["s"] - off) < 0.05 and get(api, "transcriptPanel", "current") == 2, {"at": pos(), "want": start + L[2]["s"] - off, "current": get(api, "transcriptPanel", "current")})
+    check("heard once: no mark", get(api, "transcriptPlaces_2", "visible") is False, {})
     snap("transcript_follow.png")
+    api.exec(f"{P}.insertAtPlayhead({{sourceItemId: {J(item)}, itemName: 'again', itemPath: {J(FILE)}, sourceOffset: {L[2]['s']}, durationSeconds: 2}}, true); {P}.selectOnly({J(cid)}); return true;"); idle(api); settle()
+    second = api.eval(f"Math.max.apply(null, {P}.clipsArray().filter(function(c){{return c.itemPath==={J(FILE)}}}).map(function(c){{return c.startTime}}))")
+    check("heard twice: marked", find(api, W, "transcriptLine_2", "o.places.length") == 2 and get(api, "transcriptPlaces_2", "visible") is True and get(api, "transcriptPlaces_1", "visible") is False, {})
+    press(api, "transcriptPlaces_2"); snap("transcript_places.png"); xd("key", "Down"); xd("key", "Down"); xd("key", "Return"); idle(api); settle()
+    check("the list of the places: the second one is selected, the playhead is there", abs(pos() - second) < 0.05 and api.eval(f"{P}.selectedClipId") != cid, {"at": pos(), "want": second})
+    # a file of the bin again; the timeline takes the picture back
+    api.exec(f"{W}.revealInBin({J(item)}); return true;"); settle()
+    check("a file chosen in the bin: the whole text, the Transcript Monitor", title() == "Transcript Monitor: talk.mp4" and get(api, "transcriptPanel", "rangeEnd") == -1, {"title": title()})
+    press(api, "transcriptLine_1", 0.5); idle(api)
+    was = pos()
+    xd("key", "Right"); settle(); idle(api)
+    check("the arrow keys move this picture, not the timeline", pos() == was and api.eval(f"{CE}.position") / 1000 > L[1]["s"] + 0.03, {"pos": [was, pos()], "clip": api.eval(f"{CE}.position")})
+    snap("transcript_file.png")
+    x, y, w, h, _ = rect(api, P, "timelineRuler")
+    xd("mousemove", "--sync", int(x + 300), int(y + h - 6)); xd("click", 1); idle(api); settle()
+    check("a click on the ruler: the Project Monitor is back, the text stays", title() == "" and get(api, "transcriptPanel", "file") == FILE and get(api, "transcriptInsert", "visible") is True, {"title": title()})
+    press(api, "transcriptLine_2", 0.5); idle(api)
+    check("a line brings the file's picture back", title() != "", {})
+    press(api, "backToProjectMonitor")
+    check("the button: the Project Monitor", title() == "", {})
+    press(api, "transcriptLine_2", 0.5); press(api, "monitorTabClip")
+    check("another tab: the monitor is in its own place", title() == "" and api.eval(f"{SM}.visible && !{SM}.big") is True, {})
+    press(api, "monitorTabTranscript")
     api.exec(f"{SM}.openPath(Backend.projectBinModel.itemIdForPath({J(pic)}), {J(pic)}, false); return true;"); settle()
-    check("a file of the bin is opened: the Clip Monitor tab", find(api, W, "monitorTabs", "o.currentIndex") == 0 and get(api, "transcriptPanel", "visible") is False, {})
-    api.exec(f"{SM}.follows = false; return true;"); press(api, "monitorTabTranscript", root=W)
     press(api, "transcribeInLogging")
     check("... which opens it, nothing starts by itself", api.eval("root.currentWorkspace") == "Logging" and api.eval(f"{LG}.file") == pic and api.eval("Speech.running") == "", {})
     api.exec(f"root.transcripts.undo({J(FILE)}); root.currentWorkspace = 'Editing'; return true;"); settle()
@@ -503,7 +513,7 @@ def main():
         raise
     api.exec(f"{LP}.engine.pause(); return true;"); settle()
     snap("transcript_logging.png")
-    check("Logging: the same text, a click goes there; with the timeline buttons", get(api, "transcriptInsert", "visible", LP) is True, {})
+    check("Logging: the same text, a click goes there; no timeline buttons", get(api, "transcriptInsert", "visible", LP) is False, {})
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0
 

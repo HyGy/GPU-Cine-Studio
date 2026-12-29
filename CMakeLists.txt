@@ -75,7 +75,7 @@ pkg_check_modules(GIO REQUIRED gio-2.0)
 
 # pango: the fonts a title can have (src/core/TitleFonts.cpp); GStreamer's
 # text elements draw with it.
-pkg_check_modules(PANGO REQUIRED pangocairo)
+pkg_check_modules(PANGO REQUIRED pangocairo fontconfig)
 
 # Source files
 set(SOURCES

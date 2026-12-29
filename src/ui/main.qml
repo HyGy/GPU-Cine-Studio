@@ -662,7 +662,6 @@ ApplicationWindow {
     // function: the toolbar buttons' `enabled` must re-evaluate when the
     // Loader finishes and when the undo/redo stacks change, and a plain
     // function call is not a binding dependency.
-    readonly property var editingWorkspaceRef: editingWorkspaceLoader.item
     readonly property var timelinePanelRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelinePanel : null
     // The preview's TimelineEngine (render settings read its canvas and
@@ -826,6 +825,11 @@ ApplicationWindow {
         }
         var tp = ws.timelinePanel
         var eng = ws.timelineEngine
+        if (ws.transcriptMonitorShown) {        // the keys of the picture that is in view
+            var tm = ws.sourceMonitor, one = { frame_back: -tm.frameMs, frame_fwd: tm.frameMs, second_back: -1000, second_fwd: 1000 }[id]
+            if (one !== undefined) { tm.step(one); return }
+            if (id === "play_pause") { tm.toggle(); return }
+        }
         switch (id) {
         case "mark_in": ws.sourceMonitor.markIn(); break
         case "mark_out": ws.sourceMonitor.markOut(); break

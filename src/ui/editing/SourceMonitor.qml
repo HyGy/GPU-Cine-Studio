@@ -45,9 +45,9 @@ Rectangle {
     readonly property string timelineId: timelineView.timelineId
     readonly property var player: timelineId !== "" ? timelineView : clipVideoEngine
     readonly property var store: timelinePanel && timelinePanel.workspace ? timelinePanel.workspace.timelineStore : null
-    signal wanted()                         // something is opened here: it has to be seen
+    signal wanted(bool timeline)                         // something is opened here: it has to be seen
     function openTimeline(id, autoPlay, seconds) {
-        wanted()
+        wanted(true)
         seekBar.reset()
         clipVideoEngine.pause()
         range = null
@@ -69,7 +69,7 @@ Rectangle {
     property int marksRev: 0
 
     function openPath(itemId, path, autoPlay) {
-        wanted()
+        wanted(false)
         timelineView.close()
         clipVideoEngine.loadVideo(path, autoPlay)
         loadedItemId = itemId
@@ -78,7 +78,7 @@ Rectangle {
     function goTo(seconds) { seekBar.seekTo(seconds * 1000 + seekBar.frameMs / 2) }     // the frame that is shown then
     // The whole file, paused; what is shown already stays where it is.
     function showItem(itemId) {
-        wanted()
+        wanted(false)
         if (itemId === loadedItemId && range === null && timelineId === "") return
         var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
         if (path) openPath(itemId, path, false)
@@ -174,10 +174,7 @@ Rectangle {
             var own = store.rateOf(timelineId)
             if (own > 0) return own
         }
-        return fpsOf(loadedItemId)
-    }
-    function fpsOf(itemId) {
-        var s = binValue(itemId, ProjectBinModel.FrameRateRole)
+        var s = binValue(loadedItemId, ProjectBinModel.FrameRateRole)
         var v = parseFloat(s)
         if (!(v > 0)) {
             var p = String(Backend.getSetting("project/fps", "30")).split("/")
@@ -256,41 +253,38 @@ Rectangle {
     }
 
     // ---- the Transcript tab ----
-    // The Transcript tab is this monitor, too, so that the clip is seen beside its
-    // text: the text is under the picture then, instead of the Clip Information.
-    property bool transcriptMode: false
-    property int transcriptHeight: { var v = parseInt(Backend.getSetting("monitor/transcriptHeight", 330)); return v > 0 ? v : 330 }
-    readonly property bool boxShut: infoCollapsed && !transcriptMode
-    // It is about the clip that is selected on the timeline, and the part of its
-    // source that is in it; whole files are read in Logging.
-    property bool follows: true             // (the tests of the panel show it a file)
-    property bool following: false          // it is opening the clip itself
-    property string silent: noClip          // why there is no text
-    readonly property string noClip: "Select a clip on the timeline."
-    onTranscriptModeChanged: if (transcriptMode) follow()
-    function follow() {
-        if (!transcriptMode || !follows) return
-        var id = timelinePanel.selectedClipId
-        silent = id === "" ? noClip : timelinePanel.isTitleClip(id) ? "A title has no sound." : timelinePanel.sourceItemOf(id) === "" ? "Timelines cannot be transcribed yet." : ""
-        if (silent !== "") return
-        var store = workspaceRoot.timelineStore, m = Backend.projectBinModel
-        m.setTimelineClips(store.virtualClipData())
-        var row = m.virtualClipItemId(store.activeId, id)
-        if (range && range.rowId === row) return
-        following = true
-        openClip(row)
-        following = false
-        if (!range) silent = "This clip's file is not there."
-    }
+    // (TranscriptTab.qml) For a file of the bin this monitor stands in the Project
+    // Monitor's place, without the Clip Information.
+    property bool big: false
+    readonly property real frameMs: 1000 / sourceFps
+    function step(ms) { seekBar.seekTo(Math.max(0, player.position + ms)) }
+    function toggle() { if (player.playing) player.pause(); else play() }
     readonly property string transcriptFile: timelineId !== "" || isStill ? "" : Speech.plainPath(clipVideoEngine.currentFile)
-    // seconds -> whole frames, inside lo .. hi
-    function wholeFrames(from, to, fps, lo, hi) {
-        var a = Math.max(lo, Math.min(hi - 1, Math.floor(from * fps + 0.001)))
-        return { first: a, end: Math.max(a + 1, Math.min(hi, Math.ceil(to * fps - 0.001))) }
+    // seconds -> whole frames of the source, inside what is shown
+    function framePart(from, to) {
+        var lo = range ? Math.round(range.off * sourceFps) : 0, hi = range ? Math.round((range.off + range.dur) * sourceFps) : sourceFrames
+        var a = Math.max(lo, Math.min(hi - 1, Math.floor(from * sourceFps + 0.001)))
+        return { first: a, end: Math.max(a + 1, Math.min(hi, Math.ceil(to * sourceFps - 0.001))) }
+    }
+    function markPart(from, to) {
+        if (!canMark) return
+        var f = framePart(from, to), id = loadedItemId, old = [marks[0], marks[1]]
+        if (old[0] === f.first && old[1] === f.end - 1) return
+        root.transcripts.remember(transcriptFile, "Set In/Out", function() { Backend.setBinMarks(id, old[0], old[1]) })
+        Backend.setBinMarks(id, f.first, f.end - 1)
+    }
+    // One of them alone; the other one stays as long as the order is right.
+    function markOne(seconds, out) {
+        if (!canMark) return
+        var id = loadedItemId, old = [marks[0], marks[1]]
+        var f = out ? framePart(Math.max(0, seconds - 0.5 / sourceFps), seconds).end - 1 : framePart(seconds, seconds).first
+        if (old[out ? 1 : 0] === f) return
+        root.transcripts.remember(transcriptFile, out ? "Set Out" : "Set In", function() { Backend.setBinMarks(id, old[0], old[1]) })
+        if (out) setMarkOut(f)
+        else setMarkIn(f)
     }
     function placePart(from, to, atEnd) {
-        var f = wholeFrames(from, to, sourceFps, range ? Math.round(range.off * sourceFps) : 0,
-                            range ? Math.round((range.off + range.dur) * sourceFps) : sourceFrames)
+        var f = framePart(from, to)
         insertAtPlayhead({ offset: f.first / sourceFps, duration: (f.end - f.first) / sourceFps }, atEnd)
     }
 
@@ -323,7 +317,7 @@ Rectangle {
     // Largest box height that leaves the video area its minimum
     // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
     readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (31 + 40 + barH + videoMinH + 8))
-    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(transcriptMode ? transcriptHeight : infoHeight, infoMaxH)))
+    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
         Backend.setSetting("monitor/clipInfoCollapsed", c)
@@ -381,13 +375,11 @@ Rectangle {
         function onSelectedClipIdChanged() {
             if (sourceMonitor.timelinePanel.selectedClipId !== "") sourceMonitor.infoMode = "timeline"
             sourceMonitor.recomputeInfo()
-            Qt.callLater(sourceMonitor.follow)
         }
         function onClipSelectionTouched() {
             if (sourceMonitor.timelinePanel.selectedClipId === "") return
             sourceMonitor.infoMode = "timeline"
             sourceMonitor.recomputeInfo()
-            Qt.callLater(sourceMonitor.follow)
         }
         function onEffectsRevisionChanged() { sourceMonitor.scheduleRecompute() }
         function onTitleParamsRevisionChanged() { sourceMonitor.scheduleRecompute() }
@@ -1031,6 +1023,7 @@ Rectangle {
         // never take keyboard focus.
         Rectangle {
             id: infoBar
+            visible: !sourceMonitor.big
             Layout.fillWidth: true
             Layout.preferredHeight: sourceMonitor.barH
             Layout.topMargin: -5
@@ -1059,20 +1052,18 @@ Rectangle {
                     var y = curY(mouse)
                     if (!moved && Math.abs(y - pressY) < 3) return
                     // from the collapsed state only an upward drag opens the box
-                    if (!moved && sourceMonitor.boxShut && y > pressY) return
+                    if (!moved && sourceMonitor.infoCollapsed && y > pressY) return
                     moved = true
                     // box height from the pointer: bar top = pointer - grab offset,
                     // the box starts 5 px below it and ends at the column bottom
                     var colBottom = monCol.y + monCol.height
                     var h = Math.round(Math.max(sourceMonitor.infoMinH,
                                 Math.min(sourceMonitor.infoMaxH, colBottom - (y - grabOff) - 5)))
-                    if (sourceMonitor.transcriptMode) { sourceMonitor.transcriptHeight = h; return }
                     if (sourceMonitor.infoCollapsed) sourceMonitor.infoCollapsed = false
                     sourceMonitor.infoHeight = h
                 }
                 onReleased: {
-                    if (moved && sourceMonitor.transcriptMode) Backend.setSetting("monitor/transcriptHeight", sourceMonitor.transcriptHeight)
-                    else if (moved) {
+                    if (moved) {
                         Backend.setSetting("monitor/clipInfoHeight", sourceMonitor.infoHeight)
                         Backend.setSetting("monitor/clipInfoCollapsed", sourceMonitor.infoCollapsed)
                     }
@@ -1081,7 +1072,6 @@ Rectangle {
 
             Rectangle {
                 id: infoTab
-                visible: !sourceMonitor.transcriptMode
                 anchors.centerIn: parent
                 width: 40
                 height: sourceMonitor.barH
@@ -1108,7 +1098,7 @@ Rectangle {
 
         // Collapsed: one-line title + summary under the bar.
         Rectangle {
-            visible: sourceMonitor.boxShut
+            visible: sourceMonitor.infoCollapsed && !sourceMonitor.big
             Layout.fillWidth: true
             Layout.preferredHeight: 20
             color: palette.base
@@ -1139,7 +1129,7 @@ Rectangle {
         // ("bin"). See recomputeInfo() / binRows() above.
         Rectangle {
             Layout.fillWidth: true
-            visible: !sourceMonitor.boxShut
+            visible: !sourceMonitor.infoCollapsed && !sourceMonitor.big
             Layout.preferredHeight: sourceMonitor.infoShownH
             Layout.minimumHeight: sourceMonitor.infoMinH
             // the bar sits in the old 5 px gap; the box starts under it
@@ -1161,40 +1151,19 @@ Rectangle {
                     InfoTabs {
                         objectName: "clipInfoTabs"
                         Layout.fillWidth: true
-                        titles: [sourceMonitor.transcriptMode ? (sourceMonitor.follows && sourceMonitor.silent !== "" ? "" : sourceMonitor.transcriptFile.split("/").pop()) || "Transcript" : sourceMonitor.infoTitle]
+                        titles: [sourceMonitor.infoTitle]
                     }
-                    TranscriptSwitch { visible: sourceMonitor.transcriptMode; store: root.transcripts }
                     Text {
-                        visible: !sourceMonitor.transcriptMode && sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
+                        visible: sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
                         text: "+" + sourceMonitor.extraSelected + " more selected"
                         color: "#f0b030"
                         font.pixelSize: 10
                     }
                 }
 
-                TranscriptPanel {
-                    objectName: "transcriptPanel"
-                    visible: sourceMonitor.transcriptMode
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    store: root.transcripts
-                    engine: sourceMonitor.player
-                    file: sourceMonitor.follows && sourceMonitor.silent !== "" ? "" : sourceMonitor.transcriptFile
-                    why: sourceMonitor.follows && sourceMonitor.silent !== "" ? sourceMonitor.silent : sourceMonitor.timelineId !== "" ? "Timelines cannot be transcribed yet." : sourceMonitor.isStill ? "A picture has no sound." : sourceMonitor.noClip
-                    seconds: sourceMonitor.player.duration / 1000
-                    rangeStart: sourceMonitor.range ? sourceMonitor.range.off : 0
-                    rangeEnd: sourceMonitor.range ? sourceMonitor.range.off + sourceMonitor.range.dur : -1
-                    placing: true
-                    editable: false
-                    onLoggingRequested: function(s) { root.openInLogging(sourceMonitor.loadedItemId, 1, s) }
-                    tc: sourceMonitor.tc
-                    onSeekRequested: function(s) { sourceMonitor.goTo(s) }
-                    onModelsRequested: root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
-                    onPlaceRequested: function(a, b, atEnd) { sourceMonitor.placePart(a, b, atEnd) }
-                }
                 ScrollView {
                     id: infoScroll
-                    visible: !sourceMonitor.transcriptMode && !sourceMonitor.infoCollapsed
+                    visible: !sourceMonitor.infoCollapsed
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -1220,114 +1189,125 @@ Rectangle {
 
                     // Source and timeline blocks side by side when the
                     // monitor is wide enough, stacked otherwise.
-                    GridLayout {
+                    // (only while it is in view)
+                    Loader {
                         width: infoScroll.contentW
-                        columns: infoScroll.contentW >= 560 ? 2 : 1
-                        columnSpacing: 20
-                        rowSpacing: 3
+                        active: sourceMonitor.visible && !sourceMonitor.big
+                        sourceComponent: GridLayout {
+                            id: infoGrid
+                            readonly property bool wide: infoScroll.contentW >= 560
+                            columnSpacing: 20
+                            rowSpacing: 3
 
-                        Text {
-                            visible: sourceMonitor.noSelection
-                            text: "No clip selected"
-                            color: "#888888"; font.pixelSize: sourceMonitor.infoFont
-                        }
+                            Text {
+                                Layout.row: 0; Layout.column: 0
+                                visible: sourceMonitor.noSelection
+                                text: "No clip selected"
+                                color: "#888888"; font.pixelSize: sourceMonitor.infoFont
+                            }
 
-                        Repeater {
-                            // stacked: the timeline block (the specific info) goes first
-                            model: sourceMonitor.noSelection ? [] : (infoScroll.contentW >= 560 ? sourceMonitor.sections : sourceMonitor.sections.slice().reverse())
-                            delegate: ColumnLayout {
-                                id: secDelegate
-                                required property var modelData
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                Layout.alignment: Qt.AlignTop
-                                spacing: 3
+                            Repeater {
+                                id: infoSections
+                                model: sourceMonitor.noSelection ? [] : sourceMonitor.sections
+                                delegate: ColumnLayout {
+                                    id: secDelegate
+                                    required property var modelData
+                                    required property int index
+                                    // Stacked: the timeline block (the specific info) goes first. Only their places
+                                    // change with the width: rows rebuilt during a resize crash Qt (QTBUG-110616).
+                                    Layout.row: infoGrid.wide ? 0 : infoSections.count - 1 - index
+                                    Layout.column: infoGrid.wide ? index : 0
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    Layout.alignment: Qt.AlignTop
+                                    spacing: 3
 
-                                Text {
-                                    visible: !!secDelegate.modelData.title
-                                    text: secDelegate.modelData.title || ""
-                                    color: "#7aa7d9"; font.pixelSize: sourceMonitor.infoFont; font.bold: true
-                                }
+                                    Text {
+                                        visible: !!secDelegate.modelData.title
+                                        text: secDelegate.modelData.title || ""
+                                        color: "#7aa7d9"; font.pixelSize: sourceMonitor.infoFont; font.bold: true
+                                    }
 
-                                Repeater {
-                                    model: secDelegate.modelData.rows
-                                    delegate: ColumnLayout {
-                                        id: rowDelegate
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        spacing: 2
-
-                                        RowLayout {
+                                    Repeater {
+                                        model: secDelegate.modelData.rows
+                                        delegate: ColumnLayout {
+                                            id: rowDelegate
+                                            required property var modelData
                                             Layout.fillWidth: true
-                                            spacing: 10
-                                            Text {
-                                                Layout.preferredWidth: 88
-                                                Layout.alignment: Qt.AlignTop
-                                                text: rowDelegate.modelData.l
-                                                color: "#aaaaaa"; font.pixelSize: sourceMonitor.infoFont
-                                            }
-                                            ColumnLayout {
+                                            spacing: 2
+
+                                            RowLayout {
                                                 Layout.fillWidth: true
-                                                spacing: 0
+                                                spacing: 10
                                                 Text {
+                                                    Layout.preferredWidth: 88
+                                                    Layout.alignment: Qt.AlignTop
+                                                    text: rowDelegate.modelData.l
+                                                    color: "#aaaaaa"; font.pixelSize: sourceMonitor.infoFont
+                                                }
+                                                ColumnLayout {
                                                     Layout.fillWidth: true
-                                                    text: rowDelegate.modelData.v
-                                                    color: rowDelegate.modelData.warn ? "#ff6060" : "white"
-                                                    font.pixelSize: sourceMonitor.infoFont; font.bold: true
-                                                    elide: rowDelegate.modelData.elide ? Text.ElideMiddle : Text.ElideNone
-                                                    wrapMode: rowDelegate.modelData.elide ? Text.NoWrap : Text.Wrap
-                                                }
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    visible: !!rowDelegate.modelData.sub
-                                                    text: rowDelegate.modelData.sub || ""
-                                                    color: "#888888"; font.pixelSize: sourceMonitor.infoFont + 1
-                                                    wrapMode: Text.WrapAnywhere
+                                                    spacing: 0
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: rowDelegate.modelData.v
+                                                        color: rowDelegate.modelData.warn ? "#ff6060" : "white"
+                                                        font.pixelSize: sourceMonitor.infoFont; font.bold: true
+                                                        elide: rowDelegate.modelData.elide ? Text.ElideMiddle : Text.ElideNone
+                                                        wrapMode: rowDelegate.modelData.elide ? Text.NoWrap : Text.Wrap
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        visible: !!rowDelegate.modelData.sub
+                                                        text: rowDelegate.modelData.sub || ""
+                                                        color: "#888888"; font.pixelSize: sourceMonitor.infoFont + 1
+                                                        wrapMode: Text.WrapAnywhere
+                                                    }
                                                 }
                                             }
-                                        }
 
-                                        // Usage bar: the whole source; this clip's used range
-                                        // highlighted, other uses of the source fainter, a 1 px
-                                        // marker for the playhead. Display only.
-                                        Item {
-                                            id: usageBar
-                                            visible: !!rowDelegate.modelData.bar
-                                            Layout.fillWidth: true
-                                            Layout.leftMargin: 98
-                                            Layout.preferredHeight: 9
-                                            readonly property var inf: sourceMonitor.info
-                                            readonly property real tpos: sourceMonitor.timelineEngine
-                                                ? sourceMonitor.timelineEngine.position / 1000.0 : -1
+                                            // Usage bar: the whole source; this clip's used range
+                                            // highlighted, other uses of the source fainter, a 1 px
+                                            // marker for the playhead. Display only.
+                                            Item {
+                                                id: usageBar
+                                                visible: !!rowDelegate.modelData.bar
+                                                Layout.fillWidth: true
+                                                Layout.leftMargin: 98
+                                                Layout.preferredHeight: 9
+                                                readonly property var inf: sourceMonitor.info
+                                                readonly property real tpos: sourceMonitor.timelineEngine
+                                                    ? sourceMonitor.timelineEngine.position / 1000.0 : -1
 
-                                            Rectangle { anchors.fill: parent; color: "#2a2a2a"; border.color: "#444444"; border.width: 1 }
-                                            Repeater {
-                                                model: usageBar.visible && usageBar.inf ? usageBar.inf.usage : []
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    readonly property real tot: usageBar.inf ? usageBar.inf.total : 1
-                                                    x: Math.max(0, Math.min(usageBar.width - 2, modelData.s / tot * usageBar.width))
-                                                    width: Math.max(2, Math.min(usageBar.width - x, (modelData.e - modelData.s) / tot * usageBar.width))
-                                                    height: parent.height
-                                                    color: modelData.self ? "#4a9eff" : "#4a9eff"
-                                                    opacity: modelData.self ? 1.0 : 0.3
-                                                    z: modelData.self ? 1 : 0
+                                                Rectangle { anchors.fill: parent; color: "#2a2a2a"; border.color: "#444444"; border.width: 1 }
+                                                Repeater {
+                                                    model: usageBar.visible && usageBar.inf ? usageBar.inf.usage : []
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        readonly property real tot: usageBar.inf ? usageBar.inf.total : 1
+                                                        x: Math.max(0, Math.min(usageBar.width - 2, modelData.s / tot * usageBar.width))
+                                                        width: Math.max(2, Math.min(usageBar.width - x, (modelData.e - modelData.s) / tot * usageBar.width))
+                                                        height: parent.height
+                                                        color: modelData.self ? "#4a9eff" : "#4a9eff"
+                                                        opacity: modelData.self ? 1.0 : 0.3
+                                                        z: modelData.self ? 1 : 0
+                                                    }
                                                 }
+                                                Rectangle {
+                                                    // playhead inside this clip -> source position
+                                                    readonly property bool inside: usageBar.inf !== null && usageBar.inf.total > 0
+                                                        && usageBar.tpos >= usageBar.inf.start && usageBar.tpos < usageBar.inf.end
+                                                    visible: usageBar.visible && inside
+                                                    width: 1; height: parent.height + 4; y: -2; z: 2
+                                                    color: "white"
+                                                    x: inside ? Math.max(0, Math.min(usageBar.width - 1,
+                                                        (usageBar.inf.off + (usageBar.tpos - usageBar.inf.start) * usageBar.inf.speed) / usageBar.inf.total * usageBar.width)) : 0
+                                                }
+                                                HoverHandler { id: usageHover }
+                                                ToolTip.visible: usageHover.hovered && usageBar.inf !== null
+                                                ToolTip.delay: 300
+                                                ToolTip.text: usageBar.inf ? usageBar.inf.usageTip : ""
                                             }
-                                            Rectangle {
-                                                // playhead inside this clip -> source position
-                                                readonly property bool inside: usageBar.inf !== null && usageBar.inf.total > 0
-                                                    && usageBar.tpos >= usageBar.inf.start && usageBar.tpos < usageBar.inf.end
-                                                visible: usageBar.visible && inside
-                                                width: 1; height: parent.height + 4; y: -2; z: 2
-                                                color: "white"
-                                                x: inside ? Math.max(0, Math.min(usageBar.width - 1,
-                                                    (usageBar.inf.off + (usageBar.tpos - usageBar.inf.start) * usageBar.inf.speed) / usageBar.inf.total * usageBar.width)) : 0
-                                            }
-                                            HoverHandler { id: usageHover }
-                                            ToolTip.visible: usageHover.hovered && usageBar.inf !== null
-                                            ToolTip.delay: 300
-                                            ToolTip.text: usageBar.inf ? usageBar.inf.usageTip : ""
                                         }
                                     }
                                 }

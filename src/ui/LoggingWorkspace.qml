@@ -2088,21 +2088,6 @@ Item {
                                 width: parent.width
                                 engine: loggingWorkspace.player
                                 formatTime: loggingWorkspace.formatTime
-                                frameMs: filePart.usable ? 1000 / filePart.fps : 40
-                                markStart: filePart.markStart
-                                markEnd: filePart.markEnd
-                                extraText: filePart.lengthText
-                                onMarkStartDragged: function(ms) {
-                                    var f = Math.max(0, Math.min(filePart.frames - 1, Math.floor((ms + 1) / frameMs)))
-                                    filePart.setIn(f)
-                                    seekTo(f * frameMs)
-                                }
-                                // (the handle sits after the Out frame)
-                                onMarkEndDragged: function(ms) {
-                                    var f = Math.max(0, Math.min(filePart.frames, Math.round(ms / frameMs)) - 1)
-                                    filePart.setOut(f)
-                                    seekTo(f * frameMs)
-                                }
                                 visible: loggingWorkspace.timelineId !== "" || !loggingWorkspace.isImageFile(videoEngine.currentFile)
                             }
                         }
@@ -2284,24 +2269,8 @@ Item {
                         Layout.fillHeight: true
                         color: palette.base
 
-                        FilePart {
-                            id: filePart
-                            objectName: "loggingFilePart"
-                            file: loggingTranscript.file
-                            seconds: loggingWorkspace.player.duration / 1000
-                            editor: root.editingWorkspaceRef
-                            store: root.transcripts
-                            tc: loggingTranscript.tc
-                        }
                         TranscriptPanel {
-                            id: loggingTranscript
                             objectName: "loggingTranscriptPanel"
-                            canMark: filePart.usable
-                            placing: filePart.usable
-                            onMarksRequested: function(a, b) { filePart.markPart(a, b) }
-                            onInRequested: function(s) { filePart.markIn(s) }
-                            onOutRequested: function(s) { filePart.markOut(s) }
-                            onPlaceRequested: function(a, b, atEnd) { said = ""; said = filePart.place(a, b, atEnd) }
                             visible: loggingWorkspace.infoTab === 1
                             anchors.fill: parent
                             anchors.margins: 8

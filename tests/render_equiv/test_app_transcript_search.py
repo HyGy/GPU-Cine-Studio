@@ -90,7 +90,7 @@ def main():
     press(api, f"transcriptHit_{one}")
     wait_until(lambda: api.eval(f"{CE}.isBusy()") is False and abs(api.eval(f"{CE}.position") - 4000) < 60, 15, "the Clip Monitor is there")
     check("the file is in the Clip Monitor at the line, paused", api.eval(f"{CE}.currentFile").endswith("one.mp4") and api.eval(f"{CE}.playing") is False, {"file": api.eval(f"{CE}.currentFile"), "ms": api.eval(f"{CE}.position")})
-    check("the picture is shown, on the Clip Monitor tab", api.eval(f"{SM}.visible && !{SM}.transcriptMode") is True, {})
+    check("the picture is shown, on the Clip Monitor tab", api.eval(f"{SM}.visible && !{SM}.big") is True, {})
     check("the window stays open", api.eval(W + ".visible") is True, {})
     api.exec(f"{W}.requestActivate(); return true;"); settle()
     xd("key", "Up" if one else "Down")

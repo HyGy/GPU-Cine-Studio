@@ -6,6 +6,10 @@ import QtQuick.Controls
 Button {
     id: root
     property var entries: []                // texts
+    property var all: []                    // more of them, behind a switch (allText)
+    property string allText: ""
+    property bool showAll: false
+    readonly property var listed: showAll ? all : entries
     property string current: ""
     property bool searchable: false
     property bool asFonts: false            // a sample beside each name, in that font
@@ -32,14 +36,14 @@ Button {
         y: root.height + 2
         margins: 8
         width: Math.max(root.width, root.asFonts ? 380 : 160)
-        height: Math.min(420, list.contentHeight + (root.searchable ? 34 : 0) + 12)
+        height: Math.min(420, list.contentHeight + (root.searchable ? 34 : 0) + (moreBox.visible ? 28 : 0) + 12)
         padding: 5
         property bool taken: false
         property string shown: ""           // the entry that is previewed now
         property point mouseAt: Qt.point(-1, -1)
         readonly property var entries: {
             var q = search.text.trim().toLowerCase()
-            return q === "" ? root.entries : root.entries.filter(function(e) { return e.toLowerCase().indexOf(q) >= 0 })
+            return q === "" ? root.listed : root.listed.filter(function(e) { return e.toLowerCase().indexOf(q) >= 0 })
         }
         function preview(i) {
             if (i < 0 || i >= entries.length) return
@@ -76,7 +80,7 @@ Button {
             search.text = ""
             shown = root.current
             mouseAt = Qt.point(-1, -1)
-            list.currentIndex = root.entries.indexOf(root.current)
+            list.currentIndex = root.listed.indexOf(root.current)
         }
         onOpened: {
             list.positionViewAtIndex(Math.max(0, list.currentIndex), ListView.Center)
@@ -97,10 +101,22 @@ Button {
                 Keys.onShortcutOverride: function(e) { e.accepted = popup.mine(e) }
                 Keys.onPressed: function(e) { popup.key(e) }
             }
+            CheckBox {
+                id: moreBox
+                objectName: root.objectName + "All"
+                visible: root.all.length > root.entries.length
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: 24
+                focusPolicy: Qt.NoFocus
+                font.pixelSize: 11
+                text: root.allText
+                checked: root.showAll
+                onToggled: { root.showAll = checked; list.currentIndex = popup.entries.indexOf(popup.shown) }
+            }
             ListView {
                 id: list
                 objectName: root.objectName + "List"
-                anchors { fill: parent; topMargin: root.searchable ? 34 : 0 }
+                anchors { fill: parent; topMargin: root.searchable ? 34 : 0; bottomMargin: moreBox.visible ? 28 : 0 }
                 clip: true
                 model: popup.entries
                 boundsBehavior: Flickable.StopAtBounds

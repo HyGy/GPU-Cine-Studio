@@ -24,7 +24,9 @@ ColumnLayout {
         LivePick {
             objectName: "titleFontFamily"
             Layout.fillWidth: true; Layout.preferredWidth: 200
-            entries: TitleFonts.families()
+            entries: TitleFonts.familiesFor(root.panel ? root.panel.str("text", "") : "")
+            all: TitleFonts.families()
+            allText: "Show all fonts, also those without the letters of this title"
             current: root.font.family
             searchable: true
             asFonts: true

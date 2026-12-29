@@ -17,6 +17,7 @@ public:
     ~TitleFonts() override;
 
     Q_INVOKABLE QStringList families();
+    Q_INVOKABLE QStringList familiesFor(const QString &text);   // only those that have its letters
     Q_INVOKABLE QStringList styles(const QString &family);      // "Regular", "Bold Italic" ...
     // "" for a family that is not there. An unknown style gives the family's first one.
     Q_INVOKABLE QString describe(const QString &family, const QString &style, int size);

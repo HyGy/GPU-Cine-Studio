@@ -678,10 +678,14 @@ Rectangle {
         if (row < 0) return
         var c = clipsModel.get(row)
         selectOnly(clipId)
-        if (timelineEngine) timelineEngine.seek(Math.ceil(c.startTime * 1000 - 1e-6))
         ensureTrackRowVisible(getTrackIndexFromId(c.trackId))
+        showTime(c.startTime)
+    }
+    // The playhead there, scrolled into view.
+    function showTime(seconds) {
+        if (timelineEngine) timelineEngine.seek(Math.ceil(seconds * 1000 - 1e-6))
         var f = tracksContentFlickable
-        var x = c.startTime * pixelsPerSecond
+        var x = seconds * pixelsPerSecond
         if (x < f.contentX || x > f.contentX + f.width * 0.8)
             f.contentX = Math.max(0, x - f.width * 0.2)
     }
@@ -698,6 +702,7 @@ Rectangle {
     // selectedClipId kept its value - the Clip Information panel uses it to
     // switch back to describing the timeline clip.
     signal clipSelectionTouched()
+    signal playheadTaken()      // with the mouse, on the ruler
     // Új signal hibaüzenetekhez
     signal showMessage(string msg)
 
@@ -3076,9 +3081,16 @@ Rectangle {
             var id = sourceItemOf(c.clipId)
             var path = id !== "" ? m.data(m.indexFromItemId(id), ProjectBinModel.PathRole) : ""
             path = String(path || "").replace(/^file:\/\//, "")
-            if (path) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, speed: c.speed || 1, itemId: id, path: path, track: track })
+            if (path) out.push({ from: c.startTime, to: c.startTime + c.durationSeconds, off: c.sourceOffset || 0, speed: c.speed || 1, itemId: id, path: path, track: track, clipId: c.clipId })
         }
         return out.sort(function(a, b) { return a.track - b.track || a.from - b.from })
+    }
+    // where the part from..to (s) of their file is heard in those clips, on the timeline
+    function heardPlaces(clips, from, to) {
+        function at(c, s) { return Math.round((c.from + (s - c.off) / c.speed) * 1000) / 1000 }
+        return clips.filter(function(c) { return to > c.off && from < c.off + (c.to - c.from) * c.speed }).map(function(c) {
+            return { trackId: tracksModel.get(c.track).trackId, start_s: at(c, Math.max(from, c.off)),
+                     end_s: at(c, Math.min(to, c.off + (c.to - c.from) * c.speed)), clipId: c.clipId } })
     }
     // the AI tools for subtitles (EditCommands calls one function)
     function subtitleCommand(json) { return JSON.stringify(subtitleStore.command(JSON.parse(json))) }
@@ -5069,6 +5081,7 @@ Rectangle {
             timeline: timelineContainer
             timelineEngine: timelineContainer.timelineEngine
             contentFlickable: tracksContentFlickable
+            onScrubbingChanged: if (scrubbing) timelineContainer.playheadTaken()
             // (the corner at the left; the scale has its own)
             ScrollWheel { id: rulerWheel; onWheel: function(event) { timelineContainer.wheelOver(rulerWheel, event) } }
         }

@@ -41,6 +41,8 @@ def fonts(api, title):
     fam = lambda: find(api, W, "titleFontFamily", "[o.current, o.entries.length]")  # noqa: E731
     check("the font of the title is recognised", fam()[0] == "Sans" and fam()[1] > 5 and find(api, W, "titleFontStyle", "o.current") == "Bold"
           and find(api, W, "titleFontSize", "o.value") == 36, {"family": fam(), "desc": was})
+    few, every = find(api, W, "titleFontFamily", "[o.entries, o.all]")
+    check("only the fonts that have the letters of the title", 5 < len(few) <= len(every) and set(few) <= set(every) and "Sans" in few and "Noto Serif Armenian" not in few, {"few": len(few), "all": len(every)})
     press("titleFontFamily"); xd("type", "Serif"); settle(); xd("key", "Down"); settle()
     seen = picture()
     snap("generators_fonts.png")

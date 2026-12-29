@@ -69,9 +69,8 @@ QtObject {
                 if (o.allWords ? !list.every(function(w) { return b.indexOf(w) >= 0 }) : b.indexOf(words) < 0) return
                 if (++total > max) return
                 hits.push({ itemId: f.itemId, name: f.name, start_s: num(l.s), end_s: num(l.e), text: l.text,
-                            onTimeline: heard.filter(function(c) { return c.path === f.path && l.e > c.off && l.s < c.off + c.to - c.from })
-                                             .map(function(c) { return { trackId: panel.tracksModel.get(c.track).trackId,
-                                                                         start_s: num(c.from + Math.max(l.s, c.off) - c.off), end_s: num(c.from + Math.min(l.e, c.off + c.to - c.from) - c.off) } }) })
+                            onTimeline: panel.heardPlaces(heard.filter(function(c) { return c.path === f.path }), l.s, l.e)
+                                             .map(function(p) { return { trackId: p.trackId, start_s: p.start_s, end_s: p.end_s } }) })
             })
         })
         return { hits: hits, total: total, filesWithoutTranscript: binFiles().filter(function(f) { return !store.of(f.path) }).length }

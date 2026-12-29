@@ -1,6 +1,9 @@
+#include <fontconfig/fontconfig.h>
 #include <pango/pangocairo.h>       // (before Qt: its headers use "signals" as a name)
 
 #include "core/TitleFonts.h"
+
+#include <QSet>
 
 #include <algorithm>
 #include <cstdlib>
@@ -57,6 +60,32 @@ QStringList TitleFonts::families()
     g_free(list);
     out.removeDuplicates();
     std::sort(out.begin(), out.end(), [](const QString &a, const QString &b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
+    return out;
+}
+
+QStringList TitleFonts::familiesFor(const QString &text)
+{
+    FcCharSet *letters = FcCharSetCreate();
+    FcCharSetAddChar(letters, 'a');
+    for (const uint c : text.toUcs4())
+        if (QChar::isLetterOrNumber(c)) FcCharSetAddChar(letters, c);
+    FcPattern *wanted = FcPatternCreate();
+    FcPatternAddCharSet(wanted, FC_CHARSET, letters);
+    FcObjectSet *what = FcObjectSetBuild(FC_FAMILY, nullptr);
+    FcFontSet *found = FcFontList(nullptr, wanted, what);
+    // (names that fontconfig itself resolves: they always have the letters)
+    QSet<QString> able{QStringLiteral("Sans"), QStringLiteral("Serif"), QStringLiteral("Monospace"), QStringLiteral("System-ui")};
+    for (int i = 0; found && i < found->nfont; i++) {
+        FcChar8 *name = nullptr;
+        for (int k = 0; FcPatternGetString(found->fonts[i], FC_FAMILY, k, &name) == FcResultMatch; k++)
+            able.insert(QString::fromUtf8(reinterpret_cast<const char *>(name)));
+    }
+    if (found) FcFontSetDestroy(found);
+    FcObjectSetDestroy(what);
+    FcPatternDestroy(wanted);
+    FcCharSetDestroy(letters);
+    QStringList out = families();
+    out.removeIf([&able](const QString &f) { return !able.contains(f); });
     return out;
 }
 

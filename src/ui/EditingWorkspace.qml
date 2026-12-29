@@ -19,6 +19,7 @@ Item {
     // test API script drive clipVideoEngine.loadVideo() directly instead
     // of needing a real click through AT-SPI.
     property alias sourceMonitor: sourceMonitor
+    readonly property bool transcriptMonitorShown: transcriptTab.showsMonitor
     // For main.qml's runAction() (Play/Pause shortcut).
     property alias projectMonitor: projectMonitor
     // The Effect Stack (tests drive its toggle/move/remove directly).
@@ -673,7 +674,7 @@ Item {
                             }
                             // Clip Monitor | Transition | Title | Transcript: the settings of what was
                             // clicked (a transition) or double-clicked (a title) on the timeline; the
-                            // text of the clip that is selected there, under its picture (the same monitor).
+                            // text of the clip or file that was chosen last.
                             Rectangle { anchors { left: parent.left; right: clipBar.left; top: parent.top; bottom: parent.bottom } color: palette.window; visible: !clipMonSlot.collapsed }
                             TabBar {
                                 id: monitorTabs
@@ -698,7 +699,10 @@ Item {
                                 }
                                 Connections {
                                     target: sourceMonitor
-                                    function onWanted() { if (sourceMonitor.follows && !sourceMonitor.following) monitorTabs.currentIndex = 0 }
+                                    function onWanted(timeline) {
+                                        if (monitorTabs.currentIndex === 3 && !timeline) transcriptTab.opened()
+                                        else monitorTabs.currentIndex = 0
+                                    }
                                 }
                                 component MonitorTab : TabButton {
                                     id: tb
@@ -735,14 +739,34 @@ Item {
                                 anchors { left: parent.left; right: clipBar.left; top: monitorTabs.bottom; bottom: parent.bottom }
                                 visible: !clipMonSlot.collapsed && monitorTabs.currentIndex === 2
                             }
+                            TranscriptTab {
+                                id: transcriptTab
+                                objectName: "transcriptTab"
+                                anchors { left: parent.left; right: clipBar.left; top: monitorTabs.bottom; bottom: parent.bottom }
+                                active: editingWorkspace.visible && editingWorkspace.layoutMode === "editing" && !clipMonSlot.collapsed && monitorTabs.currentIndex === 3
+                                visible: active
+                                monitor: sourceMonitor
+                                timeline: timelinePanel
+                                timelineEngine: timelineEngine
+                                workspace: editingWorkspace
+                            }
+                            Item {
+                                id: clipMonPlace
+                                anchors { left: parent.left; right: clipBar.left; top: monitorTabs.bottom; bottom: parent.bottom }
+                                visible: !clipMonSlot.collapsed && monitorTabs.currentIndex === 0
+                            }
                             SourceMonitor {
                                 id: sourceMonitor
-                                anchors.left: parent.left
-                                anchors.right: clipBar.left
-                                anchors.top: monitorTabs.bottom
-                                anchors.bottom: parent.bottom
-                                visible: !clipMonSlot.collapsed && (monitorTabs.currentIndex === 0 || transcriptMode)
-                                transcriptMode: monitorTabs.currentIndex === 3
+                                parent: big ? transcriptMonitorPlace : clipMonPlace
+                                anchors.fill: parent
+                                // Moved in a turn of its own: the choice that asks for it also rebuilds the
+                                // Clip Information, and Qt 6.4's layouts crash when they get a new size
+                                // while the rows of a Repeater in them are being taken away.
+                                Timer {
+                                    interval: 0
+                                    running: sourceMonitor.big !== transcriptTab.showsMonitor
+                                    onTriggered: sourceMonitor.big = transcriptTab.showsMonitor
+                                }
                                 timelinePanel: timelinePanel
                                 timelineEngine: timelineEngine
                                 formatTimecode: editingWorkspace.formatTimecode
@@ -753,6 +777,41 @@ Item {
                             id: edMonitorSlot
                             SplitView.minimumWidth: 200
                             SplitView.fillWidth: true
+                            // Transcript Monitor: the picture of the file whose text is read
+                            Rectangle {
+                                objectName: "transcriptMonitor"
+                                anchors.fill: parent
+                                z: 5            // over the Project Monitor
+                                visible: transcriptTab.showsMonitor
+                                color: palette.window
+                                MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
+                                Rectangle {
+                                    id: transcriptMonitorHead
+                                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 5 }
+                                    height: 25
+                                    color: "#6b4e12"
+                                    Text {
+                                        objectName: "transcriptMonitorTitle"
+                                        anchors { fill: parent; leftMargin: 8; rightMargin: 110 }
+                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideMiddle
+                                        textFormat: Text.PlainText
+                                        text: "Transcript Monitor: " + transcriptTab.name
+                                        color: "white"; font.pixelSize: 12
+                                    }
+                                    Button {
+                                        objectName: "backToProjectMonitor"
+                                        anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
+                                        height: 20; leftPadding: 8; rightPadding: 8
+                                        focusPolicy: Qt.NoFocus
+                                        font.pixelSize: 11
+                                        text: "Project Monitor"
+                                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Shows the timeline's picture again; a click on a line brings the file back"
+                                        onClicked: transcriptTab.picture = false
+                                    }
+                                }
+                                Item { id: transcriptMonitorPlace; anchors { left: parent.left; right: parent.right; top: transcriptMonitorHead.bottom; bottom: parent.bottom } }
+                            }
                         }
                     }
                 }
@@ -926,7 +985,7 @@ Item {
         workspaceRoot: editingWorkspace
         clipVideoEngine: sourceMonitor.videoEngine
         clipMonitor: sourceMonitor
-        onItemPicked: sourceMonitor.showBinInfo()
+        onItemPicked: { sourceMonitor.showBinInfo(); Qt.callLater(transcriptTab.pickBin) }
         editingItemId: editingWorkspace.editingItemId
         onEditingItemIdChanged: editingWorkspace.editingItemId = editingItemId
         // Always the editing-layout slot - effectsLayout has no bin slot
