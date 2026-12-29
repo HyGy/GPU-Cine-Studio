@@ -96,7 +96,7 @@ def main():
     pic = inside(OV, "maskOverlayMouse")
     shown = lambda: api.eval(inside(OV, "maskOverlayImage") + ".visible")  # noqa: E731
     source = lambda: str(api.eval("String(" + inside(OV, "maskOverlayImage") + ".source)"))  # noqa: E731
-    idle = lambda: wait_until(lambda: api.eval("ObjectMask.asked.length") == 0 and all(s["id"] or s["error"] for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
+    idle = lambda: wait_until(lambda: api.eval("ObjectMask.asked.length") == 0 and all(s["error"] or api.eval("ObjectMask.has(" + json.dumps(s["file"]) + ")") for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
     click(api, inside(MID, "maskSubtract")); click(api, pic, 1, 0.5, 0.5)
     check("nothing to take away from yet: says so", mask()["points"] == [] and "First click the object" in note(), {"note": note()})
     click(api, inside(MID, "maskAdd"))
@@ -138,7 +138,7 @@ def main():
     seek(api, 8.2)
     check("the first one is still there", source() == kept and shown() is True, {"source": source()})
     click(api, inside(MID, "maskInvert"))
-    api.exec(f"{MID}.maskPanel.set('grow', 20); {MID}.maskPanel.set('soft', 30); return true;"); ready(api)
+    api.exec(f"{MID}.maskPanel.set('grow', 20, true); {MID}.maskPanel.set('soft', 30, true); return true;"); time.sleep(0.6); ready(api)
     check("invert, grow and softness change what is shown", source().endswith("/20/30/1"), {"source": source()})
     snap("mask_invert.png")
     click(api, inside(MID, "maskShow"))
@@ -153,12 +153,14 @@ def main():
     m = mask()
     check("undo brings the cleared mask back, with its settings", len(m["points"]) == 2 and len(m["shots"]) == 2 and shown() is True
           and (m["grow"], m["soft"], m["invert"]) == (20, 30, True), m)
-    all_, clip = pts(), api.eval(f"{P}.serializeTimelineState()")
+    step("undo"); step("undo")                                      # (the two sliders are one step, Invert is another)
+    m = mask()
+    check("the settings are steps of their own", (m["grow"], m["soft"], m["invert"]) == (0, 0, False) and len(m["points"]) == 2, m)
+    all_ = pts()
     seen = []
     while len(seen) < 12 and "mask point" in api.eval(f"{P}.undoHistory.undoLabel"):
         step("undo"); seen.append(len(pts()))
     check("undo takes the clicks back one by one, removed ones come back", seen == [1, 2, 3, 2, 1, 2, 1, 0] and shown() is False, {"points": seen})
-    check("and it leaves the clips alone", api.eval(f"{P}.serializeTimelineState()") == clip, {})
     for _ in seen:
         step("redo")
     check("redo: all of them again", pts() == all_ and len(mask()["shots"]) == 2 and shown() is True, {"points": pts(), "before": all_})
@@ -199,9 +201,9 @@ def main():
               and names()[1].endswith("(original)") and box("o.displayText") == names()[0] and "/half/" in used(), {"names": names(), "shown": box("o.displayText")})
         click(api, inside(MID, "maskAdd")); click(api, pic, 1, 0.5, 0.5); idle()
         for i, half in ((1, False), (0, True)):
-            old = mask()["shots"][0]["id"]
+            old = mask()["shots"][0]["file"]
             api.exec("var o = " + inside(MID, "maskModel") + f"; o.activated({i}); return true;")
-            wait_until(lambda: mask()["shots"] and mask()["shots"][0]["id"] not in (0, old), 60, "the mask of the other version"); idle()
+            wait_until(lambda: mask()["shots"] and mask()["shots"][0]["file"] != old, 60, "the mask of the other version"); idle()
             check(f"chosen: {names()[i]}", box("o.displayText") == names()[i] and ("/half/" in used()) is half and not mask()["shots"][0]["error"],
                   {"shown": box("o.displayText"), "path": used()})
         api.exec(f"{S}.clear('c3', 'n1'); return true;"); ready(api)

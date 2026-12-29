@@ -63,6 +63,13 @@ typedef struct
   guint tex;
 } GlLut;
 
+typedef struct
+{
+  GccObjField *field;           /* owned ref: what is in the texture */
+  guint tex;
+  gboolean used;                /* by this frame */
+} GlObj;
+
 struct _GstGLGradeGraph
 {
   GstGLFilter parent;
@@ -92,6 +99,10 @@ struct _GstGLGradeGraph
   GgGraph *gl_graph;            /* plan whose textures are uploaded (ref) */
   guint curve_tex;
   GArray *luts;                 /* GlLut */
+  GArray *objs;                 /* GlObj */
+  GgObjCache obj_cache;
+  gint first;                   /* the next picture follows a seek (atomic) */
+  gboolean is_first;            /* this one did (rendering thread) */
   gboolean lut_unsupported_logged;
   gboolean shallow_logged;
   GstBufferPool *pool;
@@ -115,6 +126,15 @@ G_DEFINE_TYPE (GstGLGradeGraph, gst_gl_grade_graph, GST_TYPE_GL_FILTER)
 #define GCS_GL_RGBA32F 0x8814
 #else
 #define GCS_GL_RGBA32F GL_RGBA32F
+#endif
+#ifndef GL_TEXTURE9
+#define GL_TEXTURE9 0x84C9
+#endif
+#ifndef GL_R8
+#define GL_R8 0x8229
+#endif
+#ifndef GL_RED
+#define GL_RED 0x1903
 #endif
 #ifndef GL_TEXTURE8
 #define GL_TEXTURE8 0x84C8
@@ -149,7 +169,24 @@ static const gchar *graph_matte_glsl =
     "uniform float m_ar;\n"
     "#ifdef HAVE_MATTE\n"
     "uniform sampler2D mwin;\n"
+    "uniform sampler2D mobj;\n"
     "#endif\n"
+    /* the object mask: 0 none, 1 on, 2 inverted, 3 not in this frame */
+    "uniform float m_obj;\n"
+    "uniform vec4 m_objr;\n"
+    "float gg_mobj (vec2 uv)\n"
+    "{\n"
+    "#ifdef HAVE_MATTE\n"
+    "  if (m_obj < 0.5) return 1.0;\n"
+    "  if (m_obj > 2.5) return 0.0;\n"
+    "  vec2 p = (uv - m_objr.xy) * m_objr.zw;\n"
+    "  float k = TEX2D (mobj, p).r;\n"
+    "  if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) k = 0.0;\n"
+    "  return m_obj > 1.5 ? 1.0 - k : k;\n"
+    "#else\n"
+    "  return 1.0;\n"
+    "#endif\n"
+    "}\n"
     "float gg_mrange (vec4 r, float v)\n"
     "{\n"
     "  if (v >= r.x && v <= r.y) return 1.0;\n"
@@ -321,7 +358,7 @@ static const gchar *graph_matte_glsl =
     "    k *= 1.0 - o;\n"
     "  }\n"
     "#endif\n"
-    "  return k;\n"
+    "  return k * gg_mobj (uv);\n"
     "}\n";
 
 static const gchar *graph_frag_body =
@@ -607,6 +644,10 @@ static const gchar *key_frag_body =
     "    own = 1.0;\n"
     "  }\n"
     "#endif\n"
+    "  if (m_obj > 0.5) {\n"
+    "    key *= gg_mobj (v_texcoord);\n"
+    "    own = 1.0;\n"
+    "  }\n"
     "  if (k_in.x > 0.5) {\n"
     "    float i = TEX2D (in2, v_texcoord).r;\n"
     "    if (k_in.w > 0.5) i = 1.0 - i;\n"
@@ -889,6 +930,72 @@ gst_gl_grade_graph_upload (GstGLGradeGraph * self, GstGLContext * context,
   self->gl_graph = gg_graph_ref (g);
 }
 
+/* The object masks of this frame as textures. */
+static void
+gst_gl_grade_graph_upload_objs (GstGLGradeGraph * self, GstGLContext * context,
+    GgGraph * g)
+{
+  const GstGLFuncs *gl = context->gl_vtable;
+
+  for (guint i = 0; i < self->objs->len; i++)
+    g_array_index (self->objs, GlObj, i).used = FALSE;
+  for (gint pass = 0; pass < 2; pass++)
+    for (gint n = 0; n < g->n_nodes; n++) {
+      GgObj *o = g->nodes[n].matte.obj;
+      GlObj *e = NULL;
+      if (!o || !o->field || !self->have_matte_shader)
+        continue;
+      /* first those that are there already, then the others in place of
+       * what this frame does not need */
+      for (guint i = 0; i < self->objs->len && !e; i++) {
+        GlObj *c = &g_array_index (self->objs, GlObj, i);
+        if (c->field == o->field) {
+          c->used = TRUE;
+          e = c;
+        }
+      }
+      if (e || pass == 0)
+        continue;
+      for (guint i = 0; i < self->objs->len && !e; i++)
+        if (!g_array_index (self->objs, GlObj, i).used)
+          e = &g_array_index (self->objs, GlObj, i);
+      if (!e) {
+        GlObj c = { NULL, 0, FALSE };
+        gl->GenTextures (1, &c.tex);
+        g_array_append_val (self->objs, c);
+        e = &g_array_index (self->objs, GlObj, self->objs->len - 1);
+      }
+      gcc_obj_field_unref (e->field);
+      e->field = gcc_obj_field_ref (o->field);
+      e->used = TRUE;
+      gl->ActiveTexture (GL_TEXTURE9);
+      gl->BindTexture (GL_TEXTURE_2D, e->tex);
+      gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      gl->PixelStorei (GL_UNPACK_ALIGNMENT, 1);
+      gl->TexImage2D (GL_TEXTURE_2D, 0, GL_R8, e->field->w, e->field->h, 0,
+          GL_RED, GL_UNSIGNED_BYTE, e->field->v);
+      gl->PixelStorei (GL_UNPACK_ALIGNMENT, 4);
+      gl->BindTexture (GL_TEXTURE_2D, 0);
+      gl->ActiveTexture (GL_TEXTURE0);
+    }
+}
+
+static void
+gst_gl_grade_graph_free_objs (GstGLGradeGraph * self, const GstGLFuncs * gl)
+{
+  for (guint i = 0; i < self->objs->len; i++) {
+    GlObj *e = &g_array_index (self->objs, GlObj, i);
+    if (e->tex && gl)
+      gl->DeleteTextures (1, &e->tex);
+    gcc_obj_field_unref (e->field);
+  }
+  g_array_set_size (self->objs, 0);
+  gg_obj_cache_clear (&self->obj_cache);
+}
+
 /* A pool of w x h intermediate textures in *pool (re-made on a size change). */
 static gboolean
 gst_gl_grade_graph_ensure_pool (GstGLGradeGraph * self,
@@ -985,6 +1092,19 @@ gst_gl_grade_graph_set_matte_uniforms (GstGLGradeGraph * self,
     gl->BindTexture (GL_TEXTURE_2D, self->matte_tex);
     gst_gl_shader_set_uniform_1i (sh, "mwin", 8);
   }
+  gst_gl_shader_set_uniform_1f (sh, "m_obj", !m->obj ? 0.0f
+      : !m->obj->field ? 3.0f : m->obj->invert ? 2.0f : 1.0f);
+  if (m->obj && m->obj->field) {
+    const GccObjField *f = m->obj->field;
+    for (guint i = 0; i < self->objs->len; i++)
+      if (g_array_index (self->objs, GlObj, i).field == f) {
+        gl->ActiveTexture (GL_TEXTURE9);
+        gl->BindTexture (GL_TEXTURE_2D, g_array_index (self->objs, GlObj,
+                i).tex);
+        gst_gl_shader_set_uniform_1i (sh, "mobj", 9);
+      }
+    gst_gl_shader_set_uniform_4f (sh, "m_objr", f->x0, f->y0, f->kx, f->ky);
+  }
 }
 
 /* gg_finish (): the corrector's composite mode and matte; on = FALSE: neither
@@ -997,7 +1117,8 @@ gst_gl_grade_graph_set_finish_uniforms (GstGLGradeGraph * self,
   const gboolean win = n->matte.n_win > 0 && self->matte_rows > 0;
   gst_gl_shader_set_uniform_1f (sh, "m_ext", on && key ? 1.0f : 0.0f);
   gst_gl_shader_set_uniform_1f (sh, "m_on", on && !key
-      && (gst_gl_grade_graph_qual (self, &n->matte) > 0 || win) ? 1.0f : 0.0f);
+      && (gst_gl_grade_graph_qual (self, &n->matte) > 0 || win
+          || (n->matte.obj && self->have_matte_shader)) ? 1.0f : 0.0f);
   gst_gl_grade_graph_set_matte_uniforms (self, gl, sh, n);
   gst_gl_shader_set_uniform_1f (sh, "mode", on ? (gfloat) n->mode : 0.0f);
   gst_gl_shader_set_uniform_1f (sh, "opacity", 1.0f);
@@ -1295,7 +1416,8 @@ gst_gl_grade_graph_probe_begin (GstGLGradeGraph * self, GstGLContext * context,
   g_mutex_unlock (&self->lock);
   slot = gg_probe_slot (g, node, &key);
   if (slot < 0 || width <= 0
-      || !gg_thumbs_due (&self->probe_clock, GST_BUFFER_PTS (filter->inbuf),
+      || !gg_thumbs_due (&self->probe_clock, GST_ELEMENT (self),
+              self->is_first, GST_BUFFER_PTS (filter->inbuf),
           gen, width)) {
     g_free (node);
     return FALSE;
@@ -1333,7 +1455,8 @@ gst_gl_grade_graph_thumbs_begin (GstGLGradeGraph * self, GstGLContext * context,
   g_mutex_unlock (&self->lock);
   if (!on)
     return FALSE;
-  if (!gg_thumbs_due (&self->thumb_clock, GST_BUFFER_PTS (filter->inbuf), gen,
+  if (!gg_thumbs_due (&self->thumb_clock, GST_ELEMENT (self),
+              self->is_first, GST_BUFFER_PTS (filter->inbuf), gen,
           width))
     return FALSE;
 
@@ -1424,6 +1547,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   const GstGLFuncs *gl = context->gl_vtable;
   GgGraph *g, *base;
   gint64 offset;
+  gdouble t;
   GstBuffer **bufs;
   GstGLMemory **mem;
   gboolean ok = TRUE, wrote_out = FALSE;
@@ -1446,9 +1570,14 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   base = gg_graph_ref (self->graph);
   offset = self->time_offset;
   g_mutex_unlock (&self->lock);
-  g = gg_graph_at (base, gg_media_time (&GST_BASE_TRANSFORM (filter)->segment,
-          GST_BUFFER_PTS (filter->inbuf), offset));
+  t = gg_media_time (&GST_BASE_TRANSFORM (filter)->segment,
+      GST_BUFFER_PTS (filter->inbuf), offset);
+  g = gg_graph_at (base, t);
   gg_graph_unref (base);
+  self->is_first =
+      g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
+  gg_objects_at (g, &self->obj_cache, t, self->is_first);
+  gst_gl_grade_graph_upload_objs (self, context, g);
 
   if (g != self->gl_graph)
     gst_gl_grade_graph_upload (self, context, g);
@@ -1618,6 +1747,7 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
   self->matte_tex = 0;
   self->matte_rows = 0;
   gst_gl_grade_graph_free_luts (self, gl, NULL);
+  gst_gl_grade_graph_free_objs (self, gl);
   if (self->gl_graph) {
     gg_graph_unref (self->gl_graph);
     self->gl_graph = NULL;      /* re-upload on a new context */
@@ -1782,6 +1912,8 @@ gst_gl_grade_graph_finalize (GObject * object)
   for (guint i = 0; i < self->luts->len; i++)
     gcc_lut3d_unref (g_array_index (self->luts, GlLut, i).lut);
   g_array_unref (self->luts);
+  gst_gl_grade_graph_free_objs (self, NULL);
+  g_array_unref (self->objs);
   gg_graph_unref (self->gl_graph);
   gg_graph_unref (self->graph);
   g_free (self->graph_str);
@@ -1809,6 +1941,17 @@ gst_gl_grade_graph_before_transform (GstBaseTransform * trans, GstBuffer * buf)
   }
 }
 
+/* A seek or another clip: the next picture is the first one (gg_objects_at ()) */
+static gboolean
+gst_gl_grade_graph_sink_event (GstBaseTransform * trans, GstEvent * event)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT
+      || GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP)
+    g_atomic_int_set (&GST_GL_GRADE_GRAPH (trans)->first, TRUE);
+  return GST_BASE_TRANSFORM_CLASS (gst_gl_grade_graph_parent_class)->sink_event
+      (trans, event);
+}
+
 static void
 gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
 {
@@ -1818,6 +1961,7 @@ gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
   gobject_class->set_property = gst_gl_grade_graph_set_property;
   gobject_class->get_property = gst_gl_grade_graph_get_property;
   gobject_class->finalize = gst_gl_grade_graph_finalize;
+  GST_BASE_TRANSFORM_CLASS (klass)->sink_event = gst_gl_grade_graph_sink_event;
 
   g_object_class_install_property (gobject_class, PROP_GRAPH,
       g_param_spec_string ("graph", "Graph",
@@ -1875,6 +2019,7 @@ gst_gl_grade_graph_init (GstGLGradeGraph * self)
   g_mutex_init (&self->lock);
   self->graph = gg_graph_new (NULL, NULL);
   self->luts = g_array_new (FALSE, TRUE, sizeof (GlLut));
+  self->objs = g_array_new (FALSE, TRUE, sizeof (GlObj));
   self->node_thumb_width = 128;
   self->probe_node = g_strdup ("");
   self->probe_width = 960;

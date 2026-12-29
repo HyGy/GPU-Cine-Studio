@@ -70,7 +70,7 @@ EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_pa
               "save_still", "apply_still", "delete_still",
               "add_transition", "set_transition", "remove_transition",
               "transcribe", "create_subtitles", "edit_subtitles", "delete_subtitle_track",
-              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window", "set_clip_speed",
+              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window", "add_mask_point", "track_object_mask", "set_object_mask", "set_clip_speed",
               "move_clips", "trim_clip", "open_project", "new_project", "save_project", "manage_proxies", "set_preview_scale", "set_clip_monitor",
               "export_timelines", "import_timelines"}
 

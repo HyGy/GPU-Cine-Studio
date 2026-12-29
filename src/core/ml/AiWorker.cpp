@@ -311,6 +311,9 @@ void load(const QJsonObject &rq, AiMessage *answer)
         check(ort->SetIntraOpNumThreads(options, std::max(1, cpus / 2)));
         check(ort->SetInterOpNumThreads(options, 1));
         check(ort->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0"));
+        const QJsonObject fixed = rq.value(QLatin1String("fixed")).toObject();
+        for (auto i = fixed.begin(); i != fixed.end(); ++i)
+            check(ort->AddFreeDimensionOverrideByName(options, i.key().toUtf8().constData(), i.value().toInt()));
         Changed changed;                    // the file with more outputs, or with steps taken apart
         QByteArray more;
         for (const QJsonValue &v : rq.value(QLatin1String("inner")).toArray()) more += outputToo(v.toString().toUtf8());

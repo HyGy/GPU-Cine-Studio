@@ -2,6 +2,7 @@
 #include <QByteArray>
 #include <QImage>
 #include <QList>
+#include <QPoint>
 #include <QPointF>
 #include <QSize>
 #include <vector>
@@ -26,15 +27,25 @@ struct Click { double x = 0, y = 0; bool add = true; };        // 0..1 in the pi
 
 QSize workSize(const QSize &picture);                          // at most 1280 on the long side
 
-// [1, 3, n, n] f32, RGB, (value - mean) / dev. Smaller = averaged, larger = linear.
-QByteArray pixels(const QImage &picture, const Cut &cut, int n, const float mean[3], const float dev[3]);
+// [1, 3, ny, nx] f32, RGB, (value - mean) / dev. Smaller = averaged, larger = linear.
+QByteArray pixels(const QImage &picture, const Cut &cut, int nx, int ny, const float mean[3], const float dev[3]);
+inline QByteArray pixels(const QImage &picture, const Cut &cut, int n, const float mean[3], const float dev[3]) { return pixels(picture, cut, n, n, mean, dev); }
 
 // The same place as n x n x 3 bytes, RGB; a mask (0..255, of any size, of the whole picture) as n x n bytes.
 QByteArray rgb(const QImage &picture, const Cut &cut, int n);
 QByteArray cutOut(const QImage &gray, const Cut &cut, const QSize &picture, int n);
 
-// n x n values that cover `cut`, put into the picture.
-Mask place(const float *values, int n, const Cut &cut, const QSize &picture);
+// nx x ny values that cover `cut`, put into the picture.
+Mask place(const float *values, int nx, int ny, const Cut &cut, const QSize &picture);
+inline Mask place(const float *values, int n, const Cut &cut, const QSize &picture) { return place(values, n, n, cut, picture); }
+
+// Fine edges (MaskEdges.h): the part of the picture around a mask of mw x mh bytes over `cut`, at
+// the picture's own size (2048 at most), and what is known there: 1 = belongs to the object,
+// 0 = does not, 0.5 = near the edge, the model has to say. Its tiles: where there is something to ask.
+constexpr int kEdgeTile = 512;
+struct EdgeArea { Cut cut; int w = 0, h = 0; std::vector<float> known; };
+EdgeArea edgeArea(const QByteArray &mask, int mw, int mh, const Cut &cut, const QSize &picture);
+QList<QPoint> edgeTiles(const EdgeArea &a);
 
 // A square around the object, with room for it to move; null = there is no object.
 // The one in use (`old`) stays while it still fits.
@@ -68,7 +79,7 @@ void join(Mask *m, const Mask &with);
 std::vector<float> certainty(const QByteArray &gray);          // 0..255 -> what gray() was made of
 Mask fromGray(const QImage &gray);
 QImage gray(const Mask &m);                                    // 0..255, soft at the edge
-// The mask in colour with its outline. grow in 1/1000 of the picture's height, soft 0..100.
-QImage overlay(const QImage &gray, double grow, double soft, bool invert);
+// A finished mask (0..1) in colour with its outline.
+QImage coloured(const Mask &m, bool invert);
 
 } // namespace MaskMath

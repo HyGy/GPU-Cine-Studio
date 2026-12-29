@@ -23,9 +23,10 @@ Item {
     property int removable: -1           // the point under the mouse that a click would remove
     signal refused(string why)
     readonly property bool tracking: !!mask && mask.tracking && mask.job.clip === clipId && mask.job.node === nodeId
+    readonly property bool refining: !!mask && mask.refining && mask.edgeJob.clip === clipId && mask.edgeJob.node === nodeId && !busy && !tracking
     readonly property string trackText: {
-        var p = MaskTracker.progress, s = MaskTracker.secondsLeft
-        return "Tracking the object... " + Math.floor(p * 100) + " %"
+        var by = tracking ? MaskTracker : MaskEdges, p = by.progress, s = by.secondsLeft
+        return (tracking ? "Tracking the object... " : "Refining the edges... ") + Math.floor(p * 100) + " %"
                + (s < 0 ? "" : s < 90 ? ", about " + Math.max(1, Math.round(s)) + " s left" : ", about " + Math.round(s / 60) + " min left")
     }
 
@@ -153,26 +154,26 @@ Item {
     Rectangle {
         id: notice
         objectName: "maskNotice"
-        visible: root.busy || root.tracking || root.outcome !== ""
+        visible: root.busy || root.tracking || root.refining || root.outcome !== ""
         x: root.pic.x + (root.pic.width - width) / 2
         y: root.pic.y + 14
         width: noticeRow.width + 32; height: noticeRow.height + 18; radius: 6
         color: "#e6202326"
         border.width: 2
-        border.color: root.busy || root.tracking ? "#3daee9" : root.shot && root.shot.error ? "#da4453" : "#2fae4e"
+        border.color: root.busy || root.tracking || root.refining ? "#3daee9" : root.shot && root.shot.error ? "#da4453" : "#2fae4e"
         Row {
             id: noticeRow
             anchors.centerIn: parent
             spacing: 10
-            Spinner { visible: root.busy || root.tracking; width: 20; height: 20; line: 3; anchors.verticalCenter: parent.verticalCenter }
+            Spinner { visible: root.busy || root.tracking || root.refining; width: 20; height: 20; line: 3; anchors.verticalCenter: parent.verticalCenter }
             Text {
                 objectName: "maskNoticeText"
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, root.pic.width - 90)
                 wrapMode: Text.WordWrap
                 color: "white"; font.pixelSize: 15; font.bold: true
-                text: root.tracking ? root.trackText : !root.busy ? root.outcome
-                      : root.shot && root.shot.id ? "Refining the mask..."
+                text: root.tracking || root.refining ? root.trackText : !root.busy ? root.outcome
+                      : root.shot && root.shot.look ? "Refining the mask..."
                       : slow.passed ? "Finding the object... (the first time the model is loaded too)" : "Finding the object..."
             }
         }

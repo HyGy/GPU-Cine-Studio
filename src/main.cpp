@@ -28,6 +28,7 @@
 #include "core/LutLibrary.h"
 #include "core/ml/AutoColour.h"
 #include "core/ml/MaskStore.h"
+#include "core/ml/MaskEdges.h"
 #include "core/ml/MaskTracker.h"
 #include "core/ml/ObjectMask.h"
 #include "core/ColourMatte.h"
@@ -692,6 +693,8 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<ObjectMask>("VideoEditor", 1, 0, "ObjectMask", &objectMask);
     MaskTracker maskTracker(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<MaskTracker>("VideoEditor", 1, 0, "MaskTracker", &maskTracker);
+    MaskEdges maskEdges(&aiModels, &aiWorker, maskStore);
+    qmlRegisterSingletonInstance<MaskEdges>("VideoEditor", 1, 0, "MaskEdges", &maskEdges);
 
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);
@@ -761,6 +764,7 @@ int main(int argc, char *argv[]) {
         windowTracker.setBackend(backend);
         objectMask.setBackend(backend);
         maskTracker.setBackend(backend);
+        maskEdges.setBackend(backend);
         // At the top of the log: what it runs on, should it crash later.
         if (backend) qInfo().noquote() << "System:\n" + ProblemReport(backend).systemText();
         if (backend) {

@@ -446,6 +446,7 @@ Item {
         id: maskTask
         open: root.active && root.middleShown === "mask"
         timelinePanel: root.timelinePanel
+        store: staticStore
         frame: gradeKeyframes.eps * 2
     }
     MaskOverlay {

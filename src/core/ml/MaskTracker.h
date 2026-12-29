@@ -13,7 +13,8 @@ class MaskStore;
 // Colour tab, Object Mask palette: follows the object of a finished mask through the clip
 // (one pass, SamMemory.h). QML singleton "MaskTracker". It decodes with a small pipeline of its
 // own on a thread of its own; of every picture only the square around the object goes to the
-// model. The masks go into the MaskStore as they are made.
+// model. The masks go into the MaskStore as they are
+// made, and into a file of the project when it ends.
 class MaskTracker : public QObject
 {
     Q_OBJECT
@@ -34,20 +35,19 @@ public:
 
     // job: model; path; from, to: the part of the media the clip shows (s); at: the picture of
     // the mask; mask: its name in the MaskStore; direction forward | reverse | both; marks
-    // [{t, mask}]: other pictures with a mask of their own, from where it goes on with that; base:
-    // an older track that keeps what this one does not reach (0 = none). "" = started, else why not.
+    // [{t, mask}]: other pictures with a mask of their own, from where it goes on with that.
+    // "" = started, else why not.
     // finished() comes once for every start.
     Q_INVOKABLE QString start(const QVariantMap &job);
     Q_INVOKABLE void stop();                                                // finished() follows with what there is
 
     Q_INVOKABLE QString maskAt(int track, double t) const;                  // name of its mask there, "" = none
     Q_INVOKABLE QVariantList ranges(int track) const;                       // [{from, to}] it covers
-    Q_INVOKABLE void drop(int track);
 
 signals:
     void runningChanged();
     void progressChanged();
-    // {track (0 = nothing), frames, stopped, lost: [media times], note, error}
+    // {file (MaskStore; "" = nothing), frames, stopped, lost: [media times], note, error}
     void finished(const QVariantMap &r);
 
 private:

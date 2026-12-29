@@ -1462,6 +1462,16 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 if (!m.isEmpty()) return bad(m);
                 continue;
             }
+            // The object mask: made with add_mask_point / track_object_mask, here only carried along.
+            if (type == QLatin1String("corrector") && it.key() == QLatin1String("objectMask")) {
+                const QJsonObject o = it.value().toObject();
+                const double grow = o.value(QLatin1String("grow")).toDouble(), soft = o.value(QLatin1String("soft")).toDouble();
+                bool ok = it.value().isObject() && o.value(QLatin1String("layers")).isArray() && o.value(QLatin1String("points")).isArray() && std::abs(grow) <= 50 && soft >= 0 && soft <= 100;
+                for (const QJsonValue &l : o.value(QLatin1String("layers")).toArray()) ok = ok && l.toObject().value(QLatin1String("file")).toString().startsWith(QLatin1String("masks/"))
+                        && l.toObject().value(QLatin1String("fine")).toString(QStringLiteral("masks/")).startsWith(QLatin1String("masks/"));
+                if (!ok) return bad(QStringLiteral("node %1: objectMask can only be passed on as get_clip gave it; make and change it with add_mask_point, track_object_mask and set_object_mask.").arg(id));
+                continue;
+            }
             if (type == QLatin1String("corrector") && it.key() == QLatin1String("composite-mode")) {
                 if (!kModes.contains(it.value().toString()))
                     return bad(QStringLiteral("node %1: composite-mode must be one of %2.").arg(id, kModes.join(QStringLiteral(", "))));
@@ -1511,7 +1521,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     QStringList names = kRanges.keys();
                     names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity")
                           << QStringLiteral("composite-mode")
-                          << QStringLiteral("qualifier") << QStringLiteral("windows") << QStringLiteral("key");
+                          << QStringLiteral("qualifier") << QStringLiteral("windows") << QStringLiteral("key") << QStringLiteral("objectMask");
                     names.sort();
                     return bad(QStringLiteral("node %1: unknown corrector parameter %2 (known: %3).")
                                    .arg(id, it.key(), names.join(QStringLiteral(", "))));

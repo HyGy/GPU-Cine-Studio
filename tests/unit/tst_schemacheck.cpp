@@ -108,7 +108,7 @@ private slots:
         for (const QJsonObject &s : specs)
             if (s.value("annotations").toObject().value("readOnlyHint").toBool()) ro << s.value("name").toString();
         ro.sort();
-        QCOMPARE(ro, (QStringList{"analyze_audio", "compare_still", "get_bin_frames", "get_bin_item", "get_clip", "get_project",
+        QCOMPARE(ro, (QStringList{"analyze_audio", "compare_still", "get_bin_frames", "get_bin_item", "get_clip", "get_clip_monitor", "get_project", "get_proxies",
                                   "get_render_jobs", "get_render_settings", "get_status", "get_subtitles", "get_timeline",
                                   "get_transcript", "get_undo_history", "introduce", "list_ai_models", "list_bin_items",
                                   "list_clips", "list_effect_types", "list_keyframes", "list_luts", "list_stills",

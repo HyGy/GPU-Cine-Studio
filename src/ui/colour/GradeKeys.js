@@ -75,7 +75,7 @@ function eachNumber(params, track, fn) {
     function walk(o, path) {
         for (var k in o) {
             var p = path.concat([Array.isArray(o) ? parseInt(k) : k])
-            if (k === "points" || k === "strokes" || k === "track" || isSwitch(k)) continue
+            if (k === "points" || k === "strokes" || k === "track" || k === "objectMask" || isSwitch(k)) continue
             if (p.length > 1 || (k !== "windows" && k !== "qualifier" && k !== "key"))
                 if ((typeof o[k] === "number" || isKf(o[k]))) {
                     if (!track || trackOf(p) === track) fn(o, k, p)

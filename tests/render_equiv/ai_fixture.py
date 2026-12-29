@@ -220,6 +220,16 @@ def tracking_model(srv, id, runtimes, **kw):
                         srv.file("memory_attention.onnx", recall), srv.file("memory.bin", z(1216)), srv.file("pointer_times.bin", z(16448))], **kw)
 
 
+def edge_model(srv, id, runtimes, **kw):
+    """In place of ViTMatte: near the edge what is bright belongs to the object. Its sizes are open, as ViTMatte's are."""
+    import numpy as np
+    dims = ["batch_size", "num_channels", "height", "width"]
+    net = _onnx([("pixel_values", dims)], [("Conv", ["pixel_values", "weights", "bias"], "sure"), ("Sigmoid", ["sure"], "alphas")], [("alphas", dims)],
+                [("weights", [1, 4, 1, 1], np.array([9, 9, 9, 0], "<f4").tobytes()), ("bias", [1], np.array([0], "<f4").tobytes())])
+    return entry(srv, id, task="mask-edges", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes,
+                 fixed={"batch_size": 1, "num_channels": 4, "height": 512, "width": 512}, files=[srv.file("edges.onnx", net)], **kw)
+
+
 def real_runtimes(srv, libs):
     """The entries of the built-in list, served from `libs`."""
     runtimes = json.load(open(os.path.join(ROOT, "src", "core", "ml", "models.json")))["runtimes"]

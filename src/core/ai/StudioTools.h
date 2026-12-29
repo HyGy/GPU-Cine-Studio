@@ -12,7 +12,8 @@ class ToolRegistry;
 // The parts of the program beside the timeline: renders (get_render_settings,
 // start_render, get_render_jobs, cancel_render), the project's LUTs (list_luts,
 // manage_lut), the AI models (list_ai_models, manage_ai_model) and what one of
-// them does to a clip (auto_colour, track_window). The work is
+// them does to a clip (auto_colour, track_window, add_mask_point, track_object_mask,
+// set_object_mask). The work is
 // done in QML, where the user's own clicks do it: main.qml studioCommand(),
 // StudioCommands.qml. Here only the paths a call names are looked at: nothing
 // that is on the disk is ever written over.
@@ -29,8 +30,9 @@ private:
     using Done = std::function<void(const QJsonObject &)>;
     void wait(const QJsonObject &args, qint64 until, const CallContext &ctx, Done done);
 
-    // polls `what` until it is not `working` any more; its edit is one undo step of the client
-    void waitResult(const char *what, const char *stop, const CallContext &ctx, Done done);
+    // polls `what` until it is not `working` any more; its edit is one undo step of the client.
+    // until (ms since the epoch, 0 = none): the client gets its answer then, the work goes on
+    void waitResult(const char *what, const char *stop, const CallContext &ctx, Done done, qint64 until = 0);
 
     QPointer<QObject> m_root;
     QPointer<EditCommands> m_edit;

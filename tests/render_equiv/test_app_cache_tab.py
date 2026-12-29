@@ -26,9 +26,11 @@ sys.path.insert(0, HERE)
 from gcs_api import GcsApi, settle  # noqa: E402
 import test_app_render as R  # noqa: E402
 import test_app_proxy_variants as PV  # noqa: E402
+sys.path.append(os.path.join(HERE, "..", "gpu_equiv"))
+import maskfile as M  # noqa: E402
 
 WORK, MEDIA = R.WORK, R.MEDIA
-check = R.check
+check, P = R.check, R.P
 wait_until = R.wait_until
 CM = "Backend.cacheManager"
 NAMES = ("pic_a.mp4", "bars.mp4")
@@ -225,6 +227,26 @@ def main():
     click(api, "cacheKindEmpty_transcripts")
     confirm(api)
     check("all of them", du(tr)[1] == 0 and api.eval(f"root.transcripts.of({other})") is None, {"disk": du(tr)})
+
+    # 4c. the object masks: one row for each media file, and what nothing uses any more
+    os.makedirs(os.path.join(d, "masks", "000"), exist_ok=True)
+    for n in ("one", "two"):
+        M.write(os.path.join(d, "masks", "000", n + ".gcsmask"), (640, 360), [(0, (0, 0, 640, 360), 1, 1, b"\xff", True)], name="pic_a.mp4")
+    cid = api.eval(f"{P}.clipsArray().filter(function(c) {{ return c.hasVideo }})[0].clipId")
+    om = {"points": [], "layers": [{"file": "masks/000/one.gcsmask"}], "grow": 0, "soft": 0, "invert": False, "media": "pic_a.mp4"}
+    g = {"type": "grade", "id": "g", "enabled": True, "nodes": [{"id": "n1", "type": "corrector", "enabled": True, "params": {"gain-master": 1.2, "objectMask": om}}]}
+    api.exec(f"{P}.setClipGrade({json.dumps(cid)}, {json.dumps(g)}, 'mask'); return true;")
+    click(api, "cacheRefresh")
+    settle()
+    e = api.eval("(function(){" + FIND + f" return F({D}.contentItem,'cacheTab').usage.filter(function(u){{return u.kind==='masks'}})[0]}})()")
+    mk = os.path.join(d, "masks")
+    check("object masks are listed with their place", (e["bytes"], e["files"], e["path"]) == (*du(mk), mk) and [(c["label"], c["files"]) for c in e["children"]] == [("pic_a.mp4", 1), ("Not used any more", 1)], {"entry": e})
+    api.exec("(function(){" + FIND + f" F({D}.contentItem,'cacheTab').expanded = {{masks: true}}}})(); return true;")
+    settle()
+    snap("cache_tab_masks.png")
+    click(api, "cacheSubEmpty_masks_unused")
+    confirm(api)
+    check("only what nothing uses goes", os.listdir(os.path.join(mk, "000")) == ["one.gcsmask"], {"disk": du(mk)})
 
     # 5. escapes
     os.makedirs(os.path.join(d, "x"), exist_ok=True)

@@ -738,6 +738,17 @@ QString gradeGraphJson(const QJsonObject &grade)
         QJsonObject params = node.value(QLatin1String("params")).toObject();
         const QString lut = type == QLatin1String("corrector") ? params.value(QLatin1String("lut")).toString() : QString();
         const QJsonValue li = params.value(QLatin1String("lutIntensity"));
+        // the object mask: only what the picture needs (its clicks change without the picture)
+        const QJsonObject om = params.take(QLatin1String("objectMask")).toObject();
+        QJsonArray layers;
+        for (const QJsonValue &l : om.value(QLatin1String("layers")).toArray()) {
+            // (a fine one that is not made yet, or not to its end, leaves the first one in)
+            if (const QString f = l.toObject().value(QLatin1String("file")).toString(); !f.isEmpty()) layers.append(f);
+            if (const QString f = l.toObject().value(QLatin1String("fine")).toString(); !f.isEmpty() && om.value(QLatin1String("fine")).toBool()) layers.append(f);
+        }
+        if (!layers.isEmpty())
+            params.insert(QStringLiteral("objectMask"), QJsonObject{{QStringLiteral("layers"), layers}, {QStringLiteral("grow"), om.value(QLatin1String("grow")).toDouble()},
+                {QStringLiteral("soft"), om.value(QLatin1String("soft")).toDouble()}, {QStringLiteral("invert"), om.value(QLatin1String("invert")).toBool()}});
         if (type == QLatin1String("corrector")) { params.remove(QStringLiteral("lut")); params.remove(QStringLiteral("lutIntensity")); }
         const bool enabled = node.value(QLatin1String("enabled")).toBool(true);
         QJsonObject n;
@@ -833,11 +844,16 @@ QString resolveGraphPaths(const QString &graphJson, const QString &projectDir)
     for (int i = 0; i < nodes.size(); ++i) {
         QJsonObject n = nodes[i].toObject();
         QJsonObject p = n.value(QLatin1String("params")).toObject();
-        const QString f = p.value(QLatin1String("lut-file")).toString();
-        if (f.isEmpty()) continue;
-        const QString r = resolveAssetPath(projectDir, f);
-        if (r == f) continue;
-        p.insert(QStringLiteral("lut-file"), r);
+        const QString f = p.value(QLatin1String("lut-file")).toString(), r = f.isEmpty() ? f : resolveAssetPath(projectDir, f);
+        QJsonObject om = p.value(QLatin1String("objectMask")).toObject();
+        if (r == f && om.isEmpty()) continue;
+        if (r != f) p.insert(QStringLiteral("lut-file"), r);
+        if (!om.isEmpty()) {
+            QJsonArray layers = om.value(QLatin1String("layers")).toArray();
+            for (qsizetype k = 0; k < layers.size(); ++k) layers[k] = resolveAssetPath(projectDir, layers.at(k).toString());
+            om.insert(QStringLiteral("layers"), layers);
+            p.insert(QStringLiteral("objectMask"), om);
+        }
         n.insert(QStringLiteral("params"), p);
         nodes[i] = n;
         changed = true;

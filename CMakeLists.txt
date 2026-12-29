@@ -158,6 +158,7 @@ set(SOURCES
     src/core/ml/AttentionParts.cpp
     src/core/ml/SamMemory.cpp
     src/core/ml/MaskStore.cpp
+    src/core/ml/MaskEdges.cpp
     src/core/ml/MaskTracker.cpp
     src/core/ml/AutoLutMath.cpp
     src/core/speech/SafetensorsModel.cpp
@@ -173,6 +174,7 @@ set(SOURCES
     src/core/gl/gstglcurves.c
     src/core/gl/gstglgrade.c
     src/core/cpu/gstcsgrade.c
+    src/core/gl/gstobjectmask.c
     src/core/gl/gstglgradegraph.c
     src/core/cpu/gstcsgradegraph.c
     src/core/cpu/gstcsrgbtoyuv.c
@@ -274,6 +276,7 @@ set(HEADERS
     src/core/ml/AttentionParts.h
     src/core/ml/SamMemory.h
     src/core/ml/MaskStore.h
+    src/core/ml/MaskEdges.h
     src/core/ml/MaskTracker.h
     src/core/ml/SamFamily.h
     src/core/ml/Protobuf.h
@@ -295,6 +298,7 @@ set(HEADERS
     src/core/cpu/gstcsgradegraph.h
     src/core/cpu/gstcsrgbtoyuv.h
     src/core/gl/gstgradegraphcommon.h
+    src/core/gl/gstobjectmask.h
     src/core/gl/gstlut3dcommon.h
     src/core/gl/gstglbrightcontrast.h
     src/core/gl/gstglbalance.h
@@ -351,7 +355,7 @@ if(NOT MSVC)
     set_source_files_properties(src/core/ml/AutoLutMath.cpp src/core/ml/MaskMath.cpp src/core/ml/ObjectMask.cpp src/core/ml/HalfPrecision.cpp src/core/ml/SamMemory.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp src/core/TrackMath.cpp src/core/WindowTracker.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
-    set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c src/core/gl/gstobjectmask.c PROPERTIES COMPILE_OPTIONS "-O2")
 endif()
 
 # Exposed to QML via BackendManager::appVersion() for the title bar.

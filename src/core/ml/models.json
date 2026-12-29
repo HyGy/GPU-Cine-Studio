@@ -388,6 +388,43 @@
           "sha256": "5968a819b1adbf03c1a95336e0823875fbe76877f782934bafd4d99c722e1892"
         }
       ]
+    },
+    {
+      "id": "vitmatte-small",
+      "name": "ViTMatte Small",
+      "task": "mask-edges",
+      "summary": "Makes the edges of an object mask finer: hair, fur, motion blur. It works on finished masks, so a SAM model is needed too.",
+      "version": "1.0",
+      "author": "Jingfeng Yao et al. (ONNX file: Xenova)",
+      "homepage": "https://github.com/hustvl/ViTMatte",
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/hustvl/vitmatte-small-composition-1k"
+      },
+      "trainingData": "Composition-1k, a set of cut-out pictures of Adobe.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "videoMemory": 800,
+      "fixed": {
+        "batch_size": 1,
+        "num_channels": 4,
+        "height": 512,
+        "width": 512
+      },
+      "files": [
+        {
+          "name": "model.onnx",
+          "url": "https://huggingface.co/Xenova/vitmatte-small-composition-1k/resolve/6bc1297f6140f055a227b6d2cfe8c093281f35d2/onnx/model.onnx",
+          "size": 103885865,
+          "sha256": "bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225"
+        }
+      ]
     }
   ]
 }

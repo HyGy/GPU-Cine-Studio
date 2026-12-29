@@ -98,6 +98,7 @@ Rectangle {
                 var n = grade.nodes[i]
                 if (GG.isSmall(n)) continue
                 if (!store.qualifierActive(clipId, n.id) && !store.windowsActive(clipId, n.id)) continue
+                if (store.objectMask(clipId, n.id)) continue       // (its mask is only in the element: the output is shown)
                 var input = "src"
                 for (var j = 0; j < ls.length; j++) if (ls[j].to === n.id && (ls[j].port || 0) === 0)
                     input = GG.isSplitter(GG.nodeById(grade, ls[j].from)) ? ls[j].from + "~" + "rgb".charAt(ls[j].fromPort || 0) : ls[j].from
@@ -1019,6 +1020,8 @@ Rectangle {
                                         visible: !!root.store && (root.store.revision, root.store.qualifierActive(root.clipId, nb.nid)) }
                             ToolGlyph { objectName: "nodeWinIcon_" + nb.nid; kind: "window"
                                         visible: !!root.store && (root.store.revision, root.store.windowsActive(root.clipId, nb.nid)) }
+                            ToolGlyph { objectName: "nodeMaskIcon_" + nb.nid; kind: "mask"
+                                        visible: !!root.store && (root.store.revision, root.store.objectMask(root.clipId, nb.nid) !== null) }
                             ToolGlyph { objectName: "nodeKeyframesIcon_" + nb.nid; kind: "keyed"; visible: !!nb.nd && GK.has(nb.nd.params) }
                         }
                         // key ports (blue): key input triangle, key output square, at the bottom edge

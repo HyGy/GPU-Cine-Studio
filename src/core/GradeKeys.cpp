@@ -96,6 +96,7 @@ QString put(QJsonValue *at, const QStringList &parts, int i, const QJsonValue &v
         return {};
     }
     if (p == QLatin1String("track")) return QStringLiteral("cannot be keyframed: the tracker writes it (track_window); the window's own pan, tilt, size and rotate come on top");
+    if (p == QLatin1String("objectMask")) return QStringLiteral("cannot be keyframed (the mask itself follows the object)");
     if (p == QLatin1String("strokes")) return QStringLiteral("cannot be keyframed (the picked colours are constant)");
     if (p == QLatin1String("points")) return QStringLiteral("cannot be keyframed (window points are constant)");
     if (!at->isUndefined() && (!at->isObject() || isAnimated(*at))) return QStringLiteral("is not a number of this node");

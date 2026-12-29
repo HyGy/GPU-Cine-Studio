@@ -94,6 +94,31 @@ void StudioTools::registerTools(ToolRegistry *registry)
         }
         waitResult("trackWindowResult", "trackWindowStop", c, std::move(done));
     }, 600000);
+    // An edit at once (one undo step), then the model's work.
+    const auto masks = [this](const char *what, const QJsonObject &a, const CallContext &c) {
+        if (const QJsonObject g = m_edit ? m_edit->readyError() : QJsonObject(); !g.isEmpty()) return g;
+        UndoStack *history = m_edit ? m_edit->undoStack() : nullptr;
+        if (history) history->setAttribution(S("ai"), c.clientName);
+        const QJsonObject r = run(a, what);
+        if (history) history->setAttribution(S("user"), QString());
+        return r;
+    };
+    registry->registerAsyncTool(spec("add_mask_point"), Mode::Exclusive, [this, masks](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        if (!a.contains(S("remove")) && !(a.contains(S("x")) && a.contains(S("y")))) { done(bad(S("x and y are needed (or remove)."))); return; }
+        const QJsonObject r = masks("maskPoint", a, c);
+        if (!r.value(S("ok")).toBool()) { done(r); return; }
+        waitResult("maskPointResult", nullptr, c, std::move(done));
+    }, 330000);
+    registry->registerAsyncTool(spec("track_object_mask"), Mode::Exclusive, [this, masks](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        const QJsonObject r = masks("maskTrack", a, c);
+        if (!r.value(S("ok")).toBool()) { done(r); return; }
+        waitResult("maskTrackResult", "maskTrackStop", c, std::move(done), QDateTime::currentMSecsSinceEpoch() + qint64(a.value(S("wait_s")).toDouble(120) * 1000));
+    }, 630000);
+    registry->registerTool(spec("set_object_mask"), Mode::Exclusive, [this, masks](const QJsonObject &a, const CallContext &c) {
+        QJsonObject r = masks("maskSet", a, c);
+        if (r.value(S("ok")).toBool()) r.insert(S("revision"), double(m_edit ? m_edit->revision() : 0));
+        return r;
+    });
     // wait_s: until nothing asked about is running any more
     registry->registerAsyncTool(spec("get_render_jobs"), Mode::Read, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
         QJsonObject q = a;
@@ -104,9 +129,9 @@ void StudioTools::registerTools(ToolRegistry *registry)
 
 // The clip gets the LUT as one undo step named after the client. A call that was
 // cancelled leaves the LUT in the list only.
-void StudioTools::waitResult(const char *what, const char *stop, const CallContext &ctx, Done done)
+void StudioTools::waitResult(const char *what, const char *stop, const CallContext &ctx, Done done, qint64 until)
 {
-    if (ctx.cancelled && *ctx.cancelled) {
+    if (done && ctx.cancelled && *ctx.cancelled) {
         if (stop) run({}, stop);
         done(EditCommands::error(S("cancelled"), S("Cancelled.")));
         return;
@@ -116,15 +141,16 @@ void StudioTools::waitResult(const char *what, const char *stop, const CallConte
     QJsonObject r = run({}, what);
     if (history) history->setAttribution(S("user"), QString());
     if (r.value(S("working")).toBool()) {
-        if (ctx.progress && r.contains(S("progress"))) ctx.progress(r.value(S("progress")).toDouble(), QString());
-        QTimer::singleShot(100, this, [this, what, stop, ctx, done = std::move(done)] { waitResult(what, stop, ctx, done); });
+        if (done && ctx.progress && r.contains(S("progress"))) ctx.progress(r.value(S("progress")).toDouble(), QString());
+        if (done && until && QDateTime::currentMSecsSinceEpoch() >= until) { done(r); done = nullptr; }
+        QTimer::singleShot(100, this, [this, what, stop, ctx, done = std::move(done), until] { waitResult(what, stop, ctx, done, until); });
         return;
     }
     if (r.value(S("ok")).toBool()) {
         r.insert(S("undoable"), true);
         r.insert(S("revision"), double(m_edit ? m_edit->revision() : 0));
     }
-    done(r);
+    if (done) done(r);
 }
 
 void StudioTools::wait(const QJsonObject &args, qint64 until, const CallContext &ctx, Done done)

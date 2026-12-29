@@ -124,6 +124,8 @@ QtObject {
                 if (g.nodes[i].params.windows) ownSides(g.nodes[i].params.windows)
             }
             if (p.nodeKey !== undefined) change.key = p.nodeKey
+            if (p.objectMask === null) delete g.nodes[i].params.objectMask
+            else if (p.objectMask !== undefined) g.nodes[i].params.objectMask = p.objectMask
             if (p.deletedWindow !== undefined && g.nodes[i].params.windows) g.nodes[i].params.windows.splice(p.deletedWindow, 1)
             g.nodes[i].params = GK.write(g.nodes[i].params, change, p.when, { qualifier: qualifierDefaults, key: keyDefaults })
             if (p.nodeKey !== undefined) {              // only what differs from Resolve's neutral values
@@ -170,6 +172,14 @@ QtObject {
         var o = {}
         for (var k in q) if (uiOnly.indexOf(k) < 0 && (k !== "d3" || q.mode === "3d" || q.d3.strokes.length)) o[k] = copy(q[k])
         return o
+    }
+
+    // ---- object mask (MaskTask.qml) ----
+    function objectMask(clipId, nodeId) {
+        revision
+        if (pending && pending.key === key(clipId, nodeId) && pending.objectMask !== undefined) return pending.objectMask
+        var n = gradeNode(clipId, nodeId)
+        return n && n.params && n.params.objectMask || null
     }
 
     // ---- qualifier ----

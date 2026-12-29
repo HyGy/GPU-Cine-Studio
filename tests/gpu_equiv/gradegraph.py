@@ -313,6 +313,28 @@ def matte_graphs(cube=None):
     par["nodes"][1]["params"] = dict(par["nodes"][1]["params"], windows=[win("polygon", points=SQUARE, rotate=30, soft1=5)])
     m.append(("layer over a windowed branch", par))
     if cube:
+        import maskfile as M
+        pic, d = (1920, 1080), os.path.dirname(cube)
+        near = M.write(os.path.join(d, "near.gcsmask"), pic, [(0, (500, 100, 700, 700), 200, 200, M.disc(200), True)])
+        edge = M.write(os.path.join(d, "edge.gcsmask"), pic, [(-40000, (0, 0, 9, 9), 1, 1, b"\xff", True), (0, (-300, -200, 1000, 1000), 150, 150, M.disc(150, 0.4, 0.4), True)])
+        gone = M.write(os.path.join(d, "gone.gcsmask"), pic, [(0, (500, 100, 700, 700), 4, 4, bytes(16), False)])
+        late = M.write(os.path.join(d, "late.gcsmask"), pic, [(9000000, (0, 0, 1920, 1080), 1, 1, b"\xff", True)])
+        def obj(name, files, **p):
+            one("object mask: " + name, objectMask=dict({"layers": files}, **{k: p.pop(k) for k in ("grow", "soft", "invert") if k in p}), **p)
+        obj("plain", [near])
+        obj("inverted", [near], invert=True)
+        obj("grown, over the picture's edge", [edge], grow=25)
+        obj("shrunk and soft, over the picture's edge", [edge], grow=-20, soft=40)
+        obj("soft", [near], soft=100)
+        obj("a later layer counts, one for another time does not", [edge, near, late])
+        obj("the object is not seen -> nothing", [near, gone])
+        obj("not seen, inverted -> all", [near, gone], invert=True)
+        obj("no mask at this time -> nothing", [late], invert=True)
+        obj("no file -> nothing", [os.path.join(d, "none.gcsmask"), cube], invert=True)
+        obj("x window x qualifier", [near], windows=[win("circle", size=45, soft1=10)], qualifier=qual(lum={"low": 20, "high": 100, "lsoft": 20, "hsoft": 0}))
+        obj("with the node's key gain and composite mode", [near], soft=10, key={"outGain": 0.5}, **{"composite-mode": "overlay"})
+        m.append(("object mask: node LUT, two masks in one grade", {"nodes": [corr("n1", dict(G, objectMask={"layers": [near]})), node_lut(cube, 0.8),
+                                                                                    corr("n2", dict(C2, objectMask={"layers": [edge], "soft": 20}))]}))
         w = [win("circle", size=55, soft1=12)]
         lumq = qual(lum={"low": 40, "high": 100, "lsoft": 20, "hsoft": 0})
         m.append(("node LUT in a soft window", {"nodes": [corr("n1", dict(G, windows=w)), node_lut(cube, 0.8), corr("n2", C2)]}))

@@ -84,6 +84,11 @@ QString readEntry(const QJsonObject &o, bool isModel, bool localHttp, AiEntry *e
         e->engine = str("engine");
         e->halves = strings(o.value(QLatin1String("halves")));
         e->videoMemory = o.value(QLatin1String("videoMemory")).toInt();
+        const QJsonObject fixed = o.value(QLatin1String("fixed")).toObject();
+        for (auto i = fixed.begin(); i != fixed.end(); ++i) {
+            if (i.value().toInt() < 1) return e->id + QStringLiteral(": a fixed size is not a number");
+            e->fixed.insert(i.key(), i.value().toInt());
+        }
         for (const QString &h : std::as_const(e->halves))
             if (!names.contains(h)) return e->id + QStringLiteral(": halves names a file that is not there");
         e->wordTimes = str("wordTimes");

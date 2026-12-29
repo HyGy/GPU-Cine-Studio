@@ -63,7 +63,7 @@ private slots:
         QString error;
         const AiCatalogue c = AiCatalogue::parse(builtIn(), false, &error);
         QCOMPARE(error, QString());
-        QCOMPARE(c.models.size(), 8);
+        QCOMPARE(c.models.size(), 9);
         QCOMPARE(c.runtimes.size(), 2);
         const AiEntry *small = c.model(QStringLiteral("autolut-v4-small"));
         QVERIFY(small);
@@ -167,7 +167,7 @@ private slots:
         QTest::newRow("shape overflows")
             << raw("{\"payload\":0,\"tensors\":[{\"name\":\"x\",\"type\":\"f32\",\"shape\":[4294967296,4294967296],\"bytes\":0}]}");
         QTest::newRow("unknown type")
-            << raw("{\"payload\":4,\"tensors\":[{\"name\":\"x\",\"type\":\"u8\",\"shape\":[4],\"bytes\":4}]}", "abcd");
+            << raw("{\"payload\":4,\"tensors\":[{\"name\":\"x\",\"type\":\"u16\",\"shape\":[2],\"bytes\":4}]}", "abcd");
         QTest::newRow("negative dimension")
             << raw("{\"payload\":0,\"tensors\":[{\"name\":\"x\",\"type\":\"f32\",\"shape\":[-1],\"bytes\":0}]}");
     }

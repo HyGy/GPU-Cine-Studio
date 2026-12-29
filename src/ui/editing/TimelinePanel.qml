@@ -2183,7 +2183,18 @@ Rectangle {
         var row = findClipRowById(clipId)
         return row < 0 ? null : { itemPath: clipsModel.get(row).itemPath || "", sourceOffset: clipsModel.get(row).sourceOffset || 0 }
     }
+    // An object mask is made of the frames of one media file: it does not go onto another one.
+    function withoutForeignMasks(gradeObj, clipId) {
+        var media = String((clipMedia(clipId) || {}).itemPath || "").split("/").pop()
+        var foreign = function(n) { return !!n.params && !!n.params.objectMask && n.params.objectMask.media !== media }
+        if (!gradeObj || !(gradeObj.nodes || []).some(foreign)) return gradeObj
+        var g = JSON.parse(JSON.stringify(gradeObj))
+        g.nodes.forEach(function(n) { if (foreign(n)) delete n.params.objectMask })
+        showTimelineNotice("The object mask was left out: it belongs to another media file. Click the object on this clip.")
+        return g
+    }
     function gradeOnClip(gradeObj, clipId, from) {
+        gradeObj = withoutForeignMasks(gradeObj, clipId)
         var to = from && gradeObj ? clipMedia(clipId) : null
         if (!to || (to.itemPath !== "" && to.itemPath === from.itemPath) || !GradeKeys.has(gradeObj)) return gradeObj
         return GradeKeys.shift(gradeObj, to.sourceOffset - from.sourceOffset)
@@ -3270,9 +3281,6 @@ Rectangle {
     function steppedText(steps, label) {
         return (steps < 0 ? "Undo: " : "Redo: ") + (Math.abs(steps) === 1 ? label : Math.abs(steps) + " steps")
     }
-    // The clicks of an object mask (MaskTask.qml, Colour tab) are steps of the same history.
-    signal maskStepped(string step, bool undo)
-    function pushMaskStep(label, step) { undoHistory.pushOutside(label, "mask:" + step) }
 
     function undo() { stepHistory(-1) }
     function redo() { stepHistory(1) }
@@ -3304,7 +3312,6 @@ Rectangle {
         for (var g = 0; g < group.parts.length; g++) undoHistory.moveStored(group.parts[g].id, group.parts[g].steps)
         var left = store.stepBinMoves(bin.moves, steps < 0)
         if (left !== "") showTimelineNotice(left)
-        bin.masks.forEach(function(m) { maskStepped(m, steps < 0) })
         Backend.logOperation(steps < 0 ? "undo" : "redo",
                              { label: label, steps: Math.abs(steps), undoLeft: undoCount, redoLeft: redoCount })
         historyStepped(steppedText(steps, label))

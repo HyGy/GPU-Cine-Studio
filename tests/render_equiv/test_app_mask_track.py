@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import urllib.parse
 
 import numpy as np
 
@@ -86,8 +87,8 @@ def main():
     note = lambda: api.eval(inside(MID, "maskNote") + ".text")  # noqa: E731
     enabled = lambda *n: [api.eval(inside(MID, i) + ".enabled") for i in n]  # noqa: E731
     mask = lambda: api.eval(f"{S}.mask('c3', 'n1')")  # noqa: E731
-    idle = lambda: wait_until(lambda: api.eval("ObjectMask.asked.length") == 0 and all(s["id"] or s["error"] for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
-    ranges = lambda: [(round(r["from"], 2), round(r["to"], 2)) for r in api.eval(f"MaskTracker.ranges({mask()['track']})")]  # noqa: E731
+    idle = lambda: wait_until(lambda: api.eval("ObjectMask.asked.length") == 0 and all(s["error"] or api.eval("ObjectMask.has(" + json.dumps(s["file"]) + ")") for s in mask()["shots"]), 60, "the model") or ready(api)  # noqa: E731
+    ranges = lambda: [(round(r["from"], 2), round(r["to"], 2)) for r in api.eval(f"ObjectMask.ranges({S}.files('c3', 'n1'))")]  # noqa: E731
     near = lambda a, b: len(a) == len(b) and all(abs(x - y) < 0.07 for p, q in zip(a, b) for x, y in zip(p, q))  # noqa: E731
 
     def look(t):
@@ -96,7 +97,7 @@ def main():
         if not name:
             return None
         png = os.path.join(R.WORK, "probe.png")
-        api.exec(f"var p = {probe}; p.saved = false; p.img.source = 'image://objectmask/{name}/0/0/0'; "
+        api.exec(f"var p = {probe}; p.saved = false; p.img.source = 'image://objectmask/' + encodeURIComponent({json.dumps(name)}) + '/0/0/0'; "
                  f"p.img.grabToImage(function(g) {{ g.saveToFile({json.dumps(png)}); p.saved = true }}, Qt.size(640, 360)); return true;")
         wait_until(lambda: api.eval(probe + ".saved") is True, 20, "the mask picture")
         raw = subprocess.run(["convert", png, "-alpha", "extract", "-depth", "8", "gray:-"], capture_output=True, check=True).stdout
@@ -142,11 +143,12 @@ def main():
     bad = on_ball(1.6, 1.64, 2.0, 2.52, 3.0, 3.36)
     check("the masks are on the ball", bad == {}, bad)
     check("where it is gone the mask is empty, before the track there is none", look(3.6) == (0, 0, 0) and look(1.2) is None, {"gone": look(3.6), "before": look(1.2)})
-    first = mask()["track"]
+    track_file = lambda: ([""] + [l["file"] for l in mask()["layers"] if "t" not in l])[-1]  # noqa: E731
+    first = track_file()
     seek(api, START + 2.0)                                          # media 2.4 s
     source = lambda: api.eval(inside(OV, "maskOverlayImage") + ".source")  # noqa: E731
     wait_until(lambda: source() != "" and api.eval(inside(OV, "maskOverlayImage") + ".painted") == source(), 10, "the tracked mask over the picture")
-    check("another frame shows its own mask", source().startswith(f"image://objectmask/t{first}-") and note().startswith("Tracked."), {"source": source(), "note": note()})
+    check("another frame shows its own mask", source().startswith("image://objectmask/" + urllib.parse.quote(first, safe="") + "%23") and note().startswith("Tracked."), {"source": source(), "note": note()})
     snap("mask_tracked.png")
 
     seek(api, START + 1.2)
@@ -157,9 +159,9 @@ def main():
 
     step = lambda w: (api.exec(f"{P}.{w}(); return true;"), idle())  # noqa: E731
     both = ranges()
-    step("undo"); a = ranges(); step("undo"); b = mask()["track"]
+    step("undo"); a = ranges(); step("undo"); b = track_file()
     step("redo"); step("redo")
-    check("undo and redo: one step for each tracking", near(a, [(1.6, 6.44)]) and b == 0 and ranges() == both, {"undo": a, "track": b, "redo": ranges()})
+    check("undo and redo: one step for each tracking", near(a, [(1.6, 6.44)]) and b == "" and ranges() == both, {"undo": a, "track": b, "redo": ranges()})
 
     def stop():
         wait_until(lambda: api.eval("MaskTracker.progress") > 0.05, 60, "some progress")
@@ -178,9 +180,9 @@ def main():
     step("undo")
     check("undo: the half again", look(2.4) == a, {"now": look(2.4), "before": a})
     seek(api, START + 1.2)
-    old = mask()["track"]
+    old = track_file()
     r = track("maskForward")
-    half = api.eval(f"MaskTracker.maskAt({mask()['track']}, 2.4) !== MaskTracker.maskAt({old}, 2.4)")
+    half = track_file() != old
     api.exec(f"{S}.removePoint('c3', 'n1', {len(mask()['points']) - 1}); return true;"); idle()       # (now the track itself is seen there)
     b = look(2.4)
     check("a corrected frame on the way: the tracking goes on from it", half is True and len(mask()["shots"]) == 1 and abs(b[0] - a[0]) < 60 and on_ball(2.44, 3.0) == {}, {"track": b, "corrected": a})
@@ -194,7 +196,7 @@ def main():
     bad = on_ball(1.64, 2.0, 3.0)
     check("and the masks are right", bad == {}, bad)
     click(api, inside(MID, "maskClear"))
-    check("clear: the track goes too", mask()["track"] == 0 and look(2.0) is None and api.eval(inside(OV, "maskOverlayImage") + ".visible") is False, mask())
+    check("clear: the track goes too", mask()["layers"] == [] and look(2.0) is None and api.eval(inside(OV, "maskOverlayImage") + ".visible") is False, mask())
 
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1

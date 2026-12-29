@@ -33,7 +33,6 @@ struct MaskTracker::Job {
     QString model, path, direction;
     QStringList hw;
     double from = 0, to = 0, at = 0;
-    int base = 0;
     const SamFamily::Family *family = nullptr;
     QString memory, times;                          // files of the model
     QImage seed;
@@ -83,7 +82,7 @@ struct MaskTracker::Follower {
     void put(double t, const Cut &c, const QByteArray &mask, bool seen)
     {
         const qint64 us = std::llround(t * 1e6);
-        me->m_store->put(track, us, {c, j.family->size, qCompress(mask, 1), seen}, before);
+        me->m_store->put(track, us, {c, j.family->size, j.family->size, qCompress(mask, 1), seen}, before);
         before = us;
         previous = t;
         ++count;
@@ -146,7 +145,7 @@ struct MaskTracker::Follower {
                 if (track == 0) {
                     if (back) first = p.copy();
                     firstAt = t;
-                    track = me->m_store->beginTrack(p.size(), j.base);
+                    track = me->m_store->beginTrack(p.size());
                     me->m_making = track;
                     begin(t, p, j.seed);
                     return fwd;
@@ -227,7 +226,6 @@ QString MaskTracker::start(const QVariantMap &o)
     j.from = o.value(QStringLiteral("from")).toDouble();
     j.to = o.value(QStringLiteral("to")).toDouble();
     j.at = std::clamp(o.value(QStringLiteral("at")).toDouble(), j.from, std::max(j.from, j.to));
-    j.base = o.value(QStringLiteral("base")).toInt();
     j.memory = m_models->filePath(j.model, QStringLiteral("memory.bin"));
     j.times = m_models->filePath(j.model, QStringLiteral("pointer_times.bin"));
     j.seed = m_store->gray(o.value(QStringLiteral("mask")).toString());
@@ -261,8 +259,13 @@ QString MaskTracker::start(const QVariantMap &o)
             catch (const Stopped &) { stopped = true; }
             catch (const std::bad_alloc &) { error = QStringLiteral("There is not enough memory."); }
             if (f.track == 0 && !error.isEmpty() && !j.hw.isEmpty()) { j.hw.clear(); continue; }
-            if (f.track && f.count < 2) { m_store->dropTrack(f.track); f.track = 0; }
-            r = {{QStringLiteral("track"), f.track}, {QStringLiteral("frames"), f.count}, {QStringLiteral("stopped"), stopped}, {QStringLiteral("lost"), f.lost},
+            QString file;
+            if (f.track && f.count > 1) {
+                file = m_store->newFile(j.path);
+                const QString why = m_store->save(f.track, file, QFileInfo(j.path).fileName());
+                if (!why.isEmpty()) { file.clear(); error = why; }
+            }
+            r = {{QStringLiteral("file"), file}, {QStringLiteral("track"), f.track}, {QStringLiteral("frames"), f.count}, {QStringLiteral("stopped"), stopped}, {QStringLiteral("lost"), f.lost},
                  {QStringLiteral("note"), f.note}, {QStringLiteral("error"), error}};
             qInfo().noquote() << "MaskTracker:" << j.model << j.direction << f.count << "frames," << clock.elapsed() / std::max(1, f.count) << "ms each" << (stopped ? "(stopped)" : "") << error;
             break;
@@ -282,13 +285,13 @@ void MaskTracker::end(const QVariantMap &r)
     m_progress = 0;
     m_left = -1;
     m_track = m_making = 0;
+    m_store->dropTrack(r.value(QStringLiteral("track")).toInt());
     emit progressChanged();
     emit runningChanged();
     emit finished(r);
 }
 
 QString MaskTracker::maskAt(int track, double t) const { return m_store->nameAt(track, t); }
-void MaskTracker::drop(int track) { m_store->dropTrack(track); }
 
 QVariantList MaskTracker::ranges(int track) const
 {

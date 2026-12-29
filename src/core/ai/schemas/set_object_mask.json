@@ -1,0 +1,119 @@
+{
+  "name": "set_object_mask",
+  "title": "Adjust an object mask",
+  "description": "Changes the edge of a node's object mask, inverts it or removes it; without a value it only tells how the mask is now (points, masked parts). One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "A clip with a picture (list_clips)."
+      },
+      "nodeId": {
+        "type": "string",
+        "description": "A corrector node of its grade (get_clip); set_clip_grade makes one."
+      },
+      "grow": {
+        "type": "number",
+        "minimum": -50,
+        "maximum": 50,
+        "description": "Below 0 the mask gets smaller, above 0 larger."
+      },
+      "soft": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "Softness of its edge."
+      },
+      "invert": {
+        "type": "boolean",
+        "description": "true: the node changes everything but the object."
+      },
+      "fine": {
+        "type": "boolean",
+        "description": "Fine edges (hair, fur, motion blur): a second model, vitmatte-small, goes along the edge of every frame in the background; track_object_mask with action status waits for it."
+      },
+      "clear": {
+        "type": "boolean",
+        "description": "true: removes the mask of this node, all its clicks and its track."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "clipId",
+      "nodeId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "clipId": {
+        "type": "string"
+      },
+      "nodeId": {
+        "type": "string"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The clicks: index, time_s, x, y, add."
+      },
+      "masked": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "Parts of the clip that have a mask: from_s, to_s (timeline time). Elsewhere the node does nothing."
+      },
+      "grow": {
+        "type": "number"
+      },
+      "soft": {
+        "type": "number"
+      },
+      "invert": {
+        "type": "boolean"
+      },
+      "fine": {
+        "type": "boolean"
+      },
+      "edgesMissing": {
+        "type": "boolean",
+        "description": "Fine edges are on, but some frames have none yet (track_object_mask with action edges makes them)."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model the user chose."
+      },
+      "note": {
+        "type": "string"
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

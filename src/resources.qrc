@@ -134,6 +134,7 @@
         <file>ui/components/SubtitleLookEditor.qml</file>
         <file>ui/components/TranscriptCommands.qml</file>
         <file>ui/components/ProjectCommands.qml</file>
+        <file>ui/components/MaskCommands.qml</file>
         <file>ui/components/StudioCommands.qml</file>
         <file>ui/editing/SubtitlePlanner.js</file>
         <file>ui/editing/SubtitleStore.qml</file>

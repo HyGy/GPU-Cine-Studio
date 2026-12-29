@@ -54,6 +54,9 @@ struct _GstCsGradeGraph
   guint8 **slots;
   gint n_slot_bufs;
   gsize slot_size;
+  GgObjCache obj_cache;
+  gint first;                   /* the next picture follows a seek (atomic) */
+  gboolean is_first;            /* this one did (rendering thread) */
   GgThumbClock thumb_clock;
 };
 
@@ -688,6 +691,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   };
   GgGraph *g, *base;
   gint64 offset;
+  gdouble t;
   Img *slot;
   gint *slot_buf;
   gboolean *in_use;
@@ -699,9 +703,13 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   base = gg_graph_ref (self->graph);
   offset = self->time_offset;
   g_mutex_unlock (&self->lock);
-  g = gg_graph_at (base, gg_media_time (&GST_BASE_TRANSFORM (filter)->segment,
-          GST_BUFFER_PTS (inframe->buffer), offset));
+  t = gg_media_time (&GST_BASE_TRANSFORM (filter)->segment,
+      GST_BUFFER_PTS (inframe->buffer), offset);
+  g = gg_graph_at (base, t);
   gg_graph_unref (base);
+  self->is_first =
+      g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
+  gg_objects_at (g, &self->obj_cache, t, self->is_first);
 
   slot = g_new0 (Img, g->n_slots);
   slot_buf = g_new (gint, g->n_slots);
@@ -724,7 +732,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     width = self->node_thumb_width;
     gen = self->graph_gen;
     g_mutex_unlock (&self->lock);
-    if (on && gg_thumbs_due (&self->thumb_clock, GST_BUFFER_PTS (inframe->buffer),
+    if (on && gg_thumbs_due (&self->thumb_clock, GST_ELEMENT (self),
+              self->is_first, GST_BUFFER_PTS (inframe->buffer),
             gen, width)) {
       gint rows;
       thumbs.on = TRUE;
@@ -750,7 +759,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     g_mutex_unlock (&self->lock);
     ps = gg_probe_slot (g, node, &pk);
     if (ps >= 0 && width > 0 && gg_thumbs_due (&self->probe_clock,
-            GST_BUFFER_PTS (inframe->buffer), gen, width)) {
+            GST_ELEMENT (self), self->is_first, GST_BUFFER_PTS (inframe->buffer), gen, width)) {
       probe.on = TRUE;
       probe.probe = TRUE;
       probe.n = pk >= 0 ? 2 : 1;        /* below it: the node's key */
@@ -1040,6 +1049,7 @@ gst_cs_grade_graph_finalize (GObject * object)
   GstCsGradeGraph *self = GST_CS_GRADE_GRAPH (object);
 
   gst_cs_grade_graph_stop (GST_BASE_TRANSFORM (object));
+  gg_obj_cache_clear (&self->obj_cache);
   gg_graph_unref (self->graph);
   g_free (self->graph_str);
   g_free (self->probe_node);
@@ -1066,6 +1076,17 @@ gst_cs_grade_graph_before_transform (GstBaseTransform * trans, GstBuffer * buf)
   }
 }
 
+/* A seek or another clip: the next picture is the first one (gg_objects_at ()) */
+static gboolean
+gst_cs_grade_graph_sink_event (GstBaseTransform * trans, GstEvent * event)
+{
+  if (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT
+      || GST_EVENT_TYPE (event) == GST_EVENT_FLUSH_STOP)
+    g_atomic_int_set (&GST_CS_GRADE_GRAPH (trans)->first, TRUE);
+  return GST_BASE_TRANSFORM_CLASS (gst_cs_grade_graph_parent_class)->sink_event
+      (trans, event);
+}
+
 static void
 gst_cs_grade_graph_class_init (GstCsGradeGraphClass * klass)
 {
@@ -1076,6 +1097,7 @@ gst_cs_grade_graph_class_init (GstCsGradeGraphClass * klass)
   gobject_class->set_property = gst_cs_grade_graph_set_property;
   gobject_class->get_property = gst_cs_grade_graph_get_property;
   gobject_class->finalize = gst_cs_grade_graph_finalize;
+  GST_BASE_TRANSFORM_CLASS (klass)->sink_event = gst_cs_grade_graph_sink_event;
 
   g_object_class_install_property (gobject_class, PROP_GRAPH,
       g_param_spec_string ("graph", "Graph",

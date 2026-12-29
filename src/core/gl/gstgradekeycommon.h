@@ -364,10 +364,12 @@ gg_kfinal (const GgMatte * m, const GgKey * k, gfloat q, gboolean has_kin,
     else
       key *= 1.0f - o;
   }
+  if (m->obj)
+    key *= gg_obj_value (m->obj, u, v);
   if (has_kin) {
     const gfloat i = gg_kclamp ((k->in_inv ? 1.0f - kin : kin) * k->in_gain
         + k->in_off);
-    if (k->in_mask && (m->qual > 0 || m->n_win > 0))
+    if (k->in_mask && gg_matte_active (m))
       key = 1.0f - (1.0f - key) * (1.0f - i);
     else
       key *= i;

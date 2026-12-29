@@ -2,8 +2,10 @@
 #include "core/ml/MaskStore.h"
 
 #include <QtTest>
+#include <QTemporaryDir>
 
 using namespace MaskMath;
+using Frame = MaskStore::Frame;
 
 namespace {
 Mask disc(int w, int h, double cx, double cy, double r)
@@ -39,8 +41,8 @@ private slots:
         QVERIFY(w.w > c.w && std::abs(w.x + w.w / 2 - c.x - c.w / 2) < 1e-6 && wider({0, 0, 1920, 1920}, pic).w == 1920);
 
         MaskStore s;
-        const int t = s.beginTrack(pic, 0);
-        s.put(t, 1000000, {c, 256, qCompress(in, 1), true}, -1);
+        const int t = s.beginTrack(pic);
+        s.put(t, 1000000, {c, 256, 256, qCompress(in, 1), true}, -1);
         const Mask back = fromGray(s.gray(s.nameAt(t, 1.0)));
         int wrong = 0;
         for (int y = 0; y < 720; ++y) for (int x = 0; x < 1280; ++x) wrong += back.at(x, y) != m.at(x, y);
@@ -57,30 +59,105 @@ private slots:
     void tracks()
     {
         MaskStore s;
-        const auto run = [&s](int base, std::initializer_list<int> ms) {
-            const int t = s.beginTrack({100, 50}, base);
+        const Frame one{{0, 0, 100, 100}, 2, 2, {}, true};
+        const auto run = [&](int t, std::initializer_list<int> ms) {
             qint64 before = -1;
-            for (const int m : ms) { s.put(t, m * 1000, {{0, 0, 100, 100}, 2, {}, true}, before); before = m * 1000; }
+            for (const int m : ms) { s.put(t, m * 1000, one, before); before = m * 1000; }
             return t;
         };
-        const int a = run(0, {1000, 1040, 1080, 1120, 1160});
-        const auto at = [&s](int t, double x) { return s.nameAt(t, x).section('-', 1).toInt() / 1000; };
+        const int a = run(s.beginTrack({100, 50}), {1000, 1040, 1080, 1120, 1160});
+        const auto at = [&s](int t, double x) { return s.nameAt(t, x).section('#', 1).toInt() / 1000; };
         QCOMPARE(at(a, 1.0), 1000);
         QCOMPARE(at(a, 1.0399), 1040);                                  // rounded
         QCOMPARE(at(a, 1.079), 1080);
-        QCOMPARE(at(a, 1.07), 1040);
-        QCOMPARE(at(a, 0.98), 1000);                                    // the same picture, a bit before the playhead
+        QCOMPARE(at(a, 1.075), 1040);                                   // the frame that has begun is the one that is shown
+        QCOMPARE(at(a, 0.98), 1000);
         QVERIFY(s.nameAt(a, 0.9).isEmpty() && s.nameAt(a, 1.25).isEmpty() && s.nameAt(77, 1.0).isEmpty());
-        const int b = run(a, {1100, 1060, 1020});                       // backwards, over a part of it
-        QCOMPARE(s.frames(b), 6);                                       // 1000 1020 1060 1100 1120 1160
-        QCOMPARE(at(b, 1.05), 1020);
-        QCOMPARE(s.frames(a), 5);                                       // the old one is as it was
-        const int c = run(b, {3000, 3040});
-        const QList<QPointF> r = s.ranges(c);
-        QCOMPARE(r.size(), 2);
-        QVERIFY(std::abs(r[0].x() - 1.0) < 1e-6 && std::abs(r[0].y() - 1.2) < 1e-6 && std::abs(r[1].x() - 3.0) < 1e-6);
+        run(a, {1100, 1060, 1020});                                     // backwards, over a part of it
+        QCOMPARE(s.frames(a), 6);                                       // 1000 1020 1060 1100 1120 1160
+        QCOMPARE(at(a, 1.03), 1020);
+        QCOMPARE(s.ranges(a).size(), 1);
         s.dropTrack(a);
-        QVERIFY(s.ranges(a).isEmpty() && !s.nameAt(b, 1.12).isEmpty());
+        QVERIFY(s.ranges(a).isEmpty());
+    }
+    void files()
+    {
+        QTemporaryDir dir, copy;
+        MaskStore s;
+        QVERIFY(s.path(s.newFile(QStringLiteral("a.mp4"))).isEmpty());  // no project yet
+        s.setDir(dir.path());
+        QVERIFY(s.path(QStringLiteral("../x")).isEmpty() && s.path(QStringLiteral("masks/../../x")).isEmpty() && s.path(QStringLiteral("/etc/passwd")).isEmpty());
+        const QString track = s.newFile(QStringLiteral("/m/Árvíz tűrő.mp4")), click = s.newFile(QStringLiteral("/m/Árvíz tűrő.mp4"));
+        QVERIFY(track != click && track.startsWith(QStringLiteral("masks/000/Árvíz_tűrő_")));
+        const auto grey = [](uchar v) { return qCompress(QByteArray(64 * 64, char(v)), 1); };
+        const int t = s.beginTrack({200, 100});
+        qint64 before = -1;
+        for (int i = 0; i < 5; ++i) { const qint64 us = 1000000 + i * 40000; s.put(t, us, {{50, 0, 100, 100}, 64, 64, grey(uchar(200 + i)), i != 4}, before); before = us; }
+        QCOMPARE(s.save(t, track, QStringLiteral("Árvíz tűrő.mp4")), QString());
+        s.dropTrack(t);
+        QCOMPARE(MaskStore::write(s.path(click), {}, {200, 100}, 40000, {{1080000, {{0, 0, 200, 100}, 64, 64, grey(90), true}}}), QString());
+        const QStringList both{track, click};
+        QCOMPARE(s.nameAt(both, 1.04), track + QStringLiteral("#1040000"));
+        QCOMPARE(s.nameAt(both, 1.08), click + QStringLiteral("#1080000"));     // the later file counts, for its frame only
+        QCOMPARE(s.nameAt(both, 1.12), track + QStringLiteral("#1120000"));
+        QCOMPARE(s.nameAt({track, QStringLiteral("masks/000/none.gcsmask")}, 1.08), track + QStringLiteral("#1080000"));
+        QVERIFY(s.nameAt(both, 0.9).isEmpty() && s.nameAt(both, 1.3).isEmpty());
+        QCOMPARE(s.ranges(both).size(), 1);
+        QVERIFY(std::abs(s.ranges(both)[0].x() - 1.0) < 1e-6 && std::abs(s.ranges(both)[0].y() - 1.2) < 1e-6);
+        const QImage g = s.gray(s.nameAt(both, 1.04));
+        QCOMPARE(g.size(), QSize(200, 100));
+        QVERIFY(std::abs(qGray(g.pixel(100, 50)) - 201) < 2 && qGray(g.pixel(20, 50)) == 0);
+        QCOMPARE(s.files().size(), 2);
+        QCOMPARE(s.files()[0].toMap()[QStringLiteral("name")].toString().size() + s.files()[1].toMap()[QStringLiteral("name")].toString().size(), 14);
+        QVERIFY(s.copyTo(copy.path()));
+        QVERIFY(s.path(track).startsWith(copy.path()) && s.has(track) && s.has(click));
+        // damaged ones are no masks, and nothing worse
+        QFile f(s.path(track));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray good = f.readAll();
+        f.close();
+        for (const auto &[pos, len] : {std::pair{0, 0}, {20, 4}, {16, 4}, {80, 8}, {88, 8}, {72, 4}, {64, 8}, {int(good.size()) - 30, 20}}) {
+            QByteArray d = good;
+            if (len) d.replace(pos, len, QByteArray(len, '\xff')); else d.truncate(100);
+            const QString bad = s.newFile(QStringLiteral("bad"));
+            QFile o(s.path(bad));
+            QVERIFY(o.open(QIODevice::WriteOnly) && o.write(d) == d.size());
+            o.close();
+            for (int i = 0; i < 5; ++i) s.gray(s.nameAt({bad}, 1.0 + i * 0.04));
+        }
+    }
+    void edges()
+    {
+        // a disc of 300 pixels across in a 4K picture, its mask 64 x 64 over a square of 640
+        const int n = 64;
+        QByteArray m(n * n, 0);
+        for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) if (std::hypot(x + .5 - 32, y + .5 - 32) < 15) m[y * n + x] = char(255);
+        const EdgeArea a = edgeArea(m, n, n, {1000, 500, 640, 640}, {3840, 2160});
+        QCOMPARE(QSize(a.w, a.h), QSize(int(a.cut.w), int(a.cut.h)));           // at the picture's own size
+        QVERIFY(a.cut.w > 320 && a.cut.w < 440 && a.cut.x > 1000 && a.cut.x < 1170);
+        const auto at = [&](double x, double y) { return a.known[size_t(y - a.cut.y) * size_t(a.w) + size_t(x - a.cut.x)]; };
+        QCOMPARE(at(1320, 820), 1.f);
+        QCOMPARE(at(1320 + 130, 820), 1.f);
+        QCOMPARE(at(1320 + 150, 820), 0.5f);
+        QCOMPARE(at(1320, 820 - 150), 0.5f);
+        QCOMPARE(at(1320 + 170, 820), 0.f);
+        QCOMPARE(edgeTiles(a).size(), 1);
+        // it leaves the picture: what is at the picture's edge is no edge of the object
+        const EdgeArea b = edgeArea(QByteArray(n * n, char(255)), n, n, {-100, 300, 1200, 1200}, {3840, 2160});
+        QCOMPARE(b.cut.x, 0.0);
+        QCOMPARE(b.known[size_t(b.h / 2) * size_t(b.w)], 1.f);
+        // large: made smaller; every place that is asked about is in a tile, the inside is in none
+        const EdgeArea c = edgeArea(m, n, n, {0, 0, 7000, 7000}, {7680, 7680});
+        QCOMPARE(std::max(c.w, c.h), 2048);
+        std::vector<char> in(c.known.size(), 0);
+        const QList<QPoint> tiles = edgeTiles(c);
+        for (const QPoint &t : tiles) {
+            QVERIFY(t.x() >= 0 && t.y() >= 0 && t.x() + kEdgeTile <= c.w && t.y() + kEdgeTile <= c.h);
+            for (int y = 0; y < kEdgeTile; ++y) for (int x = 0; x < kEdgeTile; ++x) in[size_t(t.y() + y) * size_t(c.w) + size_t(t.x() + x)] = 1;
+        }
+        for (size_t i = 0; i < in.size(); ++i) QVERIFY(in[i] || c.known[i] != 0.5f);
+        QVERIFY(tiles.size() < 25);
+        QVERIFY(edgeTiles(edgeArea(QByteArray(n * n, 0), n, n, {0, 0, 100, 100}, {100, 100})).isEmpty());
     }
     void colours()
     {
@@ -172,6 +249,9 @@ private slots:
     {
         const Mask m = disc(320, 200, 160, 100, 40);
         const QImage g = gray(m);
+        MaskStore store;
+        const QString name = QString::number(store.add(g));
+        const auto overlay = [&](const QImage &, double grow, double soft, bool invert) { return store.overlay(name, grow, soft, invert); };
         const auto count = [](const QImage &i) { int n = 0; for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) n += qAlpha(i.pixel(x, y)) > 57; return n; };
         const double plain = count(overlay(g, 0, 0, false)), bigger = count(overlay(g, 50, 0, false)), smaller = count(overlay(g, -50, 0, false));
         QVERIFY(std::abs(plain - M_PI * 1600) < 80);

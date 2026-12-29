@@ -318,7 +318,7 @@ Rectangle {
                           : root.paletteKind === "qualifier" ? "Qualifier - " + root.qualifierModeNames[qualifier.mode]
                           : root.paletteKind === "window" ? "Window"
                           : root.paletteKind === "tracker" ? "Tracker - Window"
-                          : root.paletteKind === "mask" ? "Object Mask  (no effect on the node yet)"
+                          : root.paletteKind === "mask" ? "Object Mask"
                           : root.paletteKind === "key" ? "Key"
                           : root.paletteKind === "lut" ? "LUT"
                           : root.paletteKind === "mixer" ? "RGB Mixer"
@@ -903,7 +903,9 @@ Rectangle {
             visible: root.nodeType === "corrector" && root.page === 8
             mask: root.maskTask
             media: trackerPanel.media
-            clipPosition: trackerPanel.clipPosition
+            // the frame that is shown: masks belong to frames, the playhead may stand between two
+            readonly property real step: root.maskTask ? root.maskTask.frame : 0.04
+            clipPosition: !trackerPanel.media.path ? 0 : trackerPanel.media.from + Math.max(0, Math.floor((trackerPanel.clipPosition - trackerPanel.media.from) / step + 0.05)) * step
             inClip: trackerPanel.inClip
             timelineEngine: root.timelineEngine
             clipId: root.clipId

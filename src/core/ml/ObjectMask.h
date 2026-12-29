@@ -17,7 +17,8 @@ struct AiTensor;
 
 // Colour tab, Object Mask palette: clicks on one picture of a clip -> the mask of the
 // object there. QML singleton "ObjectMask"; the masks are pictures of
-// image://objectmask/<name in MaskStore>/<grow>/<soft>/<invert 0|1>.
+// image://objectmask/<name in MaskStore, URL-encoded>/<grow>/<soft>/<invert 0|1>.
+// The files of finished masks (MaskStore.h) are managed here too.
 //
 // The model looks at the whole picture first, then again at a square around what it
 // found, so that a small object has its full detail. The last picture is kept as the
@@ -41,17 +42,31 @@ public:
     // clicks [{x, y, add}] in the order they were made, x, y 0..1 in the picture.
     // base: a finished mask of this picture (MaskStore) that the clicks correct: + only adds to
     // it, - only takes away; "" = the clicks find the object.
+    // file, gap: where the mask goes (newFile()), and how long a frame is (s).
     // Replaces what was asked for this key before. result() comes later.
     Q_INVOKABLE void find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks,
-                          const QString &base = {});
+                          const QString &base, const QString &file, double gap);
     // The palette is open with this model ("" = closed): it is loaded before the first click.
     Q_INVOKABLE void prepare(const QString &model);
     Q_INVOKABLE void cancel(const QString &key);
-    Q_INVOKABLE void drop(int id);                                      // this mask is not needed any more
+    Q_INVOKABLE void drop(int id);                                      // this first look is not needed any more
+
+    Q_INVOKABLE void openProject(const QString &dir);
+    Q_INVOKABLE bool copyTo(const QString &newProjectDir);              // Save As
+    // of a mask: {x, y, w, h} its box and the share of the picture it takes, all 0..1; {} = there is none
+    Q_INVOKABLE QVariantMap extent(const QString &name) const;
+    Q_INVOKABLE QString newFile(const QString &media) const;            // relative to the project
+    Q_INVOKABLE bool has(const QString &file) const;
+    // Of a node's files (the later one counts): the name of the mask at media time t, "" = none; the parts they cover [{from, to}]
+    Q_INVOKABLE QString maskAt(const QStringList &files, double t) const;
+    Q_INVOKABLE QVariantList ranges(const QStringList &files) const;
+    // For the cache lists (as CacheManager::cacheUsage). used: a text in which the names of the files still needed are.
+    Q_INVOKABLE QVariantMap usage(const QString &used) const;
+    Q_INVOKABLE bool forget(const QString &key, const QString &used);   // key: a media name, "unused", "" = all
 
 signals:
     void workingChanged();
-    // {key, id, last (false = a first look, a better one follows), note, ms} or {key, error}
+    // {key, id, last: false, note, ms}: a first look, a better one follows; {key, file, last: true, note, ms}; {key, file, error}
     void result(const QVariantMap &r);
 
 private:

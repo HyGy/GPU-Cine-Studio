@@ -188,7 +188,7 @@ Item {
     readonly property var kinds: [
         { name: "Transcript", tasks: ["speech"], use: "Used by the Transcript tab under the Clip Monitor (Editing and Logging)." },
         { name: "Colour", tasks: ["auto-balance"], use: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model." },
-        { name: "Object Mask", tasks: ["object-mask"], use: "Used by the Object Mask palette of the Colour tab: click an object in the picture, the model finds it. Following it through the clip comes next." },
+        { name: "Object Mask", tasks: ["object-mask", "mask-edges"], use: "Used by the Object Mask palette of the Colour tab: click an object in the picture, a SAM model finds it and follows it through the clip. ViTMatte makes the edges of that mask finer (Fine edges)." },
         { name: "Other", tasks: [], use: "" }
     ]
     function kindOf(m) { for (var i = 0; i < kinds.length - 1; i++) if (kinds[i].tasks.indexOf(m.info.task) >= 0) return i; return kinds.length - 1 }

@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -27,6 +28,9 @@ struct AiEntry {
     // (HalfPrecision.h), and what the model as it is takes of a GPU's memory, in MB.
     QStringList halves;
     int videoMemory = 0;
+    // Sizes its author left open, by name: they are set when it is loaded. (With open ones the GPU
+    // plugin gives wrong numbers on Intel for ViTMatte, 2026-12-29.)
+    QMap<QString, int> fixed;
     // "" = ONNX Runtime (AiWorkerHost); "whisper" = whisper.cpp, which comes with
     // the program (core/speech/Speech.h) and needs no runtime. wordTimes: the
     // model's kind, for the times of the words.

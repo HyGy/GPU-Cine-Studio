@@ -1092,7 +1092,14 @@ ApplicationWindow {
         exportDialog: timelineExportDialog
         workspace: editingWorkspaceLoader.item
     }
-    StudioCommands { id: studioCommands; project: projectCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; trackTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.trackTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
+    MaskCommands {
+        id: maskCommands
+        readonly property var colour: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout : null
+        mask: colour ? colour.maskTask : null
+        media: function(id) { return colour.trackTask.media(id) }
+        timelinePanel: colour ? colour.trackTask.timelinePanel : null
+    }
+    StudioCommands { id: studioCommands; masks: maskCommands; project: projectCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; trackTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.trackTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
     function studioCommand(json) { return JSON.stringify(studioCommands.run(JSON.parse(json))) }
 
     // The undo histories go with the project file just written.
@@ -1185,6 +1192,8 @@ ApplicationWindow {
             console.warn("Save As: not every LUT of the Gallery could be copied")
         if (!Speech.copyTo(newDir))
             console.warn("Save As: not every transcript could be copied")
+        if (!ObjectMask.copyTo(newDir))
+            console.warn("Save As: not every object mask could be copied")
 
         // --- 3. rebind the session identity. Only these three keys:
         // description/profile/tracks/thumbnails/decoder are NOT a storage
@@ -1417,6 +1426,7 @@ ApplicationWindow {
             Stills.open(loc)
             Luts.open(loc)
             transcriptStore.open(loc)
+            ObjectMask.openProject(loc)
 
             if (fn !== "" && loc !== "") {
                 var fullPath = loc + "/" + fn
@@ -1923,6 +1933,7 @@ ApplicationWindow {
         Stills.open(newDir)
         Luts.open(newDir)
         transcriptStore.open(newDir)
+        ObjectMask.openProject(newDir)
 
         var fullPath = newDir + "/" + fn
         // isNewProject:true - a leftover cache_registry.json from a
@@ -2048,6 +2059,7 @@ ApplicationWindow {
                 Stills.open(resolvedProjectDir, projectData.gallery || {})
                 Luts.open(resolvedProjectDir, projectData.luts || {})
                 transcriptStore.open(resolvedProjectDir)
+                ObjectMask.openProject(resolvedProjectDir)
                 if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                     editingWorkspaceLoader.item.timelineEngine.setProjectDir(resolvedProjectDir)
 

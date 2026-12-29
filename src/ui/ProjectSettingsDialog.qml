@@ -2252,14 +2252,19 @@ Window {
                 onShownChanged: if (shown) refresh()
                 onRefreshRequested: refresh()
                 onEmptyRequested: function(kind, key) { doEmpty(kind, key) }
+                // every timeline and still of the project as text: the masks in it are in use
+                function usedMasks() {
+                    var s = projectSettingsWindow.timelineStore
+                    return (s ? JSON.stringify(s.getTimelinesJSONObject()) : "") + JSON.stringify(Stills.toJson())
+                }
                 function refresh() {
                     if (Backend.cacheManager) Backend.cacheManager.refreshCacheUsage()
-                    beside = isNewProject || folder === "" ? [] : [Speech.usage()].concat(SharedStorage.projectUsage(folder))
+                    beside = isNewProject || folder === "" ? [] : [Speech.usage(), ObjectMask.usage(usedMasks())].concat(SharedStorage.projectUsage(folder))
                 }
 
                 kindColor: function(kind) {
                     return kind === "proxies" ? "#3d8bff" : kind === "waveforms" ? "#3fb97a"
-                         : kind === "thumbs" ? "#e0a030" : kind === "history" ? "#d65f8a" : kind === "transcripts" ? "#e0b060"
+                         : kind === "thumbs" ? "#e0a030" : kind === "history" ? "#d65f8a" : kind === "transcripts" ? "#e0b060" : kind === "masks" ? "#28c8ff"
                          : kind === "stills" ? "#4ab8c4" : kind === "luts" ? "#c46ab8" : kind === "project" ? "#b0b4b8"
                          : kind.indexOf("file:") === 0 ? "#7a7c7f" : "#9a7bd6"
                 }
@@ -2278,6 +2283,7 @@ Window {
                 consequence: function(kind, key, active) {
                     return (kind === "waveforms" ? "the waveforms are generated again in the background."
                             : kind === "transcripts" ? "what was corrected by hand is lost too, and this cannot be undone."
+                            : kind === "masks" ? (key === "unused" ? "undo cannot bring them back any more." : "the nodes that use them do nothing on those frames until the object is clicked and tracked again.")
                             : kind === "history" ? (key === "" ? "nothing done so far can be undone any more, on any timeline."
                                                                : "the steps of the open project stay until you close it.")
                             : "they can be generated again.")
@@ -2301,6 +2307,9 @@ Window {
                         else if (key === "") Backend.cacheManager.emptyCache(kind, "")   // legacy loose files
                     } else if (kind === "transcripts") {
                         root.transcripts.forget(key)
+                        refresh()
+                    } else if (kind === "masks") {
+                        ObjectMask.forget(key, usedMasks())
                         refresh()
                     } else {
                         // the whole history: also the steps of the open project, or the next save would write them again

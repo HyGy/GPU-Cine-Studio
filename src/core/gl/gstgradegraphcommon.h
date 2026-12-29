@@ -547,6 +547,11 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
  *     curve "inside" + "outside" (how far the fall-off goes in / out from the
  *     edge); without it soft1 is the softness all around (as before 2026-12-26);
  *     polygon / curve points relative to the window box.
+ *   "objectMask": {"layers":[path, ...], "grow", "soft", "invert"}
+ *     masks of an object, one per frame (gstobjectmask.h); a later layer
+ *     counts before an earlier one. A frame that none of them has a mask for
+ *     is not changed by the node at all.
+ * The three limit each other (the parts that all of them select).
  * Distances are in picture-height units, so a scaled preview and the full
  * size export select the same part of the picture.
  * Limits (raise freely - the GPU keeps windows in a float texture, one row
@@ -556,6 +561,7 @@ static const char *const gg_blend_names[GG_BLEND_N] = {
  * ------------------------------------------------------------------------ */
 
 #include "gstgradeq3.h"
+#include "gstobjectmask.h"
 
 #define GG_MAX_WINDOWS 16
 #define GG_MAX_WINDOW_POINTS 256
@@ -583,6 +589,16 @@ typedef struct
 
 typedef struct
 {
+  gint n;
+  gchar **path;
+  GccObjFile **file;            /* opened by the rendering thread; NULL: not there (yet) */
+  gdouble grow, soft;
+  gboolean invert;
+  GccObjField *field;           /* of the frame being made, NULL: it has no mask */
+} GgObj;
+
+typedef struct
+{
   gint qual;                    /* 0 none, 1 hsl (also "lum"), 2 rgb, 3 3d */
   gboolean invert;
   GgQRow row[3];                /* hsl: hue, sat, lum; rgb: red, green, blue */
@@ -592,12 +608,39 @@ typedef struct
   gint win_row;                 /* GPU: first row in the window texture; the 3d
                                  * qualifier's samples are the row after them */
   GccQ3 q3;
+  GgObj *obj;                   /* NULL: no object mask */
 } GgMatte;
 
 G_GNUC_UNUSED static gboolean
 gg_matte_active (const GgMatte * m)
 {
-  return m->qual > 0 || m->n_win > 0;
+  return m->qual > 0 || m->n_win > 0 || m->obj != NULL;
+}
+
+static void
+gg_obj_free (GgObj * o)
+{
+  if (!o)
+    return;
+  for (gint i = 0; i < o->n; i++) {
+    g_free (o->path[i]);
+    gcc_obj_file_unref (o->file[i]);
+  }
+  g_free (o->path);
+  g_free (o->file);
+  gcc_obj_field_unref (o->field);
+  g_free (o);
+}
+
+/* The object mask in one point of the picture */
+static inline gfloat
+gg_obj_value (const GgObj * o, gfloat u, gfloat v)
+{
+  gfloat k;
+  if (!o->field)
+    return 0.0f;
+  k = gcc_obj_field_at (o->field, u, v);
+  return o->invert ? 1.0f - k : k;
 }
 
 static gdouble
@@ -720,6 +763,21 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
     hi = MAX (lo + 1e-3, gg_num (f, "whiteClip", 100) / 100.0);
     m->clip_lo = (gfloat) lo;
     m->clip_k = (gfloat) (1.0 / (hi - lo));
+  }
+  {
+    const GjVal *o = gj_get (params, "objectMask");
+    const GjVal *l = o && o->k == GJ_OBJ ? gj_get (o, "layers") : NULL;
+    if (l && l->k == GJ_ARR && l->n > 0) {
+      m->obj = g_new0 (GgObj, 1);
+      m->obj->path = g_new0 (gchar *, l->n);
+      m->obj->file = g_new0 (GccObjFile *, l->n);
+      for (guint i = 0; i < l->n; i++)
+        if (l->items[i]->k == GJ_STR)
+          m->obj->path[m->obj->n++] = g_strdup (l->items[i]->str);
+      m->obj->grow = CLAMP (gg_num (o, "grow", 0), -200, 200);
+      m->obj->soft = CLAMP (gg_num (o, "soft", 0), 0, 100);
+      m->obj->invert = gg_bool (o, "invert");
+    }
   }
   if (ws && ws->k == GJ_ARR) {
     m->win = g_new0 (GgWin, MAX (ws->n, 1));
@@ -976,6 +1034,8 @@ gg_matte_at (const GgMatte * m, const gfloat * c, gfloat u, gfloat v,
       o *= 1.0f - gg_mwin (&m->win[i], u, v, ar);
     k *= 1.0f - o;
   }
+  if (m->obj)
+    k *= gg_obj_value (m->obj, u, v);
   return k;
 }
 
@@ -1139,6 +1199,7 @@ gg_graph_unref (GgGraph * g)
     g_free (g->nodes[i].ref);
     gcc_lut3d_unref (g->nodes[i].lut);
     g_free (g->nodes[i].matte.win);
+    gg_obj_free (g->nodes[i].matte.obj);
     g_free (g->nodes[i].codes);
   }
   g_free (g->nodes);
@@ -1902,6 +1963,83 @@ gg_media_time (const GstSegment * seg, GstClockTime pts, gint64 offset)
   return ((gdouble) st + (gdouble) offset) / GST_SECOND;
 }
 
+/* The finished masks of the last frames, so that a change of the grade on a
+ * standing picture does not make them again. Belongs to the element. */
+#define GG_OBJ_CACHE 8
+typedef struct
+{
+  struct
+  {
+    GccObjFile *file;
+    gint i;
+    gdouble grow, soft;
+    GccObjField *field;
+  } e[GG_OBJ_CACHE];
+  gint next;
+} GgObjCache;
+
+G_GNUC_UNUSED static void
+gg_obj_cache_clear (GgObjCache * c)
+{
+  for (gint i = 0; i < GG_OBJ_CACHE; i++) {
+    gcc_obj_file_unref (c->e[i].file);
+    gcc_obj_field_unref (c->e[i].field);
+  }
+  memset (c, 0, sizeof (*c));
+}
+
+static GccObjField *
+gg_obj_field (GgObjCache * c, GccObjFile * f, gint i, gdouble grow,
+    gdouble soft)
+{
+  guint8 *raw;
+  gint n;
+  for (n = 0; n < GG_OBJ_CACHE; n++)
+    if (c->e[n].file == f && c->e[n].i == i && c->e[n].grow == grow
+        && c->e[n].soft == soft)
+      return gcc_obj_field_ref (c->e[n].field);
+  raw = gcc_obj_file_load (f, i);
+  if (!raw)
+    return NULL;
+  n = c->next;
+  c->next = (n + 1) % GG_OBJ_CACHE;
+  gcc_obj_file_unref (c->e[n].file);
+  gcc_obj_field_unref (c->e[n].field);
+  c->e[n].file = gcc_obj_file_ref (f);
+  c->e[n].i = i;
+  c->e[n].grow = grow;
+  c->e[n].soft = soft;
+  c->e[n].field = gcc_obj_field_new (raw, gcc_obj_file_entry (f, i),
+      gcc_obj_file_head (f)->width, gcc_obj_file_head (f)->height, grow, soft);
+  return gcc_obj_field_ref (c->e[n].field);
+}
+
+/* Sets the object masks of media time t (s) in g. By the rendering thread,
+ * before it uses the graph.
+ * Where the frames of the media do not begin when those of the timeline do
+ * (trimmed between two frames, another frame rate), videorate chose what is
+ * shown: the first picture after a seek is the frame that has begun then, on
+ * the way it is the frame that begins closest to the time. */
+G_GNUC_UNUSED static void
+gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gboolean first)
+{
+  for (gint i = 0; i < g->n_nodes; i++) {
+    GgObj *o = g->nodes[i].matte.obj;
+    if (!o)
+      continue;
+    g_clear_pointer (&o->field, gcc_obj_field_unref);
+    for (gint k = o->n - 1; k >= 0 && !o->field; k--) {
+      gint at;
+      /* a click's file comes when the model is ready */
+      if (!o->file[k])
+        o->file[k] = gcc_obj_file_get (o->path[k], NULL);
+      at = o->file[k] ? gcc_obj_file_at (o->file[k], t, !first) : -1;
+      if (at >= 0)
+        o->field = gg_obj_field (c, o->file[k], at, o->grow, o->soft);
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Blend modes, C side (the GLSL twin is in gstglgradegraph.c)        */
 /* ------------------------------------------------------------------ */
@@ -2041,14 +2179,21 @@ typedef struct
   gint last_width;
 } GgThumbClock;
 
+/* first: the first picture after a seek. While paused only that one is what
+ * the user sees; those after it are made ahead, for the queues behind. */
 G_GNUC_UNUSED static gboolean
-gg_thumbs_due (GgThumbClock * c, GstClockTime pts, guint graph_gen, gint width)
+gg_thumbs_due (GgThumbClock * c, GstElement * el, gboolean first,
+    GstClockTime pts, guint graph_gen, gint width)
 {
+  const gboolean paused = GST_STATE (el) < GST_STATE_PLAYING
+      && GST_STATE_TARGET (el) < GST_STATE_PLAYING;
   const gint64 now = g_get_monotonic_time ();
   gboolean due;
-  if (c->last_wall == 0 || graph_gen != c->last_gen || width != c->last_width
+  if (first || c->last_wall == 0 || graph_gen != c->last_gen || width != c->last_width
       || !GST_CLOCK_TIME_IS_VALID (pts) || !GST_CLOCK_TIME_IS_VALID (c->last_pts))
     due = TRUE;
+  else if (paused)
+    due = FALSE;
   else if (pts > c->last_pts && pts - c->last_pts <= 200 * GST_MSECOND)
     due = now - c->last_wall >= 250000;     /* playing: <= 4 per second */
   else

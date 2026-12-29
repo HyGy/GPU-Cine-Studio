@@ -1,0 +1,144 @@
+{
+  "name": "track_object_mask",
+  "title": "Track an object mask",
+  "description": "Follows the object of a finished mask (add_mask_point) through the clip, so that every frame has its mask. Slow: about 1 to 3 seconds for each frame, a long clip takes many minutes. It works in the background: the call answers when it is done, or after wait_s with working: true, stage, progress and left_s; call again with action status to wait on. With fine edges on (set_object_mask) a second model goes over every frame after that (stage edges). When the object is lost (covered, out of the picture) for 3 seconds it stops there and `note` says from where: click it on a later frame and track on. Correct a wrong frame with add_mask_point, then track on from there. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "A clip with a picture (list_clips)."
+      },
+      "nodeId": {
+        "type": "string",
+        "description": "A corrector node of its grade (get_clip); set_clip_grade makes one."
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "track",
+          "status",
+          "stop",
+          "edges"
+        ],
+        "description": "track (default); status: only wait for what is running; stop: ends it, what is done stays; edges: makes the fine edges that are missing."
+      },
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Timeline time of a frame that has a mask; default: the playhead when it is in the clip, else the clip's start."
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "forward",
+          "reverse",
+          "both"
+        ],
+        "description": "From there to the clip's end, to its start, or both (default)."
+      },
+      "wait_s": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 600,
+        "description": "Answer after this many seconds at the latest (default 120)."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "clipId",
+      "nodeId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "clipId": {
+        "type": "string"
+      },
+      "nodeId": {
+        "type": "string"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The clicks: index, time_s, x, y, add."
+      },
+      "masked": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "Parts of the clip that have a mask: from_s, to_s (timeline time). Elsewhere the node does nothing."
+      },
+      "grow": {
+        "type": "number"
+      },
+      "soft": {
+        "type": "number"
+      },
+      "invert": {
+        "type": "boolean"
+      },
+      "fine": {
+        "type": "boolean"
+      },
+      "edgesMissing": {
+        "type": "boolean",
+        "description": "Fine edges are on, but some frames have none yet (track_object_mask with action edges makes them)."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model the user chose."
+      },
+      "note": {
+        "type": "string"
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer"
+      },
+      "working": {
+        "type": "boolean",
+        "description": "It is still running."
+      },
+      "stage": {
+        "type": "string"
+      },
+      "progress": {
+        "type": "number",
+        "description": "0..1"
+      },
+      "left_s": {
+        "type": "number",
+        "description": "Seconds left, -1 = not known yet."
+      },
+      "frames": {
+        "type": "integer",
+        "description": "Frames followed."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

@@ -19,7 +19,7 @@ public:
     double freeBytes() const { return m_free; }
     QString folder() const;
     Q_INVOKABLE void refresh();                 // counted on another thread
-    // What the program makes in a project's folder beside .cache and transcripts:
+    // What the program makes in a project's folder beside .cache, transcripts and masks:
     // project files with their copies, stills, LUTs, import report. Only to see.
     Q_INVOKABLE QVariantList projectUsage(const QString &projectDir) const;
     Q_INVOKABLE bool empty(const QString &kind, const QString &key);

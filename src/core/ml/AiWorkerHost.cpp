@@ -374,6 +374,11 @@ void AiWorkerHost::sendLoad()
     if (m_onGpu && !m_active->net.steps.isEmpty())
         m.header[QStringLiteral("split")] = QJsonObject{{QStringLiteral("steps"), QJsonArray::fromStringList(m_active->net.steps)},
                                                         {QStringLiteral("heads"), m_active->net.heads}, {QStringLiteral("parts"), m_active->net.parts}, {QStringLiteral("rows"), m_active->net.rows}};
+    if (const AiEntry *e = m_models->entry(m_active->model); e && !e->fixed.isEmpty()) {
+        QJsonObject o;
+        for (auto i = e->fixed.begin(); i != e->fixed.end(); ++i) o.insert(i.key(), i.value());
+        m.header[QStringLiteral("fixed")] = o;
+    }
     if (!m_active->net.inner.isEmpty()) m.header[QStringLiteral("inner")] = QJsonArray::fromStringList(m_active->net.inner);
     send(m);
 }

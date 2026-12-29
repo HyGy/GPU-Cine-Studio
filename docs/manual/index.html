@@ -73,6 +73,7 @@
 <li><a href="#qualifier">Qualifier: select by colour</a></li>
 <li><a href="#windows">Window: select by shape</a></li>
 <li><a href="#tracker">Tracker: let a window follow</a></li>
+<li><a href="#object-mask">Object Mask: select by clicking</a></li>
 <li><a href="#key">Key</a></li>
 <li><a href="#luts">LUT</a></li>
 <li><a href="#gallery">Gallery</a></li>
@@ -802,6 +803,28 @@
 </ol>
 <p>The graph shows the movement that was found. <b class="ui">Clear</b> removes it. If the window loses the object, stop, go back to the last good picture, correct the window and go on from there. Titles, timelines used as clips and the timeline grade cannot be tracked.</p>
 
+<h3 id="object-mask">Object Mask: select by clicking</h3>
+<figure><img src="images/palette-mask.jpg" alt="The Object Mask palette"><figcaption>One click has found the whole object. The bar shows where the clip has a mask.</figcaption></figure>
+<p>Click a person, a car or the sky, and the program finds its outline and follows it through the clip. The node then changes only that. It needs a model that you download once: click <b class="ui">Models...</b> in the palette.</p>
+<table><thead><tr><th>Model</th><th>Good for</th></tr></thead><tbody>
+<tr><td>SAM 2.1 Tiny</td><td>Every graphics card. Fast, and enough for most objects.</td></tr>
+<tr><td>SAM 3</td><td>Difficult shots: shaking pictures, objects that look alike. Slower; a graphics card with 6 GB or more is best.</td></tr>
+<tr><td>ViTMatte Small</td><td>Only for <b class="ui">Fine edges</b>, together with one of the other two.</td></tr>
+</tbody></table>
+<ol class="steps">
+<li>Select a node, open the <b class="ui">Object Mask</b> palette and click the object on the monitor. After a moment it is coloured.</li>
+<li>Is something missing? Click it too. Is something too much? Click it with the <b class="ui">-</b> tool, or hold <kbd>Shift</kbd>. The <b class="ui">x</b> tool deletes a point again. You need not wait between the clicks.</li>
+<li>When the mask is right, click the button with both arrows: the object is followed to the end and back to the start of the clip. This takes one to three seconds for each frame. You can go on working; the square button stops it, and what is done stays.</li>
+<li>Now set the colours of the node. Only the object changes.</li>
+</ol>
+<p>Play the clip once with the coloured mask on. If it is wrong somewhere, go to that frame, correct it with a click and track on from there. If the object leaves the picture for more than three seconds, tracking stops and the palette tells you where; click the object again when it is back.</p>
+<table><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Shrink / Grow, Softness</td><td>Moves the edge in or out, and softens it.</td></tr>
+<tr><td>Invert</td><td>The node changes everything but the object.</td></tr>
+<tr><td>Fine edges</td><td>A second model goes along the edge of every frame: for hair, fur and movement that is blurred. It takes about as long as tracking, once.</td></tr>
+</tbody></table>
+<p>The masks are files in the folder <code>masks</code> of your project, so they need not be made again. <b class="ui">File &gt; Project Settings... &gt; Cache</b> shows how much room they take and deletes the ones that nothing uses any more. Where a clip has no mask, the node does nothing.</p>
+
 <h3 id="key">Key</h3>
 <figure><img src="images/palette-key.jpg" alt="The Key palette"><figcaption>The key is everything the node has selected.</figcaption></figure>
 <p>White is where the node works. The most useful value is <b class="ui">Key Output &gt; Gain</b>: the strength of the whole node. 0.5 gives half of the correction. <b class="ui">Key Input</b> is the selection that comes from another node over a blue line, <b class="ui">Qualifier</b> the node's own. The two small buttons invert it, or add it instead of limiting.</p>
@@ -945,7 +968,7 @@
 <p>Clips, tracks and the common transitions and effects are translated. The Kdenlive project stays unchanged.</p>
 
 <h3 id="ai-models">AI models</h3>
-<p>Transcripts and AI colour use neural networks that run on your own computer. They are managed in <b class="ui">Settings &gt; AI &gt; Models</b>. Nothing is downloaded before you click <b class="ui">Download...</b>, and no picture or sound is sent anywhere. For each model you can choose whether it runs on the graphics card or on the processor. <b class="ui">Details</b> tells you more about a model.</p>
+<p>Transcripts, AI colour and object masks use neural networks that run on your own computer. They are managed in <b class="ui">Settings &gt; AI &gt; Models</b>. Nothing is downloaded before you click <b class="ui">Download...</b>, and no picture or sound is sent anywhere. For each model you can choose whether it runs on the graphics card or on the processor. <b class="ui">Details</b> tells you more about a model.</p>
 <figure><img src="images/settings-models.jpg" alt="The Models page"><figcaption>The speech models.</figcaption></figure>
 
 <h3 id="mcp">Working with an AI assistant (MCP)</h3>
@@ -954,7 +977,7 @@
 <ul>
 <li>Look: read the timelines, the bin and the transcripts, see pictures of the preview and of your files, measure the sound.</li>
 <li>Edit: add, move, split, trim and delete clips, change speed, transitions, effects, keyframes, grades, tracks and subtitles.</li>
-<li>Organise: import files, make bin folders and timelines, save stills, start transcripts and renders, make, switch and delete proxies, change the size of the preview (1:1, 1:2, 1:4).</li>
+<li>Organise: import files, make bin folders and timelines, save stills, start transcripts and renders, select an object with a mask and follow it, make, switch and delete proxies, change the size of the preview (1:1, 1:2, 1:4).</li>
 <li>Operate: play and pause, use the Clip Monitor, open, save and create projects, export and import timelines. It never writes over another file, and never closes a project with unsaved changes without saving it.</li>
 </ul>
 <p>Almost every edit is an undo step that begins with "AI:", so you can take it back. Locked tracks are locked for the AI too; it can lock and unlock a track, so say so if one has to stay locked. Only you can download or delete AI models: the assistant can ask for it, and the program then shows you its question.</p>

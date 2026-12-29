@@ -10,6 +10,7 @@
 
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QQuickImageProvider>
@@ -41,7 +42,8 @@ struct ObjectMask::Shot {
 
 struct ObjectMask::Job {
     QString key, model, network, path, note, base;  // base: the mask it goes on from
-    double time = 0;
+    QString file;
+    double time = 0, gap = 0.04;
     const Family *family = nullptr;
     QList<Click> clicks;
     int done = 0;                                   // clicks already in `mask`
@@ -70,18 +72,20 @@ namespace {
 class Provider : public QQuickImageProvider
 {
 public:
-    explicit Provider(std::function<QImage(const QString &)> get) : QQuickImageProvider(QQuickImageProvider::Image), m_get(std::move(get)) {}
+    using Get = std::function<QImage(const QString &, double, double, bool)>;
+    explicit Provider(Get get) : QQuickImageProvider(QQuickImageProvider::Image), m_get(std::move(get)) {}
     QImage requestImage(const QString &id, QSize *size, const QSize &) override
     {
         const QStringList p = id.split(QLatin1Char('/'));
-        QImage img = p.size() == 4 ? m_get(p[0]) : QImage();
-        if (!img.isNull()) img = overlay(img, p[1].toDouble(), p[2].toDouble(), p[3] == QLatin1String("1"));
-        else { img = QImage(1, 1, QImage::Format_ARGB32_Premultiplied); img.fill(Qt::transparent); }
+        // (the name may come with its own slashes decoded)
+        const qsizetype n = p.size();
+        QImage img = n >= 4 ? m_get(QUrl::fromPercentEncoding(p.mid(0, n - 3).join(QLatin1Char('/')).toUtf8()), p[n - 3].toDouble(), p[n - 2].toDouble(), p[n - 1] == QLatin1String("1")) : QImage();
+        if (img.isNull()) { img = QImage(1, 1, QImage::Format_ARGB32_Premultiplied); img.fill(Qt::transparent); }
         if (size) *size = img.size();
         return img;
     }
 private:
-    std::function<QImage(const QString &)> m_get;
+    Get m_get;
 };
 }
 
@@ -102,12 +106,91 @@ ObjectMask::~ObjectMask()
 
 QQuickImageProvider *ObjectMask::createProvider()
 {
-    return new Provider([s = m_store](const QString &name) { return s->gray(name); });
+    return new Provider([s = m_store](const QString &name, double grow, double soft, bool invert) { return s->overlay(name, grow, soft, invert); });
 }
 
 QString ObjectMask::working() const { return m_job && !m_job->cancelled ? m_job->key : QString(); }
 
 void ObjectMask::drop(int id) { m_store->drop(id); }
+
+// ---- the files of the project ----------------------------------------------
+
+void ObjectMask::openProject(const QString &dir) { m_store->setDir(dir); }
+bool ObjectMask::copyTo(const QString &dir) { return m_store->copyTo(dir); }
+QString ObjectMask::newFile(const QString &media) const { return m_store->newFile(media); }
+bool ObjectMask::has(const QString &file) const { return m_store->has(file); }
+QString ObjectMask::maskAt(const QStringList &files, double t) const { return m_store->nameAt(files, t); }
+
+QVariantMap ObjectMask::extent(const QString &name) const
+{
+    const QImage g = name.isEmpty() ? QImage() : m_store->gray(name);
+    if (g.isNull()) return {};
+    int x0 = g.width(), x1 = -1, y0 = g.height(), y1 = -1, n = 0;
+    for (int y = 0; y < g.height(); ++y) {
+        const uchar *l = g.constScanLine(y);
+        for (int x = 0; x < g.width(); ++x)
+            if (l[x] > 127) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = y; ++n; }
+    }
+    const auto part = [](int v, int all) { return std::round(1000.0 * v / all) / 1000; };
+    if (!n) return {{QStringLiteral("share"), 0.0}};
+    return {{QStringLiteral("x"), part(x0, g.width())}, {QStringLiteral("y"), part(y0, g.height())}, {QStringLiteral("w"), part(x1 + 1 - x0, g.width())},
+            {QStringLiteral("h"), part(y1 + 1 - y0, g.height())}, {QStringLiteral("share"), std::round(1e4 * n / (double(g.width()) * g.height())) / 1e4}};
+}
+
+QVariantList ObjectMask::ranges(const QStringList &files) const
+{
+    QVariantList out;
+    for (const QPointF &r : m_store->ranges(files)) out << QVariantMap{{QStringLiteral("from"), r.x()}, {QStringLiteral("to"), r.y()}};
+    return out;
+}
+
+// The other projects of the same folder (and this one as it is on the disk) need theirs too.
+static QString withProjectFiles(QString used, const QString &masks)
+{
+    const QDir d(QFileInfo(masks).absolutePath());
+    for (const QString &n : d.entryList({QStringLiteral("*.gpucs"), QStringLiteral("*.gpucs.autosave")}, QDir::Files | QDir::Hidden)) {
+        QFile f(d.filePath(n));
+        if (f.open(QIODevice::ReadOnly)) used += QString::fromUtf8(f.readAll());
+    }
+    return used;
+}
+
+QVariantMap ObjectMask::usage(const QString &text) const
+{
+    const QString used = withProjectFiles(text, m_store->folder());
+    struct Kid { double bytes = 0, files = 0; };
+    QMap<QString, Kid> kids;                        // by the media they are of
+    Kid old, all;
+    for (const QVariant &v : m_store->files()) {
+        const QVariantMap f = v.toMap();
+        const double bytes = f.value(QStringLiteral("bytes")).toDouble();
+        const QString name = f.value(QStringLiteral("name")).toString();
+        Kid &k = used.contains(f.value(QStringLiteral("file")).toString()) ? kids[name.isEmpty() ? QStringLiteral("(unreadable)") : name] : old;
+        for (Kid *to : {&k, &all}) { to->bytes += bytes; to->files += 1; }
+    }
+    QVariantList l;
+    const auto add = [&l](const QString &key, const QString &label, const QString &detail, const Kid &k) {
+        l << QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("label"), label}, {QStringLiteral("detail"), detail}, {QStringLiteral("bytes"), k.bytes}, {QStringLiteral("files"), k.files}};
+    };
+    for (auto i = kids.begin(); i != kids.end(); ++i) add(QStringLiteral("of:") + i.key(), i.key(), {}, i.value());
+    if (old.files > 0) add(QStringLiteral("unused"), QStringLiteral("Not used any more"), QStringLiteral("only undo may still need them"), old);
+    return {{QStringLiteral("kind"), QStringLiteral("masks")}, {QStringLiteral("label"), QStringLiteral("Object masks")}, {QStringLiteral("path"), m_store->folder()},
+            {QStringLiteral("bytes"), all.bytes}, {QStringLiteral("files"), all.files}, {QStringLiteral("deletable"), true}, {QStringLiteral("busy"), false}, {QStringLiteral("children"), l}};
+}
+
+bool ObjectMask::forget(const QString &key, const QString &text)
+{
+    const QString used = withProjectFiles(text, m_store->folder());
+    bool ok = true;
+    for (const QVariant &v : m_store->files()) {
+        const QVariantMap f = v.toMap();
+        const QString file = f.value(QStringLiteral("file")).toString(), name = f.value(QStringLiteral("name")).toString();
+        const bool in = used.contains(file);
+        if (key.isEmpty() || (key == QLatin1String("unused") ? !in : in && key == QStringLiteral("of:") + (name.isEmpty() ? QStringLiteral("(unreadable)") : name)))
+            ok = QFile::remove(m_store->path(file)) && ok;
+    }
+    return ok;
+}
 
 template <typename T> void ObjectMask::background(std::function<T()> work, std::function<void(T)> then)
 {
@@ -127,7 +210,8 @@ QStringList ObjectMask::asked() const
     return l;
 }
 
-void ObjectMask::find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks, const QString &base)
+void ObjectMask::find(const QString &key, const QString &model, const QString &path, double time, const QVariantList &clicks, const QString &base,
+                      const QString &file, double gap)
 {
     // (as cancel(), but `asked` goes on without a gap)
     m_queue.removeIf([&key](const JobPtr &j) { return j->key == key; });
@@ -139,6 +223,8 @@ void ObjectMask::find(const QString &key, const QString &model, const QString &p
     j->time = time;
     j->family = SamFamily::of(model);
     j->base = base;
+    j->file = file;
+    j->gap = gap;
     for (const QVariant &v : clicks) {
         const QVariantMap c = v.toMap();
         j->clicks << Click{c.value(QStringLiteral("x")).toDouble(), c.value(QStringLiteral("y")).toDouble(), c.value(QStringLiteral("add"), true).toBool()};
@@ -243,7 +329,7 @@ void ObjectMask::end(const JobPtr &j, const QString &error)
     if (tell && error.isEmpty()) m_last = j;
     if (tell && !error.isEmpty()) {
         qWarning().noquote() << "ObjectMask:" << error;
-        emit result({{QStringLiteral("key"), j->key}, {QStringLiteral("error"), error}});
+        emit result({{QStringLiteral("key"), j->key}, {QStringLiteral("file"), j->file}, {QStringLiteral("error"), error}});
     }
     emit workingChanged();
     QMetaObject::invokeMethod(this, [this] { pump(); }, Qt::QueuedConnection);
@@ -440,7 +526,17 @@ void ObjectMask::take(const JobPtr &j)
 
 void ObjectMask::publish(const JobPtr &j, bool last)
 {
-    const int id = m_store->add(gray(j->mask));
-    emit result({{QStringLiteral("key"), j->key}, {QStringLiteral("id"), id}, {QStringLiteral("last"), last},
+    QVariantMap r;
+    if (last) {
+        const QSize picture = m_shot->picture.size();
+        const QString why = MaskStore::write(m_store->path(j->file), QFileInfo(j->path).fileName(), picture, std::llround(j->gap * 1e6),
+                                             {{std::llround(j->time * 1e6), MaskStore::whole(gray(j->mask), picture)}});
+        if (!why.isEmpty()) { end(j, why); return; }
+        r.insert(QStringLiteral("file"), j->file);
+    } else {
+        r.insert(QStringLiteral("id"), m_store->add(gray(j->mask)));
+    }
+    r.insert({{QStringLiteral("key"), j->key}, {QStringLiteral("last"), last},
                  {QStringLiteral("note"), j->note}, {QStringLiteral("ms"), j->clock.elapsed()}});
+    emit result(r);
 }

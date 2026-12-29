@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import VideoEditor 1.0
 
 // Object Mask palette: click an object in the picture, see its mask at once, correct
-// it with more clicks, follow it through the clip. Its effect on the node comes next.
+// it with more clicks, follow it through the clip: the node changes only the object.
 Item {
     id: root
     property var mask: null              // MaskTask
@@ -16,10 +16,10 @@ Item {
     property bool inClip: false
     property string tool: "add"           // "add" | "subtract" | "delete" (a point)
     property bool shown: true
-    readonly property bool canTrack: usable && has && !tracking && inClip
+    readonly property bool canTrack: usable && has && !tracking && !refining && inClip
 
     readonly property var m: mask && nodeId !== "" ? (mask.revision, mask.mask(clipId, nodeId)) : null
-    readonly property bool has: !!m && (m.points.length > 0 || m.track > 0)
+    readonly property bool has: !!m && (m.points.length > 0 || m.layers.length > 0)
     readonly property bool usable: !!mask && mask.modelReady
     readonly property var shot: has ? (mask.revision, mask.shotAt(clipId, nodeId, clipPosition)) : null
     readonly property bool busy: !!shot && mask.busy(clipId, nodeId, clipPosition)
@@ -27,7 +27,10 @@ Item {
     readonly property bool here: tracking && mask.job.clip === clipId && mask.job.node === nodeId
     readonly property bool tracked: has && (mask.revision, mask.trackedAt(clipId, nodeId, clipPosition)) !== ""
     // the parts that have a track, and the one that is growing
-    readonly property var ranges: here ? (MaskTracker.progress, MaskTracker.ranges(MaskTracker.track)) : has ? MaskTracker.ranges(m.track) : []
+    readonly property var ranges: here ? (MaskTracker.progress, MaskTracker.ranges(MaskTracker.track)) : has ? (mask.revision, ObjectMask.ranges(m.layers.filter(function(l) { return l.t === undefined }).map(function(l) { return l.file }))) : []
+    readonly property bool refining: !!mask && mask.refining
+    // edges that were not finished (stopped, or the program was closed)
+    readonly property bool unfinished: has && m.fine && !refining && !tracking && (mask.revision, mask.rough(clipId, nodeId)).length > 0
     property string note: ""
     Connections { target: root.mask; function onTrackDone(r) { root.note = r.message } }
     function track(direction) { note = mask.track(clipId, nodeId, media, clipPosition, direction) }
@@ -37,7 +40,8 @@ Item {
     onShotChanged: note = ""
 
     function manage() { ApplicationWindow.window.showAiModels(mask.model ? mask.model.modelId : "object-mask") }
-    function set(name, value) { var o = {}; o[name] = value; mask.put(clipId, nodeId, o) }
+    function set(name, value, later) { note = mask.set(clipId, nodeId, name, value, later) }
+    Binding { target: root.mask; property: "shown"; value: ({ clip: root.clipId, node: root.nodeId, t: root.clipPosition }); when: root.mask !== null }
 
     component Tool: Rectangle {
         id: tool
@@ -118,11 +122,11 @@ Item {
                 Tool { objectName: "maskShow"; kind: "maskEye"; on: root.shown; tip: "Show the mask in colour over the picture"; onClicked: root.shown = !root.shown }
                 Item { width: 8; height: 1 }
                 Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: root.canTrack; tip: "Track back to the clip's start"; onClicked: root.track("reverse") }
-                Tool { objectName: "maskStop"; kind: "trackStop"; enabled: root.tracking; tip: "Stop: what is tracked so far stays"; onClicked: MaskTracker.stop() }
+                Tool { objectName: "maskStop"; kind: "trackStop"; enabled: root.tracking || root.refining; tip: "Stop: what is done so far stays"; onClicked: { MaskTracker.stop(); MaskEdges.stop() } }
                 Tool { objectName: "maskBoth"; kind: "trackBoth"; enabled: root.canTrack; tip: "Track forward to the end and back to the start"; onClicked: root.track("both") }
                 Tool { objectName: "maskForward"; kind: "trackForward"; enabled: root.canTrack; tip: "Track forward to the clip's end"; onClicked: root.track("forward") }
                 Item { width: 8; height: 1 }
-                Small { objectName: "maskClear"; text: "Clear"; enabled: root.has && !root.here; onClicked: { root.note = ""; root.mask.clear(root.clipId, root.nodeId) }
+                Small { objectName: "maskClear"; text: "Clear"; enabled: root.has && !root.here; onClicked: { root.note = root.mask.clear(root.clipId, root.nodeId) }
                         ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Remove the mask of this node" }
             }
             Text {
@@ -133,11 +137,13 @@ Item {
                 color: root.note !== "" || root.shot && root.shot.error || root.usable && root.has && !root.shot && !root.tracked ? "#e8b04a" : "#aeb3b9"
                 text: root.here ? "Tracking: you can go on working meanwhile. The square button stops it."
                       : root.note !== "" ? root.note
+                      : root.refining ? "Refining the edges: you can go on working meanwhile. The square button stops it."
+                      : root.has && root.mask.edgeNote !== "" ? root.mask.edgeNote
                       : root.nodeId === "" ? "Select a node."
                       : root.media.why ? root.media.why
                       : !root.inClip ? "Move the playhead into the clip."
                       : !root.usable ? "Download a model first (Models...), then click the object in the picture."
-                      : root.busy ? (root.shot.id ? "Looking closer..." : "Looking for the object...")
+                      : root.busy ? (root.shot.look ? "Looking closer..." : "Looking for the object...")
                       : root.shot && root.shot.error ? root.shot.error
                       : !root.has ? "Click the object in the picture: the whole of it is looked for."
                       : !root.shot && root.tracked ? "Tracked. If it is wrong here, click what is missing, or with - what is too much, then track on from here."
@@ -203,14 +209,14 @@ Item {
                 ColourSlider {
                     objectName: "maskGrow"; Layout.fillWidth: true
                     label: "Shrink / Grow"; from: -50; to: 50; decimals: 0; value: root.m ? root.m.grow : 0; defaultValue: 0
-                    onMoved: function(v) { root.set("grow", Math.round(v)) }
+                    onMoved: function(v) { root.set("grow", Math.round(v), true) }
                     onTyped: function(v) { root.set("grow", Math.round(v)) }
                     onResetRequested: root.set("grow", 0)
                 }
                 ColourSlider {
                     objectName: "maskSoft"; Layout.fillWidth: true
                     label: "Softness"; from: 0; to: 100; decimals: 0; value: root.m ? root.m.soft : 0; defaultValue: 0
-                    onMoved: function(v) { root.set("soft", Math.round(v)) }
+                    onMoved: function(v) { root.set("soft", Math.round(v), true) }
                     onTyped: function(v) { root.set("soft", Math.round(v)) }
                     onResetRequested: root.set("soft", 0)
                 }
@@ -219,6 +225,19 @@ Item {
                 enabled: root.has
                 spacing: 10
                 Check { objectName: "maskInvert"; text: "Invert"; checked: !!root.m && root.m.invert; onToggled: root.set("invert", checked) }
+                Check {
+                    id: fineBox
+                    objectName: "maskFine"; text: "Fine edges"
+                    checked: !!root.m && root.m.fine
+                    onToggled: { root.note = root.mask.setFine(root.clipId, root.nodeId, checked); checked = Qt.binding(function() { return !!root.m && root.m.fine }) }
+                    ToolTip.visible: hovered; ToolTip.delay: 500
+                    ToolTip.text: "Hair, fur and blurred edges: a second model (ViTMatte) goes along the edge of every mask, once"
+                }
+                Small {
+                    objectName: "maskFineGoOn"; text: "Go on"; visible: root.unfinished
+                    onClicked: root.note = root.mask.refine(root.clipId, root.nodeId)
+                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Some frames have no fine edges yet"
+                }
             }
             Item { Layout.fillHeight: true }
         }
