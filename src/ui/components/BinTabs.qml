@@ -74,7 +74,9 @@ TabBar {
         function onModelReset() { tabs.restoreSoon() }
         function onRowsInserted() { tabs.restoreSoon() }
     }
-    Component.onCompleted: { if (!generators) removeItem(generatorsTab); restoreSoon() }
+    // (made where it is wanted, not removed where it is not: a page that is still being
+    // loaded is dropped by Qt 6.4 when an object of it is deleted)
+    Component.onCompleted: { if (generators) addItem(generatorsTab.createObject(tabs)); restoreSoon() }
 
     background: Rectangle { color: "#1a1c1f" }
     component BinTab : TabButton {
@@ -98,5 +100,5 @@ TabBar {
     BinTab { objectName: "binTabFiles"; text: "Files" }
     BinTab { objectName: "binTabVirtual"; text: "Virtual" }
     BinTab { objectName: "binTabTimelines"; text: "Timelines" }
-    BinTab { id: generatorsTab; objectName: "binTabGenerators"; text: "Generators" }
+    Component { id: generatorsTab; BinTab { objectName: "binTabGenerators"; text: "Generators" } }
 }

@@ -1193,7 +1193,7 @@ Item {
 
         // (opened on release: the clip is gone once the other timeline is loaded)
         onDoubleClicked: function(mouse) {
-            if (mouse.button === Qt.LeftButton && clipItem.isNested) clipItem.openOnRelease = true
+            if (mouse.button === Qt.LeftButton && (clipItem.isNested || model.clipKind === "title")) clipItem.openOnRelease = true
         }
 
         onPressed: function(mouse) {
@@ -1481,7 +1481,10 @@ Item {
                 timeline.selectOnly(model.clipId)
             }
             clipItem.pendingSelectOnlyOnRelease = false
-            if (clipItem.openOnRelease && !clipItem.actuallyMoved) timeline.openNested(model.clipId)
+            if (clipItem.openOnRelease && !clipItem.actuallyMoved) {
+                if (clipItem.isNested) timeline.openNested(model.clipId)
+                else timeline.workspace.showTitlePanel()
+            }
             clipItem.openOnRelease = false
 
             // Csak akkor írjuk vissza az adatmodellbe, ha tényleg mozgott a klip

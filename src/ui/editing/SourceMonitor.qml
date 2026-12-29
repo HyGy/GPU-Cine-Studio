@@ -9,7 +9,7 @@ import VideoEditor 1.0
 import org.freedesktop.gstreamer.Qt6GLVideoItem 1.0
 import "../components"
 
-// Clip Monitor (Source Monitor)
+// Clip Monitor (Source Monitor), the first of the tabs of its place (EditingWorkspace)
 Rectangle {
     id: sourceMonitor
 
@@ -45,7 +45,9 @@ Rectangle {
     readonly property string timelineId: timelineView.timelineId
     readonly property var player: timelineId !== "" ? timelineView : clipVideoEngine
     readonly property var store: timelinePanel && timelinePanel.workspace ? timelinePanel.workspace.timelineStore : null
+    signal wanted()                         // something is opened here: it has to be seen
     function openTimeline(id, autoPlay, seconds) {
+        wanted()
         seekBar.reset()
         clipVideoEngine.pause()
         range = null
@@ -67,6 +69,7 @@ Rectangle {
     property int marksRev: 0
 
     function openPath(itemId, path, autoPlay) {
+        wanted()
         timelineView.close()
         clipVideoEngine.loadVideo(path, autoPlay)
         loadedItemId = itemId
@@ -75,6 +78,7 @@ Rectangle {
     function goTo(seconds) { seekBar.seekTo(seconds * 1000 + seekBar.frameMs / 2) }     // the frame that is shown then
     // The whole file, paused; what is shown already stays where it is.
     function showItem(itemId) {
+        wanted()
         if (itemId === loadedItemId && range === null && timelineId === "") return
         var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
         if (path) openPath(itemId, path, false)
@@ -309,7 +313,7 @@ Rectangle {
     readonly property int videoMinH: 110
     // Largest box height that leaves the video area its minimum
     // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
-    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (25 + 31 + 40 + barH + videoMinH + 13))
+    readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (31 + 40 + barH + videoMinH + 8))
     readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
@@ -695,20 +699,6 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 5
         spacing: 5
-
-        // Header
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 25
-            color: palette.button
-
-            Text {
-                anchors.centerIn: parent
-                text: "Clip Monitor"
-                color: "white"
-                font.pixelSize: 12
-            }
-        }
 
         // Video display area: #1a1a1a around the picture, the picture's own
         // area black (as in the Project Monitor / Resolve's viewer) - the GL

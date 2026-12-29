@@ -23,8 +23,7 @@ DropArea {
     property bool previewHasAudio: true
     property bool previewHasVideo: true
     property string lockedTrack: ""   // the lock that refuses the hovered place
-    property bool isTitle: false      // it may be let go on a clip: it goes above that
-    property bool noRoomAbove: false
+    property bool isTitle: false      // goes to an empty place only, also with Push
     // Push: the plan of the hovered place when it only fits by moving clips.
     property var pushPlan: null
     property real pushStart: 0
@@ -164,7 +163,6 @@ DropArea {
         var dropX = Math.max(0, contentX)
         var targetTrackId = timeline.getTrackIdFromY(dragY)
         lockedTrack = ""
-        noRoomAbove = false
         pushPlan = null
 
         if (!targetTrackId || refusal !== "") {
@@ -193,19 +191,6 @@ DropArea {
         } else {
             previewIsValid = false
             hidePreviewShowProxy()
-            return
-        }
-
-        if (isTitle && !timeline.pushEnabled
-                && timeline.hasOverlapInRange(targetTrackId, dropX / timeline.pixelsPerSecond, dropX / timeline.pixelsPerSecond + 1e-3, null)) {
-            var above = roomAbove(targetTrackId, dropX)
-            noRoomAbove = above === null
-            previewIsValid = !noRoomAbove
-            if (noRoomAbove) { hidePreviewShowProxy(); return }
-            previewVideoTrackId = above.trackId
-            previewAudioTrackId = ""
-            previewX = above.x
-            if (workspace) workspace.timelineDropActive = true
             return
         }
 
@@ -240,7 +225,7 @@ DropArea {
             if (workspace) {
                 workspace.timelineDropActive = true
             }
-        } else if (timeline.pushEnabled && planPush(dropX, targetTrackId, audioTrackId)) {
+        } else if (timeline.pushEnabled && !isTitle && planPush(dropX, targetTrackId, audioTrackId)) {
             previewX = pushStart * timeline.pixelsPerSecond
             previewIsValid = true
             if (workspace) {
@@ -250,20 +235,6 @@ DropArea {
             previewIsValid = false
             hidePreviewShowProxy()
         }
-    }
-
-    // The nearest video track above this one that is not locked and has room
-    // there: { trackId, x }, else null. No track is made for it.
-    function roomAbove(trackId, leftX) {
-        var tracks = timeline.tracksModel, at = -1
-        for (var i = 0; i < tracks.count; i++) if (tracks.get(i).trackId === trackId) at = i
-        for (i = at - 1; i >= 0; i--) {
-            var t = tracks.get(i)
-            if (t.type !== "video" || t.locked) continue
-            var place = findValidDropPosition(leftX, previewDuration * timeline.pixelsPerSecond, t.trackId, "")
-            if (place.valid && Math.abs(place.x - leftX) <= magnet) return { trackId: t.trackId, x: place.x }
-        }
-        return null
     }
 
     // The dragged item's left edge, put on a clip edge of the target track
@@ -412,7 +383,6 @@ DropArea {
         // Only accept if preview was valid
         if (!previewIsValid) {
             if (refusal !== "") timeline.showTimelineNotice(refusal)
-            else if (noRoomAbove) timeline.showTimelineNotice("There is no free place on a video track above this clip. Add a video track first.")
             else if (lockedTrack !== "") timeline.lockedNotice(lockedTrack)
             else if (drop.source.Drag.keys.indexOf("project-bin-clip") >= 0
                      && String(drop.source.Drag.mimeData["application/x-video-clip"] || "").indexOf('"fromMonitor":true') >= 0)
@@ -452,8 +422,8 @@ DropArea {
                 hasVideo: cd.hasVideo,
                 logKind: "drop"
             }
-            var made = pushPlan ? timeline.clipboard.placeWithPlan(placement, pushPlan) : timeline.placeBinClip(placement)
-            if (isTitle && made && made.clipId) timeline.selectOnly(made.clipId)      // its settings come up
+            if (pushPlan) timeline.clipboard.placeWithPlan(placement, pushPlan)
+            else timeline.placeBinClip(placement)
             drop.accept(Qt.CopyAction)
         }
     }

@@ -230,7 +230,7 @@ def check_minimum_height(api):
     # a tiny Project Monitor picture: the top row goes to its lowest
     api.exec("editingWorkspaceLoader.item.fitProjectMonitorTo(160, 90); return true;")
     settle()
-    check("the top row is at its lowest", api.eval(f"{SM}.height") == 300, {"height": api.eval(f"{SM}.height")})
+    check("the top row is at its lowest", api.eval(f"{SM}.height") == 270, {"height": api.eval(f"{SM}.height")})
     mon = api.eval(f"(function(){{var p={SM}.mapToGlobal(0,0); return [p.x,p.y,{SM}.width,{SM}.height]}})()")
     parts = {n: rect(api, SM, n) for n in ("clipMonitorSurround", "clipMonitorSeekBar", "markInButton", "insertAtPlayheadButton")}
     check("lowest monitor: picture, bar and mark buttons all inside",

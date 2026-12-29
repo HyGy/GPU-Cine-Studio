@@ -83,7 +83,7 @@ ListView {
             hoverEnabled: true
             ToolTip.visible: containsMouse && !pressed
             ToolTip.delay: 500
-            ToolTip.text: "Onto an empty place of a video track, or onto a clip: then it goes on the free track above"
+            ToolTip.text: "Onto an empty place of a video track"
             preventStealing: true
             property bool dragging: false
             property point from

@@ -668,16 +668,76 @@ Item {
                                 height: parent.height
                                 collapsed: clipMonSlot.collapsed
                                 collapseToLeft: true      // bar on its right edge (like the bin): ◀ hides, ▶ shows
-                                what: "Clip Monitor"
+                                what: "Clip Monitor / Transition / Title"
                                 onToggled: clipMonSlot.setCollapsed(!clipMonSlot.collapsed)
+                            }
+                            // Clip Monitor | Transition | Title: the settings of what was
+                            // clicked (a transition) or double-clicked (a title) on the timeline.
+                            Rectangle { anchors { left: parent.left; right: clipBar.left; top: parent.top; bottom: parent.bottom } color: palette.window; visible: !clipMonSlot.collapsed }
+                            TabBar {
+                                id: monitorTabs
+                                objectName: "monitorTabs"
+                                anchors { left: parent.left; right: clipBar.left; top: parent.top; leftMargin: 5; rightMargin: 5; topMargin: 5 }
+                                height: 25
+                                visible: !clipMonSlot.collapsed
+                                background: Rectangle { color: "#1a1c1f" }
+                                // Its thing is no longer selected: the monitor is back. (called later: an edit may select it again)
+                                function leaveTransition() { if (timelinePanel.selectedTransitionId === "" && currentIndex === 1) currentIndex = 0 }
+                                function leaveTitle() { if (!titleInspectorPanel.clipMode && currentIndex === 2) currentIndex = 0 }
+                                Connections {
+                                    target: timelinePanel
+                                    function onSelectedTransitionIdChanged() {
+                                        if (timelinePanel.selectedTransitionId !== "") monitorTabs.currentIndex = 1
+                                        else Qt.callLater(monitorTabs.leaveTransition)
+                                    }
+                                }
+                                Connections {
+                                    target: titleInspectorPanel
+                                    function onClipModeChanged() { if (!titleInspectorPanel.clipMode) Qt.callLater(monitorTabs.leaveTitle) }
+                                }
+                                Connections {
+                                    target: sourceMonitor
+                                    function onWanted() { monitorTabs.currentIndex = 0 }
+                                }
+                                component MonitorTab : TabButton {
+                                    id: tb
+                                    implicitHeight: 25
+                                    focusPolicy: Qt.NoFocus
+                                    contentItem: Text {
+                                        text: tb.text
+                                        font.pixelSize: 12
+                                        font.bold: tb.checked
+                                        color: tb.checked ? "white" : "#8a8f96"
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
+                                    background: Rectangle {
+                                        color: tb.checked ? palette.button : "#1a1c1f"
+                                        Rectangle { width: parent.width; height: 2; color: "#4a9eff"; visible: tb.checked }
+                                    }
+                                }
+                                MonitorTab { objectName: "monitorTabClip"; text: "Clip Monitor" }
+                                MonitorTab { objectName: "monitorTabTransition"; text: "Transition" }
+                                MonitorTab { objectName: "monitorTabTitle"; text: "Title" }
+                            }
+                            TransitionPanel {
+                                anchors { left: parent.left; right: clipBar.left; top: monitorTabs.bottom; bottom: parent.bottom; margins: 5 }
+                                visible: !clipMonSlot.collapsed && monitorTabs.currentIndex === 1
+                                timelinePanel: timelinePanel; workspace: editingWorkspace
+                            }
+                            Item {
+                                id: edTitleSlot
+                                anchors { left: parent.left; right: clipBar.left; top: monitorTabs.bottom; bottom: parent.bottom }
+                                visible: !clipMonSlot.collapsed && monitorTabs.currentIndex === 2
                             }
                             SourceMonitor {
                                 id: sourceMonitor
                                 anchors.left: parent.left
                                 anchors.right: clipBar.left
-                                anchors.top: parent.top
+                                anchors.top: monitorTabs.bottom
                                 anchors.bottom: parent.bottom
-                                visible: !clipMonSlot.collapsed
+                                visible: !clipMonSlot.collapsed && monitorTabs.currentIndex === 0
                                 timelinePanel: timelinePanel
                                 timelineEngine: timelineEngine
                                 formatTimecode: editingWorkspace.formatTimecode
@@ -742,75 +802,20 @@ Item {
                         height: parent.height
                         collapsed: rightPanel.collapsed
                         collapseToLeft: false
-                        what: "Audio Mixer / Transition / Title"
+                        what: "Audio Mixer"
                         onToggled: rightPanel.setCollapsed(!rightPanel.collapsed)
                     }
 
-                    // Tabbed area, tab bar at the bottom: Audio Mixer | Transition.
-                    // Last tab is app-wide (QSettings), like monitor/clipInfoCollapsed.
                     ColumnLayout {
                         visible: !rightPanel.collapsed
-                        anchors.fill: parent; anchors.margins: 5; anchors.leftMargin: rightPanel.barW + 2; spacing: 0
-                        StackLayout {
-                            Layout.fillWidth: true; Layout.fillHeight: true
-                            currentIndex: rightTabs.currentIndex
-                            AudioMixerPanel { timelinePanel: timelinePanel; workspace: editingWorkspace }
-                            TransitionPanel { timelinePanel: timelinePanel; workspace: editingWorkspace }
-                            Item { id: edTitleSlot }
-                        }
-                        TabBar {
-                            id: rightTabs
-                            objectName: "rightTabs"
+                        anchors.fill: parent; anchors.margins: 5; anchors.leftMargin: rightPanel.barW + 2; spacing: 5
+                        Rectangle {
                             Layout.fillWidth: true
-                            background: Rectangle { color: "#1a1c1f" }
-                            currentIndex: {
-                                var v = parseInt(Backend.getSetting("editing/rightTab", 0))
-                                return v === 1 ? 1 : 0
-                            }
-                            onCurrentIndexChanged: if (currentIndex < 2) Backend.setSetting("editing/rightTab", currentIndex)
-                            // A selected title brings its settings up, too; afterwards the tab from before is back.
-                            property int beforeTitle: 0
-                            function showTitle() {
-                                if (currentIndex !== 2) beforeTitle = currentIndex
-                                currentIndex = 2
-                            }
-                            readonly property string titleClip: titleInspectorPanel.clipMode ? editingWorkspace.selectedClipId : ""
-                            onTitleClipChanged: {
-                                if (titleClip !== "") showTitle()
-                                else if (currentIndex === 2) currentIndex = beforeTitle
-                            }
-                            // A clicked transition brings its settings up.
-                            Connections {
-                                target: timelinePanel
-                                function onSelectedTransitionIdChanged() {
-                                    if (timelinePanel.selectedTransitionId !== "") rightTabs.currentIndex = 1
-                                }
-                            }
-                            component BottomTab : TabButton {
-                                id: tb
-                                implicitHeight: 28
-                                contentItem: Text {
-                                    text: tb.text
-                                    font.pixelSize: 12
-                                    font.bold: tb.checked
-                                    color: tb.checked ? "white" : "#8a8f96"
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                background: Rectangle {
-                                    color: tb.checked ? palette.window : "#1a1c1f"
-                                    Rectangle {   // accent line on the edge facing the content
-                                        width: parent.width; height: 2
-                                        anchors.top: parent.top
-                                        color: "#b055ff"
-                                        visible: tb.checked
-                                    }
-                                }
-                            }
-                            BottomTab { text: "Audio Mixer" }
-                            BottomTab { text: "Transition" }
-                            BottomTab { objectName: "rightTabTitle"; text: "Title" }
+                            Layout.preferredHeight: 25
+                            color: palette.button
+                            Text { anchors.centerIn: parent; text: "Audio Mixer"; color: "white"; font.pixelSize: 12 }
                         }
+                        AudioMixerPanel { Layout.fillWidth: true; Layout.fillHeight: true; timelinePanel: timelinePanel; workspace: editingWorkspace }
                     }
                 }
             }
@@ -948,16 +953,18 @@ Item {
         id: titleInspectorPanel
         objectName: "titlePanel"
         parent: editingWorkspace.layoutMode === "effects" ? fxTitleSlot : edTitleSlot
+        inTab: editingWorkspace.layoutMode !== "effects"
         anchors.fill: parent
         selectedClipId: editingWorkspace.selectedClipId
         timelinePanel: timelinePanel
         timelineEngine: timelineEngine
     }
-    // The title chosen in the bin: its settings, where the user is.
+    // The settings of the title that was double-clicked (timeline or bin). In
+    // Effects they are there for every selected title.
     function showTitlePanel() {
         if (layoutMode !== "editing") return
-        rightPanel.setCollapsed(false)
-        rightTabs.showTitle()
+        clipMonSlot.setCollapsed(false)
+        monitorTabs.currentIndex = 2
     }
 
     // Editing layout only: resize the panes so the picture shown in the

@@ -234,7 +234,7 @@ def main():
     check("the wheel over the track headers scrolls the tracks down", cy > 0, cy)
     js(f"var f=FL({P}); f.contentY = 0; {P}.setTrackHeight({h0}); return 1"); settle()
 
-    # 5c. the Audio Mixer / Transition panel collapses to the right and opens again
+    # 5c. the Audio Mixer panel collapses to the right and opens again
     def xdo2(*args):
         subprocess.run(["xdotool", *[str(x) for x in args]], check=False, env=dict(os.environ))
     RP = f"FA({P}.Window.window.contentItem,'rightPanel',[])[0]"
@@ -246,7 +246,7 @@ def main():
     tg = json.loads(js(f"var m=FA({P}.Window.window.contentItem,'rightPanelBarToggle',[])[0]; var p=m.mapToGlobal(m.width/2,m.height/2); return JSON.stringify([Math.round(p.x),Math.round(p.y)])"))
     xdo2("mousemove", tg[0], tg[1]); settle(); xdo2("click", "1"); settle()
     w2 = float(js(f"return {RP}.width"))
-    check("Audio Mixer / Transition panel collapses to a thin bar and opens to its old width",
+    check("Audio Mixer panel collapses to a thin bar and opens to its old width",
           w1 <= 12 and abs(w2 - w0) <= 2 and w0 > 100, [w0, w1, w2, tl1])
 
     # 5d. Project Bin collapses to the left, Clip Monitor to the right (the Project Monitor widens)

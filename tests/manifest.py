@@ -318,8 +318,8 @@ T("saved-settings", "timeline", "Settings after a restart",
 T("virtual-clips", "timeline", "Virtual > Timeline clips and the jumps to and from it",
   "mirror of all timelines, no leak into the file, monitor part view, drag, context menu jumps, 2000 clips",
   [app("test_app_virtual_clips.py")])
-T("generators", "timeline", "Generators tab of the Project Bin, the title's settings in Editing",
-  "Title dragged to an empty place, onto a clip (goes above), with no room; one undo step, no new tracks; its tab in the right panel",
+T("generators", "timeline", "Generators tab of the Project Bin; Transition and Title tabs beside the Clip Monitor",
+  "Title dragged to an empty place, not onto a clip, nothing is pushed away; double click opens its settings, a transition's click its own, a file the monitor",
   [app("test_app_generators.py")])
 T("bin-drag", "timeline", "Project Bin: files and folders dragged into folders",
   "onto a folder, a file in it, the empty place; not into itself; clips keep their source",

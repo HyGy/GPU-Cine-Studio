@@ -28,6 +28,7 @@ Rectangle {
     property string selectedClipId: ""
     property var timelinePanel: null
     property var timelineEngine: null
+    property bool inTab: false              // the tab above it says "Title"
 
     // --- TWO EDIT TARGETS -------------------------------------------
     // The same form edits either a title CLIP on the timeline or a
@@ -149,12 +150,13 @@ Rectangle {
         spacing: 6
 
         Rectangle {
+            visible: !root.inTab || root.binMode
             Layout.fillWidth: true
             Layout.preferredHeight: 30
             color: "#3d3d3d"
             Text {
                 anchors.centerIn: parent
-                text: root.binMode ? "Title (Project Bin item)" : "Title"
+                text: root.inTab ? "Saved in the Project Bin" : root.binMode ? "Title (Project Bin item)" : "Title"
                 color: "white"; font.pixelSize: 13; font.bold: true
             }
         }

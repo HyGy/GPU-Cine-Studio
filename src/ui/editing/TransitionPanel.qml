@@ -3,7 +3,7 @@ import QtQuick.Controls
 import "../components"
 import QtQuick.Layouts
 
-// Transition tab of the Editing workspace's right-hand area: edits the
+// Transition tab beside the Clip Monitor: edits the
 // transition selected on the timeline (TimelinePanel.selectedTransitionId).
 // Everything goes through TimelinePanel's id-based entry points
 // (setTransitionTypeById / setTransitionDurationById / removeTransitionById),
