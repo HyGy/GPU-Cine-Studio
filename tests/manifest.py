@@ -228,6 +228,9 @@ T("mask-track", "colour", "Colour tab: following an object mask through the clip
 T("title-follow", "colour", "A title that follows a tracked object",
   "it keeps its distance on every frame, export = preview, undo, stop, size, smoothness, a clip that is smaller in the frame",
   [app("test_app_title_follow.py", env={"GCS_RENDER_TAP_FRAMES": "192,202,212,222,232,242"})], modes=BOTH, needs=("numpy",))
+T("objects", "colour", "Logging: the Objects tab",
+  "clicks on the Clip Monitor, whole clip or In-Out, finished parts are never made again, stop, lost, own undo, names, delete, saved, marks in the bins, memory warning",
+  [app("test_app_objects.py")], modes=BOTH, needs=("numpy",))
 T("mask-ai", "colour", "AI tools: object mask",
   "add_mask_point, track_object_mask (also without waiting), set_object_mask; refusals, a locked track, one AI undo step each",
   [app("test_app_mask_ai.py")], modes=BOTH, needs=("numpy",))
