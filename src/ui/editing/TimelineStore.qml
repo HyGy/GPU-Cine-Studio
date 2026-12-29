@@ -878,7 +878,7 @@ QtObject {
                 var c = live ? p.clipsModel.get(k) : it.state.clips[k]
                 clips.push({ clipId: c.clipId, name: c.itemName, sourcePath: c.itemPath || "", src: c.sourceItemId || "",
                              track: c.trackId, start: c.startTime, dur: c.durationSeconds,
-                             off: c.sourceOffset || 0, v: c.hasVideo === true, a: c.hasAudio === true,
+                             len: c.durationSeconds * (c.speed || 1), off: c.sourceOffset || 0, v: c.hasVideo === true, a: c.hasAudio === true,
                              link: c.linkedClipId || "", clipKind: c.clipKind || "", titleParams: c.titleParams || "",
                              timelineRef: c.timelineRef || "",
                              fx: !!p && p.hasListEffects(c.effects || ""), grade: !!p && p.hasActiveGrade(c.effects || "") })

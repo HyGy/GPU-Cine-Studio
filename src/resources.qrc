@@ -48,6 +48,9 @@
         <file>ui/components/TimelineRowMenu.qml</file>
         <file>ui/components/BinTabs.qml</file>
         <file>ui/components/BinFilter.qml</file>
+        <file>ui/components/ClipParts.qml</file>
+        <file>ui/components/PartButtons.qml</file>
+        <file>ui/components/MonitorMenu.qml</file>
         <file>ui/components/VideoUnavailableOverlay.qml</file>
         <file>ui/components/CodecStatusList.qml</file>
         <file>ui/components/AiStatusIndicator.qml</file>
@@ -164,6 +167,9 @@
 		<file>icons/media-pause.svg</file>
 		<file>icons/media-stop.svg</file>
 		<file>icons/mark-in.svg</file>
+		<file>icons/play-in-out.svg</file>
+		<file>icons/prev-in.svg</file>
+		<file>icons/next-in.svg</file>
 		<file>icons/mark-out.svg</file>
 		<file>icons/mark-clear.svg</file>
 		<file>icons/insert-at-playhead.svg</file>

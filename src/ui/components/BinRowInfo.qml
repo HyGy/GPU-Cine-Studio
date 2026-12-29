@@ -7,10 +7,11 @@ Text {
     id: line
     property var clipRef: ({})
     property string duration: ""
+    property string span: ""                // of a timeline clip: from where to where in its file
     readonly property bool linkRow: !!clipRef && clipRef.linked !== undefined
     readonly property bool missing: linkRow && clipRef.problem !== ""
 
-    text: !linkRow ? duration
+    text: !linkRow ? (span !== "" ? span : duration)
           : clipRef.linked + " \u00b7 " + (missing ? "missing" : clipRef.newer ? "new version not loaded" : duration)
     leftPadding: linkRow ? 14 : 0
     color: missing || (linkRow && clipRef.newer) ? "#ffcc66" : "#aaaaaa"

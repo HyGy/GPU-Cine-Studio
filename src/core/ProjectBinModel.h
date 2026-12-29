@@ -379,6 +379,9 @@ public:
     // {id, parent, folder, name, path, timeline, used, fx, grade}; used / fx /
     // grade of a file: of any of its clips.
     Q_INVOKABLE QVariantList filterRows() const;
+    // The parts of a file that the timelines use, each once, by start:
+    // {off, len (s, of the file), row, folder (rows of Virtual), timelineId}.
+    Q_INVOKABLE QVariantList partsOf(const QString &itemId) const;
     // What a clip row mirrors: {timelineId, timeline, clipId, track, start,
     // dur, off, sourceItemId, sourcePath, hasVideo, hasAudio, clipKind,
     // titleParams, name}; empty for any other item.
@@ -392,6 +395,7 @@ public:
     void setCacheManager(CacheManager *cacheManager);
 
 signals:
+    void timelineClipsSynced();
     void itemAdded(const QString &itemId);
     void itemRemoved(const QString &itemId);
     void itemExpandedChanged(const QString &itemId, bool expanded);

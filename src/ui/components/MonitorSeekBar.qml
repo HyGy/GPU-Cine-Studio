@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import VideoEditor 1.0
 
 // Playback bar of a clip monitor (VideoEngine): a bar with a draggable dot,
@@ -18,6 +19,8 @@ Column {
     property real markStart: -1
     property real markEnd: -1
     property string extraText: ""           // shown after the time (In-Out length)
+    property var used: []                   // parts used on the timelines (ClipParts.used): one is drawn, more are counted
+    signal usedClicked()
     signal markStartDragged(real ms)
     signal markEndDragged(real ms)
 
@@ -92,6 +95,17 @@ Column {
                 height: parent.height
                 radius: 2
                 color: "#4a9eff"
+            }
+            Rectangle {
+                objectName: "seekBarUsed"
+                readonly property var part: bar.used.length === 1 ? bar.used[0] : null
+                visible: bar.usable && part !== null
+                x: part ? bar.xAt(part.off * 1000) : 0
+                width: part ? Math.max(2, Math.min(parent.width, bar.xAt((part.off + part.len) * 1000)) - x) : 0
+                y: parent.height + 1
+                height: 3
+                radius: 1
+                color: "#5fbf8f"
             }
             Rectangle {
                 objectName: "seekBarRange"
@@ -178,6 +192,20 @@ Column {
     Item {
         width: bar.width
         height: 14
+        Text {
+            objectName: "seekBarParts"
+            visible: bar.usable && bar.used.length > 0
+            anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+            text: bar.used.length === 1 ? "used" : bar.used.length + " parts"
+            color: partsArea.containsMouse ? "white" : "#5fbf8f"
+            font.pixelSize: 11
+            font.underline: partsArea.containsMouse
+            MouseArea { id: partsArea; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bar.usedClicked() }
+            ToolTip.visible: partsArea.containsMouse
+            ToolTip.delay: 500
+            ToolTip.text: (bar.used.length === 1 ? "The green part is used on a timeline." : bar.used.length + " different parts of this file are used on the timelines.")
+                          + "\nClick: show it in Virtual"
+        }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 6

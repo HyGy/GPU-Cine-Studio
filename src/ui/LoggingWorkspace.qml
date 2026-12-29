@@ -52,18 +52,38 @@ Item {
         timelineView.close()
         if (Speech.plainPath(videoEngine.currentFile) !== Speech.plainPath(path)) videoEngine.loadVideo(path, false)
         if (seconds >= 0) seekBarRef.seekTo(seconds * 1000)
+        showRow(itemId)
+    }
+    function showInfoTab(i) { infoTab = i; Backend.setSetting("logging/infoTab", i) }
+    function transcribe(files) {
+        if (!root.transcripts.ask(files)) root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
+    }
+    ClipParts {
+        id: clipParts
+        objectName: "loggingParts"
+        itemId: loggingWorkspace.timelineId === "" && !loggingWorkspace.isImageFile(videoEngine.currentFile) && binRev >= 0
+                ? Backend.projectBinModel.itemIdForPath(videoEngine.currentFile) : ""
+        bar: seekBarRef
+        activeTimeline: loggingWorkspace.store ? loggingWorkspace.store.activeId : ""
+        property int binRev: 0
+        function setMark(ms, out) {
+            var f = Math.max(0, Math.round(ms / frameMs) - (out ? 1 : 0))
+            Backend.setBinMarks(itemId, out ? marks[0] : Math.min(f, marks[1] >= 0 ? marks[1] : f), out ? Math.max(f, marks[0]) : marks[1])
+            go(f * frameMs)
+        }
+    }
+    Connections { target: Backend.projectBinModel; function onItemAdded() { clipParts.binRev++ } function onItemRemoved() { clipParts.binRev++ } }
+    function showRow(itemId) {
+        if (itemId === "") return
         projectBinTabs.showItem(itemId)
-        m.ancestorIds(itemId).forEach(function(id) { Backend.setItemExpanded("logging", id, true) })
+        Backend.projectBinModel.ancestorIds(itemId).concat([itemId]).forEach(function(id) { Backend.setItemExpanded("logging", id, true) })
         projectBinTabs.restoreSoon()
         Backend.loggingSelectedBinItemId = itemId
         binRevealTimer.tries = 0
         binRevealTimer.targetId = itemId
         binRevealTimer.restart()
     }
-    function showInfoTab(i) { infoTab = i; Backend.setSetting("logging/infoTab", i) }
-    function transcribe(files) {
-        if (!root.transcripts.ask(files)) root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
-    }
+    MonitorMenu { id: monitorMenu; objectName: "loggingMonitorMenu"; parts: clipParts; selected: Backend.loggingSelectedBinItemId; onShowRequested: function(id) { loggingWorkspace.showRow(id) } }
     function playPause() {
         if (player.playing) player.pause()
         else if (timelineId !== "" && player.duration > 0 && player.position >= player.duration - 60) {
@@ -1564,6 +1584,7 @@ Item {
                                             // a timeline (Timelines tab): {timelineId, | linked, ...}
                                             required property var clipRef
                                             readonly property bool isTimelineRow: itemType === "timeline" && !!clipRef && clipRef.clipId === undefined
+                                            readonly property bool isWholeFile: !!clipRef && clipRef.wholeFile === true
 
                                             property bool isEditing: editingItemId === treeDelegate.itemId
                                             property bool isSelected: Backend.loggingSelectedBinItemId === treeDelegate.itemId
@@ -1763,6 +1784,7 @@ Item {
                                                         width: linkRow ? nameColumn.width : implicitWidth
                                                         clipRef: treeDelegate.isTimelineRow ? treeDelegate.clipRef : null
                                                         duration: treeDelegate.duration
+                                                        span: !!treeDelegate.clipRef && treeDelegate.clipRef.span || ""
                                                     }
                                                 }
 
@@ -1776,6 +1798,19 @@ Item {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 6
 
+                                                Text {
+                                                    objectName: "binParts"
+                                                    visible: treeDelegate.isWholeFile && treeDelegate.clipRef.parts > 1
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: visible ? treeDelegate.clipRef.parts + "\u00d7" : ""
+                                                    font.pixelSize: 12
+                                                    font.bold: true
+                                                    color: isSelected ? "white" : "#5fbf8f"
+                                                    HoverHandler { id: partsHover }
+                                                    ToolTip.visible: partsHover.hovered
+                                                    ToolTip.delay: 500
+                                                    ToolTip.text: visible ? treeDelegate.clipRef.parts + " different parts of this file are on the timeline" : ""
+                                                }
                                                 // Source file not found
                                                 Text {
                                                     visible: treeDelegate.itemMissing
@@ -1878,6 +1913,11 @@ Item {
                                                     if (treeDelegate.clipRef.linked === undefined || treeDelegate.clipRef.problem === "")
                                                         loggingWorkspace.playTimeline(treeDelegate.clipRef.timelineId)
                                                     else binNotice.text = treeDelegate.clipRef.problem
+                                                    return
+                                                }
+                                                if (treeDelegate.isWholeFile) {     // above its clips in "Virtual"
+                                                    var m = Backend.projectBinModel, whole = m.data(m.indexFromItemId(treeDelegate.clipRef.sourceItemId), ProjectBinModel.PathRole)
+                                                    if (whole) videoEngine.loadVideo(whole, true)
                                                     return
                                                 }
                                                 // Logging workspace: a single click plays
@@ -1983,6 +2023,7 @@ Item {
                             glItem: glVideoItem
                             monitored: videoEngine.glVideoSink && loggingWorkspace.timelineId === ""
                         }
+                        TapHandler { acceptedButtons: Qt.RightButton; enabled: clipParts.itemId !== ""; onTapped: monitorMenu.popup() }
                         TimelinePreview {
                             id: timelineView
                             objectName: "loggingMonitorTimeline"
@@ -2095,6 +2136,7 @@ Item {
                                 font.pixelSize: 12
                                 elide: Text.ElideMiddle
                                 width: parent.width
+                                TapHandler { acceptedButtons: Qt.RightButton; enabled: clipParts.itemId !== ""; onTapped: monitorMenu.popup() }
                             }
 
                             MonitorSeekBar {
@@ -2103,6 +2145,13 @@ Item {
                                 width: parent.width
                                 engine: loggingWorkspace.player
                                 formatTime: loggingWorkspace.formatTime
+                                frameMs: clipParts.frameMs
+                                markStart: clipParts.markStart
+                                markEnd: clipParts.markEnd
+                                used: clipParts.used
+                                onUsedClicked: loggingWorkspace.showRow(clipParts.virtualRow())
+                                onMarkStartDragged: function(ms) { clipParts.setMark(ms, false) }
+                                onMarkEndDragged: function(ms) { clipParts.setMark(ms, true) }
                                 visible: loggingWorkspace.timelineId !== "" || !loggingWorkspace.isImageFile(videoEngine.currentFile)
                             }
                         }
@@ -2174,6 +2223,7 @@ Item {
                                 enabled: loggingWorkspace.player.currentFile
                                 onClicked: loggingWorkspace.player.stop()
                             }
+                            PartButtons { anchors.verticalCenter: parent.verticalCenter; parts: clipParts }
 
                             // Separator
                             Rectangle {

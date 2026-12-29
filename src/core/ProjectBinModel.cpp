@@ -1788,6 +1788,26 @@ void ProjectBinModel::setTimelineClips(const QString &json)
     syncVirtualClips();
 }
 
+QVariantList ProjectBinModel::partsOf(const QString &itemId) const
+{
+    QMap<std::pair<qint64, qint64>, QVariantMap> parts;     // by (off, len), in ms
+    const std::function<void(ProjectBinItem *)> collect = [&](ProjectBinItem *item) {
+        const QJsonObject &r = item->clipRef();
+        if (r.contains(QLatin1String("clipId")) && r.value(QLatin1String("sourceItemId")).toString() == itemId) {
+            const double off = r.value(QLatin1String("off")).toDouble(), len = r.value(QLatin1String("len")).toDouble();
+            QVariantMap &p = parts[{qRound64(off * 1000), qRound64(len * 1000)}];
+            if (p.isEmpty())
+                p = {{QStringLiteral("off"), off}, {QStringLiteral("len"), len}, {QStringLiteral("row"), item->id()},
+                     {QStringLiteral("folder"), item->parentItem()->id()}, {QStringLiteral("timelineId"), r.value(QLatin1String("timelineId")).toString()}};
+        }
+        for (int i = 0; i < item->childCount(); ++i) collect(item->child(i));
+    };
+    if (!itemId.isEmpty()) collect(m_virtualRoot);
+    QVariantList out;
+    for (const QVariantMap &p : std::as_const(parts)) out << p;
+    return out;
+}
+
 QVariantList ProjectBinModel::filterRows() const
 {
     struct Uses { bool fx = false, grade = false; };
@@ -1919,6 +1939,10 @@ void ProjectBinModel::syncVirtualClips()
             n.ref = c;
             n.ref.insert(QLatin1String("timelineId"), tlId);
             n.ref.insert(QLatin1String("timeline"), folder.name);
+            if (!isTitle) {
+                const double off = c.value(QLatin1String("off")).toDouble();
+                n.ref.insert(QLatin1String("span"), binDuration(off) + QStringLiteral(" \u2013 ") + binDuration(off + c.value(QLatin1String("len")).toDouble()));
+            }
             n.ref.insert(QLatin1String("sourceItemId"), source);
             if (video && soundFx.contains(clipId)) n.ref.insert(QLatin1String("fx"), true);
             n.ref.insert(QLatin1String("hasVideo"), video || made == QLatin1String("title"));
@@ -1936,6 +1960,12 @@ void ProjectBinModel::syncVirtualClips()
             s.name = name;
             s.folder = true;
             s.children = bySource.value(key);
+            QSet<std::pair<qint64, qint64>> parts;
+            for (const VirtualNode &c : std::as_const(s.children))
+                parts.insert({qRound64(c.ref.value(QLatin1String("off")).toDouble() * 1000), qRound64(c.ref.value(QLatin1String("len")).toDouble() * 1000)});
+            // the file itself; how many different parts of it are used
+            s.ref = {{QLatin1String("wholeFile"), true}, {QLatin1String("parts"), int(parts.size())},
+                     {QLatin1String("sourceItemId"), files.contains(key) ? key : QString()}};
             return s;
         };
         // the bin's own folder structure, only where a used source is
@@ -1990,6 +2020,7 @@ void ProjectBinModel::syncVirtualClips()
     syncChildren(m_timelinesRoot, whole, 0, gone);
     // (drops a selection that points at a removed row)
     if (!gone.isEmpty()) emit itemRemoved(gone.first());
+    emit timelineClipsSynced();
 }
 
 ProjectBinItem *ProjectBinModel::createVirtualItem(const VirtualNode &node, ProjectBinItem *parent) const

@@ -78,6 +78,9 @@ Rectangle {
     function goTo(seconds) { seekBar.seekTo(seconds * 1000 + seekBar.frameMs / 2) }     // the frame that is shown then
     // The whole file, paused; what is shown already stays where it is.
     function showItem(itemId) {
+        var whole = Backend.projectBinModel.virtualClip(itemId)
+        if (whole.wholeFile) itemId = whole.sourceItemId        // the file above its clips in "Virtual"
+        if (itemId === "") return
         wanted(false)
         if (itemId === loadedItemId && range === null && timelineId === "") return
         var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
@@ -92,6 +95,7 @@ Rectangle {
         if (!ref.clipId || ref.clipKind === "title" || ref.clipKind === "timeline" || !ref.sourcePath) return
         openPath(ref.sourceItemId, ref.sourcePath, false)
         ref.rowId = rowId
+        ref.dur = ref.len           // of the file: the clip can have a speed
         range = ref
         seekBar.seekTo(range.off * 1000)
     }
@@ -101,6 +105,7 @@ Rectangle {
         var ref = Backend.projectBinModel.virtualClip(range.rowId)
         if (!ref.clipId) return
         ref.rowId = range.rowId
+        ref.dur = ref.len
         range = ref
     }
     // (also from the other end of the bar: play from the start of the part)
@@ -162,6 +167,23 @@ Rectangle {
         target: Backend
         function onBinMarksChanged() { sourceMonitor.marksRev++ }
     }
+
+    readonly property alias parts: clipParts
+    readonly property alias menu: monitorMenu
+    ClipParts {
+        id: clipParts
+        itemId: sourceMonitor.timelineId === "" && !sourceMonitor.isStill ? sourceMonitor.loadedItemId : ""
+        bar: seekBar
+        range: sourceMonitor.range
+        fps: sourceMonitor.sourceFps
+        activeTimeline: sourceMonitor.store ? sourceMonitor.store.activeId : ""
+    }
+    function showRow(itemId) {
+        if (itemId === "") return
+        Backend.setItemExpanded("editing", itemId, true)        // (a file above its clips)
+        workspaceRoot.revealInBin(itemId)
+    }
+    MonitorMenu { id: monitorMenu; objectName: "clipMonitorMenu"; parts: clipParts; selected: Backend.selectedProjectBinItemId; onShowRequested: function(id) { sourceMonitor.showRow(id) } }
 
     readonly property var marks: {
         var _ = marksRev
@@ -326,7 +348,7 @@ Rectangle {
     readonly property string infoSummary: {
         var _ = binRev
         if (showingTimeline) return info.summary
-        var id = Backend.selectedProjectBinItemId
+        var id = chosenItem
         if (id === "") return ""
         if (timelineOf(id) !== "") return timelineRows.map(function(r) { return ["Timeline:", "Resolution:", "Frame Rate:", "Duration:"].indexOf(r.l) >= 0 ? r.v : "" })
                                                  .filter(function(v) { return v !== "" }).join(" \u00b7 ")
@@ -350,7 +372,7 @@ Rectangle {
     readonly property var binSections: {
         var _ = binRev
         if (showingTimeline) return []
-        return [{ title: "", rows: binRows(Backend.selectedProjectBinItemId) }]
+        return [{ title: "", rows: binRows(chosenItem) }]
     }
 
     readonly property var effectLabels: ({
@@ -359,6 +381,11 @@ Rectangle {
         contrast: "Contrast", volume: "Volume", curves: "Curves", grade: "Colour grade"
     })
 
+    // the bin's selected row; the file itself for its row in "Virtual"
+    readonly property string chosenItem: {
+        var id = Backend.selectedProjectBinItemId, whole = id.indexOf("vtc:") === 0 ? Backend.projectBinModel.virtualClip(id) : null
+        return whole && whole.wholeFile && whole.sourceItemId ? whole.sourceItemId : id
+    }
     function showBinInfo() {
         infoMode = "bin"
         info = null
@@ -778,6 +805,7 @@ Rectangle {
                 enabled: sourceMonitor.canPlace && sourceMonitor.workspaceRoot !== null
                 preventStealing: true
                 property point pressAt
+                TapHandler { acceptedButtons: Qt.RightButton; enabled: clipParts.itemId !== ""; onTapped: monitorMenu.popup() }
                 function move(mouse) {
                     var p = mapToItem(sourceMonitor.workspaceRoot, mouse.x, mouse.y)
                     pictureProxy.x = p.x - (pictureProxy.width - 100)
@@ -872,6 +900,8 @@ Rectangle {
                      ? (sourceMonitor.marks[1] + 1) * 1000 / sourceMonitor.sourceFps : -1
             extraText: markStart >= 0 || markEnd >= 0
                        ? "In-Out " + sourceMonitor.tc(sourceMonitor.sourcePart().duration) : ""
+            used: clipParts.used
+            onUsedClicked: sourceMonitor.showRow(clipParts.virtualRow())
             onMarkStartDragged: function(ms) {
                 var f = sourceMonitor.frameAt(ms)
                 sourceMonitor.setMarkIn(f)
@@ -987,6 +1017,7 @@ Rectangle {
                     ToolTip.text: tip + (shortcutId !== "" && Backend.shortcuts.revision >= 0 && Backend.shortcuts.displayText(shortcutId)
                                          ? " (" + Backend.shortcuts.displayText(shortcutId) + ")" : "")
                 }
+                PartButtons { objectName: "partButtons"; parts: clipParts; shortcutId: "play_in_out"; steps: marksRow.parent.width >= 400 }
                 MarkButton {
                     objectName: "markInButton"
                     icon.source: "qrc:/icons/mark-in.svg"
@@ -1134,6 +1165,8 @@ Rectangle {
             Layout.minimumHeight: sourceMonitor.infoMinH
             // the bar sits in the old 5 px gap; the box starts under it
             Layout.topMargin: -sourceMonitor.barH
+            // (it describes a timeline clip at times: only when it is about what the monitor shows)
+            TapHandler { acceptedButtons: Qt.RightButton; enabled: clipParts.itemId !== "" && !sourceMonitor.showingTimeline; onTapped: monitorMenu.popup() }
             color: palette.base
             border.color: palette.button
             border.width: 1

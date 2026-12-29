@@ -98,6 +98,7 @@ ShortcutManager::ShortcutManager(QObject *parent)
     add("mark_in",     "Mark In (Clip Monitor)",          "Clip Monitor", "editing", false, {"I"});
     add("mark_out",    "Mark Out (Clip Monitor)",         "Clip Monitor", "editing", false, {"O"});
     add("clear_in_out", "Clear In / Out (Clip Monitor)",  "Clip Monitor", "editing", false, {"Alt+X"});
+    add("play_in_out", "Play In to Out (Clip Monitor)",   "Clip Monitor", "editing", false, {"Alt+I"});
     add("new_project", "New project",                     "File",       "app",     false, {"Ctrl+N"});
     add("save",        "Save project",                    "File",       "app",     false, {"Ctrl+S"});
     add("save_as",     "Save project as",                 "File",       "app",     false, {"Ctrl+Shift+S"});

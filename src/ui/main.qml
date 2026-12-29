@@ -834,6 +834,7 @@ ApplicationWindow {
         case "mark_in": ws.sourceMonitor.markIn(); break
         case "mark_out": ws.sourceMonitor.markOut(); break
         case "clear_in_out": ws.sourceMonitor.clearMarks(); break
+        case "play_in_out": if (ws.sourceMonitor.visible) ws.sourceMonitor.parts.play(); break
         case "play_pause": ws.projectMonitor.togglePlayPause(); break
         case "frame_back": if (eng) eng.stepSeek(eng.position - ws.projectFrameMs()); break
         case "frame_fwd": if (eng) eng.stepSeek(eng.position + ws.projectFrameMs()); break
@@ -2654,9 +2655,6 @@ ApplicationWindow {
                 enabled: isProjectOpen
                 opacity: isProjectOpen ? 1.0 : 0.3
 
-                ButtonGroup {
-                    id: workspaceGroup
-                }
                 
                 // "Audio" is hidden until it offers more than the mixer that
                 // the Editing workspace already shows (its StackLayout page
@@ -2667,7 +2665,7 @@ ApplicationWindow {
                     Rectangle {
                         width: Math.max(75, workspaceName.implicitWidth + 16)
                         height: 35
-                        color: (btn.checked && isProjectOpen) ? "#3daee9" : (ma.containsMouse && isProjectOpen ? "#4a4f55" : "#31363b")
+                        color: (modelData === root.currentWorkspace && isProjectOpen) ? "#3daee9" : (ma.containsMouse && isProjectOpen ? "#4a4f55" : "#31363b")
                         radius: 3
 
                         Accessible.role: Accessible.Button
@@ -2687,18 +2685,9 @@ ApplicationWindow {
                             hoverEnabled: true
                             onClicked: {
                                 if (isProjectOpen) {
-                                    btn.checked = true
                                     root.currentWorkspace = modelData
                                 }
                             }
-                        }
-                        
-                        Button {
-                            id: btn
-                            visible: false
-                            checkable: true
-                            checked: modelData === root.currentWorkspace
-                            ButtonGroup.group: workspaceGroup
                         }
                     }
                 }

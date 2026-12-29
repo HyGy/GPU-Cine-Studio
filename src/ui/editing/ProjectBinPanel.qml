@@ -516,6 +516,7 @@ Rectangle {
                     required property var clipRef
                     readonly property bool isClipRow: !!clipRef && clipRef.clipId !== undefined
                     readonly property bool isTimelineRow: itemType === "timeline" && !isClipRow
+                    readonly property bool isWholeFile: !!clipRef && clipRef.wholeFile === true
                     readonly property bool isLinkRow: isTimelineRow && clipRef.linked !== undefined     // of another project
                     readonly property string linkProblem: isLinkRow ? clipRef.problem : ""
 
@@ -797,6 +798,10 @@ Rectangle {
                                 if (projectBinPanel.clipMonitor) projectBinPanel.clipMonitor.openClip(treeDelegate.itemId)
                                 return
                             }
+                            if (treeDelegate.isWholeFile) {     // above its clips: all of it
+                                if (projectBinPanel.clipMonitor) projectBinPanel.clipMonitor.showItem(treeDelegate.itemId)
+                                return
+                            }
                             if (treeDelegate.isTimelineRow) {
                                 if (treeDelegate.clipRef.linked === undefined || treeDelegate.clipRef.problem === "")
                                     timelineClick.show(treeDelegate.clipRef.timelineId)
@@ -1034,6 +1039,7 @@ Rectangle {
                                 width: linkRow ? nameColumn.width : implicitWidth
                                 clipRef: treeDelegate.isTimelineRow ? treeDelegate.clipRef : null
                                 duration: treeDelegate.duration
+                                span: !!treeDelegate.clipRef && treeDelegate.clipRef.span || ""
                             }
                         }
 
@@ -1057,6 +1063,19 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
 
+                            Text {
+                                objectName: "binParts"
+                                visible: treeDelegate.isWholeFile && treeDelegate.clipRef.parts > 1
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: visible ? treeDelegate.clipRef.parts + "\u00d7" : ""
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: Backend.selectedProjectBinItemId === treeDelegate.itemId ? "white" : "#5fbf8f"
+                                HoverHandler { id: partsHover }
+                                ToolTip.visible: partsHover.hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: visible ? treeDelegate.clipRef.parts + " different parts of this file are on the timeline" : ""
+                            }
                             Text {
                                 objectName: "linkMissingMark"
                                 visible: treeDelegate.linkProblem !== ""
