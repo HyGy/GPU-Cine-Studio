@@ -3,6 +3,7 @@
 
 #include <QtTest>
 #include <QTemporaryDir>
+#include "core/gl/gstobjectmask.h"
 
 using namespace MaskMath;
 using Frame = MaskStore::Frame;
@@ -158,6 +159,30 @@ private slots:
         for (size_t i = 0; i < in.size(); ++i) QVERIFY(in[i] || c.known[i] != 0.5f);
         QVERIFY(tiles.size() < 25);
         QVERIFY(edgeTiles(edgeArea(QByteArray(n * n, 0), n, n, {0, 0, 100, 100}, {100, 100})).isEmpty());
+    }
+    void fineField()
+    {
+        // the same disc on 401 and on 1605 places a side: grown and softened alike (the finer one is made smaller on the way)
+        const auto field = [](int n, double grow, double soft) {
+            auto *v = static_cast<guint8 *>(g_malloc(gsize(n) * n));
+            for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x)
+                v[y * n + x] = guint8(255 * std::clamp((0.3 * n - std::hypot(x + .5 - n * .45, y + .5 - n * .5)) + .5, 0.0, 1.0));
+            const GccObjEntry e{0, 400, 0, 1080, 1080, guint32(n), guint32(n), 0, 1, 0};
+            return gcc_obj_field_new(v, &e, 1920, 1080, grow, soft);
+        };
+        for (const auto &[grow, soft] : {std::pair{0., 60.}, {0., 20.}, {30., 0.}, {-30., 0.}, {40., 50.}, {-9., 30.}, {3., 90.}}) {
+            GccObjField *a = field(401, grow, soft), *b = field(1605, grow, soft);
+            double worst = 0;
+            // (without softness the edges themselves are as sharp as their masks: beside them)
+            for (int y = 0; y < 200; ++y) for (int x = 0; x < 300; ++x) {
+                const float u = (x + .5f) / 300, v = (y + .5f) / 200;
+                if (soft == 0 && std::abs(std::hypot(u * 1920 - 400 - 486, v * 1080 - 540) - 324 - grow * 1.08) < 6) continue;
+                worst = std::max(worst, double(std::abs(gcc_obj_field_at(a, u, v) - gcc_obj_field_at(b, u, v))));
+            }
+            gcc_obj_field_unref(a);
+            gcc_obj_field_unref(b);
+            QVERIFY2(worst < 0.07, qPrintable(QStringLiteral("grow %1 soft %2: %3").arg(grow).arg(soft).arg(worst)));
+        }
     }
     void colours()
     {

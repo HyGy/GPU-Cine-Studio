@@ -236,32 +236,104 @@ distances_line (const gfloat * f, gfloat * d, gint n, gint * v, gfloat * z)
   }
 }
 
-/* v grows (by > 0) or shrinks by that many texels. */
-static void
-grow_field (gfloat * v, gint w, gint h, gfloat by)
+/* Runs work (data, from, to) for the parts of 0..n, up to four at a time: a mask as
+ * fine as a 4K picture would hold up the playing otherwise. */
+typedef void (*Part) (gpointer data, gint from, gint to);
+typedef struct
 {
-  const gsize size = (gsize) w * h;
-  gfloat *d = g_new (gfloat, size);
-  const gint n = MAX (w, h);
-  gfloat *line = g_new (gfloat, n), *z = g_new (gfloat, n + 1);
-  gint *p = g_new (gint, n);
-  const gfloat most = (fabsf (by) + 2.0f);
+  Part work;
+  gpointer data;
+  gint n, parts, next, left;
+  GMutex lock;
+  GCond done;
+} Split;
 
-  /* down and up the columns: the distance to the nearest texel that counts */
-  for (gsize i = 0; i < size; i++)
-    d[i] = (v[i] > 0.5f) == (by > 0.0f) ? 0.0f : 1e4f;
-  for (gint y = 1; y < h; y++)
-    for (gint x = 0; x < w; x++) {
-      gfloat *o = d + (gsize) y * w + x;
-      *o = MIN (*o, o[-w] + 1.0f);
-    }
-  for (gint y = h - 2; y >= 0; y--)
-    for (gint x = 0; x < w; x++) {
-      gfloat *o = d + (gsize) y * w + x;
-      *o = MIN (*o, o[w] + 1.0f);
-    }
-  for (gint y = 0; y < h; y++) {
-    gfloat *o = d + (gsize) y * w, *m = v + (gsize) y * w;
+static void
+split_run (Split * s)
+{
+  gint i;
+  while ((i = g_atomic_int_add (&s->next, 1)) < s->parts)
+    s->work (s->data, (gint) ((gint64) s->n * i / s->parts),
+        (gint) ((gint64) s->n * (i + 1) / s->parts));
+}
+
+static void
+split_thread (gpointer split, gpointer unused)
+{
+  Split *s = split;
+  split_run (s);
+  g_mutex_lock (&s->lock);
+  if (--s->left == 0)
+    g_cond_signal (&s->done);
+  g_mutex_unlock (&s->lock);
+}
+
+static void
+in_parts (Part work, gpointer data, gint n)
+{
+  static GThreadPool *pool = NULL;
+  static gsize once = 0;
+  Split s = { work, data, n, 4, 0, 0 };
+
+  if (g_once_init_enter (&once)) {
+    pool = g_thread_pool_new (split_thread, NULL,
+        CLAMP ((gint) g_get_num_processors () - 1, 1, 6), FALSE, NULL);
+    g_once_init_leave (&once, 1);
+  }
+  g_mutex_init (&s.lock);
+  g_cond_init (&s.done);
+  s.left = 3;
+  for (gint i = 0; i < 3; i++)
+    g_thread_pool_push (pool, &s, NULL);
+  split_run (&s);
+  g_mutex_lock (&s.lock);
+  while (s.left > 0)
+    g_cond_wait (&s.done, &s.lock);
+  g_mutex_unlock (&s.lock);
+  g_mutex_clear (&s.lock);
+  g_cond_clear (&s.done);
+}
+
+/* v grows (by > 0) or shrinks by that many texels. */
+typedef struct
+{
+  gfloat *v, *d;
+  gint w, h;
+  gfloat by;
+} Grow;
+
+/* Down and up the columns: the distance to the nearest texel that counts. */
+static void
+grow_columns (gpointer data, gint from, gint to)
+{
+  const Grow *g = data;
+  const gint w = g->w;
+  for (gint y = 0; y < g->h; y++) {
+    const gfloat *v = g->v + (gsize) y * w;
+    gfloat *o = g->d + (gsize) y * w;
+    for (gint x = from; x < to; x++)
+      o[x] = (v[x] > 0.5f) == (g->by > 0.0f) ? 0.0f : 1e4f;
+    if (y > 0)
+      for (gint x = from; x < to; x++)
+        o[x] = MIN (o[x], o[x - w] + 1.0f);
+  }
+  for (gint y = g->h - 2; y >= 0; y--) {
+    gfloat *o = g->d + (gsize) y * w;
+    for (gint x = from; x < to; x++)
+      o[x] = MIN (o[x], o[x + w] + 1.0f);
+  }
+}
+
+static void
+grow_rows (gpointer data, gint from, gint to)
+{
+  const Grow *g = data;
+  const gint w = g->w;
+  const gfloat by = g->by, most = fabsf (by) + 2.0f;
+  gfloat *line = g_new (gfloat, w), *z = g_new (gfloat, w + 1);
+  gint *p = g_new (gint, w);
+  for (gint y = from; y < to; y++) {
+    gfloat *o = g->d + (gsize) y * w, *m = g->v + (gsize) y * w;
     gboolean any = FALSE;
     for (gint x = 0; x < w; x++) {
       any = any || o[x] < most;
@@ -275,48 +347,100 @@ grow_field (gfloat * v, gint w, gint h, gfloat by)
       m[x] = by > 0.0f ? MAX (m[x], in) : MIN (m[x], 1.0f - in);
     }
   }
-  g_free (d);
   g_free (line);
   g_free (z);
   g_free (p);
 }
 
+static void
+grow_field (gfloat * v, gint w, gint h, gfloat by)
+{
+  Grow g = { v, g_new (gfloat, (gsize) w * h), w, h, by };
+  in_parts (grow_columns, &g, w);
+  in_parts (grow_rows, &g, h);
+  g_free (g.d);
+}
 /* Three box blurs: close to a gaussian. */
+typedef struct
+{
+  gfloat *v, *t;
+  gint w, h, r;
+} Blur;
+
+static void
+blur_rows (gpointer data, gint from, gint to)
+{
+  const Blur *b = data;
+  const gint w = b->w, r = b->r;
+  const gfloat k = 1.0f / (2 * r + 1);
+  for (gint y = from; y < to; y++) {
+    const gfloat *a = b->v + (gsize) y * w;
+    gfloat *o = b->t + (gsize) y * w, s = 0.0f;
+    for (gint x = -r; x <= r; x++)
+      s += a[CLAMP (x, 0, w - 1)];
+    for (gint x = 0; x < w; x++) {
+      o[x] = s * k;
+      s += a[MIN (x + r + 1, w - 1)] - a[MAX (x - r, 0)];
+    }
+  }
+}
+
+static void
+blur_columns (gpointer data, gint from, gint to)
+{
+  const Blur *b = data;
+  const gint w = b->w, h = b->h, r = b->r;
+  const gfloat k = 1.0f / (2 * r + 1);
+  gfloat *sum = g_new0 (gfloat, w);
+  for (gint y = -r; y <= r; y++) {
+    const gfloat *a = b->t + (gsize) CLAMP (y, 0, h - 1) * w;
+    for (gint x = from; x < to; x++)
+      sum[x] += a[x];
+  }
+  for (gint y = 0; y < h; y++) {
+    const gfloat *in = b->t + (gsize) MIN (y + r + 1, h - 1) * w;
+    const gfloat *out = b->t + (gsize) MAX (y - r, 0) * w;
+    gfloat *o = b->v + (gsize) y * w;
+    for (gint x = from; x < to; x++) {
+      o[x] = sum[x] * k;
+      sum[x] += in[x] - out[x];
+    }
+  }
+  g_free (sum);
+}
+
 static void
 blur_field (gfloat * v, gint w, gint h, gint r)
 {
-  const gint n = MAX (w, h);
-  const gfloat k = 1.0f / (2 * r + 1);
-  gfloat *t = g_new (gfloat, (gsize) w * h), *sum = g_new (gfloat, n);
+  Blur b = { v, g_new (gfloat, (gsize) w * h), w, h, r };
   for (gint pass = 0; pass < 3; pass++) {
-    for (gint y = 0; y < h; y++) {
-      const gfloat *a = v + (gsize) y * w;
-      gfloat *o = t + (gsize) y * w, s = 0.0f;
-      for (gint x = -r; x <= r; x++)
-        s += a[CLAMP (x, 0, w - 1)];
-      for (gint x = 0; x < w; x++) {
-        o[x] = s * k;
-        s += a[MIN (x + r + 1, w - 1)] - a[MAX (x - r, 0)];
-      }
-    }
-    memset (sum, 0, sizeof (gfloat) * w);
-    for (gint y = -r; y <= r; y++) {
-      const gfloat *a = t + (gsize) CLAMP (y, 0, h - 1) * w;
-      for (gint x = 0; x < w; x++)
-        sum[x] += a[x];
-    }
-    for (gint y = 0; y < h; y++) {
-      const gfloat *in = t + (gsize) MIN (y + r + 1, h - 1) * w;
-      const gfloat *out = t + (gsize) MAX (y - r, 0) * w;
-      gfloat *o = v + (gsize) y * w;
-      for (gint x = 0; x < w; x++) {
-        o[x] = sum[x] * k;
-        sum[x] += in[x] - out[x];
-      }
+    in_parts (blur_rows, &b, h);
+    in_parts (blur_columns, &b, w);
+  }
+  g_free (b.t);
+}
+
+/* A finer mask than the change to it can show is a waste of time: 2 x 2 texels
+ * become one. An odd last row or column is met by itself. */
+static void
+halve (GccObjField * f)
+{
+  const gint w = f->w, h = f->h, nw = (w + 1) / 2, nh = (h + 1) / 2;
+  guint8 *n = g_malloc ((gsize) nw * nh);
+  for (gint y = 0; y < nh; y++) {
+    const guint8 *a = f->v + (gsize) (2 * y) * w;
+    const guint8 *b = f->v + (gsize) MIN (2 * y + 1, h - 1) * w;
+    for (gint x = 0; x < nw; x++) {
+      const gint l = 2 * x, r = MIN (l + 1, w - 1);
+      n[(gsize) y * nw + x] = (guint8) ((a[l] + a[r] + b[l] + b[r] + 2) / 4);
     }
   }
-  g_free (t);
-  g_free (sum);
+  g_free (f->v);
+  f->v = n;
+  f->kx *= (gfloat) w / (2 * nw);
+  f->ky *= (gfloat) h / (2 * nh);
+  f->w = nw;
+  f->h = nh;
 }
 
 /* The mask goes on outside the picture as it is at its edge: softness and
@@ -342,10 +466,11 @@ gcc_obj_field_new (guint8 * raw, const GccObjEntry * e, guint width,
     guint height, gdouble grow, gdouble soft)
 {
   GccObjField *f = g_new0 (GccObjField, 1);
-  const gint w = (gint) e->mw, h = (gint) e->mh;
-  const gdouble px = e->w / w, py = e->h / h;   /* picture pixels per texel */
-  const gfloat by = (gfloat) (grow / 1000.0 * height / py);
-  const gint r = (gint) floor (soft / 100.0 * 0.03 * height / py + 0.5);
+  gint w = (gint) e->mw, h = (gint) e->mh;
+  gdouble px = e->w / w, py = e->h / h; /* picture pixels per texel */
+  gfloat by = (gfloat) (grow / 1000.0 * height / py);
+  gdouble blur = soft / 100.0 * 0.03 * height / py;
+  gint r;
 
   f->ref = 1;
   f->w = w;
@@ -355,6 +480,20 @@ gcc_obj_field_new (guint8 * raw, const GccObjEntry * e, guint width,
   f->kx = (gfloat) (width / e->w);
   f->ky = (gfloat) (height / e->h);
   f->v = raw;
+  /* (either both are large, or one is and the other is not there) */
+  while (MIN (w, h) >= 512 && (blur >= 12.0 || (blur < 0.5
+              && fabsf (by) >= 12.0f)) && (fabsf (by) < 0.05f
+          || fabsf (by) >= 6.0f)) {
+    halve (f);
+    raw = f->v;
+    px *= 2.0;
+    py *= 2.0;
+    by /= 2.0f;
+    blur /= 2.0;
+    w = f->w;
+    h = f->h;
+  }
+  r = (gint) floor (blur + 0.5);
   if (fabsf (by) >= 0.05f || r > 0) {
     gint x0 = w, x1 = -1, y0 = h, y1 = -1;
     const gint room = (gint) ceilf (MAX (by, 0.0f)) + 3 * r + 2;

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""By hand, not in the test list: the Object Mask with the real SAM networks.
+"""By hand, not in the test list: the Object Mask with the real networks, as it is used: clicks on
+the first frame, tracking, fine edges, over the AI tools, on a clip of the timeline.
 
-GCS_MASK_EVAL = a folder with models/sam21_tiny, models/sam3 (the files of
-src/core/ml/models.json) and frames/<scene>/0001.jpg; compared with
-masks/<scene>/sam3/0000.png. The runtimes come from the user's data folder (read only).
+GCS_MASK_EVAL = a folder with models/<id with _> (the files of src/core/ml/models.json) and
+frames/<scene>/%04d.jpg; compared with masks/<scene>/sam3 (made for every other frame). The
+runtimes come from the user's data folder (read only). GCS_MASK_MODELS, GCS_MASK_BACKENDS
+(nvidia | intel | cpu, one), GCS_MASK_TRACK = how many frames, GCS_MASK_SCENES = names.
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,25 +20,28 @@ sys.path.append(os.environ.get("GCS_MASK_SITE", ""))        # where OpenCV is (t
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import ai_fixture as F  # noqa: E402
-from gcs_api import GcsApi  # noqa: E402
+import test_app_mask_grade as G  # noqa: E402
+import test_app_mask_track as B  # noqa: E402
+from clip_common import GcsApi, T  # noqa: E402
+from test_app_grade_keyframes import ready  # noqa: E402
 
+P, S = B.P, B.S
 EVAL = os.environ["GCS_MASK_EVAL"]
 OUT = os.environ.get("GCS_MASK_OUT", os.path.join(EVAL, "out", "app"))
 SCENES = {"person": [(1200, 430), (1190, 700)], "rider": [(1142, 365), (1138, 395)], "indoor": [(960, 300), (1150, 800)],
           "cross": [(772, 450), (772, 610)], "chase": [(982, 300), (1008, 430), (970, 200)]}
-if os.environ.get("GCS_MASK_SCENES"):            # {"name": [[x, y] or [x, y, 0] = minus, ...]}
-    SCENES = json.loads(os.environ["GCS_MASK_SCENES"])
-MODELS = os.environ.get("GCS_MASK_MODELS", "sam21-tiny,sam3").split(",")
+MODELS = os.environ.get("GCS_MASK_MODELS", "sam21-tiny").split(",")
+BACKEND = os.environ.get("GCS_MASK_BACKENDS", "nvidia")
+N = int(os.environ.get("GCS_MASK_TRACK", "24"))
 
 
 def install():
     cat = json.load(open(os.path.join(F.ROOT, "src/core/ml/models.json")))
     os.makedirs(os.path.join(F.DATA, "models"), exist_ok=True)
-    real = os.path.expanduser(os.environ.get("GCS_MASK_RUNTIMES", "~/.local/share/gpu-cine-studio/runtimes"))
     if not os.path.exists(os.path.join(F.DATA, "runtimes")):
-        os.symlink(real, os.path.join(F.DATA, "runtimes"))
+        os.symlink(os.path.expanduser(os.environ.get("GCS_MASK_RUNTIMES", "~/.local/share/gpu-cine-studio/runtimes")), os.path.join(F.DATA, "runtimes"))
     for m in cat["models"]:
-        if m["id"] not in MODELS:
+        if m["id"] not in MODELS + ["vitmatte-small"]:
             continue
         d = os.path.join(F.DATA, "models", m["id"], m["version"])
         os.makedirs(d)
@@ -46,103 +52,88 @@ def install():
     return cat
 
 
+def whole(entry, w, h):
+    """a frame of a mask file over the whole picture, 0..1"""
+    _, (x, y, cw, ch), mw, mh, raw, _ = entry
+    k = np.float32([[cw / mw, 0, x + cw / mw / 2 - 0.5], [0, ch / mh, y + ch / mh / 2 - 0.5]])
+    return cv2.warpAffine(np.frombuffer(raw, np.uint8).reshape(mh, mw).astype(np.float32) / 255, k, (w, h), flags=cv2.INTER_LINEAR)
+
+
 def main():
-    api = GcsApi(timeout=60)
-    api.wait_for("!!editingWorkspaceLoader.item", 60)
+    api = GcsApi(timeout=120)
+    api.wait_for(f"!!(editingWorkspaceLoader.item && {P})", 60)
     cat = install()
     F.set_list(api, cat["runtimes"], cat["models"])
-    if os.environ.get("GCS_MASK_TRACK"):
-        return track(api, cat)
-    if os.environ.get("GCS_MASK_HALF") == "1":
-        for m in MODELS:
+    os.makedirs(OUT, exist_ok=True)
+    most = [0]
+
+    def watch():
+        while True:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout
+            most[0] = max(most[0], int(r or 0))
+            time.sleep(0.2)
+    threading.Thread(target=watch, daemon=True).start()
+
+    def tool(name, **a):
+        r = api.tool(name, dict({"clipId": "c3", "nodeId": "n1"}, **a), source="ai", client="check")
+        assert r["ok"], r
+        return r
+
+    def wait(t0, frames):
+        r = {"working": True}
+        while r.get("working"):
+            r = tool("track_object_mask", action="status", wait_s=20)
+        return r, f"{(time.time() - t0) / frames:.2f} s/frame"
+    ok = True
+    for sc in os.environ.get("GCS_MASK_SCENES", "rider").split(","):
+        B.MOVIE = os.path.join(OUT, sc + ".mp4")
+        pictures = os.path.join(EVAL, "frames", sc, "%04d.jpg")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "25", "-i", pictures, "-frames:v", str(N), "-c:v", "libx264", "-crf", "10",
+                        "-pix_fmt", "yuv420p", "-g", "50", B.MOVIE], check=True)
+        h, w = cv2.imread(pictures % 1).shape[:2]
+        B.OFF, B.LONG = 0.0, N / 25
+        home = os.path.dirname(T.load_fixture(api, "real_" + sc, B.edit)[0])
+        ready(api)
+        if BACKEND != "cpu":
+            api.exec(f"Backend.preferredDecoder = {json.dumps(BACKEND)}; return true;")
+        for model in MODELS:
+            if BACKEND == "cpu":
+                api.exec(f"AiModels.setDevice({json.dumps(model)}, 'cpu'); AiModels.setDevice('vitmatte-small', 'cpu'); return true;")
+            api.exec(f"{S}.wanted = {json.dumps(model)}; {P}.setClipGrade('c3', {json.dumps(G.grade(G.om(layers=[])))}, 'setup'); return true;"); ready(api)
             t0 = time.time()
-            api.exec(f"AiModels.makeHalf({json.dumps(m)}); return true;")
-            print(m, "faster version:", F.wait_state(api, m, "ready", "damaged"), F.item(api, m, "error"), f"{time.time() - t0:.1f} s", F.item(api, m, "half"), flush=True)
-    api.exec("""var p = Qt.createQmlObject('import QtQuick; import VideoEditor 1.0; Item { id: pr; property var r: []; property alias img: im; property bool saved: false; '
-        + 'width: 1280; height: 720; Image { id: im; anchors.fill: parent; cache: false } '
-        + 'Connections { target: ObjectMask; function onResult(x) { pr.r = pr.r.concat([x]) } } }', root.contentItem)
-        p.objectName = "maskProbe"; return true;""")
-    P = "(function(){var c=root.contentItem.children; for (var i=0;i<c.length;i++) if (c[i].objectName==='maskProbe') return c[i]})()"
-    os.makedirs(OUT, exist_ok=True)
-    for backend in os.environ.get("GCS_MASK_BACKENDS", "nvidia").split(","):
-        if backend != "cpu":
-            api.exec(f"Backend.preferredDecoder = {json.dumps(backend)}; return true;")
-        for model in MODELS:
-            if backend == "cpu":
-                api.exec(f"AiModels.setDevice({json.dumps(model)}, 'cpu'); return true;")
-            rows = []
-            for sc, clicks in SCENES.items():
-                path = os.path.join(EVAL, "frames", sc, "0001.jpg")
-                im = cv2.imread(path)
-                h, w = im.shape[:2]
-                ref = cv2.imread(os.path.join(EVAL, "masks", sc, "sam3", "0000.png"), 0) > 127
-                line, tiles, pts = [], [], []
-                for x, y, *no in clicks:            # (x, y, 0) = minus
-                    pts.append({"x": x / w, "y": y / h, "add": not no})
-                    api.exec(f"{P}.r = []; ObjectMask.find('{sc}', {json.dumps(model)}, {json.dumps(path)}, 0, {json.dumps(pts)}); return true;")
-                    t0 = time.time()
-                    api.wait_for(f"{P}.r.some(function(x) {{ return x.last || x.error }})", 300)
-                    r = api.eval(f"{P}.r")
-                    if r[-1].get("error"):
-                        print("ERROR", r[-1]["error"], flush=True)
-                        return 1
-                    png = os.path.join(OUT, "tmp.png")
-                    api.exec(f"var p = {P}; p.saved = false; p.img.source = 'image://objectmask/{r[-1]['id']}/0/0/0'; "
-                             f"p.img.grabToImage(function(g) {{ g.saveToFile({json.dumps(png)}); p.saved = true }}, Qt.size(1280, 720)); return true;")
-                    api.wait_for(f"{P}.saved", 20)
-                    o = cv2.resize(cv2.imread(png, -1), (w, h))
-                    m = o[:, :, 3] > 57
-                    iou = (m & ref).sum() / (m | ref).sum()
-                    line.append(f"{iou:.3f} ({r[-1]['ms']} ms{', first look ' + str(r[0]['ms']) if len(r) > 1 else ''}{', ' + r[-1]['note'] if r[-1]['note'] else ''})")
-                    a = o[:, :, 3:].astype(float) / 255
-                    pic = (im * (1 - a) + o[:, :, :3] * a).clip(0, 255).astype(np.uint8)
-                    for q in clicks[:len(pts)]:
-                        cv2.circle(pic, q[:2], 4, (60, 60, 230) if q[2:] else (60, 200, 60), -1)
-                    tiles.append(cv2.resize(pic, (640, 360), interpolation=cv2.INTER_AREA))
-                print(f"{backend:7} {model:11} {sc:7} " + "  ".join(line), flush=True)
-                rows.append(np.hstack([tiles[0], tiles[-1]]))
-            cv2.imwrite(os.path.join(OUT, f"{model}_{backend}.jpg"), np.vstack(rows))
-            print("   video memory", subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip(), flush=True)
-    print("PASS", flush=True)
-    return 0
-
-
-def track(api, cat):
-    """GCS_MASK_TRACK=<frames>: the object is clicked in the first frame of each scene and tracked
-    forward; compared with masks/<scene>/sam3 (made for every other frame)."""
-    n = int(os.environ["GCS_MASK_TRACK"])
-    api.exec("""var p = Qt.createQmlObject('import QtQuick; import VideoEditor 1.0; Item { id: pr; property var r: []; property var e: []; property alias img: im; property bool saved: false; '
-        + 'width: 1280; height: 720; Image { id: im; anchors.fill: parent; cache: false } Connections { target: ObjectMask; function onResult(x) { pr.r = pr.r.concat([x]) } } '
-        + 'Connections { target: MaskTracker; function onFinished(x) { pr.e = [x] } } }', root.contentItem); p.objectName = "maskProbe"; return true;""")
-    P = "(function(){var c=root.contentItem.children; for (var i=0;i<c.length;i++) if (c[i].objectName==='maskProbe') return c[i]})()"
-    os.makedirs(OUT, exist_ok=True)
-    api.exec(f"Backend.preferredDecoder = {json.dumps(os.environ.get('GCS_MASK_BACKENDS', 'nvidia'))}; return true;")
-    for sc, clicks in SCENES.items():
-        movie = os.path.join(OUT, sc + ".mp4")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "25", "-i", os.path.join(EVAL, "frames", sc, "%04d.jpg"), "-frames:v", str(n),
-                        "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-g", "50", movie], check=True)
-        h, w = cv2.imread(os.path.join(EVAL, "frames", sc, "0001.jpg")).shape[:2]
-        for model in MODELS:
-            pts = [{"x": x / w, "y": y / h, "add": not no} for x, y, *no in clicks]
-            api.exec(f"{P}.r = []; {P}.e = []; ObjectMask.find('{sc}', {json.dumps(model)}, {json.dumps(movie)}, 0, {json.dumps(pts)}); return true;")
-            api.wait_for(f"{P}.r.some(function(x) {{ return x.last || x.error }})", 100)
-            job = {"model": model, "path": movie, "from": 0, "to": n / 25, "at": 0, "mask": str(api.eval(f"{P}.r")[-1].get("id")), "direction": "forward"}
-            print(sc, model, "start", repr(api.eval(f"MaskTracker.start({json.dumps(job)})")), flush=True)
-            api.wait_for(f"{P}.e.length > 0", 300)
-            r = api.eval(f"{P}.e")[0]
-            found, tiles = [], []
-            for f in range(0, n, 2):
-                png = os.path.join(OUT, "tmp.png")
-                name = api.eval(f"MaskTracker.maskAt({r['track']}, {f / 25})")
-                api.exec(f"var p = {P}; p.saved = false; p.img.source = 'image://objectmask/{name}/0/0/0'; "
-                         f"p.img.grabToImage(function(g) {{ g.saveToFile({json.dumps(png)}); p.saved = true }}, Qt.size(1280, 720)); return true;")
-                api.wait_for(f"{P}.saved", 20)
-                m = cv2.resize(cv2.imread(png, -1), (w, h))[:, :, 3] > 57
+            for x, y in SCENES[sc]:
+                r = tool("add_mask_point", x=x / w, y=y / h, time_s=B.START)
+            print(f"{sc:7} {model:11} {BACKEND}: clicks {time.time() - t0:.1f} s", r["found"], r.get("note", ""), flush=True)
+            t0 = time.time()
+            tool("track_object_mask", time_s=B.START, direction="forward", wait_s=0)
+            r, each = wait(t0, N)
+            print(f"   tracked {r['frames']} frames, {each}", r.get("note", ""), "video memory at most", most[0], "MB", flush=True)
+            t0 = time.time()
+            tool("set_object_mask", fine=True)
+            r, each = wait(t0, N)
+            print(f"   fine edges, {each}", r.get("note", ""), "missing" if r.get("edgesMissing") else "", "video memory at most", most[0], "MB", flush=True)
+            layer = [x for x in api.eval(f"{S}.mask('c3', 'n1')")["layers"] if "t" not in x][-1]
+            a, b = (G.M.read(os.path.join(home, layer[k]))["frames"] for k in ("file", "fine"))
+            iou = {"file": [], "fine": []}
+            for f in range(0, min(N, len(a)), 2):
                 ref = cv2.imread(os.path.join(EVAL, "masks", sc, "sam3", f"{f // 2:04d}.png"), 0) > 127
-                found.append((m & ref).sum() / max(1, (m | ref).sum()))
-            print(f"{sc:7} {model:11} {r['frames']} frames, IoU mean {np.mean(found):.3f} min {min(found):.3f}", "lost", r["lost"], r["error"], r["note"], flush=True)
-    print("PASS", flush=True)
-    return 0
+                for k, e in (("file", a[f]), ("fine", b[f])):
+                    m = whole(e, w, h) > 0.5
+                    iou[k].append((m & ref).sum() / max(1, (m | ref).sum()))
+            print(f"   IoU with the reference: tracked mean {np.mean(iou['file']):.3f} min {min(iou['file']):.3f}, fine mean {np.mean(iou['fine']):.3f} min {min(iou['fine']):.3f};",
+                  "sizes", os.path.getsize(os.path.join(home, layer["file"])) // 1024, os.path.getsize(os.path.join(home, layer["fine"])) // 1024, "kB", flush=True)
+            ok = ok and len(a) == len(b) and np.mean(iou["file"]) > 0.85 and np.mean(iou["fine"]) > 0.85
+            # the upper part of the object: the picture, both masks over green
+            f = len(a) - 1
+            im = cv2.imread(pictures % (f + 1)).astype(np.float32)
+            m = whole(b[f], w, h)
+            ys, xs = np.nonzero(m > 0.5)
+            y0, x0 = max(0, ys.min() - 30), int(np.clip(xs[ys < ys.min() + 40].mean() - 180, 0, w - 360))
+            cut = np.s_[y0:y0 + 270, x0:x0 + 360]
+            tiles = [im[cut]] + [im[cut] * k[cut][..., None] + np.float32([60, 200, 80]) * (1 - k[cut][..., None]) for k in (whole(a[f], w, h), m)]
+            cv2.imwrite(os.path.join(OUT, f"edges_{sc}_{model}_{BACKEND}.png"), cv2.resize(np.hstack(tiles).clip(0, 255).astype(np.uint8), None, fx=1.6, fy=1.6, interpolation=cv2.INTER_NEAREST))
+    print("PASS" if ok else "FAIL", flush=True)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
