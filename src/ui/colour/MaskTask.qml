@@ -212,9 +212,11 @@ Item {
         function onFinished(r) {
             var next = root.edgeNext, j = root.edgeJob
             root.edgeJob = null
+            root.onceEnds()
             root.edgeNext = null
             root.edgeNote = r.error ? r.error : r.stopped ? "Stopped: the rest has the edges it had." : r.note ? "It " + r.note : ""
             root.notes++
+            if (r.error && j) root.warning = { clip: j.clip, node: j.node, text: r.error, edges: true }
             if (r.files.length) root.store.refresher.request()
             if (r.stopped || r.error || !j) return
             if (next) root.refine(next.clip, next.node)
@@ -248,12 +250,16 @@ Item {
             var here = nameAt(clip, node, t)
             return here ? { at: t, mask: here, direction: direction } : { why: "Everything in this direction is tracked already." }
         }
-        // the very frames at the ends; a mask with nothing in it is where the object was lost
-        function end(x) {
-            var n = ObjectMask.maskAt(list, x)
-            return n !== "" && ObjectMask.extent(n).share > 0 ? { at: Number(n.split("#").pop()) / 1e6, mask: n } : null
+        // the very frames at the ends. Masks with nothing in them: the object was not seen there. For
+        // 3 s: it was given up as lost; for less, it had stopped before that: on from where it was seen
+        function end(x, step) {
+            for (var y = x; Math.abs(y - x) < 2.9 && y >= part.from - 0.001 && y < part.to; y += step) {
+                var n = ObjectMask.maskAt(list, y)
+                if (n !== "" && ObjectMask.extent(n).share > 0) return { at: Number(n.split("#").pop()) / 1e6, mask: n }
+            }
+            return null
         }
-        var a = back ? end(part.from) : null, b = fwd ? end(part.to - 0.002) : null
+        var a = back ? end(part.from, frame) : null, b = fwd ? end(part.to - 0.002, -frame) : null
         if (!a && !b) return { why: "The object is not seen any more where the tracked part ends: click it where it is there again." }
         if (!b) return { at: a.at, mask: a.mask, direction: "reverse" }
         if (!a) return { at: b.at, mask: b.mask, direction: "forward" }
@@ -263,6 +269,20 @@ Item {
     readonly property bool tracking: job !== null
     property string trackNote: ""                 // how the last one ended
     property var trackProblem: null               // {clip, node, text}: it broke off; said until the next one
+    property string once: ""                      // the model that runs on another GPU for this one tracking
+    function onceEnds() { if (once) AiModels.useGpuOnce(once, ""); once = "" }
+    // What broke off goes on, on another GPU when one is given ("" = on the usual one)
+    function goOn(o, media, gpu) {
+        var m = o.edges ? edgeModel : model
+        if (gpu && m) { once = m.modelId; AiModels.useGpuOnce(once, gpu) }
+        var why = o.edges ? refine(o.clip, o.node) : track(o.clip, o.node, media, o.t, o.direction)
+        if (why || o.edges && !refining) onceEnds()
+        if (!why) warning = null
+        return why
+    }
+    // {clip, node, text, edges, t, direction}: work that broke off by itself, for MaskWarning.qml;
+    // null = nothing, or the user has seen it
+    property var warning: null
     signal trackDone(var r)                       // {ok, message, frames}
     // media: WindowTrackTask.media(); direction forward | reverse | both. "" = started, else why not
     // held: the grade is changed by takeHeld() (an AI tool, whose undo step it is), not when it ends
@@ -283,7 +303,8 @@ Item {
         if (why) return why
         trackNote = ""
         trackProblem = null
-        job = { clip: clip, node: node, start: media.start, from: media.from, speed: media.speed, held: held === true }
+        warning = null
+        job = { clip: clip, node: node, t: t, direction: direction, start: media.start, from: media.from, speed: media.speed, held: held === true }
         return ""
     }
     property var ended: null                      // {r, j} of a held one, until takeHeld()
@@ -301,6 +322,7 @@ Item {
             if (!j) return
             if (j.held) { root.ended = { r: r, j: j }; return }
             root.job = null
+            root.onceEnds()
             root.trackEnded(r, j)
         }
     }
@@ -319,7 +341,10 @@ Item {
         var lost = r.lost.map(function(t) { return (j.start + (t - j.from) / j.speed).toFixed(2) }).join(" and ")
         root.trackNote = r.error ? r.error : why ? why : lost ? "The object is not seen any more from " + lost + " s. If it is there again later, click it there and track on."
             : r.stopped ? "Stopped." : !ok ? "There is no more frame of the clip in this direction." : r.note ? "It " + r.note : ""
-        if (r.error) root.trackProblem = { clip: j.clip, node: j.node, text: r.error }
+        if (r.error) {
+            root.trackProblem = { clip: j.clip, node: j.node, text: r.error }
+            root.warning = { clip: j.clip, node: j.node, text: r.error, edges: false, t: j.t, direction: j.direction }
+        }
         var out = { ok: ok, message: root.trackNote, frames: r.frames, clip: j.clip, node: j.node }
         root.trackDone(out)
         return out

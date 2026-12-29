@@ -109,6 +109,7 @@
         <file>ui/colour/WindowTrackTask.qml</file>
         <file>ui/colour/MaskTask.qml</file>
         <file>ui/colour/MaskPanel.qml</file>
+        <file>ui/colour/MaskWarning.qml</file>
         <file>ui/colour/MaskOverlay.qml</file>
         <file>ui/colour/WindowTrack.js</file>
         <file>ui/colour/Qualifier3D.qml</file>

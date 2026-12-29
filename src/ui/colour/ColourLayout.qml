@@ -449,6 +449,8 @@ Item {
         store: staticStore
         frame: gradeKeyframes.eps * 2
     }
+    property alias maskWarning: maskWarning
+    MaskWarning { id: maskWarning; mask: maskTask; media: function(clip) { return trackTask.media(clip) } }
     MaskOverlay {
         id: maskOverlay
         objectName: "maskOverlay"

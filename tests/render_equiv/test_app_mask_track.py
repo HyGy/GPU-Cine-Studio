@@ -176,14 +176,15 @@ def main():
     click(api, inside(MID, "maskAdd")); click(api, pic, 1, x / W, y / H); idle()
     r = track("maskForward", stop)
     part, kept = ranges(), track_file()
+    seam = min(part[0][1] - 0.04, 3.36)                             # (it may have stopped just after the ball was gone)
     seek(api, START + 0.4)                                          # media 0.8 s
     check("a frame without a mask: it says how to go on, and the arrows are there", "No mask on this frame" in note() and enabled(*arrows) == [True] * 3 and len(part) == 1
           and part[0][1] < 6, {"note": note(), "part": part})
     r = track("maskBoth")
     check("both, from there: only what is missing is made, before and after", r["ok"] and near(ranges(), [(OFF, 6.44)]) and any(l["file"] == kept for l in mask()["layers"])
-          and near([(round(p["from"], 2), round(p["to"], 2)) for p in api.eval(f"ObjectMask.ranges([{json.dumps(track_file())}])")], [(OFF, 1.64), (part[0][1] - 0.04, 6.44)]),
+          and near([(round(p["from"], 2), round(p["to"], 2)) for p in api.eval(f"ObjectMask.ranges([{json.dumps(track_file())}])")], [(OFF, 1.64), (seam, 6.44)]),
           {"r": r, "ranges": ranges(), "part": part, "new": api.eval(f"ObjectMask.ranges([{json.dumps(track_file())}])")})
-    bad = on_ball(OFF, 0.8, 1.2, 1.56, 1.6, 1.64, part[0][1] - 0.08, part[0][1] - 0.04, part[0][1], part[0][1] + 0.04, 3.0)
+    bad = on_ball(*[t for t in (OFF, 0.8, 1.2, 1.56, 1.6, 1.64, seam - 0.04, seam, seam + 0.04, seam + 0.08, 3.0) if t < GONE - 0.02])
     check("the masks are on the ball, also where the parts meet", bad == {}, bad)
     seek(api, START + 6.8)                                          # media 7.2 s, behind the end of the track
     click(api, inside(MID, "maskForward"))
@@ -233,13 +234,38 @@ def main():
         seek(api, START + 1.2)
         x, y = centre(1.6)
         click(api, pic, 1, x / W, y / H); idle()
-        r = track("maskForward", fill(20))
+        warn = lambda n, what: api.eval(inside(CL + ".maskWarning.contentItem", n) + "." + what)  # noqa: E731
+        up = lambda: api.eval(CL + ".maskWarning.visible")  # noqa: E731
+        before = up()
+
+        def elsewhere():
+            fill(20)()
+            api.exec("root.currentWorkspace = 'Editing'; return true;")
+        r = track("maskForward", elsewhere)
+        seen = {"before": before, "up": up(), "title": warn("maskWarningTitle", "text"), "text": warn("maskWarningText", "text")}
+        snap("mask_warning.png")
+        check("a warning comes up, also on another page", before is False and seen["up"] is True and "did not succeed" in seen["title"] and "video memory is full" in seen["text"], seen)
+        api.exec("root.currentWorkspace = 'Colour'; return true;"); ready(api)
         seek(api, START + 0.4)
         check("it stays full: what is done stays, and the reason is said also on another frame", r["ok"] and r["frames"] > 2 and len(ranges()) == 1
               and "video memory is full" in r["message"] and note().startswith("The tracking broke off."), {"r": r, "note": note()})
         api.exec("AiWorker.setForTests(60000, {}); return true;")
-        r = track("maskBoth")
-        check("with memory again: both arrows make the rest, and nothing is said any more", r["ok"] and near(ranges(), [(OFF, 6.44)]) and "broke off" not in note(), {"r": r, "ranges": ranges(), "note": note()})
+        n = api.eval(probe + ".ends.length")
+        others = api.eval("AiModels.otherGpus('sam21-tiny')")
+        used = lambda: (api.eval("AiModels.item('sam21-tiny').device"), api.eval("AiModels.otherGpus('sam21-tiny')"))  # noqa: E731
+        first_choice, during = used(), None
+        print("  other GPUs:", others, flush=True)
+        click(api, inside(CL + ".maskWarning.contentItem", "maskWarningOther" if others else "maskWarningGoOn"))
+        if others:
+            wait_until(lambda: api.eval("MaskTracker.running") is True, 20, "tracking on the other GPU")
+            during = used()
+        wait_until(lambda: api.eval(probe + ".ends.length") > n, 120, "the end of the tracking"); ready(api)
+        check("with memory again: its button goes on to the end, and it is gone", up() is False and near(ranges(), [(1.6, 6.44)]), {"ranges": ranges()})
+        if others:
+            check("on the other GPU for this once, the choice in Settings stays", during[0] == first_choice[0] and all(o["id"] != others[0]["id"] for o in during[1]) and used() == first_choice,
+                  {"before": first_choice, "during": during, "after": used()})
+        r = track("maskReverse")
+        check("the rest too, and nothing is said any more", r["ok"] and near(ranges(), [(OFF, 6.44)]) and "broke off" not in note(), {"r": r, "ranges": ranges(), "note": note()})
         bad = on_ball(OFF, 1.2, 1.64, 2.0, 2.4, 3.0)
         check("and those masks are right too", bad == {}, bad)
     click(api, inside(MID, "maskClear"))

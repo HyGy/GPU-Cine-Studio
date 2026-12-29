@@ -109,6 +109,10 @@ public:
     bool cpuMode() const { return m_top.isEmpty(); }
     Q_INVOKABLE void setDevice(const QString &id, const QString &device);
     Q_INVOKABLE void setDeviceForAll(const QString &device);
+    // The other GPUs of the computer than the one the model runs on now: [{id, name}]; none in CPU mode.
+    Q_INVOKABLE QVariantList otherGpus(const QString &id) const;
+    // For one piece of work (the usual GPU was full): nothing is saved. "" = as chosen again.
+    Q_INVOKABLE void useGpuOnce(const QString &id, const QString &device);
     bool narrow() const;
     void setNarrow(bool on);
     // From BackendManager: aiDevice(), aiDevices().
@@ -152,6 +156,7 @@ private:
     AiCatalogue m_list;
     QVariantMap m_top;
     QVariantList m_gpus;
+    QHash<QString, QString> m_once;         // model -> device, useGpuOnce()
     double m_nvidiaMemory = 0;              // MB
     double m_testMemory = 0;
     bool m_nvidiaAsked = false;

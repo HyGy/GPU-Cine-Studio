@@ -282,10 +282,32 @@ void AiModels::setGpus(const QVariantMap &top, const QVariantList &all)
 QVariantMap AiModels::deviceFor(const QString &id) const
 {
     const AiModelItem *it = find(id);
-    if (!it || cpuMode() || it->m_device == QLatin1String("cpu")) return {};
+    const QString device = m_once.value(id, it ? it->m_device : QString());
+    if (!it || cpuMode() || device == QLatin1String("cpu")) return {};
     for (const QVariant &g : m_gpus)
-        if (g.toMap().value(QStringLiteral("id")).toString() == it->m_device) return g.toMap();
+        if (g.toMap().value(QStringLiteral("id")).toString() == device) return g.toMap();
     return m_top;           // also when the chosen one is no longer in the computer
+}
+
+QVariantList AiModels::otherGpus(const QString &id) const
+{
+    QVariantList out;
+    if (cpuMode()) return out;
+    const auto same = [](const QVariantMap &a, const QVariantMap &b) {
+        return a.value(QStringLiteral("vendors")) == b.value(QStringLiteral("vendors")) && a.value(QStringLiteral("deviceId")) == b.value(QStringLiteral("deviceId"));
+    };
+    const QVariantMap now = deviceFor(id);
+    for (const QVariant &v : m_gpus) {
+        const QVariantMap g = v.toMap();
+        if (!same(g, now)) out << QVariantMap{{QStringLiteral("id"), g.value(QStringLiteral("id"))}, {QStringLiteral("name"), g.value(QStringLiteral("name"))}};
+    }
+    return out;
+}
+
+void AiModels::useGpuOnce(const QString &id, const QString &device)
+{
+    if (device.isEmpty()) m_once.remove(id);
+    else m_once.insert(id, device);
 }
 
 // ---- download --------------------------------------------------------------

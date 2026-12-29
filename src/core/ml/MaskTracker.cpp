@@ -117,7 +117,7 @@ struct MaskTracker::Follower {
             tell();
             r = ask({{QStringLiteral("size"), n}}, {picture(now)});
         }
-        if (r.forgotten) throw Problem{QStringLiteral("The AI model had to start again too often, probably because the video memory is full. What is done stays: close other programs that use the graphics card and track again, it goes on from here.")};
+        if (r.forgotten) throw Problem{QStringLiteral("Most likely the video memory is full: the AI model had to start again too often. What is done stays. Close other programs that use the graphics card, then go on.")};
         if (!r.ok || r.outputs.isEmpty() || r.outputs[0].data.size() != qsizetype(n) * n) throw Problem{QStringLiteral("The model's answer cannot be used.")};
         const QByteArray mask = r.outputs[0].data;
         const Cut then = r.score > 0 ? follow(mask, n, cut, p.size()) : Cut();
