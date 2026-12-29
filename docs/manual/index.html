@@ -55,6 +55,7 @@
 <li><a href="#mixer">Audio Mixer</a></li>
 <li><a href="#titles">Titles</a></li>
 <li><a href="#transcripts">Transcripts</a></li>
+<li><a href="#objects">Objects: follow something in a recording</a></li>
 <li><a href="#subtitles">Subtitles</a></li>
 <li><a href="#timelines">Several timelines</a></li>
 </ol></li>
@@ -569,6 +570,24 @@
 <h4 id="find-said">Find what was said</h4>
 <p><b class="ui">Edit &gt; Find in Transcripts...</b> (<kbd>Ctrl+Shift+F</kbd>) searches the texts of all files. Click a line to see it in the Clip Monitor. Click the timecode at the right to go to the place on the timeline.</p>
 <figure><img src="images/find-in-transcripts.jpg" alt="The Find in Transcripts window"><figcaption>Every place where the word is said.</figcaption></figure>
+
+<h3 id="objects">Objects: follow something in a recording</h3>
+<p>In <a href="#logging">Logging</a>, the <b class="ui">Objects</b> tab under the Clip Monitor finds a person, a car or anything else you click, and follows it through the recording. The object belongs to the file, not to one clip on the timeline. It needs the same models as the <a href="#object-mask">Object Mask</a>; <b class="ui">Models...</b> brings you to them.</p>
+<ol class="steps">
+<li>Load a video, open the <b class="ui">Objects</b> tab and click the object on the picture. It gets its colour there.</li>
+<li>Is something missing? Click it too. Is something too much? Click it with the <b class="ui">-</b> tool, or hold <kbd>Shift</kbd>. The <b class="ui">x</b> tool deletes a point.</li>
+<li>Choose <b class="ui">Whole clip</b>, or <b class="ui">In&ndash;Out</b> for the part between the In and Out points of the file. Below it you see how many frames there are to track and, after the first time, about how long it takes.</li>
+<li>Click <b class="ui">Track</b>. The arrows track only back or only forward. The square button stops; what is done stays.</li>
+</ol>
+<p>The bar shows which parts are tracked. They are never made again: track one In&ndash;Out part today and another tomorrow, or the whole clip later, and only what is missing is made. If the object is out of sight for more than three seconds, tracking stops and says from where. Go to where it is back, click it and track on.</p>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Add another object</td><td><b class="ui">New Object</b>, then click it on the picture</td></tr>
+<tr><td>Rename it, change its colour</td><td>Double-click its name; click its coloured dot</td></tr>
+<tr><td>Correct a tracked picture</td><td>Click what is missing or too much. Only this picture changes. <b class="ui">Track Again Back</b> and <b class="ui">Track Again Forward</b> make the rest once more from there.</td></tr>
+<tr><td>Hair, fur, blurred edges</td><td><b class="ui">Fine edges</b></td></tr>
+<tr><td>Take something back</td><td><b class="ui">Undo</b> on this tab. It is separate from the undo of the timeline.</td></tr>
+</tbody></table>
+<p>A small ring in the Project Bin marks the files that have objects. Point at it to see their names, click it to open them.</p>
 
 <h3 id="subtitles">Subtitles</h3>
 <p>Subtitles have tracks of their own above the video tracks. A new timeline has none. You can make several, for example one for each language; the eye chooses the one that is shown.</p>

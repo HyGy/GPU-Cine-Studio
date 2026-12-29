@@ -56,7 +56,7 @@ public:
     Raw raw(const QString &name) const;                 // as its model made it
     QList<qint64> times(const QString &file, qint64 *gap = nullptr) const;     // us of its frames, in order
     // in colour, finished as the grade finishes it
-    QImage overlay(const QString &name, double grow, double soft, bool invert) const;
+    QImage overlay(const QString &name, double grow, double soft, bool invert, QRgb tint = qRgb(40, 200, 255)) const;
 
 private:
     struct Track { QSize picture; QMap<qint64, Frame> frames; qint64 gap = 40000; };

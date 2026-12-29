@@ -26,7 +26,7 @@ Item {
     readonly property string timelineId: timelineView.timelineId
     readonly property var player: timelineId !== "" ? timelineView : videoEngine
     property var timelineRows: []           // its Clip Information
-    property int infoTab: Number(Backend.getSetting("logging/infoTab", 0)) === 1 ? 1 : 0        // 0 Clip Information, 1 Transcript
+    property int infoTab: Math.max(0, Math.min(2, Number(Backend.getSetting("logging/infoTab", 0)) || 0))        // 0 Clip Information, 1 Transcript, 2 Objects
     function readTimelineRows() {
         if (timelineId === "" || !store) { timelineRows = []; return }
         store.captureActive()
@@ -1850,6 +1850,13 @@ Item {
                                                         selected: treeDelegate.isSelected
                                                         onOpenRequested: loggingWorkspace.openItem(treeDelegate.itemId, 1, -1)
                                                     }
+                                                    BinObjectMark {
+                                                        objectName: "loggingHasObjects"
+                                                        task: root.objectTask
+                                                        path: treeDelegate.hasVideo && !treeDelegate.itemIsFolder ? treeDelegate.itemPath : ""
+                                                        selected: treeDelegate.isSelected
+                                                        onOpenRequested: loggingWorkspace.openItem(treeDelegate.itemId, 2, -1)
+                                                    }
 
                                                     Text {
                                                         visible: treeDelegate.hasAudio
@@ -2053,6 +2060,18 @@ Item {
                             otherEngine: root.timelineEngineRef
                         }
 
+                        // The Objects tab: clicks on the picture, the object in its colour
+                        ObjectMonitor {
+                            objectName: "loggingObjectMonitor"
+                            visible: loggingWorkspace.infoTab === 2 && objectsPanel.file !== ""
+                            readonly property real shape: objectsPanel.shape > 0 ? objectsPanel.shape : 1
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width, parent.height * shape)
+                            height: Math.min(parent.height, parent.width / shape)
+                            z: 1
+                            panel: objectsPanel
+                            engine: videoEngine
+                        }
                         // What is said now (Transcript tab: Show on Monitors), on the picture
                         TranscriptOverlay {
                             objectName: "loggingMonitorTranscript"
@@ -2324,7 +2343,7 @@ Item {
                         InfoTabs {
                             objectName: "loggingInfoTabs"
                             anchors { left: parent.left; right: loggingSwitch.visible ? loggingSwitch.left : parent.right; leftMargin: 8; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                            titles: ["Clip Information", "Transcript"]
+                            titles: ["Clip Information", "Transcript", "Objects"]
                             current: loggingWorkspace.infoTab
                             onPicked: function(i) { loggingWorkspace.showInfoTab(i) }
                         }
@@ -2369,6 +2388,30 @@ Item {
                             tc: function(s) { return loggingWorkspace.formatTime(s * 1000) }
                             onSeekRequested: function(s) { seekBarRef.seekTo(s * 1000) }
                             onModelsRequested: root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
+                        }
+                        ObjectsPanel {
+                            id: objectsPanel
+                            objectName: "loggingObjectsPanel"
+                            readonly property var size: /(\d+)\D+(\d+)/.exec(videoEngine.resolution)
+                            readonly property real shape: size && size[2] > 0 ? size[1] / size[2] : 0
+                            visible: loggingWorkspace.infoTab === 2
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            task: root.objectTask
+                            timelines: loggingWorkspace.store
+                            file: loggingWorkspace.timelineId !== "" || !(shape > 0) || loggingWorkspace.isImageFile(videoEngine.currentFile) ? "" : Speech.plainPath(videoEngine.currentFile)
+                            why: loggingWorkspace.timelineId !== "" ? "The objects belong to the recordings: load one of the timeline's files." : "Load a video into the Clip Monitor."
+                            itemId: file !== "" ? Backend.projectBinModel.itemIdForPath(videoEngine.currentFile) : ""
+                            fps: {
+                                var m = Backend.projectBinModel, v = itemId ? parseFloat(m.data(m.indexFromItemId(itemId), ProjectBinModel.FrameRateRole)) : 0
+                                var n = [24, 30, 48, 60, 120].find(function(x) { return Math.abs(v - x * 1000 / 1001) < 0.0105 })      // "29.97" is 30000/1001
+                                return n ? n * 1000 / 1001 : v > 0 ? v : 25
+                            }
+                            seconds: videoEngine.duration / 1000
+                            milliseconds: videoEngine.position
+                            tc: function(s) { return loggingWorkspace.formatTime(s * 1000) }
+                            onSeekRequested: function(s) { seekBarRef.seekTo(s * 1000) }
+                            onModelsRequested: root.showAiModels(task.model ? task.model.modelId : "object-mask")
                         }
                         ScrollView {
                             id: infoScroll

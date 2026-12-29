@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQml 
 import VideoEditor 1.0
 import "components"
+import "colour"
 
 ApplicationWindow {
     id: root
@@ -673,6 +674,14 @@ ApplicationWindow {
     readonly property alias transcripts: transcriptStore
     TranscriptStore { id: transcriptStore }
 
+    // The objects of the recordings (Logging, Objects tab) and the work on them.
+    readonly property alias objects: objectStore
+    readonly property alias objectTask: objectTask
+    ObjectStore { id: objectStore }
+    ObjectTask { id: objectTask; store: objectStore; other: maskCommands.mask }
+    Binding { target: maskCommands.mask; property: "other"; value: objectTask; when: maskCommands.mask !== null }
+    MaskWarning { mask: objectTask; media: function() { return {} } }
+
     // The multi-timeline store (TimelineStore.qml).
     readonly property var timelineStoreRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelineStore : null
@@ -1090,11 +1099,16 @@ ApplicationWindow {
         Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
     }
     // A file of the bin in the Logging workspace, paused; tab: 0 Clip Information,
-    // 1 Transcript; seconds: where, -1 = where it is / its start.
+    // 1 Transcript, 2 Objects; seconds: where, -1 = where it is / its start.
     function openInLogging(itemId, tab, seconds) {
         if (!loggingWorkspaceLoader.item || !itemId) return
         currentWorkspace = "Logging"
         loggingWorkspaceLoader.item.openItem(itemId, tab, seconds)
+    }
+    function openObjects(dir, list) {
+        objectTask.closeProject()
+        ObjectMask.openProject(dir)
+        objectStore.open(list)
     }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
     ProjectCommands {
@@ -1332,6 +1346,8 @@ ApplicationWindow {
         // the Colour workspace's stills (pictures in <project>/stills)
         var gallery = Stills.toJson()
         if (gallery.stills) projectData.gallery = gallery
+        // the recordings' objects (their masks in <project>/masks)
+        if (objectStore.objects.length) projectData.objects = objectStore.toJson()
         // its LUTs (files in <project>/luts)
         var luts = Luts.toJson()
         if (luts.luts) projectData.luts = luts
@@ -1439,7 +1455,7 @@ ApplicationWindow {
             Stills.open(loc)
             Luts.open(loc)
             transcriptStore.open(loc)
-            ObjectMask.openProject(loc)
+            openObjects(loc)
 
             if (fn !== "" && loc !== "") {
                 var fullPath = loc + "/" + fn
@@ -1946,7 +1962,7 @@ ApplicationWindow {
         Stills.open(newDir)
         Luts.open(newDir)
         transcriptStore.open(newDir)
-        ObjectMask.openProject(newDir)
+        openObjects(newDir)
 
         var fullPath = newDir + "/" + fn
         // isNewProject:true - a leftover cache_registry.json from a
@@ -2072,7 +2088,7 @@ ApplicationWindow {
                 Stills.open(resolvedProjectDir, projectData.gallery || {})
                 Luts.open(resolvedProjectDir, projectData.luts || {})
                 transcriptStore.open(resolvedProjectDir)
-                ObjectMask.openProject(resolvedProjectDir)
+                openObjects(resolvedProjectDir, projectData.objects)
                 if (editingWorkspaceLoader.item && editingWorkspaceLoader.item.timelineEngine)
                     editingWorkspaceLoader.item.timelineEngine.setProjectDir(resolvedProjectDir)
 

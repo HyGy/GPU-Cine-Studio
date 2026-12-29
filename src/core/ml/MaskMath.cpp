@@ -393,7 +393,7 @@ QImage gray(const Mask &m)
     return out;
 }
 
-QImage coloured(const Mask &mask, bool invert)
+QImage coloured(const Mask &mask, bool invert, QRgb tint)
 {
     const int w = mask.w, h = mask.h;
     const std::vector<float> &v = mask.v;
@@ -410,7 +410,7 @@ QImage coloured(const Mask &mask, bool invert)
                     edge = edge || (a >= 0 && b >= 0 && a < w && b < h && v[size_t(b) * w + a] <= 0.5f);
                 }
             const float k = invert ? 1 - m : m;
-            o[x] = edge ? qRgba(255, 255, 255, 255) : qPremultiply(qRgba(40, 200, 255, int(std::lround(k * 115))));
+            o[x] = edge ? qRgba(255, 255, 255, 255) : qPremultiply(qRgba(qRed(tint), qGreen(tint), qBlue(tint), int(std::lround(k * 115))));
         }
     }
     return out;

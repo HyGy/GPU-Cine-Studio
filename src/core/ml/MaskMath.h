@@ -80,6 +80,6 @@ std::vector<float> certainty(const QByteArray &gray);          // 0..255 -> what
 Mask fromGray(const QImage &gray);
 QImage gray(const Mask &m);                                    // 0..255, soft at the edge
 // A finished mask (0..1) in colour with its outline.
-QImage coloured(const Mask &m, bool invert);
+QImage coloured(const Mask &m, bool invert, QRgb tint = qRgb(40, 200, 255));
 
 } // namespace MaskMath

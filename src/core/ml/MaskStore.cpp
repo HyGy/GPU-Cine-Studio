@@ -280,7 +280,7 @@ QImage MaskStore::gray(const QString &name) const
     return r.v.isEmpty() ? QImage() : MaskMath::gray(MaskMath::place(MaskMath::certainty(r.v).data(), r.w, r.h, r.cut, r.picture));
 }
 
-QImage MaskStore::overlay(const QString &name, double grow, double soft, bool invert) const
+QImage MaskStore::overlay(const QString &name, double grow, double soft, bool invert, QRgb tint) const
 {
     const Raw r = raw(name);
     if (r.v.isEmpty()) return {};
@@ -296,5 +296,5 @@ QImage MaskStore::overlay(const QString &name, double grow, double soft, bool in
     for (int y = 0; y < m.h; ++y)
         for (int x = 0; x < m.w; ++x) m.v[size_t(y) * size_t(m.w) + size_t(x)] = gcc_obj_field_at(f, (float(x) + 0.5f) / float(m.w), (float(y) + 0.5f) / float(m.h));
     gcc_obj_field_unref(f);
-    return MaskMath::coloured(m, invert);
+    return MaskMath::coloured(m, invert, tint);
 }

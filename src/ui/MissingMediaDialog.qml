@@ -235,6 +235,7 @@ Window {
         var clips = workspace ? workspace.timelinePanel.relinkSourcePaths(mp) : { live: 0, stored: 0 }
         if (clips.live > 0) workspace.retryMedia()
         else Backend.refreshProxyInstallations()
+        root.objects.relink(mp)
         reloadSourceMonitor(mp)
         Backend.logOperation("media_relink", { files: foundMatches.length, binItems: binIds.length,
                                                clips: clips.live + clips.stored, foundByName: byName, folder: searchRoot })
