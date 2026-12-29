@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QQuickImageProvider>
 #include <QTimer>
+#include <QColor>
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
@@ -76,19 +77,24 @@ namespace {
 class Provider : public QQuickImageProvider
 {
 public:
-    using Get = std::function<QImage(const QString &, double, double, bool)>;
+    using Get = std::function<QImage(const QString &, double, double, bool, QRgb)>;
     explicit Provider(Get get) : QQuickImageProvider(QQuickImageProvider::Image), m_get(std::move(get)) {}
     QImage requestImage(const QString &id, QSize *size, const QSize &) override
     {
         const QStringList p = id.split(QLatin1Char('/'));
         // (the name may come with its own slashes decoded)
         const qsizetype n = p.size();
-        QImage img = n >= 4 ? m_get(QUrl::fromPercentEncoding(p.mid(0, n - 3).join(QLatin1Char('/')).toUtf8()), p[n - 3].toDouble(), p[n - 2].toDouble(), p[n - 1] == QLatin1String("1")) : QImage();
+        QImage img = n >= 4 ? m_get(QUrl::fromPercentEncoding(p.mid(0, n - 3).join(QLatin1Char('/')).toUtf8()), p[n - 3].toDouble(), p[n - 2].toDouble(), p[n - 1].startsWith(QLatin1Char('1')), tint(p[n - 1])) : QImage();
         if (img.isNull()) { img = QImage(1, 1, QImage::Format_ARGB32_Premultiplied); img.fill(Qt::transparent); }
         if (size) *size = img.size();
         return img;
     }
 private:
+    static QRgb tint(const QString &last)           // "1-ff8800"
+    {
+        const QColor c(QLatin1Char('#') + last.section(QLatin1Char('-'), 1));
+        return c.isValid() ? c.rgb() : qRgb(40, 200, 255);
+    }
     Get m_get;
 };
 }
@@ -110,7 +116,7 @@ ObjectMask::~ObjectMask()
 
 QQuickImageProvider *ObjectMask::createProvider()
 {
-    return new Provider([s = m_store](const QString &name, double grow, double soft, bool invert) { return s->overlay(name, grow, soft, invert); });
+    return new Provider([s = m_store](const QString &name, double grow, double soft, bool invert, QRgb tint) { return s->overlay(name, grow, soft, invert, tint); });
 }
 
 QString ObjectMask::working() const { return m_job && !m_job->cancelled ? m_job->key : QString(); }

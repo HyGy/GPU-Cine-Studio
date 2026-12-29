@@ -20,6 +20,11 @@ Item {
     property var store: null                      // ColourStaticStore: how the grade is changed
     property var timelinePanel: null
     property real frame: 0.04                     // one picture of the timeline, in media time
+    // For ObjectTask.qml, whose masks belong to a recording: `clip` is then the path of the file, `node` the object.
+    property bool ofFiles: false
+    property var other: null                      // the other MaskTask: both use the same model and the same trackers
+    property bool chained: false                  // more parts are tracked after this one: the edges come after the last
+    property var onwards: null                    // function(warning): how a tracking that broke off goes on
 
     // ---- the model: chosen here, downloaded and managed in Settings > AI > Models
     readonly property var models: AiModels.models.filter(function(m) { return m.info.task === "object-mask" && m.state === "ready" })
@@ -30,7 +35,8 @@ Item {
     // While the palette is open the model stays loaded, so the first click need not wait for it.
     property bool open: false
     readonly property string prepared: open && model ? model.modelId : ""
-    onPreparedChanged: ObjectMask.prepare(prepared)
+    onPreparedChanged: ObjectMask.prepare(prepared || (other ? other.prepared : ""))
+    onOpenChanged: if (open) wanted = String(Backend.getSetting("colour/maskModel", ""))      // (perhaps chosen at the other place)
     // what can be chosen: a model with its original and its faster version both there is there twice
     readonly property var versions: {
         var out = []
@@ -117,7 +123,7 @@ Item {
     // x, y: 0..1 in the clip's picture; t: seconds in the media. "" = done, else why not
     function addPoint(clip, node, t, x, y, add) {
         var s = shotAt(clip, node, t), at = s ? s.t : t
-        if (tracking) return "The object is being tracked: stop that first."
+        if (tracking || MaskTracker.running) return "The object is being tracked: stop that first."
         if (!model) return "Download a model first (Models...)."
         // More clicks are welcome while the model works; only the same place again is not a new one.
         if (busy(clip, node, t) && pointsAt(clip, node, t).some(function(h) { return h.point.add === add && Math.hypot(h.point.x - x, (h.point.y - y) * 0.56) < 0.01 }))
@@ -211,14 +217,15 @@ Item {
         target: MaskEdges
         function onFinished(r) {
             var next = root.edgeNext, j = root.edgeJob
+            if (!j) return                         // (the other one's)
             root.edgeJob = null
             root.onceEnds()
             root.edgeNext = null
             root.edgeNote = r.error ? r.error : r.stopped ? "Stopped: the rest has the edges it had." : r.note ? "It " + r.note : ""
             root.notes++
-            if (r.error && j) root.warning = { clip: j.clip, node: j.node, text: r.error, edges: true }
+            if (r.error) root.warning = { clip: j.clip, node: j.node, text: r.error, edges: true }
             if (r.files.length) root.store.refresher.request()
-            if (r.stopped || r.error || !j) return
+            if (r.stopped || r.error) return
             if (next) root.refine(next.clip, next.node)
         }
     }
@@ -275,7 +282,7 @@ Item {
     function goOn(o, media, gpu) {
         var m = o.edges ? edgeModel : model
         if (gpu && m) { once = m.modelId; AiModels.useGpuOnce(once, gpu) }
-        var why = o.edges ? refine(o.clip, o.node) : track(o.clip, o.node, media, o.t, o.direction)
+        var why = o.edges ? refine(o.clip, o.node) : onwards ? onwards(o) : track(o.clip, o.node, media, o.t, o.direction)
         if (why || o.edges && !refining) onceEnds()
         if (!why) warning = null
         return why
@@ -322,7 +329,7 @@ Item {
             if (!j) return
             if (j.held) { root.ended = { r: r, j: j }; return }
             root.job = null
-            root.onceEnds()
+            if (!root.chained) root.onceEnds()
             root.trackEnded(r, j)
         }
     }
@@ -337,7 +344,7 @@ Item {
             why = root.put(j.clip, j.node, { layers: rest.concat([{ file: r.file }]) }, "Track object mask")
             ok = why === ""
         }
-        if (ok && root.mask(j.clip, j.node).fine) root.refine(j.clip, j.node)
+        if (ok && !root.chained && root.mask(j.clip, j.node).fine) root.refine(j.clip, j.node)
         var lost = r.lost.map(function(t) { return (j.start + (t - j.from) / j.speed).toFixed(2) }).join(" and ")
         root.trackNote = r.error ? r.error : why ? why : lost ? "The object is not seen any more from " + lost + " s. If it is there again later, click it there and track on."
             : r.stopped ? "Stopped." : !ok ? "There is no more frame of the clip in this direction." : r.note ? "It " + r.note : ""
@@ -345,7 +352,7 @@ Item {
             root.trackProblem = { clip: j.clip, node: j.node, text: r.error }
             root.warning = { clip: j.clip, node: j.node, text: r.error, edges: false, t: j.t, direction: j.direction }
         }
-        var out = { ok: ok, message: root.trackNote, frames: r.frames, clip: j.clip, node: j.node }
+        var out = { ok: ok, message: root.trackNote, frames: r.frames, clip: j.clip, node: j.node, stopped: r.stopped, lost: r.lost, error: r.error || why }
         root.trackDone(out)
         return out
     }
@@ -356,13 +363,13 @@ Item {
     function url(clip, node, t) {
         var live = tracking && job.clip === clip && job.node === node ? MaskTracker.maskAt(MaskTracker.track, t) : ""
         var name = live || shownAt(clip, node, t), m = mask(clip, node)
-        return name ? "image://objectmask/" + encodeURIComponent(name) + "/" + m.grow + "/" + m.soft + "/" + (m.invert ? 1 : 0) : ""
+        return name ? "image://objectmask/" + encodeURIComponent(name) + "/" + m.grow + "/" + m.soft + "/" + (m.invert ? 1 : 0) + (m.colour ? "-" + m.colour.slice(1) : "") : ""
     }
     Connections {
         target: ObjectMask
         function onResult(r) {
             var k = r.key.split("\n")
-            if (k.length !== 3) return             // asked for by somebody else
+            if (k.length !== 3 || (k[0][0] === "/") !== root.ofFiles) return             // asked for by somebody else
             var s = root.mask(k[0], k[1]).shots.find(function(s) { return String(s.t) === k[2] })
             if (!s || r.file && r.file !== s.file) { if (r.id) ObjectMask.drop(r.id); return }
             root.setState(s.file, r.error ? { error: r.error } : { look: r.id || 0, note: r.note, ms: r.ms })

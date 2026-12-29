@@ -17,7 +17,8 @@ struct AiTensor;
 
 // Colour tab, Object Mask palette: clicks on one picture of a clip -> the mask of the
 // object there. QML singleton "ObjectMask"; the masks are pictures of
-// image://objectmask/<name in MaskStore, URL-encoded>/<grow>/<soft>/<invert 0|1>.
+// image://objectmask/<name in MaskStore, URL-encoded>/<grow>/<soft>/<invert 0|1>
+// (or <invert>-<rrggbb>: in this colour).
 // The files of finished masks (MaskStore.h) are managed here too.
 //
 // The model looks at the whole picture first, then again at a square around what it
