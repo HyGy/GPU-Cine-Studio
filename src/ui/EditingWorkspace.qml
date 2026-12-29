@@ -668,11 +668,12 @@ Item {
                                 height: parent.height
                                 collapsed: clipMonSlot.collapsed
                                 collapseToLeft: true      // bar on its right edge (like the bin): ◀ hides, ▶ shows
-                                what: "Clip Monitor / Transition / Title"
+                                what: "Clip Monitor / Transition / Title / Transcript"
                                 onToggled: clipMonSlot.setCollapsed(!clipMonSlot.collapsed)
                             }
-                            // Clip Monitor | Transition | Title: the settings of what was
-                            // clicked (a transition) or double-clicked (a title) on the timeline.
+                            // Clip Monitor | Transition | Title | Transcript: the settings of what was
+                            // clicked (a transition) or double-clicked (a title) on the timeline; the
+                            // text of the clip that is selected there, under its picture (the same monitor).
                             Rectangle { anchors { left: parent.left; right: clipBar.left; top: parent.top; bottom: parent.bottom } color: palette.window; visible: !clipMonSlot.collapsed }
                             TabBar {
                                 id: monitorTabs
@@ -697,7 +698,7 @@ Item {
                                 }
                                 Connections {
                                     target: sourceMonitor
-                                    function onWanted() { monitorTabs.currentIndex = 0 }
+                                    function onWanted() { if (sourceMonitor.follows && !sourceMonitor.following) monitorTabs.currentIndex = 0 }
                                 }
                                 component MonitorTab : TabButton {
                                     id: tb
@@ -722,6 +723,7 @@ Item {
                                 MonitorTab { objectName: "monitorTabClip"; text: "Clip Monitor" }
                                 MonitorTab { objectName: "monitorTabTransition"; text: "Transition" }
                                 MonitorTab { objectName: "monitorTabTitle"; text: "Title" }
+                                MonitorTab { objectName: "monitorTabTranscript"; text: "Transcript" }
                             }
                             TransitionPanel {
                                 anchors { left: parent.left; right: clipBar.left; top: monitorTabs.bottom; bottom: parent.bottom; margins: 5 }
@@ -739,7 +741,8 @@ Item {
                                 anchors.right: clipBar.left
                                 anchors.top: monitorTabs.bottom
                                 anchors.bottom: parent.bottom
-                                visible: !clipMonSlot.collapsed && monitorTabs.currentIndex === 0
+                                visible: !clipMonSlot.collapsed && (monitorTabs.currentIndex === 0 || transcriptMode)
+                                transcriptMode: monitorTabs.currentIndex === 3
                                 timelinePanel: timelinePanel
                                 timelineEngine: timelineEngine
                                 formatTimecode: editingWorkspace.formatTimecode
@@ -1088,12 +1091,10 @@ Item {
         sourceMonitor.showItem(itemId)
     }
     // A line of a transcript (Find in Transcripts): its file in the Clip Monitor
-    // there, paused, with the Transcript; or where the timeline has it.
+    // there, paused; or where the timeline has it.
     function showSaid(itemId, seconds) {
         revealInBin(itemId)
         clipMonSlot.setCollapsed(false)
-        sourceMonitor.infoCollapsed = false
-        sourceMonitor.showInfoTab(1)
         sourceMonitor.showItem(itemId)
         sourceMonitor.goTo(seconds)
     }

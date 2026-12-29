@@ -16,9 +16,12 @@ Item {
     property real seconds: 0                // the clip's length
     property real rangeStart: 0             // the part of the source that is shown
     property real rangeEnd: -1
-    property bool placing: false            // In / Out and the timeline are there (Editing)
+    property bool placing: false            // the timeline can be reached: Insert, Append
     property bool editable: true            // false: read, search and use it; made and corrected in Logging
-    property bool canMark: true
+    property bool canMark: false            // In / Out of a whole file (Logging)
+    property string said: ""                // what became of the last Insert, where the timeline is not in view
+    onSaidChanged: if (said !== "") saidTimer.restart()
+    Timer { id: saidTimer; interval: 8000; onTriggered: root.said = "" }
     property var tc: function(s) { return s.toFixed(2) }
     signal seekRequested(real seconds)
     signal marksRequested(real from, real to)
@@ -46,8 +49,8 @@ Item {
     property int editing: -1
     property bool another: false            // choosing how to transcribe it once more
     readonly property bool choosing: !text || another
-    // what Undo takes back here: a text is only changed where it can be edited
-    readonly property bool canUndo: undoLabel !== "" && (editable || undoLabel.indexOf("Set ") === 0)
+    // a text, and In / Out by it, are only changed where it can be edited
+    readonly property bool canUndo: undoLabel !== "" && editable
     function toLogging() { loggingRequested(part ? part.s : engine ? engine.position / 1000 : 0) }
     readonly property var versions: (store ? store.revision : 0, store && file !== "" ? store.versions(file) : [])
     readonly property int from: Math.min(first, last)
@@ -102,7 +105,7 @@ Item {
         if (body === "" || body === text.lines[line].text) return
         store.setLine(file, line, body)
     }
-    onFileChanged: { another = false; first = last = editing = -1; query = ""; Qt.callLater(rebuild) }
+    onFileChanged: { said = ""; another = false; first = last = editing = -1; query = ""; Qt.callLater(rebuild) }
     onRangeStartChanged: rebuild()
     onRangeEndChanged: rebuild()
     Component.onCompleted: rebuild()
@@ -145,7 +148,7 @@ Item {
     // ---- no text yet, or one more ----
     ColumnLayout {
         visible: root.choosing
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 6 }
         spacing: 8
         Text {
             objectName: "transcriptHint"
@@ -321,21 +324,21 @@ Item {
             }
         }
         RowLayout {
-            visible: root.placing
+            visible: root.placing || root.canMark
             Layout.fillWidth: true
             spacing: 4
             Small {
-                objectName: "transcriptIn"; text: "Set In"; enabled: root.part !== null && root.canMark
+                objectName: "transcriptIn"; visible: root.canMark; text: "Set In"; enabled: root.part !== null
                 tip: "In at the start of the first selected line; Out stays"
                 onClicked: root.inRequested(root.part.s)
             }
             Small {
-                objectName: "transcriptOut"; text: "Set Out"; enabled: root.part !== null && root.canMark
+                objectName: "transcriptOut"; visible: root.canMark; text: "Set Out"; enabled: root.part !== null
                 tip: "Out at the end of the last selected line; In stays"
                 onClicked: root.outRequested(root.part.e)
             }
             Small {
-                objectName: "transcriptMarks"; text: "Set In/Out"; enabled: root.part !== null && root.canMark
+                objectName: "transcriptMarks"; visible: root.canMark; text: "Set In/Out"; enabled: root.part !== null
                 tip: "In and Out at the selected lines"
                 onClicked: root.marksRequested(root.part.s, root.part.e)
             }
@@ -347,15 +350,23 @@ Item {
                 color: "#9aa0a6"; font.pixelSize: 11
             }
             Small {
-                objectName: "transcriptInsert"; text: "Insert"; enabled: root.part !== null
+                objectName: "transcriptInsert"; visible: root.placing; text: "Insert"; enabled: root.part !== null
                 tip: "The selected lines' part of the clip onto the active track at the playhead"
                 onClicked: root.placeRequested(root.part.s, root.part.e, false)
             }
             Small {
-                objectName: "transcriptAppend"; text: "Append"; enabled: root.part !== null
+                objectName: "transcriptAppend"; visible: root.placing; text: "Append"; enabled: root.part !== null
                 tip: "The selected lines' part of the clip onto the active track at the end of the timeline"
                 onClicked: root.placeRequested(root.part.s, root.part.e, true)
             }
+        }
+        Text {
+            objectName: "transcriptSaid"
+            visible: root.said !== ""
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: root.said
+            color: "#8ab4f8"; font.pixelSize: 11
         }
         RowLayout {
             visible: root.working

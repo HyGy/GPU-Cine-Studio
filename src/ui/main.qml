@@ -662,6 +662,7 @@ ApplicationWindow {
     // function: the toolbar buttons' `enabled` must re-evaluate when the
     // Loader finishes and when the undo/redo stacks change, and a plain
     // function call is not a binding dependency.
+    readonly property var editingWorkspaceRef: editingWorkspaceLoader.item
     readonly property var timelinePanelRef:
         editingWorkspaceLoader.item ? editingWorkspaceLoader.item.timelinePanel : null
     // The preview's TimelineEngine (render settings read its canvas and

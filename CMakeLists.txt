@@ -73,6 +73,10 @@ pkg_check_modules(GDKPIXBUF REQUIRED gdk-pixbuf-2.0)
 # with glib, which GStreamer needs anyway.
 pkg_check_modules(GIO REQUIRED gio-2.0)
 
+# pango: the fonts a title can have (src/core/TitleFonts.cpp); GStreamer's
+# text elements draw with it.
+pkg_check_modules(PANGO REQUIRED pangocairo)
+
 # Source files
 set(SOURCES
     src/main.cpp
@@ -120,6 +124,7 @@ set(SOURCES
     src/core/GradeKeys.cpp
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp
+    src/core/TitleFonts.cpp
     src/core/KdenliveImporter.cpp
     src/core/OtioFormat.cpp
     src/core/FcpxmlFormat.cpp
@@ -233,6 +238,7 @@ set(HEADERS
     src/core/ClipEffects.h
     src/core/NodeThumbs.h
     src/core/TitleClips.h
+    src/core/TitleFonts.h
     src/core/KdenliveImporter.h
     src/core/OtioFormat.h
     src/core/FcpxmlFormat.h
@@ -372,6 +378,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${GST_INCLUDE_DIRS}
     ${GDKPIXBUF_INCLUDE_DIRS}
     ${GIO_INCLUDE_DIRS}
+    ${PANGO_INCLUDE_DIRS}
 )
 
 # Link libraries
@@ -388,6 +395,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     ${GST_LIBRARIES}
     ${GDKPIXBUF_LIBRARIES}
     ${GIO_LIBRARIES}
+    ${PANGO_LIBRARIES}
 )
 
 # Add GStreamer library directories

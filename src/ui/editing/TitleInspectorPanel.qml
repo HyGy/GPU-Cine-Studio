@@ -86,7 +86,7 @@ Rectangle {
     function pushLive(key, value) {
         if (!timelineEngine || !clipMode) return
         timelineEngine.setTitleParam(selectedClipId, key, value)
-        repaintTimer.restart()
+        repaintTimer.start()        // (not restarted: a held key or a drag is seen all along)
     }
 
     // Model write (+ undo entry and engine re-apply in clip mode).
@@ -215,20 +215,7 @@ Rectangle {
                     }
                 }
 
-                Text { text: "Font (Pango description)"; color: "#cccccc"; font.pixelSize: 11 }
-                TextField {
-                    id: fontField
-                    Layout.fillWidth: true
-                    // "Sans Bold 36" ~= 12% of frame height at ANY project
-                    // resolution - the size is resolution-relative, measured
-                    // live (see TitleClips.h).
-                    placeholderText: "Sans Bold 36"
-                    text: root.str("font-desc", "Sans Bold 36")
-                    onTextChanged: if (activeFocus) root.pushLive("font-desc", text)
-                    onEditingFinished: root.commit("font-desc", text, "Set title font")
-                    onAccepted: Backend.shortcuts.releaseTextFocus()
-                    Keys.onEscapePressed: Backend.shortcuts.releaseTextFocus()
-                }
+                TitleFont { objectName: "titleFont"; Layout.fillWidth: true; panel: root }
 
                 RowLayout {
                     Layout.fillWidth: true

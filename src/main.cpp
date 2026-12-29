@@ -1,3 +1,4 @@
+#include "core/TitleFonts.h"
 #include "core/X11ThreadInit.h"
 #include "core/AppPaths.h"
 #include <QFont>
@@ -695,6 +696,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance<MaskTracker>("VideoEditor", 1, 0, "MaskTracker", &maskTracker);
     MaskEdges maskEdges(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<MaskEdges>("VideoEditor", 1, 0, "MaskEdges", &maskEdges);
+
+    TitleFonts titleFonts;
+    qmlRegisterSingletonInstance<TitleFonts>("VideoEditor", 1, 0, "TitleFonts", &titleFonts);
 
     EditCommands editCommands;
     qmlRegisterSingletonInstance<EditCommands>("VideoEditor", 1, 0, "Edit", &editCommands);

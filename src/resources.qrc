@@ -38,6 +38,7 @@
         <file>ui/components/BinTranscriptMark.qml</file>
         <file>ui/components/InfoTabs.qml</file>
         <file>ui/components/TranscriptPanel.qml</file>
+        <file>ui/components/FilePart.qml</file>
         <file>ui/components/TranscriptOverlay.qml</file>
         <file>ui/components/TranscriptSwitch.qml</file>
         <file>ui/editing/TimelineTranscript.qml</file>
@@ -80,6 +81,8 @@
         <file>ui/editing/EffectParamSlider.qml</file>
         <file>ui/editing/TitleInspectorPanel.qml</file>
         <file>ui/editing/TitlePosSlider.qml</file>
+        <file>ui/editing/TitleFont.qml</file>
+        <file>ui/editing/LivePick.qml</file>
         <file>ui/editing/TitleFollow.qml</file>
         <file>ui/editing/FollowMath.js</file>
         <file>ui/editing/EffectKeyframeEditor.qml</file>

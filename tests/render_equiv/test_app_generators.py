@@ -3,7 +3,10 @@
 
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
+import hashlib
+import json
 import os
+import subprocess
 import sys
 import time
 
@@ -18,6 +21,46 @@ CLIPS = [c("a", "V1", "bars.mp4", 0.0, 4.0), c("d", "V1", "bars.mp4", 5.0, 4.0),
          c("b", "V1", "bars.mp4", 12.0, 2.5, hasTransition=True, transitionDuration=1.0, transitionType="crossfade",
            transitionCutOffset=0.5, transitionOriginalBId="e", transitionOriginalStartB=14.0),
          c("e", "V1", "full.mp4", 13.5, 2.5, off=0.5), c("k", "V2", "full.mp4", 10.0, 4.0)]
+
+
+def fonts(api, title):
+    """What is pointed at in the font lists is on the (paused) picture at once."""
+    desc = lambda: json.loads(api.eval(f"JSON.stringify({P}.clipTitleParams({title!r}))"))["font-desc"]  # noqa: E731
+    x0, y0, w0, h0 = api.eval(f"(function(){{var m={W}.projectMonitor || null; if(!m) return [968,140,627,410]; var p=m.mapToGlobal(0,0); return [p.x,p.y+30,m.width,m.height-90]}})()")
+
+    def picture():
+        time.sleep(0.8)      # (the redraw of the paused picture is delayed on purpose, there is no signal for it)
+        out = subprocess.run(["import", "-window", "root", "-crop", f"{int(w0)}x{int(h0)}+{int(x0)}+{int(y0)}", "rgb:-"], capture_output=True, check=True).stdout
+        return hashlib.md5(out).hexdigest()
+
+    def press(name):
+        x, y, w, h, _ = rect(api, W, name)
+        click(api, x + w / 2, y + h / 2)
+    api.exec(f"{P}.seekTo ? {P}.seekTo(2) : editingWorkspaceLoader.item.timelineEngine.seek(2000); return true;"); idle(api)
+    n0, was, first = undo_count(api), desc(), picture()
+    fam = lambda: find(api, W, "titleFontFamily", "[o.current, o.entries.length]")  # noqa: E731
+    check("the font of the title is recognised", fam()[0] == "Sans" and fam()[1] > 5 and find(api, W, "titleFontStyle", "o.current") == "Bold"
+          and find(api, W, "titleFontSize", "o.value") == 36, {"family": fam(), "desc": was})
+    press("titleFontFamily"); xd("type", "Serif"); settle(); xd("key", "Down"); settle()
+    seen = picture()
+    snap("generators_fonts.png")
+    check("the arrow keys: the font is on the picture, the title is not changed yet", seen != first and desc() == was and undo_count(api) == n0, {})
+    xd("key", "Escape")
+    check("Esc: the picture is as it was", picture() == first and desc() == was and undo_count(api) == n0, {})
+    press("titleFontFamily"); xd("type", "Serif"); settle(); xd("key", "Down"); settle(); xd("key", "Return"); settle()
+    check("Enter takes it, one undo step", "Serif" in desc() and "Bold" in desc() and desc().endswith(" 36") and undo_count(api) == n0 + 1 and picture() == seen, {"desc": desc()})
+    call(api, "undo()"); idle(api); settle()
+    check("undo", desc() == was, {"desc": desc()})
+    call(api, f"selectOnly({title!r})"); api.exec(f"{W}.showTitlePanel(); return true;"); settle()
+    press("titleFontStyle"); xd("key", "Up"); settle()
+    check("the style, too", picture() != first and desc() == was, {})
+    xd("key", "Escape"); settle()
+    press("titleFontSizeText"); xd("key", "Up", "Up", "Up", "Up"); settle()
+    check("the size with the arrow keys: seen, not taken yet", picture() != first and desc() == was, {})
+    xd("key", "Return"); settle()
+    check("... taken with Enter", desc() == "Sans Bold 40", {"desc": desc()})
+    call(api, "undo()"); idle(api)
+    api.exec(f"{P}.selectOnly({title!r}); {W}.showTitlePanel(); return true;"); settle()
 
 
 def main():
@@ -64,7 +107,7 @@ def main():
     monitor = lambda: api.eval(f"{W}.sourceMonitor.visible")  # noqa: E731
     panel = lambda more="": find(api, W, "titlePanel", "o.visible && o.width > 100" + more)  # noqa: E731
     pick = lambda cid: (api.exec(f"{P}.selectOnly({cid!r}); return true;"), settle())  # noqa: E731
-    check("three tabs, the monitor is shown", names("monitorTabs") == ["Clip Monitor", "Transition", "Title"] and monitor() is True, {"tabs": names("monitorTabs")})
+    check("four tabs, the monitor is shown", names("monitorTabs") == ["Clip Monitor", "Transition", "Title", "Transcript"] and monitor() is True, {"tabs": names("monitorTabs")})
     x, y = clip_point(api, title)
     click(api, x, y)
     check("a click on the title selects it, the monitor stays", api.eval(f"{P}.selectedClipId") == title and tab() == 0, {"tab": tab()})
@@ -75,6 +118,7 @@ def main():
     check("the tabs are as wide as their texts", wide[1] < wide[0] * 0.7 and wide[2] < 80, {"bar, tabs, Title": wide})
     check("the scroll bar is shown", find(api, W, "titleScrollBar", "o.visible && o.opacity > 0.9 && o.height > 100") is True, {})
     snap("generators_title_tab.png")
+    fonts(api, title)
     pick("a")
     check("another clip selected: the monitor is back", tab() == 0 and monitor() is True, {"tab": tab()})
     x, y = clip_point(api, "d")

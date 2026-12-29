@@ -356,8 +356,6 @@ def check_jumps(api):
     wait_until(lambda: shown(api, "item_pic_a.mp4")[0] >= 0, 10, "row in the inner folder")
     check("... in a closed folder too", selected(api) == "item_pic_a.mp4" and "TreeView" in api.eval("'' + root.activeFocusItem"),
           {"selected": selected(api), "focus": api.eval("'' + root.activeFocusItem")})
-    h = [api.eval(f"({SM}.showInfoTab({i}), {SM}.infoShownH)") for i in (0, 1, 0)]
-    check("Clip Information and Transcript are equally high", h[0] == h[1] == h[2] > 0, {"h": h})
     menu(api, "menuShowVirtual", True)
     settle()
     try:        # the folders above it open one after the other

@@ -174,7 +174,10 @@ Rectangle {
             var own = store.rateOf(timelineId)
             if (own > 0) return own
         }
-        var s = binValue(loadedItemId, ProjectBinModel.FrameRateRole)
+        return fpsOf(loadedItemId)
+    }
+    function fpsOf(itemId) {
+        var s = binValue(itemId, ProjectBinModel.FrameRateRole)
         var v = parseFloat(s)
         if (!(v > 0)) {
             var p = String(Backend.getSetting("project/fps", "30")).split("/")
@@ -253,34 +256,41 @@ Rectangle {
     }
 
     // ---- the Transcript tab ----
-    property int infoPage: Number(Backend.getSetting("monitor/infoTab", 0)) === 1 ? 1 : 0       // 0 Clip Information, 1 Transcript
-    function showInfoTab(i) { infoPage = i; Backend.setSetting("monitor/infoTab", i) }
+    // The Transcript tab is this monitor, too, so that the clip is seen beside its
+    // text: the text is under the picture then, instead of the Clip Information.
+    property bool transcriptMode: false
+    property int transcriptHeight: { var v = parseInt(Backend.getSetting("monitor/transcriptHeight", 330)); return v > 0 ? v : 330 }
+    readonly property bool boxShut: infoCollapsed && !transcriptMode
+    // It is about the clip that is selected on the timeline, and the part of its
+    // source that is in it; whole files are read in Logging.
+    property bool follows: true             // (the tests of the panel show it a file)
+    property bool following: false          // it is opening the clip itself
+    property string silent: noClip          // why there is no text
+    readonly property string noClip: "Select a clip on the timeline."
+    onTranscriptModeChanged: if (transcriptMode) follow()
+    function follow() {
+        if (!transcriptMode || !follows) return
+        var id = timelinePanel.selectedClipId
+        silent = id === "" ? noClip : timelinePanel.isTitleClip(id) ? "A title has no sound." : timelinePanel.sourceItemOf(id) === "" ? "Timelines cannot be transcribed yet." : ""
+        if (silent !== "") return
+        var store = workspaceRoot.timelineStore, m = Backend.projectBinModel
+        m.setTimelineClips(store.virtualClipData())
+        var row = m.virtualClipItemId(store.activeId, id)
+        if (range && range.rowId === row) return
+        following = true
+        openClip(row)
+        following = false
+        if (!range) silent = "This clip's file is not there."
+    }
     readonly property string transcriptFile: timelineId !== "" || isStill ? "" : Speech.plainPath(clipVideoEngine.currentFile)
-    // seconds -> whole frames of the source, inside what is shown
-    function framePart(from, to) {
-        var lo = range ? Math.round(range.off * sourceFps) : 0, hi = range ? Math.round((range.off + range.dur) * sourceFps) : sourceFrames
-        var a = Math.max(lo, Math.min(hi - 1, Math.floor(from * sourceFps + 0.001)))
-        return { first: a, end: Math.max(a + 1, Math.min(hi, Math.ceil(to * sourceFps - 0.001))) }
-    }
-    function markPart(from, to) {
-        if (!canMark) return
-        var f = framePart(from, to), id = loadedItemId, old = [marks[0], marks[1]]
-        if (old[0] === f.first && old[1] === f.end - 1) return
-        root.transcripts.remember(transcriptFile, "Set In/Out", function() { Backend.setBinMarks(id, old[0], old[1]) })
-        Backend.setBinMarks(id, f.first, f.end - 1)
-    }
-    // One of them alone; the other one stays as long as the order is right.
-    function markOne(seconds, out) {
-        if (!canMark) return
-        var id = loadedItemId, old = [marks[0], marks[1]]
-        var f = out ? framePart(Math.max(0, seconds - 0.5 / sourceFps), seconds).end - 1 : framePart(seconds, seconds).first
-        if (old[out ? 1 : 0] === f) return
-        root.transcripts.remember(transcriptFile, out ? "Set Out" : "Set In", function() { Backend.setBinMarks(id, old[0], old[1]) })
-        if (out) setMarkOut(f)
-        else setMarkIn(f)
+    // seconds -> whole frames, inside lo .. hi
+    function wholeFrames(from, to, fps, lo, hi) {
+        var a = Math.max(lo, Math.min(hi - 1, Math.floor(from * fps + 0.001)))
+        return { first: a, end: Math.max(a + 1, Math.min(hi, Math.ceil(to * fps - 0.001))) }
     }
     function placePart(from, to, atEnd) {
-        var f = framePart(from, to)
+        var f = wholeFrames(from, to, sourceFps, range ? Math.round(range.off * sourceFps) : 0,
+                            range ? Math.round((range.off + range.dur) * sourceFps) : sourceFrames)
         insertAtPlayhead({ offset: f.first / sourceFps, duration: (f.end - f.first) / sourceFps }, atEnd)
     }
 
@@ -302,8 +312,7 @@ Rectangle {
         var v = Backend.getSetting("monitor/clipInfoCollapsed", false)
         return v === true || String(v) === "true"
     }
-    // Height of the expanded box (px), app-wide like the collapsed flag; the
-    // same for both tabs, so that nothing moves when the tab changes.
+    // Height of the expanded box (px), app-wide like the collapsed flag.
     property int infoHeight: {
         var v = parseInt(Backend.getSetting("monitor/clipInfoHeight", 240))
         return v > 0 ? v : 240
@@ -314,7 +323,7 @@ Rectangle {
     // Largest box height that leaves the video area its minimum
     // (header 25 + seek bar 31 + controls 40 + bar + video min + 13 px of net spacing).
     readonly property real infoMaxH: Math.max(infoMinH, monCol.height - (31 + 40 + barH + videoMinH + 8))
-    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(infoHeight, infoMaxH)))
+    readonly property int infoShownH: Math.round(Math.max(infoMinH, Math.min(transcriptMode ? transcriptHeight : infoHeight, infoMaxH)))
     function setInfoCollapsed(c) {
         infoCollapsed = c
         Backend.setSetting("monitor/clipInfoCollapsed", c)
@@ -372,11 +381,13 @@ Rectangle {
         function onSelectedClipIdChanged() {
             if (sourceMonitor.timelinePanel.selectedClipId !== "") sourceMonitor.infoMode = "timeline"
             sourceMonitor.recomputeInfo()
+            Qt.callLater(sourceMonitor.follow)
         }
         function onClipSelectionTouched() {
             if (sourceMonitor.timelinePanel.selectedClipId === "") return
             sourceMonitor.infoMode = "timeline"
             sourceMonitor.recomputeInfo()
+            Qt.callLater(sourceMonitor.follow)
         }
         function onEffectsRevisionChanged() { sourceMonitor.scheduleRecompute() }
         function onTitleParamsRevisionChanged() { sourceMonitor.scheduleRecompute() }
@@ -392,7 +403,7 @@ Rectangle {
     }
     Connections {
         target: Backend
-        function onSelectedProjectBinItemIdChanged(itemId) { if (itemId !== "") sourceMonitor.showBinInfo() }
+        function onSelectedProjectBinItemIdChanged(itemId) { if (itemId === "") return; sourceMonitor.showBinInfo() }
         function onProxyInstallationChanged() { sourceMonitor.scheduleRecompute() }
     }
     Connections {
@@ -1048,18 +1059,20 @@ Rectangle {
                     var y = curY(mouse)
                     if (!moved && Math.abs(y - pressY) < 3) return
                     // from the collapsed state only an upward drag opens the box
-                    if (!moved && sourceMonitor.infoCollapsed && y > pressY) return
+                    if (!moved && sourceMonitor.boxShut && y > pressY) return
                     moved = true
                     // box height from the pointer: bar top = pointer - grab offset,
                     // the box starts 5 px below it and ends at the column bottom
                     var colBottom = monCol.y + monCol.height
                     var h = Math.round(Math.max(sourceMonitor.infoMinH,
                                 Math.min(sourceMonitor.infoMaxH, colBottom - (y - grabOff) - 5)))
+                    if (sourceMonitor.transcriptMode) { sourceMonitor.transcriptHeight = h; return }
                     if (sourceMonitor.infoCollapsed) sourceMonitor.infoCollapsed = false
                     sourceMonitor.infoHeight = h
                 }
                 onReleased: {
-                    if (moved) {
+                    if (moved && sourceMonitor.transcriptMode) Backend.setSetting("monitor/transcriptHeight", sourceMonitor.transcriptHeight)
+                    else if (moved) {
                         Backend.setSetting("monitor/clipInfoHeight", sourceMonitor.infoHeight)
                         Backend.setSetting("monitor/clipInfoCollapsed", sourceMonitor.infoCollapsed)
                     }
@@ -1068,6 +1081,7 @@ Rectangle {
 
             Rectangle {
                 id: infoTab
+                visible: !sourceMonitor.transcriptMode
                 anchors.centerIn: parent
                 width: 40
                 height: sourceMonitor.barH
@@ -1094,7 +1108,7 @@ Rectangle {
 
         // Collapsed: one-line title + summary under the bar.
         Rectangle {
-            visible: sourceMonitor.infoCollapsed
+            visible: sourceMonitor.boxShut
             Layout.fillWidth: true
             Layout.preferredHeight: 20
             color: palette.base
@@ -1107,13 +1121,13 @@ Rectangle {
                 spacing: 8
                 Text {
                     Layout.maximumWidth: sourceMonitor.width * 0.5
-                    text: sourceMonitor.infoPage === 1 ? "Transcript" : sourceMonitor.infoTitle
+                    text: sourceMonitor.infoTitle
                     color: "#4a9eff"; font.pixelSize: 11; font.bold: true
                     elide: Text.ElideRight
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: sourceMonitor.infoPage === 1 ? sourceMonitor.transcriptFile.split("/").pop() : sourceMonitor.infoSummary
+                    text: sourceMonitor.infoSummary
                     color: "#aaaaaa"; font.pixelSize: 10
                     elide: Text.ElideRight
                 }
@@ -1125,7 +1139,7 @@ Rectangle {
         // ("bin"). See recomputeInfo() / binRows() above.
         Rectangle {
             Layout.fillWidth: true
-            visible: !sourceMonitor.infoCollapsed
+            visible: !sourceMonitor.boxShut
             Layout.preferredHeight: sourceMonitor.infoShownH
             Layout.minimumHeight: sourceMonitor.infoMinH
             // the bar sits in the old 5 px gap; the box starts under it
@@ -1147,13 +1161,11 @@ Rectangle {
                     InfoTabs {
                         objectName: "clipInfoTabs"
                         Layout.fillWidth: true
-                        titles: [sourceMonitor.infoTitle, "Transcript"]
-                        current: sourceMonitor.infoPage
-                        onPicked: function(i) { sourceMonitor.showInfoTab(i) }
+                        titles: [sourceMonitor.transcriptMode ? (sourceMonitor.follows && sourceMonitor.silent !== "" ? "" : sourceMonitor.transcriptFile.split("/").pop()) || "Transcript" : sourceMonitor.infoTitle]
                     }
-                    TranscriptSwitch { visible: sourceMonitor.infoPage === 1; store: root.transcripts }
+                    TranscriptSwitch { visible: sourceMonitor.transcriptMode; store: root.transcripts }
                     Text {
-                        visible: sourceMonitor.infoPage === 0 && sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
+                        visible: !sourceMonitor.transcriptMode && sourceMonitor.showingTimeline && sourceMonitor.extraSelected > 0
                         text: "+" + sourceMonitor.extraSelected + " more selected"
                         color: "#f0b030"
                         font.pixelSize: 10
@@ -1162,31 +1174,27 @@ Rectangle {
 
                 TranscriptPanel {
                     objectName: "transcriptPanel"
-                    visible: sourceMonitor.infoPage === 1 && !sourceMonitor.infoCollapsed
+                    visible: sourceMonitor.transcriptMode
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     store: root.transcripts
                     engine: sourceMonitor.player
-                    file: sourceMonitor.transcriptFile
-                    why: sourceMonitor.timelineId !== "" ? "Timelines cannot be transcribed yet." : sourceMonitor.isStill ? "A picture has no sound." : "Load a clip into the Clip Monitor."
+                    file: sourceMonitor.follows && sourceMonitor.silent !== "" ? "" : sourceMonitor.transcriptFile
+                    why: sourceMonitor.follows && sourceMonitor.silent !== "" ? sourceMonitor.silent : sourceMonitor.timelineId !== "" ? "Timelines cannot be transcribed yet." : sourceMonitor.isStill ? "A picture has no sound." : sourceMonitor.noClip
                     seconds: sourceMonitor.player.duration / 1000
                     rangeStart: sourceMonitor.range ? sourceMonitor.range.off : 0
                     rangeEnd: sourceMonitor.range ? sourceMonitor.range.off + sourceMonitor.range.dur : -1
                     placing: true
                     editable: false
                     onLoggingRequested: function(s) { root.openInLogging(sourceMonitor.loadedItemId, 1, s) }
-                    canMark: sourceMonitor.canMark
                     tc: sourceMonitor.tc
                     onSeekRequested: function(s) { sourceMonitor.goTo(s) }
-                    onMarksRequested: function(a, b) { sourceMonitor.markPart(a, b) }
-                    onInRequested: function(s) { sourceMonitor.markOne(s, false) }
-                    onOutRequested: function(s) { sourceMonitor.markOne(s, true) }
                     onModelsRequested: root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
                     onPlaceRequested: function(a, b, atEnd) { sourceMonitor.placePart(a, b, atEnd) }
                 }
                 ScrollView {
                     id: infoScroll
-                    visible: sourceMonitor.infoPage === 0 && !sourceMonitor.infoCollapsed
+                    visible: !sourceMonitor.transcriptMode && !sourceMonitor.infoCollapsed
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
