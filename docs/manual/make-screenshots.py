@@ -797,6 +797,36 @@ def middle(a):
 
 
 @shot
+def object_mask(a):
+    """The Object Mask palette (needs SAM 2.1 Tiny, downloaded by the user's own program; only read)"""
+    mine, demo = os.path.expanduser("~/.local/share/gpu-cine-studio"), os.path.join(D.HOME, ".local", "share", "gpu-cine-studio")
+    if not os.path.isdir(os.path.join(mine, "models", "sam21-tiny")):
+        print("   left out: SAM 2.1 Tiny is not downloaded")
+        return
+    links = [os.path.join("models", "sam21-tiny")] + [os.path.join("runtimes", r) for r in os.listdir(os.path.join(mine, "runtimes"))]
+    links = [x for x in links if not os.path.lexists(os.path.join(demo, x))]
+    for x in links:
+        os.makedirs(os.path.dirname(os.path.join(demo, x)), exist_ok=True)
+        os.symlink(os.path.join(mine, x), os.path.join(demo, x))
+    a.do("AiModels.refresh()")
+    colour_clip(a, [node("n1", 0, 0, "Balloon", saturation=1.4)])
+    a.do(f"{CL}.showMiddle('mask')")
+    a.tool("add_mask_point", clipId=clip(a, "Balloon.mp4"), nodeId="n1", x=0.43, y=0.3)
+    back = wider_middle(a)
+    a.away()
+    time.sleep(1.5)
+    r = a.rect("curvesInspector")
+    r[3] = 260
+    pic(a, "palette-mask", r)
+    back()
+    pic(a, "mask-picture", picture(a), wide=700)
+    colour_end(a)
+    for x in links:
+        os.unlink(os.path.join(demo, x))
+    a.do("AiModels.refresh()")
+
+
+@shot
 def qualifier_3d(a):
     """The 3D qualifier"""
     q = {"mode": "3d", "d3": {"strokes": [{"colors": [[0.72, 0.13, 0.13], [0.66, 0.12, 0.12]]}, {"colors": [[0.9, 0.72, 0.25]]}], "kind": "soft", "tol": 22, "soft": 20}}

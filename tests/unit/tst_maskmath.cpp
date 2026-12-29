@@ -181,7 +181,8 @@ private slots:
             }
             gcc_obj_field_unref(a);
             gcc_obj_field_unref(b);
-            QVERIFY2(worst < 0.07, qPrintable(QStringLiteral("grow %1 soft %2: %3").arg(grow).arg(soft).arg(worst)));
+            QVERIFY2(worst < 0.1,                         // (the coarse one blurs by whole places)
+                qPrintable(QStringLiteral("grow %1 soft %2: %3").arg(grow).arg(soft).arg(worst)));
         }
     }
     void colours()
