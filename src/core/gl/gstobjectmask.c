@@ -163,6 +163,15 @@ gcc_obj_at (const GccObjEntry * e, guint count, gint64 gap, gdouble seconds,
       ? best : -1;
 }
 
+gboolean
+gcc_obj_is_frame (gint64 us, gint64 gap, gdouble seconds, gboolean nearest)
+{
+  const gint64 late = (gint64) floor (seconds * 1e6 + 0.5) - us;
+  if (nearest)
+    return ABS (late) <= gap / 2 + 1;
+  return late >= -1000 && late < gap - 1000;
+}
+
 gint
 gcc_obj_file_at (const GccObjFile * f, gdouble seconds, gboolean nearest)
 {

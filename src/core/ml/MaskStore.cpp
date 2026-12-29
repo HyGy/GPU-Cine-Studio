@@ -193,12 +193,17 @@ QList<QPointF> MaskStore::ranges(int id) const
 
 QString MaskStore::nameAt(const QStringList &files, double seconds) const
 {
+    QString beside;          // as the grade does it: the very frame in any file, before the frame beside in a later one
     for (qsizetype i = files.size(); i-- > 0;) {
         const File f(path(files[i]));
         const int k = f.f ? gcc_obj_file_at(f.f, seconds, FALSE) : -1;
-        if (k >= 0) return files[i] + QLatin1Char('#') + QString::number(gcc_obj_file_entry(f.f, guint(k))->us);
+        if (k < 0) continue;
+        const qint64 us = gcc_obj_file_entry(f.f, guint(k))->us;
+        const QString name = files[i] + QLatin1Char('#') + QString::number(us);
+        if (gcc_obj_is_frame(us, gcc_obj_file_head(f.f)->gap, seconds, FALSE)) return name;
+        if (beside.isEmpty()) beside = name;
     }
-    return {};
+    return beside;
 }
 
 QList<QPointF> MaskStore::ranges(const QStringList &files) const

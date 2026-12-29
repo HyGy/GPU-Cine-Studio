@@ -105,6 +105,13 @@ private slots:
         QVERIFY(s.nameAt(both, 0.9).isEmpty() && s.nameAt(both, 1.3).isEmpty());
         QCOMPARE(s.ranges(both).size(), 1);
         QVERIFY(std::abs(s.ranges(both)[0].x() - 1.0) < 1e-6 && std::abs(s.ranges(both)[0].y() - 1.2) < 1e-6);
+        // tracked on from the middle: the other file's frame counts for itself, not for the ones beside it
+        const QString later = s.newFile(QStringLiteral("a.mp4"));
+        QCOMPARE(MaskStore::write(s.path(later), {}, {200, 100}, 40000, {{1080000, {{0, 0, 200, 100}, 64, 64, grey(90), true}}, {1120000, {{0, 0, 200, 100}, 64, 64, grey(91), true}}}), QString());
+        for (const auto &[t, us] : {std::pair{1.04, 1040000}, {1.0799, 1080000}, {1.075, 1040000}, {1.08, 1080000}, {1.12, 1120000}, {1.16, 1160000}})
+            QCOMPARE(s.nameAt({track, later}, t), (us == 1080000 || us == 1120000 ? later : track) + QLatin1Char('#') + QString::number(us));
+        QCOMPARE(s.nameAt({later}, 1.05), later + QStringLiteral("#1080000"));      // alone, a bit early: still that one
+        QVERIFY(QFile::remove(s.path(later)));
         const QImage g = s.gray(s.nameAt(both, 1.04));
         QCOMPARE(g.size(), QSize(200, 100));
         QVERIFY(std::abs(qGray(g.pixel(100, 50)) - 201) < 2 && qGray(g.pixel(20, 50)) == 0);

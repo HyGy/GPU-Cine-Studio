@@ -233,7 +233,7 @@ T("mask-fine", "colour", "Colour tab: fine edges of an object mask",
   [app("test_app_mask_fine.py", env={"GCS_RENDER_TAP_FRAMES": "175,196,224,249"})], modes=BOTH, needs=("numpy",))
 T("mask-grade", "colour", "Colour tab: an object mask limits its node",
   "the mask is that of the shown frame (trimmed, faster clips), export = preview, undo, split, other media, saved, a copied project, the list of files",
-  [app("test_app_mask_grade.py", env={"GCS_RENDER_TAP_FRAMES": "175,176,182,189,196,203,210,217,224,231,238,245,249"})], modes=BOTH, needs=("numpy",))
+  [app("test_app_mask_grade.py", env={"GCS_RENDER_TAP_FRAMES": "175,176,182,189,196,203,207,208,209,210,211,212,213,214,217,224,231,238,245,249"})], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",
   [app("test_app_timeline_grade.py", env={"GCS_RENDER_TAP_FRAMES": "12,40,77,100,137,180,205"})], modes=BOTH, needs=("numpy",))

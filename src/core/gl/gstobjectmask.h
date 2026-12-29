@@ -56,6 +56,11 @@ gint gcc_obj_at (const GccObjEntry * e, guint count, gint64 gap,
     gdouble seconds, gboolean nearest);
 gint gcc_obj_file_at (const GccObjFile * f, gdouble seconds,
     gboolean nearest);
+/* The answer of the two above may be the frame beside, at the ends of a track. TRUE:
+ * entry i is the very frame. Of several files the last one with the very frame
+ * counts, and only when there is none the last one with a frame beside. */
+gboolean gcc_obj_is_frame (gint64 us, gint64 gap, gdouble seconds,
+    gboolean nearest);
 
 /* mw x mh bytes (g_free), NULL when the file is damaged. */
 guint8 *gcc_obj_file_load (const GccObjFile * f, gint i);

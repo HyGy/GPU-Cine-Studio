@@ -2028,14 +2028,19 @@ gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gboolean first)
     if (!o)
       continue;
     g_clear_pointer (&o->field, gcc_obj_field_unref);
-    for (gint k = o->n - 1; k >= 0 && !o->field; k--) {
+    /* the very frame in any file, before the frame beside in a later one */
+    for (gint k = 2 * o->n - 1; k >= 0 && !o->field; k--) {
+      const gboolean beside = k < o->n;
+      const gint f = k % o->n;
       gint at;
       /* a click's file comes when the model is ready */
-      if (!o->file[k])
-        o->file[k] = gcc_obj_file_get (o->path[k], NULL);
-      at = o->file[k] ? gcc_obj_file_at (o->file[k], t, !first) : -1;
-      if (at >= 0)
-        o->field = gg_obj_field (c, o->file[k], at, o->grow, o->soft);
+      if (!o->file[f])
+        o->file[f] = gcc_obj_file_get (o->path[f], NULL);
+      at = o->file[f] ? gcc_obj_file_at (o->file[f], t, !first) : -1;
+      if (at >= 0 && (beside
+              || gcc_obj_is_frame (gcc_obj_file_entry (o->file[f], at)->us,
+                  gcc_obj_file_head (o->file[f])->gap, t, !first)))
+        o->field = gg_obj_field (c, o->file[f], at, o->grow, o->soft);
     }
   }
 }

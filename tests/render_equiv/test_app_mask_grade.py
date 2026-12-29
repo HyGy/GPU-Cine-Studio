@@ -109,6 +109,25 @@ def main():
         N.put(api, api_state["rows"])
         gone(tag, change.get("sourceOffset", OFF), frames=frames)
 
+    # ---- tracked in two parts: where they meet, each frame has its own mask
+    empty = M.read(os.path.join(home, FILE))["frames"][45:47]
+    empty = [e[:4] + (bytes(len(e[4])), True) for e in empty]
+    for d in (home, R.WORK):
+        M.write(os.path.join(d, "masks/000/ball_part.gcsmask"), (W, H), empty, name="ball.mp4")
+    two = om(layers=[{"file": FILE}, {"file": "masks/000/ball_part.gcsmask"}])
+    frames = tuple(range(175 + 45 - 10 - 3, 175 + 45 - 10 + 5))
+    for tag, more in (("", 0.0), (", a third of a frame later", 0.0133)):
+        c = [dict(x, effects=J([grade(two)])) for x in rows(sourceOffset=OFF + more)]
+        N.put(api, c)
+        a = N.preview(api, frames, "two")
+        seen = [f for f in frames if picture(a[f]).max() > 200]
+        check("two parts: the later one counts for its own frames only" + tag, seen == [210, 211], {"ball seen": seen})
+        if not more:
+            r, _ = N.render(api, c, 10.0, "two")
+            N.same("two parts: render == preview", a, r)
+    for d in (home, R.WORK):
+        os.remove(os.path.join(d, "masks/000/ball_part.gcsmask"))
+
     # ---- the export
     base = rows(effects="")
     looks = {"plain": om(), "grown, inverted": om(grow=30, invert=True), "shrunk, soft": om(grow=-15, soft=60)}
