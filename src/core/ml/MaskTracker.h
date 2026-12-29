@@ -36,6 +36,7 @@ public:
     // job: model; path; from, to: the part of the media the clip shows (s); at: the picture of
     // the mask; mask: its name in the MaskStore; direction forward | reverse | both; marks
     // [{t, mask}]: other pictures with a mask of their own, from where it goes on with that.
+    // With both: backAt, backMask: the way back starts there instead, and what lies between is left as it is.
     // "" = started, else why not.
     // finished() comes once for every start.
     Q_INVOKABLE QString start(const QVariantMap &job);

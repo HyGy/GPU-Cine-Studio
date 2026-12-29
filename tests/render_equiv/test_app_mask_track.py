@@ -169,6 +169,26 @@ def main():
     r = track("maskBoth", stop)
     check("stop: what is done counts, the rest stays as it was", r["ok"] and r["message"] == "Stopped." and 2 <= r["frames"] < 140 and near(ranges(), both), {"r": r, "ranges": ranges()})
 
+    # stopped on the way: from a frame without a mask it goes on where it had got to
+    click(api, inside(MID, "maskClear"))
+    seek(api, START + 1.2)
+    x, y = centre(1.6)
+    click(api, inside(MID, "maskAdd")); click(api, pic, 1, x / W, y / H); idle()
+    r = track("maskForward", stop)
+    part, kept = ranges(), track_file()
+    seek(api, START + 0.4)                                          # media 0.8 s
+    check("a frame without a mask: it says how to go on, and the arrows are there", "No mask on this frame" in note() and enabled(*arrows) == [True] * 3 and len(part) == 1
+          and part[0][1] < 6, {"note": note(), "part": part})
+    r = track("maskBoth")
+    check("both, from there: only what is missing is made, before and after", r["ok"] and near(ranges(), [(OFF, 6.44)]) and any(l["file"] == kept for l in mask()["layers"])
+          and near([(round(p["from"], 2), round(p["to"], 2)) for p in api.eval(f"ObjectMask.ranges([{json.dumps(track_file())}])")], [(OFF, 1.64), (part[0][1] - 0.04, 6.44)]),
+          {"r": r, "ranges": ranges(), "part": part, "new": api.eval(f"ObjectMask.ranges([{json.dumps(track_file())}])")})
+    bad = on_ball(OFF, 0.8, 1.2, 1.56, 1.6, 1.64, part[0][1] - 0.08, part[0][1] - 0.04, part[0][1], part[0][1] + 0.04, 3.0)
+    check("the masks are on the ball, also where the parts meet", bad == {}, bad)
+    seek(api, START + 6.8)                                          # media 7.2 s, behind the end of the track
+    click(api, inside(MID, "maskForward"))
+    check("where the object was lost it does not go on by itself", "click it where it is there again" in note() and api.eval("MaskTracker.running") is False, {"note": note()})
+
     # a tracked frame is corrected: only the left half (the network's part) goes
     seek(api, START + 2.0)
     x, y = centre(2.4)
@@ -195,6 +215,33 @@ def main():
     check("the AI process is gone in the middle: what is done counts, or it goes on", r["ok"] and r["frames"] > 2, r)
     bad = on_ball(1.64, 2.0, 3.0)
     check("and the masks are right", bad == {}, bad)
+
+    if not api.eval("AiModels.cpuMode"):                            # the video memory is full on the way
+        full = os.path.join(R.WORK, "full")
+        os.makedirs(full + "/next")
+        api.exec(f"AiWorker.setForTests(60000, {{GCS_AI_TEST_FULL: {json.dumps(full)}}}); return true;")
+
+        def fill(n):
+            def f():
+                wait_until(lambda: api.eval("MaskTracker.progress") > 0.1, 60, "some progress")
+                for i in range(n):
+                    open(f"{full}/next/{i}", "w").close()
+            return f
+        r = track("maskForward", fill(3))
+        check("no video memory three times for one picture: it goes on to the end", r["ok"] and "not seen any more" in r["message"] and not os.listdir(full + "/next"), r)
+        click(api, inside(MID, "maskClear"))
+        seek(api, START + 1.2)
+        x, y = centre(1.6)
+        click(api, pic, 1, x / W, y / H); idle()
+        r = track("maskForward", fill(20))
+        seek(api, START + 0.4)
+        check("it stays full: what is done stays, and the reason is said also on another frame", r["ok"] and r["frames"] > 2 and len(ranges()) == 1
+              and "video memory is full" in r["message"] and note().startswith("The tracking broke off."), {"r": r, "note": note()})
+        api.exec("AiWorker.setForTests(60000, {}); return true;")
+        r = track("maskBoth")
+        check("with memory again: both arrows make the rest, and nothing is said any more", r["ok"] and near(ranges(), [(OFF, 6.44)]) and "broke off" not in note(), {"r": r, "ranges": ranges(), "note": note()})
+        bad = on_ball(OFF, 1.2, 1.64, 2.0, 2.4, 3.0)
+        check("and those masks are right too", bad == {}, bad)
     click(api, inside(MID, "maskClear"))
     check("clear: the track goes too", mask()["layers"] == [] and look(2.0) is None and api.eval(inside(OV, "maskOverlayImage") + ".visible") is False, mask())
 

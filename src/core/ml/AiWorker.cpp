@@ -368,16 +368,23 @@ QString shapeText(const QList<qint64> &shape)
     return QLatin1Char('[') + l.join(QStringLiteral(", ")) + QLatin1Char(']');
 }
 
+// Tests (AiWorkerHost::setForTests): the GPU is full as many times as there are files in this folder;
+// those in its folder "next" count only when a followed object gets its next picture.
+void testFull(const QString &sub = QString())
+{
+    const QString top = qEnvironmentVariable("GCS_AI_TEST_FULL");
+    if (top.isEmpty()) return;
+    const QDir dir(top + sub);
+    const QStringList left = dir.entryList(QDir::Files);
+    if (!left.isEmpty() && QFile::remove(dir.filePath(left.first()))) throw Problem{QStringLiteral("VK_ERROR_OUT_OF_DEVICE_MEMORY (a test)"), true, {}};
+}
+
 void runModel(const AiMessage &rq, AiMessage *answer)
 {
     const QString key = rq.header.value(QLatin1String("model")).toString();
     if (!models.contains(key)) throw Problem{QStringLiteral("the model is not loaded"), false, {}};
     const Model &m = models[key];
-    // Tests (AiWorkerHost::setForTests): the GPU is full as many times as there are files in this folder.
-    if (const QString full = qEnvironmentVariable("GCS_AI_TEST_FULL"); m.gpu && !full.isEmpty()) {
-        const QStringList left = QDir(full).entryList(QDir::Files);
-        if (!left.isEmpty() && QFile::remove(QDir(full).filePath(left.first()))) throw Problem{QStringLiteral("VK_ERROR_OUT_OF_DEVICE_MEMORY (a test)"), true, {}};
-    }
+    if (m.gpu) testFull();
 
     // what the model asks for, checked here for a clear message
     for (const Port &in : m.inputs) {
@@ -489,6 +496,7 @@ void track(const AiMessage &rq, AiMessage *answer)
     }
     // (the process that knew it is gone)
     if (!following) throw Problem{QStringLiteral("nothing is being followed"), false, {{QStringLiteral("forgotten"), true}}};
+    if (std::any_of(models.begin(), models.end(), [](const auto &m) { return m.gpu; })) testFull(QStringLiteral("/next"));
     const SamMemory::Seen s = following->next(given("picture"));
     answer->tensors << AiTensor{QStringLiteral("mask"), QStringLiteral("u8"), {n, n}, s.mask};
     answer->header[QStringLiteral("score")] = double(s.score);

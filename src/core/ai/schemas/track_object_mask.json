@@ -27,7 +27,7 @@
       "time_s": {
         "type": "number",
         "minimum": 0,
-        "description": "Timeline time of a frame that has a mask; default: the playhead when it is in the clip, else the clip's start."
+        "description": "Timeline time to track from. A frame without a mask is fine: it goes on from the ends of the nearest part that has masks and makes only what is missing. Default: the playhead when it is in the clip, else the clip's start."
       },
       "direction": {
         "type": "string",

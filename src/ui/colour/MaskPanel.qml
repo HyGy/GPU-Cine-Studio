@@ -16,7 +16,8 @@ Item {
     property bool inClip: false
     property string tool: "add"           // "add" | "subtract" | "delete" (a point)
     property bool shown: true
-    readonly property bool canTrack: usable && has && !tracking && !refining && inClip
+    readonly property bool canTrack: usable && has && !tracking && !refining && !media.why
+    readonly property string problem: has && mask.trackProblem && mask.trackProblem.clip === clipId && mask.trackProblem.node === nodeId ? mask.trackProblem.text : ""
 
     readonly property var m: mask && nodeId !== "" ? (mask.revision, mask.mask(clipId, nodeId)) : null
     readonly property bool has: !!m && (m.points.length > 0 || m.layers.length > 0)
@@ -121,10 +122,10 @@ Item {
                 Tool { objectName: "maskDelete"; kind: "maskDelete"; on: root.tool === "delete"; tip: "Click a + or - point to delete it, as if it had never been clicked"; onClicked: root.tool = "delete" }
                 Tool { objectName: "maskShow"; kind: "maskEye"; on: root.shown; tip: "Show the mask in colour over the picture"; onClicked: root.shown = !root.shown }
                 Item { width: 8; height: 1 }
-                Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: root.canTrack; tip: "Track back to the clip's start"; onClicked: root.track("reverse") }
+                Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: root.canTrack; tip: "Track back to the clip's start (from any frame)"; onClicked: root.track("reverse") }
                 Tool { objectName: "maskStop"; kind: "trackStop"; enabled: root.tracking || root.refining; tip: "Stop: what is done so far stays"; onClicked: { MaskTracker.stop(); MaskEdges.stop() } }
-                Tool { objectName: "maskBoth"; kind: "trackBoth"; enabled: root.canTrack; tip: "Track forward to the end and back to the start"; onClicked: root.track("both") }
-                Tool { objectName: "maskForward"; kind: "trackForward"; enabled: root.canTrack; tip: "Track forward to the clip's end"; onClicked: root.track("forward") }
+                Tool { objectName: "maskBoth"; kind: "trackBoth"; enabled: root.canTrack; tip: "Track the whole clip, forward and back (from any frame): what is missing is made"; onClicked: root.track("both") }
+                Tool { objectName: "maskForward"; kind: "trackForward"; enabled: root.canTrack; tip: "Track forward to the clip's end (from any frame)"; onClicked: root.track("forward") }
                 Item { width: 8; height: 1 }
                 Small { objectName: "maskClear"; text: "Clear"; enabled: root.has && !root.here; onClicked: { root.note = root.mask.clear(root.clipId, root.nodeId) }
                         ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Remove the mask of this node" }
@@ -134,10 +135,11 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 font.pixelSize: 11
-                color: root.note !== "" || root.shot && root.shot.error || root.usable && root.has && !root.shot && !root.tracked ? "#e8b04a" : "#aeb3b9"
+                color: root.note !== "" || root.problem !== "" || root.shot && root.shot.error || root.usable && root.has && !root.shot && !root.tracked ? "#e8b04a" : "#aeb3b9"
                 text: root.here ? "Tracking: you can go on working meanwhile. The square button stops it."
                       : root.note !== "" ? root.note
                       : root.refining ? "Refining the edges: you can go on working meanwhile. The square button stops it."
+                      : root.problem !== "" ? "The tracking broke off. " + root.problem
                       : root.has && root.mask.edgeNote !== "" ? root.mask.edgeNote
                       : root.nodeId === "" ? "Select a node."
                       : root.media.why ? root.media.why
@@ -147,7 +149,7 @@ Item {
                       : root.shot && root.shot.error ? root.shot.error
                       : !root.has ? "Click the object in the picture: the whole of it is looked for."
                       : !root.shot && root.tracked ? "Tracked. If it is wrong here, click what is missing, or with - what is too much, then track on from here."
-                      : !root.shot ? "No mask on this frame: click the object here too."
+                      : !root.shot ? "No mask on this frame. The arrows track on from the nearest frame that has one; or click the object here too."
                       : (root.shot.note ? "It " + root.shot.note + "\n" : "")
                         + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). When it is right, track it with the arrows."
             }

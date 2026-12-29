@@ -21,6 +21,7 @@ using namespace MaskMath;
 
 namespace {
 constexpr double kGiveUp = 3;                       // s of the clip without seeing the object
+constexpr int kFreshStarts = 5;                     // for one picture: an AI process that has to start again
 constexpr double kPartBytes = 400e6;                // pictures held at once on the way back
 // A larger picture is made smaller: 4K is enough for the square around the object.
 const QString kCaps = QStringLiteral("video/x-raw,format=BGRA,width=[16,3840],height=[16,3840],pixel-aspect-ratio=1/1");
@@ -33,6 +34,8 @@ struct MaskTracker::Job {
     QString model, path, direction;
     QStringList hw;
     double from = 0, to = 0, at = 0;
+    double backAt = 0;                              // where the way back starts: at, or the start of what is there already
+    QImage backSeed;
     const SamFamily::Family *family = nullptr;
     QString memory, times;                          // files of the model
     QImage seed;
@@ -108,7 +111,13 @@ struct MaskTracker::Follower {
         const int n = j.family->size;
         const QByteArray now = rgb(p, cut, n);
         AiResult r = ask({{QStringLiteral("size"), n}}, {picture(now)});
-        if (r.forgotten) { tell(); r = ask({{QStringLiteral("size"), n}}, {picture(now)}); }
+        // The process was started again, mostly because the video memory was full: that may pass.
+        for (int i = 0; r.forgotten && i < kFreshStarts; ++i) {
+            for (int k = 0; k < i * 100 && !me->m_stop; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            tell();
+            r = ask({{QStringLiteral("size"), n}}, {picture(now)});
+        }
+        if (r.forgotten) throw Problem{QStringLiteral("The AI model had to start again too often, probably because the video memory is full. What is done stays: close other programs that use the graphics card and track again, it goes on from here.")};
         if (!r.ok || r.outputs.isEmpty() || r.outputs[0].data.size() != qsizetype(n) * n) throw Problem{QStringLiteral("The model's answer cannot be used.")};
         const QByteArray mask = r.outputs[0].data;
         const Cut then = r.score > 0 ? follow(mask, n, cut, p.size()) : Cut();
@@ -126,9 +135,10 @@ struct MaskTracker::Follower {
         const auto stopped = [this] { return bool(me->m_stop); };
         MediaFrames::Sequence frames(j.path, j.hw, stopped, kCaps);
         const bool fwd = j.direction != QLatin1String("reverse"), back = j.direction != QLatin1String("forward");
-        const double length = std::max(0.001, (fwd ? j.to - j.at : 0) + (back ? j.at - j.from : 0));
+        const double length = std::max(0.001, (fwd ? j.to - j.at : 0) + (back ? j.backAt - j.from : 0));
+        const bool apart = back && fwd && j.backAt < j.at - 1e-4;       // what lies between is there already
         QImage first;
-        double firstAt = j.at;
+        double firstAt = j.backAt;
         // (read() has a picture of GStreamer mapped while it calls: an error waits until it is back)
         bool ended = false;
         std::exception_ptr bad;
@@ -143,8 +153,7 @@ struct MaskTracker::Follower {
         frames.read(j.at, fwd ? j.to : std::min(j.to, j.at + 0.5), [&](double t, const QImage &p, bool) {
             return guard([&] {
                 if (track == 0) {
-                    if (back) first = p.copy();
-                    firstAt = t;
+                    if (back && !apart) { first = p.copy(); firstAt = t; }
                     track = me->m_store->beginTrack(p.size());
                     me->m_making = track;
                     begin(t, p, j.seed);
@@ -161,7 +170,12 @@ struct MaskTracker::Follower {
 
         // The way back: a part at a time, then from its end to its start.
         const double done = fwd ? j.to - j.at : 0;
-        if (count > 1) { before = -1; previous = -1; --count; begin(firstAt, first, j.seed); }
+        if (apart) {
+            frames.read(j.backAt, std::min(j.to, j.backAt + 0.5), [&](double t, const QImage &p, bool) { first = p.copy(); firstAt = t; return false; });
+            check();
+            if (first.isNull()) throw Problem{QStringLiteral("There is no picture at this time.")};
+        }
+        if (apart || count > 1) { before = -1; previous = -1; if (!apart) --count; begin(firstAt, first, apart ? j.backSeed : j.seed); }
         const double most = std::clamp(kPartBytes / double(first.sizeInBytes()), 4.0, 60.0);
         double each = 1.0 / 60;
         bool on = true;
@@ -178,7 +192,7 @@ struct MaskTracker::Follower {
             const double then = part.empty() ? lo : part.front().t;
             while (on && !part.empty()) {
                 on = next(part.back().t, part.back().p);
-                me->m_done = (done + j.at - part.back().t) / length;
+                me->m_done = (done + j.backAt - part.back().t) / length;
                 part.pop_back();
             }
             if (!border && part.empty() && lo > j.from && then >= hi - 1e-6) each *= 2;     // (nothing in it: fewer pictures a second)
@@ -230,6 +244,12 @@ QString MaskTracker::start(const QVariantMap &o)
     j.times = m_models->filePath(j.model, QStringLiteral("pointer_times.bin"));
     j.seed = m_store->gray(o.value(QStringLiteral("mask")).toString());
     if (j.seed.isNull()) return QStringLiteral("There is no mask on this frame: click the object first.");
+    j.backAt = j.at;
+    if (o.contains(QStringLiteral("backAt"))) {
+        j.backAt = std::clamp(o.value(QStringLiteral("backAt")).toDouble(), j.from, j.at);
+        j.backSeed = m_store->gray(o.value(QStringLiteral("backMask")).toString());
+        if (j.backSeed.isNull()) return QStringLiteral("There is no mask on this frame: click the object first.");
+    }
     for (const QVariant &v : o.value(QStringLiteral("marks")).toList()) {
         const QImage m = m_store->gray(v.toMap().value(QStringLiteral("mask")).toString());
         if (!m.isNull()) j.marks << Job::Mark{v.toMap().value(QStringLiteral("t")).toDouble(), m};

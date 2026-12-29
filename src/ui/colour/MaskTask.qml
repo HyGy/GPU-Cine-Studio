@@ -222,9 +222,47 @@ Item {
     }
 
     // ---- following the object through the clip
+    // From where: {at, mask, direction, backAt, backMask} or {why}. A clicked frame at the playhead
+    // starts there. Otherwise the playhead need not be on a mask: the nearest frame that was corrected
+    // after it had been tracked, else the ends of the nearest masked part (what it has stays, only
+    // the rest is made). Is nothing missing in this direction, everything is made again from here.
+    function startOf(clip, node, media, t, direction) {
+        var m = mask(clip, node), list = files(clip, node), s = shotAt(clip, node, t)
+        if (s) return nameAt(clip, node, t) ? { at: s.t, mask: nameAt(clip, node, t), direction: direction } : { why: s.error || "The mask of this frame is missing: click the object again." }
+        t = Math.max(media.from, Math.min(media.to - 0.001, t))
+        var fwd = direction !== "reverse", back = direction !== "forward"
+        function far(x) { return Math.abs(x.t - t) }
+        var fixed = m.layers.filter(function(l, i) {
+            return l.t !== undefined && l.t >= media.from - 0.001 && l.t < media.to && ObjectMask.has(l.file)
+                && m.layers.some(function(o, k) { return k < i && o.t === undefined && ObjectMask.maskAt([o.file], l.t) !== "" })
+        }).sort(function(a, b) { return far(a) - far(b) || m.layers.indexOf(b) - m.layers.indexOf(a) })[0]
+        if (fixed) return { at: fixed.t, mask: ObjectMask.maskAt([fixed.file], fixed.t), direction: direction }
+        var part = ObjectMask.ranges(list).filter(function(r) { return r.to > media.from + 0.001 && r.from < media.to - 0.001 })
+                                          .map(function(r) { return { from: Math.max(media.from, r.from), to: Math.min(media.to, r.to) } })
+                                          .sort(function(a, b) { return away(a) - away(b) })[0]
+        function away(r) { return Math.max(0, r.from - t, t - r.to) }
+        if (!part) return { why: "There is no mask in this part of the media: click the object first." }
+        fwd = fwd && part.to < media.to - frame * 0.6
+        back = back && part.from > media.from + frame * 0.6
+        if (!fwd && !back) {
+            var here = nameAt(clip, node, t)
+            return here ? { at: t, mask: here, direction: direction } : { why: "Everything in this direction is tracked already." }
+        }
+        // the very frames at the ends; a mask with nothing in it is where the object was lost
+        function end(x) {
+            var n = ObjectMask.maskAt(list, x)
+            return n !== "" && ObjectMask.extent(n).share > 0 ? { at: Number(n.split("#").pop()) / 1e6, mask: n } : null
+        }
+        var a = back ? end(part.from) : null, b = fwd ? end(part.to - 0.002) : null
+        if (!a && !b) return { why: "The object is not seen any more where the tracked part ends: click it where it is there again." }
+        if (!b) return { at: a.at, mask: a.mask, direction: "reverse" }
+        if (!a) return { at: b.at, mask: b.mask, direction: "forward" }
+        return { at: b.at, mask: b.mask, direction: "both", backAt: a.at, backMask: a.mask }
+    }
     property var job: null                        // {clip, node} while it runs
     readonly property bool tracking: job !== null
     property string trackNote: ""                 // how the last one ended
+    property var trackProblem: null               // {clip, node, text}: it broke off; said until the next one
     signal trackDone(var r)                       // {ok, message, frames}
     // media: WindowTrackTask.media(); direction forward | reverse | both. "" = started, else why not
     // held: the grade is changed by takeHeld() (an AI tool, whose undo step it is), not when it ends
@@ -236,13 +274,15 @@ Item {
         if (ObjectMask.asked.length) return "The mask is still being made: wait for it first."
         if (timelinePanel.isClipLocked(clip)) return "The clip is on a locked track."
         if ((store.gradeNode(clip, node) || {}).locked) return "The node is locked."
-        var name = nameAt(clip, node, t), s = shotAt(clip, node, t)
-        if (!name) return active(clip, node) ? "No mask on this frame: go to a frame that has one, or click the object here too." : "Click the object first."
-        var why = MaskTracker.start({ model: model.modelId, path: media.path, from: media.from, to: media.to, at: s ? s.t : t, mask: name, direction: direction,
-                                      marks: mask(clip, node).shots.filter(function(o) { return !s || o.t !== s.t })
-                                                             .map(function(o) { return { t: o.t, mask: ObjectMask.maskAt([o.file], o.t) } }) })
+        if (!active(clip, node)) return "Click the object first."
+        var begin = startOf(clip, node, media, t, direction)
+        if (begin.why) return begin.why
+        var why = MaskTracker.start(Object.assign({ model: model.modelId, path: media.path, from: media.from, to: media.to,
+                                      marks: mask(clip, node).shots.filter(function(o) { return !near(o.t, begin.at) })
+                                                             .map(function(o) { return { t: o.t, mask: ObjectMask.maskAt([o.file], o.t) } }) }, begin))
         if (why) return why
         trackNote = ""
+        trackProblem = null
         job = { clip: clip, node: node, start: media.start, from: media.from, speed: media.speed, held: held === true }
         return ""
     }
@@ -279,6 +319,7 @@ Item {
         var lost = r.lost.map(function(t) { return (j.start + (t - j.from) / j.speed).toFixed(2) }).join(" and ")
         root.trackNote = r.error ? r.error : why ? why : lost ? "The object is not seen any more from " + lost + " s. If it is there again later, click it there and track on."
             : r.stopped ? "Stopped." : !ok ? "There is no more frame of the clip in this direction." : r.note ? "It " + r.note : ""
+        if (r.error) root.trackProblem = { clip: j.clip, node: j.node, text: r.error }
         var out = { ok: ok, message: root.trackNote, frames: r.frames, clip: j.clip, node: j.node }
         root.trackDone(out)
         return out
