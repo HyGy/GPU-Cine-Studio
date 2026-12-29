@@ -474,6 +474,7 @@ def main():
     got = api.eval(f"(function(){{{C.FIND} var p=F({SM},'transcriptPanel'), o=[]; for(var i=0;i<p.text.lines.length;i++) if(p.inRange(p.text.lines[i])) o.push(p.text.lines[i].s); return [p.file, p.visible, o]}})()")
     check("a clip selected on the timeline: the text of its part, beside its picture", got == [FILE, True, want] and api.eval(f"{SM}.visible") is True, {"got": got, "want": want, "clip": [cid, off, dur]})
     check("no In / Out buttons for a timeline's clip", get(api, "transcriptMarks", "visible") is False, {})
+    wait_until(lambda: api.eval(f"{CE}.isBusy()") is False and abs(api.eval(f"{CE}.position") / 1000 - off) < 0.05, 15, "the picture of the clip's start"); settle()
     snap("transcript_follow.png")
     api.exec(f"{SM}.openPath(Backend.projectBinModel.itemIdForPath({J(pic)}), {J(pic)}, false); return true;"); settle()
     check("a file of the bin is opened: the Clip Monitor tab", find(api, W, "monitorTabs", "o.currentIndex") == 0 and get(api, "transcriptPanel", "visible") is False, {})
