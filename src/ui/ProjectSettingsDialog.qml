@@ -2252,10 +2252,10 @@ Window {
                 onShownChanged: if (shown) refresh()
                 onRefreshRequested: refresh()
                 onEmptyRequested: function(kind, key) { doEmpty(kind, key) }
-                // every timeline and still of the project as text: the masks in it are in use
+                // every timeline, still and object of the project as text: the masks in it are in use
                 function usedMasks() {
                     var s = projectSettingsWindow.timelineStore
-                    return (s ? JSON.stringify(s.getTimelinesJSONObject()) : "") + JSON.stringify(Stills.toJson())
+                    return (s ? JSON.stringify(s.getTimelinesJSONObject()) : "") + JSON.stringify(Stills.toJson()) + root.objects.usedText()
                 }
                 function refresh() {
                     if (Backend.cacheManager) Backend.cacheManager.refreshCacheUsage()

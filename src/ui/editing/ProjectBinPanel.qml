@@ -1109,6 +1109,13 @@ Rectangle {
                                     selected: Backend.selectedProjectBinItemId === treeDelegate.itemId
                                     onOpenRequested: root.openInLogging(treeDelegate.itemId, 1, -1)
                                 }
+                                BinObjectMark {
+                                    objectName: "binHasObjects"
+                                    task: root.objectTask
+                                    path: treeDelegate.hasVideo && !treeDelegate.itemIsFolder ? treeDelegate.itemPath : ""
+                                    selected: Backend.selectedProjectBinItemId === treeDelegate.itemId
+                                    onOpenRequested: root.openInLogging(treeDelegate.itemId, 2, -1)
+                                }
 
                                 Text {
                                     visible: treeDelegate.hasAudio
