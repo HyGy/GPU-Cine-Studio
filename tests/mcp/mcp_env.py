@@ -27,6 +27,9 @@ from gcs_api import GcsApi, GcsApiError  # noqa: E402
 # One JSON file per tool, plus get_status (built into the server).
 TOOL_COUNT = 1 + len([f for f in os.listdir(os.path.join(HERE, "..", "..", "src", "core", "ai", "schemas"))
                       if f.endswith(".json")])
+# the ones that only look (get_status is one of them)
+READ_ONLY_COUNT = 1 + sum('"readOnlyHint": true' in open(os.path.join(HERE, "..", "..", "src", "core", "ai", "schemas", f)).read()
+                          for f in os.listdir(os.path.join(HERE, "..", "..", "src", "core", "ai", "schemas")) if f.endswith(".json"))
 
 
 def need(var):

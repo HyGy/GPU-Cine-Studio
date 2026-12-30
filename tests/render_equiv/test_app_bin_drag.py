@@ -68,7 +68,7 @@ def main():
     drag_onto(api, a, b)
     check("not into one of its own", folder(api, a) == "" and folder(api, b) == a, {"a": folder(api, a), "b": folder(api, b)})
     x, y, w, h = api.eval("(function(){var p=" + panel + ", q=p.mapToGlobal(0,0); return [q.x,q.y,p.width,p.height]})()")
-    drag_onto(api, "item_bars.mp4", (x + w / 2, y + h - 40))
+    drag_onto(api, "item_bars.mp4", (x + w / 2, y + h - 14))
     check("onto the empty place: the top level", folder(api, "item_bars.mp4") == "", {"in": folder(api, "item_bars.mp4")})
     now = api.eval(f"(function(){{var o=[];for(var i=0;i<{P}.clipsModel.count;i++)o.push({P}.sourceItemOf({P}.clipsModel.get(i).clipId));return o}})()")
     check("the clips keep their sources", now == sources and "" not in now, {"sources": now})

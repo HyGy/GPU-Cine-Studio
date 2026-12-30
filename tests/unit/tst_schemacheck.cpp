@@ -111,7 +111,7 @@ private slots:
         QCOMPARE(ro, (QStringList{"analyze_audio", "compare_still", "get_bin_frames", "get_bin_item", "get_clip", "get_clip_monitor", "get_project", "get_proxies",
                                   "get_render_jobs", "get_render_settings", "get_status", "get_subtitles", "get_timeline",
                                   "get_transcript", "get_undo_history", "introduce", "list_ai_models", "list_bin_items",
-                                  "list_clips", "list_effect_types", "list_keyframes", "list_luts", "list_stills",
+                                  "list_clips", "list_effect_types", "list_keyframes", "list_luts", "list_objects", "list_stills",
                                   "list_timelines", "list_tracks", "list_transitions", "preview_frame", "search_transcripts"}));
     }
 };

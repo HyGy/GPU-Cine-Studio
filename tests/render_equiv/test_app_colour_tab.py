@@ -1750,6 +1750,7 @@ def check_window_points(api, t, NE):
     check("right-click on a point removes it", len(p3) == len(p2) - 1 and p3[0] != p2[0], {"points": p3})
     if SHOT:
         api.screenshot(SHOT.replace(".png", "_polygon.png"))
+    api.eval(f"{st}.flush()"); t.idle()      # the last edit is written a moment later: not into the next test's grade
     cu = t.rect("paletteTab_curves", f"{CL}.paletteBar")
     t.click(cu[0] + cu[2] / 2, cu[1] + cu[3] / 2); settle()
 

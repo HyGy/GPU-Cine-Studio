@@ -408,20 +408,21 @@ def run_matte(backend, cube=None):
     pixel sitting exactly on it flips with a last-bit difference of the GPU's
     float maths, so those graphs (name contains "hard") take p99.9 <= 1. A
     GLES driver may evaluate mod / division at lower precision: there every
-    graph takes p99.9 <= 1."""
+    graph takes p99.9 <= 1. The alpha output makes a new alpha, which may be
+    rounded the other way (--seen)."""
     gles = "gles" in backend
     rc = 0
-    for hard in (False, True):
+    for hard, alpha in ((False, False), (True, False), (False, True)):
         args = ["--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0", "--ref",
                 "--input", "pattern:640x360:alpha", "--input", "pattern:333x517",
                 "--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"]
         args += ["--bar-p999", "1"] if (hard or gles) else ["--bar-max", "2"]
         for name, g in matte_graphs(None if gles else cube) + key_graphs(None if gles else cube):
-            if ("hard" in name) != hard:
+            if ("hard" in name) != hard or ("alpha output" in name) != alpha:
                 continue
             print(f"# {name}: {point(g)[:160]}", flush=True)
             args += ["--point", point(g)]
-        rc |= run(backend, args)
+        rc |= run(backend, args + (["--seen"] if alpha else []))
     return rc
 
 
