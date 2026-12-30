@@ -112,7 +112,8 @@ def main():
     api_state = {}
     for tag, change in (("a clip", {}), ("it begins a third of a frame later", {"sourceOffset": OFF + 0.0133}), ("two thirds", {"sourceOffset": OFF + 0.0266}),
                         ("1.5 times as fast", {"speed": 1.5, "sourceOffset": 0.0})):
-        frames = FRAMES if "speed" not in change else tuple(f for f in FRAMES if f <= 225)
+        # (two thirds later the last one, 249, is already the picture after the ball has gone)
+        frames = tuple(f for f in FRAMES if f <= (225 if "speed" in change else 248 if tag == "two thirds" else 249))
         api_state["rows"] = rows(effects="", **change)
         N.put(api, api_state["rows"])
         gone(tag, change.get("sourceOffset", OFF), frames=frames)

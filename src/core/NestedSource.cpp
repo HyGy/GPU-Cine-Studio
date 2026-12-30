@@ -1,4 +1,5 @@
 #include "NestedSource.h"
+#include "SeekFrame.h"
 #include "PictureBuffers.h"
 #include "ClipEffects.h"
 #include "CutLayer.h"
@@ -207,6 +208,7 @@ GESTimeline *buildTimeline(const Inner &in, GESTrackType type)
         NestedSource::addTrack(ctx.preview, track);
         ges_track_set_create_element_for_gap_func(track, transparentGap);
         g_signal_connect(track, "deep-element-added", G_CALLBACK(onDeepElement), nullptr);
+        SeekFrame::install(GST_ELEMENT(track));
     } else if (ctx.floatAudio) {
         GstCaps *caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, GST_AUDIO_NE(F32), nullptr);
         ges_track_update_restriction_caps(track, caps);      // rate and channels stay GES's own

@@ -983,7 +983,7 @@ gst_cs_grade_graph_run (GstCsGradeGraph * self, GstBuffer * inbuf, Img src,
   if (!again)
     self->is_first =
         g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
-  gg_objects_at (g, &self->obj_cache, t, self->is_first, w, h);
+  gg_objects_at (g, &self->obj_cache, t, w, h);
 
   slot = g_new0 (Img, g->n_slots);
   slot_buf = g_new (gint, g->n_slots);
@@ -1412,7 +1412,7 @@ gst_cs_grade_graph_before_transform (GstBaseTransform * trans, GstBuffer * buf)
   }
 }
 
-/* A seek or another clip: the next picture is the first one (gg_objects_at ()) */
+/* A seek or another clip: the next picture is the first one */
 static gboolean
 gst_cs_grade_graph_sink_event (GstBaseTransform * trans, GstEvent * event)
 {

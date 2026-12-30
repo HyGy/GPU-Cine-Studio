@@ -121,6 +121,7 @@ set(SOURCES
     src/core/GpuLoadMonitor.cpp
     src/core/ClipBuilder.cpp
     src/core/NestedSource.cpp
+    src/core/SeekFrame.cpp
     src/core/ClipEffects.cpp
     src/core/ObjectLinks.cpp
     src/core/ObjectFile.cpp
@@ -245,6 +246,7 @@ set(HEADERS
     src/core/GpuLoadMonitor.h
     src/core/ClipBuilder.h
     src/core/NestedSource.h
+    src/core/SeekFrame.h
     src/core/TimelineClip.h
     src/core/ClipEffects.h
     src/core/ObjectLinks.h

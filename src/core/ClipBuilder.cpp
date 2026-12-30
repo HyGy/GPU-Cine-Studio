@@ -1,4 +1,5 @@
 #include "ClipBuilder.h"
+#include "SeekFrame.h"
 #include "GesTransitions.h"
 #include "TimeConv.h"
 #include "TitleClips.h"
@@ -184,9 +185,10 @@ bool applySpeed(GESClip *gesClip, const Clip &clip)
         if (!(types & type)) continue;
         GList *sources = ges_clip_find_track_elements(gesClip, nullptr, type, GES_TYPE_SOURCE);
         const bool there = sources != nullptr;
+        const bool video = type == GES_TRACK_TYPE_VIDEO;
+        if (video) for (GList *s = sources; s; s = s->next) SeekFrame::keepPictures(ges_track_element_get_element(GES_TRACK_ELEMENT(s->data)));
         g_list_free_full(sources, gst_object_unref);
         if (!there) continue;
-        const bool video = type == GES_TRACK_TYPE_VIDEO;
         GESEffect *fx = ges_effect_new(video ? "videorate" : "pitch");
         if (!fx) {
             qWarning() << "ClipBuilder: no element for the speed of" << (video ? "the picture" : "the sound (soundtouch plugin)");

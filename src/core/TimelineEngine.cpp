@@ -1,5 +1,6 @@
 //===== core/TimelineEngine.cpp =====
 #include "TimelineEngine.h"
+#include "SeekFrame.h"
 #include "PictureBuffers.h"
 #include "NodeThumbs.h"
 #include <QJsonDocument>
@@ -656,6 +657,7 @@ void TimelineEngine::createPipeline()
     GlTimeline::setGesGlMode(m_glMode);
     qDebug() << "TimelineEngine: GL timeline mode" << (m_glMode ? "ON" : "off");
     m_timeline = ges_timeline_new_audio_video();
+    SeekFrame::install(GST_ELEMENT(m_timeline));
 
     ges_pipeline_set_mode(m_pipeline, GES_PIPELINE_MODE_PREVIEW);
     g_signal_connect(m_pipeline, "deep-element-added", G_CALLBACK(onDeepElementAdded), this);

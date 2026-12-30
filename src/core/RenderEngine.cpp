@@ -1,4 +1,5 @@
 #include "RenderEngine.h"
+#include "SeekFrame.h"
 #include "SubtitlePainter.h"
 #include "speech/SpeechLines.h"
 #include <QSaveFile>
@@ -868,6 +869,7 @@ bool RenderJob::start()
         complete(false, QStringLiteral("Failed to create GES timeline"));
         return false;
     }
+    SeekFrame::install(GST_ELEMENT(timeline));
     g_object_set(timeline, "auto-transition", TRUE, NULL);
 
     GList *tracks = ges_timeline_get_tracks(timeline);

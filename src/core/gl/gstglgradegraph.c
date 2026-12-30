@@ -1935,7 +1935,7 @@ gst_gl_grade_graph_run (GstGLGradeGraph * self, GstGLMemory * in,
   if (!again)
     self->is_first =
         g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
-  gg_objects_at (g, &self->obj_cache, t, self->is_first,
+  gg_objects_at (g, &self->obj_cache, t,
       GST_VIDEO_INFO_WIDTH (&filter->out_info),
       GST_VIDEO_INFO_HEIGHT (&filter->out_info));
   gst_gl_grade_graph_upload_objs (self, context, g);
@@ -2386,7 +2386,7 @@ gst_gl_grade_graph_before_transform (GstBaseTransform * trans, GstBuffer * buf)
   }
 }
 
-/* A seek or another clip: the next picture is the first one (gg_objects_at ()) */
+/* A seek or another clip: the next picture is the first one */
 static gboolean
 gst_gl_grade_graph_sink_event (GstBaseTransform * trans, GstEvent * event)
 {

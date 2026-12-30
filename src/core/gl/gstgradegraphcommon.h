@@ -2248,11 +2248,10 @@ gg_turn_of (const GgGraph * g, gint from, gint w, gint h, gfloat m[4])
  * before it uses the graph.
  * Where the frames of the media do not begin when those of the timeline do
  * (trimmed between two frames, another frame rate), videorate chose what is
- * shown: the first picture after a seek is the frame that has begun then, on
- * the way it is the frame that begins closest to the time. */
+ * shown: the frame that begins closest to the time, after a seek too
+ * (SeekFrame.h). */
 G_GNUC_UNUSED static void
-gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gboolean first, gint w,
-    gint h)
+gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gint w, gint h)
 {
   for (gint i = 0; i < g->n_nodes; i++) {
     GgObj *o = g->nodes[i].matte.obj;
@@ -2269,10 +2268,10 @@ gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gboolean first, gint w,
       /* a click's file comes when the model is ready */
       if (!o->file[f])
         o->file[f] = gcc_obj_file_get (o->path[f], NULL);
-      at = o->file[f] ? gcc_obj_file_at (o->file[f], t, !first) : -1;
+      at = o->file[f] ? gcc_obj_file_at (o->file[f], t, TRUE) : -1;
       if (at >= 0 && (beside
               || gcc_obj_is_frame (gcc_obj_file_entry (o->file[f], at)->us,
-                  gcc_obj_file_head (o->file[f])->gap, t, !first)))
+                  gcc_obj_file_head (o->file[f])->gap, t, TRUE)))
         o->field = gg_obj_field (c, o->file[f], at, o->grow, o->soft);
     }
   }

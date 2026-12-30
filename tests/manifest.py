@@ -299,7 +299,7 @@ T("cache-tab", "proxy-cache", "Project Settings, Cache tab",
   "sizes per kind, empty one kind, nothing outside is deleted", [app("test_app_cache_tab.py")])
 
 T("pause-position", "timeline", "Pausing playback",
-  "neither the picture nor the playhead steps back; the playhead is on the frame that is seen", [app("test_app_pause_position.py")], modes=BOTH, alone=True)
+  "neither the picture nor the playhead steps back; the playhead is on the frame that is seen; between two frames too the same picture stays, and the export has it", [app("test_app_pause_position.py", env={"GCS_RENDER_TAP_FRAMES": "180,195,210,230"})], modes=BOTH, alone=True)
 T("track-lock", "timeline", "Locked tracks cannot be edited",
   "padlock, every writer and AI tool refuses, multi-clip operations skip, saved", [app("test_app_lock.py")])
 T("clipboard", "timeline", "Cut / Copy / Paste of clips and Paste Attributes",
