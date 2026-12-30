@@ -7,6 +7,8 @@
   3  the file's row in "Virtual" shows the whole file, a clip's row its part (with a speed: of the file)
   4  the monitor's menu: Show in Project Bin / Show in Virtual
   5  the workspace tabs follow when a button leads to Logging; the same parts there
+  6  Show in Logging / Show in Editing: the same row in the other workspace's bin, its file
+     in the monitor there, paused; a file, a row of "Virtual", a clip's part, a folder
 
 Run through run_app.sh, see tests/manifest.py ("clip-parts").
 """
@@ -131,9 +133,9 @@ def main():
     xd("key", "Escape"); settle()
 
     # ---- the bin rows' menus
-    def bin_row(id_, button):
+    def bin_row(id_, button, root=W):
         x, y, w, h = api.eval("(function(){function G(o){if(!o)return null;if(o.itemId===" + J(id_) + "&&o.itemName!==undefined&&o.visible)return o;var c=o.children||[];"
-                              "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}" + f"var o=G({W}),p=o.mapToGlobal(0,0);return [p.x,p.y,o.width,o.height]}})()")
+                              "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}" + f"var o=G({root}),p=o.mapToGlobal(0,0);return [p.x,p.y,o.width,o.height]}})()")
         xd("mousemove", "--sync", int(x + w * 0.6), int(y + h / 2)); xd("click", button); settle()
     bin_row(item("full.mp4"), 3); snap("clip_parts_binmenu.png")
     xd("key", "Down"); xd("key", "Return"); settle()
@@ -161,6 +163,43 @@ def main():
     snap("clip_parts_logging.png")
     press("seekBarParts", L)
     check("the number leads to Virtual there", find(api, L, "loggingBinTabs", "o.section") == "virtual" and api.eval("Backend.loggingSelectedBinItemId") == row, {})
+
+    # ---- a row of one bin in the other one
+    place = lambda: api.eval("[root.currentWorkspace, Backend.selectedProjectBinItemId, Backend.loggingSelectedBinItemId]")  # noqa: E731
+    lfile = lambda: str(api.eval(f"{L}.player.currentFile"))  # noqa: E731
+
+    def other(id_, name, root):
+        """right click on the row, then a click on the entry of its menu"""
+        bin_row(id_, 3, root)
+        x, y = api.eval("(function(){var s=[],o=root.Overlay.overlay;function G(o){if(!o)return null;if(o.objectName===" + J(name) + "&&o.visible)return o;var c=o.children||[];"
+                        "for(var i=0;i<c.length;i++){var r=G(c[i]);if(r)return r}return null}var i=G(o),p=i.mapToGlobal(i.width/2,i.height/2);return [p.x,p.y]})()")
+        snap(f"clip_parts_{name}.png")
+        xd("mousemove", "--sync", int(x), int(y)); xd("click", 1); settle()
+    bars, full = item("bars.mp4"), item("full.mp4")
+    api.exec(f"{L}.showRow({J(bars)}); return true;"); settle(); settle()
+    other(bars, "loggingShowInEditing", L)
+    wait_until(lambda: api.eval(f"{SM}.loadedItemId") == bars and api.eval(f"{CE}.isBusy()") is False, 20, "load"); settle()
+    check("Show in Editing: there, selected, in the monitor, paused", place()[:2] == ["Editing", bars] and find(api, W, "binTabs", "o.section") == "files" and api.eval(f"{CE}.playing") is False, {"at": place()})
+    api.exec(f"{W}.revealInBin({J(full)}); return true;"); settle(); settle()
+    other(full, "binShowInLogging", W)
+    wait_until(lambda: lfile().endswith("full.mp4") and api.eval(f"{L}.player.isBusy()") is False, 20, "load"); settle()
+    check("Show in Logging: the same there", [place()[0], place()[2]] == ["Logging", full] and find(api, L, "loggingBinTabs", "o.section") == "files" and api.eval(f"{L}.player.playing") is False, {"at": place(), "file": lfile()})
+
+    clip = api.eval(f"{M}.virtualClipItemId({W}.timelineStore.activeId, 'a')")
+    api.exec(f"{W}.revealInBin({J(clip)}); return true;"); settle(); settle()
+    off = api.eval(f"{M}.virtualClip({J(clip)}).off")
+    other(clip, "binVirtualShowInLogging", W)
+    wait_until(lambda: lfile().endswith("bars.mp4") and near(api.eval(f"{L}.player.position") / 1000, off, 0.05), 20, "at the clip's start")
+    check("a clip's row: selected in Virtual there, its file at its first picture", [place()[0], place()[2]] == ["Logging", clip] and find(api, L, "loggingBinTabs", "o.section") == "virtual", {"at": place()})
+    other(clip, "loggingVirtualShowInEditing", L)
+    wait_until(lambda: api.eval(f"{SM}.clip !== null && {SM}.clip.rowId") == clip, 20, "the part")
+    check("... and back: the clip's part in the Clip Monitor", place()[:2] == ["Editing", clip], {"at": place()})
+
+    folder = api.eval(f"{M}.addFolder('Day 1', '')"); settle()
+    api.exec(f"{W}.revealInBin({J(folder)}); return true;"); settle(); settle()
+    was = lfile()
+    other(folder, "binFolderShowInLogging", W)
+    check("a folder: selected there, the monitor stays", [place()[0], place()[2]] == ["Logging", folder] and lfile() == was, {"at": place()})
     print("\nRESULT:", "PASS" if not R.fails else "FAIL " + ", ".join(R.fails))
     return 1 if R.fails else 0
 

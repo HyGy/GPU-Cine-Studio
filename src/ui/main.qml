@@ -1148,6 +1148,14 @@ ApplicationWindow {
         currentWorkspace = "Logging"
         loggingWorkspaceLoader.item.openItem(itemId, tab, seconds)
     }
+    // A row of the Project Bin in the other workspace's bin (Editing <-> Logging): that
+    // workspace comes up, the row is selected there and its file is in the monitor, paused.
+    function showInOtherBin(itemId) {
+        var logging = loggingWorkspaceLoader.item, editing = editingWorkspaceLoader.item
+        if (!logging || !editing || !itemId) return
+        if (currentWorkspace === "Logging") editing.showBinItem(itemId)
+        else { currentWorkspace = "Logging"; logging.showBinItem(itemId) }
+    }
     function openObjects(dir, list) {
         objectTask.closeProject()
         ObjectMask.openProject(dir)

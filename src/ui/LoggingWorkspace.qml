@@ -45,15 +45,22 @@ Item {
         timelineView.open(id, true, -1)
     }
     // A file of the bin, paused (root.openInLogging()); what is shown already stays where it is.
-    function openItem(itemId, tab, seconds) {
+    // row: the bin's row to select, if not the file's own.
+    function openItem(itemId, tab, seconds, row) {
         var m = Backend.projectBinModel, path = m.data(m.indexFromItemId(itemId), ProjectBinModel.PathRole)
-        if (!path) return
+        if (!path) { if (row) showRow(row); return }
         showInfoTab(tab)
         videoEngine.pause()
         timelineView.close()
         if (Speech.plainPath(videoEngine.currentFile) !== Speech.plainPath(path)) videoEngine.loadVideo(path, false)
         if (seconds >= 0) seekBarRef.seekTo(seconds * 1000)
-        showRow(itemId)
+        showRow(row || itemId)
+    }
+    // A row of the bin (root.showInOtherBin()): its file, a timeline's clip at its first
+    // picture; a folder or a title has nothing for the monitor.
+    function showBinItem(itemId) {
+        var ref = Backend.projectBinModel.virtualClip(itemId), file = ref.sourceItemId || itemId
+        openItem(file, infoTab, ref.clipId ? ref.off : -1, itemId)
     }
     function showInfoTab(i) { infoTab = i; Backend.setSetting("logging/infoTab", i) }
     function transcribe(files) {
@@ -1900,6 +1907,11 @@ Item {
                                                     enabled: !!treeDelegate.clipRef && !!treeDelegate.clipRef.sourceItemId
                                                     onTriggered: loggingWorkspace.showRow(treeDelegate.clipRef.sourceItemId)
                                                 }
+                                                MenuItem {
+                                                    objectName: "loggingVirtualShowInEditing"
+                                                    text: "Show in Editing"
+                                                    onTriggered: root.showInOtherBin(treeDelegate.itemId)
+                                                }
                                             }
                                             Menu {
                                                 id: speechMenu
@@ -1910,6 +1922,11 @@ Item {
                                                     text: "Show in Virtual"
                                                     enabled: speechMenu.virtualRow !== ""
                                                     onTriggered: loggingWorkspace.showRow(speechMenu.virtualRow)
+                                                }
+                                                MenuItem {
+                                                    objectName: "loggingShowInEditing"
+                                                    text: "Show in Editing"
+                                                    onTriggered: root.showInOtherBin(treeDelegate.itemId)
                                                 }
                                                 MenuItem {
                                                     objectName: "loggingTranscribe"

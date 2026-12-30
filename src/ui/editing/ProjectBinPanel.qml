@@ -628,6 +628,11 @@ Rectangle {
                             onTriggered: projectBinPanel.clipMonitor.showRow(proxyContextMenu.virtualRow)
                         }
                         MenuItem {
+                            objectName: "binShowInLogging"
+                            text: "Show in Logging"
+                            onTriggered: root.showInOtherBin(treeDelegate.itemId)
+                        }
+                        MenuItem {
                             objectName: "binCopy"
                             text: "Copy"
                             onTriggered: {
@@ -672,6 +677,11 @@ Rectangle {
                     Menu {
                         id: folderMenu
                         MenuItem {
+                            objectName: "binFolderShowInLogging"
+                            text: "Show in Logging"
+                            onTriggered: root.showInOtherBin(treeDelegate.itemId)
+                        }
+                        MenuItem {
                             objectName: "binTranscribeFolder"
                             text: "Transcribe Folder in Logging"
                             onTriggered: projectBinPanel.workspaceRoot.transcribe(projectBinPanel.workspaceRoot.filesOfFolder(treeDelegate.itemId))
@@ -698,6 +708,11 @@ Rectangle {
                             enabled: treeDelegate.isClipRow
                             onTriggered: projectBinPanel.workspaceRoot.showClipOnTimeline(
                                              treeDelegate.clipRef.timelineId, treeDelegate.clipRef.clipId)
+                        }
+                        MenuItem {
+                            objectName: "binVirtualShowInLogging"
+                            text: "Show in Logging"
+                            onTriggered: root.showInOtherBin(treeDelegate.itemId)
                         }
                     }
 

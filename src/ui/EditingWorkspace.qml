@@ -1135,6 +1135,13 @@ Item {
         edBinSlot.setCollapsed(false)
         projectBinPanel.reveal(itemId)
     }
+    // ... and in the Clip Monitor, as after a click on it (root.showInOtherBin())
+    function showBinItem(itemId) {
+        revealInBin(itemId)
+        clipMonSlot.setCollapsed(false)
+        if (Backend.projectBinModel.virtualClip(itemId).clipId) sourceMonitor.openClip(itemId)
+        else sourceMonitor.showItem(itemId)
+    }
     // The source file of a timeline clip: selected in the bin and, as after a
     // double click there, in the Clip Monitor (with its transcript), but paused.
     function selectSource(clipId) {
