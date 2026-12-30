@@ -2,13 +2,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
+import "../components"
 import "../components/PictureEffects.js" as PE
 
-// Categorized, searchable effect list. A plain click on a leaf row
-// does nothing (deliberately - see itemArea's onClicked comment below);
-// an effect (with sensible default params) is only applied to the
-// currently selected clip(s)' stack via its "+" button, or by dragging
-// the row onto a clip on the timeline.
+// The effects as cards with a picture (EffectCard.qml), by category, with a search and
+// favourites. A plain click on a card does nothing; an effect (with sensible default params)
+// is added to the selected clip(s) by its "+", or by dragging the card onto a clip.
 Rectangle {
     id: root
 
@@ -20,8 +19,8 @@ Rectangle {
 
     property string selectedClipId: ""
     property var timelinePanel: null
-    // Reparent target for the drag-to-timeline ghost (see Phase 3) -
-    // must be an ancestor the ListView's own clip:true won't clip.
+    // Reparent target for the drag-to-timeline ghost -
+    // must be an ancestor the list's own clip:true won't clip.
     property var workspaceRoot: null
 
     // Every preset carries mediaType: "video" or "audio" - which track
@@ -35,10 +34,8 @@ Rectangle {
     // selection path (TimelinePanel.applyPresetToClips() filters its
     // target list by this).
     //
-    // Two top-level categories. Within a category an item may carry a
-    // `group` (a second, nested expand/collapse level - see buildRows()):
-    // "Video Effects" keeps the old "Color"/"Compositing" split that way,
-    // the other one is flat (no `group` on its items).
+    // This is the catalogue as the AI tools see it (see below); the panel shows it
+    // by `sections` instead.
     readonly property var categories: [
         { name: "Video Effects", items: [
             { group: "Color", type: "colorbalance", name: "Color Balance", mediaType: "video",
@@ -102,72 +99,55 @@ Rectangle {
     Component.onCompleted: Edit.setEffectCatalog(root.categories)
 
     property string searchText: ""
-    // name -> bool. Absent (undefined) means "expanded" (the default) -
-    // see expanded() below. Plain JS object, not a ListModel - mutating
-    // it doesn't trigger QML's dependency tracking on its own, hence
-    // expandRevision (same pattern/reason as TimelinePanel's
-    // effectsRevision: a binding that reads this object through a
-    // function call needs an explicit property to depend on).
-    property var expandedState: ({})
-    property int expandRevision: 0
+    property string category: "All"
 
-    function isExpanded(categoryName) {
-        return root.expandedState[categoryName] !== false
+    // ----- what the column and the cards show
+    readonly property var sections: ["Colour", "Stylize", "Shape", "Compositing", "Audio"]
+    readonly property var presets: {                    // (the picture effects in their own list's order)
+        var all = categories[0].items.concat(categories[1].items)
+        return all.filter(function(p) { return !PE.find(p.type) })
+            .concat(PE.list.map(function(e) { return all.filter(function(p) { return p.type === e.type })[0] }))
+    }
+    readonly property bool searching: searchText.trim() !== ""
+    readonly property var shownSections: {              // [{ name, items }]
+        var q = searchText.trim().toLowerCase()
+        if (q === "" && category === "Favourites")
+            return [{ name: category, items: presets.filter(function(p) { return isFavourite(p.type) }) }]
+        return sections.filter(function(s) { return q !== "" || category === "All" || category === s }).map(function(s) {
+            return { name: s, items: presets.filter(function(p) { return sectionOf(p) === s && p.name.toLowerCase().indexOf(q) !== -1 }) }
+        }).filter(function(s) { return s.items.length > 0 })
     }
 
-    function toggleCategory(categoryName) {
-        root.expandedState[categoryName] = !root.isExpanded(categoryName)
-        root.expandRevision++
+    function sectionOf(preset) {
+        if (preset.mediaType === "audio") return "Audio"
+        var e = PE.find(preset.type)
+        if (preset.type === "transform" || (e && e.shape)) return "Shape"
+        return preset.group === "Color" ? "Colour" : preset.group
     }
 
-    function buildRows() {
-        var rows = []
-        var q = root.searchText.trim().toLowerCase()
-        for (var c = 0; c < root.categories.length; c++) {
-            var cat = root.categories[c]
-            var matched = []
-            for (var i = 0; i < cat.items.length; i++) {
-                if (q === "" || cat.items[i].name.toLowerCase().indexOf(q) !== -1)
-                    matched.push(cat.items[i])
-            }
-            // While searching, a category with no matches just disappears
-            // rather than showing an empty, pointless expand arrow.
-            if (q !== "" && matched.length === 0) continue
-            var expanded = q !== "" ? true : root.isExpanded(cat.name)
-            rows.push({ rowType: "category", name: cat.name, expanded: expanded })
-            if (expanded) {
-                // Second (optional) level: consecutive items sharing the
-                // same `group` get one collapsible sub-header. Items with
-                // no `group` (Audio Effects) render directly under
-                // the category, exactly as before.
-                var curGroup = ""
-                var groupOpen = true
-                for (var j = 0; j < matched.length; j++) {
-                    var g = matched[j].group || ""
-                    if (g !== curGroup) {
-                        curGroup = g
-                        if (g !== "") {
-                            var gkey = cat.name + "/" + g
-                            groupOpen = q !== "" ? true : root.isExpanded(gkey)
-                            rows.push({ rowType: "group", name: g, key: gkey, expanded: groupOpen })
-                        } else {
-                            groupOpen = true
-                        }
-                    }
-                    if (groupOpen)
-                        rows.push({ rowType: "item", preset: matched[j] })
-                }
-            }
-        }
-        return rows
+    // A search looks in all categories; choosing a category ends it.
+    function showCategory(name) {
+        searchField.clear()
+        category = name
+        flick.contentY = 0
     }
 
-    // The two leading reads force this binding to depend on searchText
-    // and expandRevision even though buildRows() re-reads them itself -
-    // without it, edits to either would never re-trigger ListView.model.
-    readonly property var rows: (root.searchText, root.expandRevision, root.buildRows())
+    // ----- favourites: effect types, in the app's settings
+    property var favourites: Backend.getSetting("effects/favourites", "").split(",").filter(function(t) { return t !== "" })
 
-    // What an un-targeted gesture (row click / "+" button) applies to -
+    function isFavourite(type) { return favourites.indexOf(type) !== -1 }
+    function toggleFavourite(type) {
+        var list = isFavourite(type) ? favourites.filter(function(t) { return t !== type }) : favourites.concat([type])
+        Backend.setSetting("effects/favourites", list.join(","))
+        favourites = list
+    }
+
+    // ----- hook for a live preview (nothing listens yet): the pointer moves over a card,
+    // position 0 (left edge) .. 1 (right edge); effectHoverLeft: it is not on that card any more
+    signal effectHovered(var preset, real position)
+    signal effectHoverLeft()
+
+    // What an un-targeted gesture (the "+" button) applies to -
     // the full multi-selection if there is one, else the single
     // selectedClipId. Safe to call even before TimelinePanel gains
     // selectedClipIds (multi-select) - the guard just falls through.
@@ -202,12 +182,13 @@ Rectangle {
 
         TextField {
             id: searchField
+            objectName: "effectSearch"
             Layout.fillWidth: true
             Layout.preferredHeight: 28
             placeholderText: "Search effects..."
             color: "white"
             font.pixelSize: 12
-            onTextChanged: root.searchText = text
+            onTextChanged: { root.searchText = text; flick.contentY = 0 }
             // Enter / Esc end typing (the filter text stays).
             onAccepted: Backend.shortcuts.releaseTextFocus()
             Keys.onEscapePressed: Backend.shortcuts.releaseTextFocus()
@@ -218,250 +199,111 @@ Rectangle {
             }
         }
 
-        ListView {
+        RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            model: root.rows
+            spacing: 5
 
-            delegate: Loader {
-                width: ListView.view.width
-                sourceComponent: modelData.rowType === "category" ? categoryRow
-                                 : (modelData.rowType === "group" ? groupRow : itemRow)
+            Column {
+                Layout.preferredWidth: 76
+                Layout.fillHeight: true
 
-                property var rowData: modelData
-
-                Component {
-                    id: categoryRow
-                    Rectangle {
-                        height: 28
-                        width: parent.width
-                        color: catArea.containsMouse ? "#3a3a3a" : "transparent"
-
-                        RowLayout {
+                Repeater {
+                    model: ["All"].concat(root.sections, ["Favourites"])
+                    delegate: Rectangle {
+                        id: categoryRow
+                        required property string modelData
+                        readonly property bool current: modelData === (root.searching ? "All" : root.category)
+                        objectName: "effectCategory_" + modelData
+                        width: 76; height: 26
+                        radius: 3
+                        color: current ? "#4a4f55" : categoryArea.containsMouse ? "#3a3a3a" : "transparent"
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 6
+                            text: categoryRow.modelData
+                            color: categoryRow.current ? "white" : "#b0b0b0"
+                            font.pixelSize: 11
+                        }
+                        MouseArea {
+                            id: categoryArea
                             anchors.fill: parent
-                            anchors.leftMargin: 6
-                            spacing: 6
+                            hoverEnabled: true
+                            onClicked: root.showCategory(categoryRow.modelData)
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: "#1d1d1d"
+            }
+
+            Flickable {
+                id: flick
+                objectName: "effectList"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentHeight: cards.height
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { }
+
+                readonly property real room: width - 9          // (the scroll bar)
+                readonly property int columns: Math.max(1, Math.floor((room + 4) / 88))
+                readonly property real cardWidth: Math.floor((room - (columns - 1) * 4) / columns)
+
+                ScrollWheel {
+                    id: listWheel
+                    acceptedModifiers: Qt.NoModifier
+                    onWheel: function(event) {
+                        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - listWheel.amount(event) / 2))
+                    }
+                }
+
+                Column {
+                    id: cards
+                    spacing: 8
+
+                    Repeater {
+                        model: root.shownSections
+                        delegate: Column {
+                            id: section
+                            required property var modelData
+                            spacing: 4
+
                             Text {
-                                text: rowData.expanded ? "▾" : "▸"
-                                color: "#aaaaaa"
-                                font.pixelSize: 10
-                            }
-                            Text {
-                                text: rowData.name
+                                visible: root.searching || root.category === "All"
+                                text: section.modelData.name
                                 color: "#cccccc"
                                 font.pixelSize: 12
                                 font.bold: true
                             }
-                        }
-
-                        MouseArea {
-                            id: catArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.toggleCategory(rowData.name)
-                        }
-                    }
-                }
-
-                // Second-level sub-header ("Color"/"Compositing" inside
-                // "Video Effects") - same interaction as categoryRow,
-                // just indented and non-bold so the two levels read
-                // apart at a glance.
-                Component {
-                    id: groupRow
-                    Rectangle {
-                        height: 24
-                        width: parent.width
-                        color: groupArea.containsMouse ? "#343434" : "transparent"
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 18
-                            spacing: 6
-                            Text {
-                                text: rowData.expanded ? "▾" : "▸"
-                                color: "#999999"
-                                font.pixelSize: 9
-                            }
-                            Text {
-                                text: rowData.name
-                                color: "#b0b0b0"
-                                font.pixelSize: 11
-                            }
-                        }
-
-                        MouseArea {
-                            id: groupArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.toggleCategory(rowData.key)
-                        }
-                    }
-                }
-
-                Component {
-                    id: itemRow
-                    Rectangle {
-                        id: itemRowRoot
-                        height: 32
-                        width: parent.width
-                        color: itemArea.containsMouse ? "#4a4f55" : "transparent"
-                        readonly property bool hasTarget: !!root.timelinePanel
-                            && root.timelinePanel.hasCompatibleTarget(root.targetClipIds(), rowData.preset.mediaType)
-                        opacity: hasTarget ? 1.0 : 0.5
-
-                        // Drag proxy - reparented to workspaceRoot so the
-                        // ListView's own clip:true doesn't cut it off,
-                        // same construction as ProjectBinPanel.qml's bin-
-                        // item drag source (the established pattern in
-                        // this codebase - see that file for the fuller
-                        // write-up of why a separate reparented proxy is
-                        // needed at all).
-                        Item {
-                            id: dragProxy
-                            parent: root.workspaceRoot
-                            visible: itemArea.dragActive
-                            width: 160; height: 28
-                            z: 10000
-
-                            Drag.active: itemArea.dragActive
-                            Drag.dragType: Drag.Internal
-                            Drag.supportedActions: Qt.CopyAction
-                            // TimelineClip.qml's DropArea: applied to THAT clip
-                            Drag.keys: ["effect-preset"]
-                            Drag.hotSpot.x: 12
-                            Drag.hotSpot.y: height / 2
-                            // The preset objects in root.categories are
-                            // plain JSON-safe literals, so this round-
-                            // trips losslessly - the drop side needs no
-                            // registry lookup, just JSON.parse().
-                            Drag.mimeData: ({
-                                "text/plain": rowData.preset.name,
-                                "application/x-effect-preset": JSON.stringify(rowData.preset)
-                            })
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: "#5a9eff"
-                                opacity: 0.85
-                                radius: 4
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "+ " + rowData.preset.name
-                                    color: "white"
-                                    font.pixelSize: 11
-                                    elide: Text.ElideRight
-                                    width: parent.width - 8
-                                }
-                            }
-                        }
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 24
-                            anchors.right: plusButton.left
-                            anchors.rightMargin: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: rowData.preset.name
-                            color: "white"
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                        }
-
-                        MouseArea {
-                            id: itemArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            // Inside the preset ListView (a Flickable) -
-                            // without this, any drag gesture (even a
-                            // purely horizontal one, which a drag-to-
-                            // timeline move usually isn't) risks the
-                            // ListView stealing the grab mid-gesture,
-                            // same class of bug fixed for the keyframe
-                            // editor earlier this session. Trade-off:
-                            // drag-to-scroll this list no longer works -
-                            // acceptable, it's ~10 rows, and the wheel
-                            // still scrolls it.
-                            preventStealing: true
-
-                            property bool dragActive: false
-                            property point dragStartPos
-
-                            onPressed: function(mouse) {
-                                dragStartPos = Qt.point(mouse.x, mouse.y)
-                                dragActive = false
-                                if (root.workspaceRoot) {
-                                    var g = mapToItem(root.workspaceRoot, mouse.x, mouse.y)
-                                    dragProxy.x = g.x - dragProxy.Drag.hotSpot.x
-                                    dragProxy.y = g.y - dragProxy.Drag.hotSpot.y
-                                }
-                            }
-                            onPositionChanged: function(mouse) {
-                                if (!pressed || !root.workspaceRoot) return
-                                var g = mapToItem(root.workspaceRoot, mouse.x, mouse.y)
-                                dragProxy.x = g.x - dragProxy.Drag.hotSpot.x
-                                dragProxy.y = g.y - dragProxy.Drag.hotSpot.y
-                                if (!dragActive) {
-                                    var dx = mouse.x - dragStartPos.x, dy = mouse.y - dragStartPos.y
-                                    if (Math.sqrt(dx * dx + dy * dy) > 5) {
-                                        dragActive = true
-                                        dragProxy.Drag.start()
+                            Grid {
+                                columns: flick.columns
+                                spacing: 4
+                                Repeater {
+                                    model: section.modelData.items
+                                    delegate: EffectCard {
+                                        required property var modelData
+                                        preset: modelData
+                                        panel: root
+                                        width: flick.cardWidth
                                     }
                                 }
                             }
-                            onReleased: {
-                                if (dragActive) dragProxy.Drag.drop()
-                                dragActive = false
-                            }
-                            onCanceled: { dragActive = false }
-                            // Deliberately NO onClicked here - a plain
-                            // click on the row does nothing by design
-                            // (explicit user request: only the "+"
-                            // button or an actual drag-drop should apply
-                            // an effect, not an easy-to-trigger-by-
-                            // accident bare click). Hover highlight
-                            // (this MouseArea's containsMouse, used by
-                            // itemRowRoot's color above) and the drag
-                            // gesture are this MouseArea's only jobs now.
                         }
-
-                        // Explicit "add this" affordance, separate from the
-                        // row's own click - requested so an effect can be
-                        // added without first hunting for the right clip
-                        // selection state; same codepath as the row click
-                        // (root.applyPreset()), just a second entry point.
-                        Rectangle {
-                            id: plusButton
-                            anchors.right: parent.right
-                            anchors.rightMargin: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 20; height: 20
-                            radius: 3
-                            color: plusArea.containsMouse ? "#5a9eff" : "#3a3a3a"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "+"
-                                color: "white"
-                                font.pixelSize: 14
-                                font.bold: true
-                            }
-
-                            visible: itemArea.containsMouse || plusArea.containsMouse
-
-                            MouseArea {
-                                id: plusArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: itemRowRoot.hasTarget
-                                onClicked: root.applyPreset(rowData.preset)
-                            }
-
-                            ToolTip.visible: plusArea.containsMouse
-                            ToolTip.text: "Add to selected clip(s)"
-                            ToolTip.delay: 400
-                        }
+                    }
+                    Text {
+                        objectName: "effectsEmpty"
+                        visible: root.shownSections.every(function(s) { return s.items.length === 0 })
+                        width: flick.room
+                        wrapMode: Text.Wrap
+                        text: root.searching ? "No effect has this name." : "Click the star on an effect to keep it here."
+                        color: "#999999"
+                        font.pixelSize: 11
                     }
                 }
             }

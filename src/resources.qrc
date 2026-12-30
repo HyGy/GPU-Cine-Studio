@@ -84,6 +84,7 @@
         <file>ui/editing/TimelineDropArea.qml</file>
         <file>ui/editing/WaveformView.qml</file>
         <file>ui/editing/EffectBrowserPanel.qml</file>
+        <file>ui/editing/EffectCard.qml</file>
         <file>ui/editing/GeneratorList.qml</file>
         <file>ui/editing/EffectInspectorPanel.qml</file>
         <file>ui/editing/EffectParamSlider.qml</file>
@@ -190,5 +191,25 @@
 		<file>icons/edit-cut.svg</file>
 		<file>icons/edit-copy.svg</file>
 		<file>icons/edit-paste.svg</file>
+		<file>images/effects/blur.png</file>
+		<file>images/effects/brightness.png</file>
+		<file>images/effects/colorbalance.png</file>
+		<file>images/effects/colorkey.png</file>
+		<file>images/effects/contrast.png</file>
+		<file>images/effects/crop.png</file>
+		<file>images/effects/curves.png</file>
+		<file>images/effects/fade.png</file>
+		<file>images/effects/flip.png</file>
+		<file>images/effects/gamma.png</file>
+		<file>images/effects/glow.png</file>
+		<file>images/effects/grain.png</file>
+		<file>images/effects/imageoverlay.png</file>
+		<file>images/effects/lut3d.png</file>
+		<file>images/effects/mosaic.png</file>
+		<file>images/effects/rotate.png</file>
+		<file>images/effects/sharpen.png</file>
+		<file>images/effects/transform.png</file>
+		<file>images/effects/vignette.png</file>
+		<file>images/effects/volume.png</file>
     </qresource>
 </RCC>
