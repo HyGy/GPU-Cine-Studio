@@ -1641,6 +1641,7 @@ void CacheManager::refreshCacheUsage()
                            : k.name == "waveforms" ? QStringLiteral("Waveforms")
                            : k.name == "thumbs" ? QStringLiteral("Thumbnails")
                            : k.name == "audio-analysis" ? QStringLiteral("Sound measurements")
+                           : k.name == "clean-voice" ? QStringLiteral("Cleaned sound (Clean Voice)")
                            : k.name == "history" ? QStringLiteral("Undo history") : k.name;
                 e["bytes"] = double(k.bytes);
                 e["files"] = double(k.files);

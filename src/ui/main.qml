@@ -425,6 +425,7 @@ ApplicationWindow {
         AiControl.shutdown()
         AiWorker.shutdown()
         Speech.shutdown()
+        CleanVoice.shutdown()
 
         // Before tearing anything else down - see checkCleanupAndQuit()'s
         // generatingProxyCount wait, and this function's own comment on

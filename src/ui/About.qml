@@ -179,6 +179,7 @@ Window {
                         // only used when the user downloads them (Settings > AI > Models)
                         ListElement { name: "ONNX Runtime (Microsoft) - optional download"; ver: "1.32.0"; lic: "MIT" }
                         ListElement { name: "AutoLUT (Mario Bock) - optional download"; ver: "4.0.0"; lic: "Apache-2.0 with credit" }
+                        ListElement { name: "DeepFilterNet (H. Schröter et al.; Clean Voice) - optional download"; ver: "0.5.6"; lic: "MIT/Apache-2.0" }
                         ListElement { name: "DeepLPF (S. Moran et al., Huawei) - optional download"; ver: "4faeef6"; lic: "MIT" }
                         ListElement { name: "Whisper (OpenAI) and Silero VAD - optional download"; ver: "v3 / 6.2"; lic: "MIT" }
                         ListElement { name: "BuzzASR (S. Singh, A. Yadavalli, C. Arnett, A. Warstadt) - optional download"; ver: "2026"; lic: "MIT" }

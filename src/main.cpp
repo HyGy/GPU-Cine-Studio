@@ -61,6 +61,8 @@
 #include "core/SharedStorage.h"
 #include "core/speech/Speech.h"
 #include "core/speech/SpeechWorker.h"
+#include "core/voice/CleanVoice.h"
+#include "core/voice/VoiceWorker.h"
 #include "core/HangWatchdog.h"
 #include "core/ProblemReport.h"
 #include "core/RunLog.h"
@@ -71,6 +73,7 @@
 #include "core/cpu/gstcsgrade.h"
 #include "core/gl/gstglgradegraph.h"
 #include "core/cpu/gstcsgradegraph.h"
+#include "core/cpu/gstcsvoice.h"
 #include "core/cpu/gstcut.h"
 #include "core/cpu/gstcsrgbtoyuv.h"
 #include "core/NodeThumbs.h"
@@ -276,6 +279,8 @@ int main(int argc, char *argv[]) {
     if (argc > 1 && strcmp(argv[1], "--ai-worker") == 0) return AiWorker::run(argc, argv);
     // `--speech-worker`: one speech recognition (src/core/speech/SpeechWorker.h).
     if (argc > 1 && strcmp(argv[1], "--speech-worker") == 0) return SpeechWorker::run(argc, argv);
+    // `--voice-worker`: cleans the sound of one recording (src/core/voice/VoiceWorker.h).
+    if (argc > 1 && strcmp(argv[1], "--voice-worker") == 0) return VoiceWorker::run(argc, argv);
 
     // Must run before any QSettings is constructed anywhere.
     setupSettingsIdentityAndMigrate();
@@ -336,6 +341,10 @@ int main(int argc, char *argv[]) {
     }
     if (!gst_cs_grade_graph_register()) {
         fprintf(stderr, "warning: could not register gcsgradegraph; CPU colour grade unavailable\n");
+    }
+    // "gcsvoice": the Clean Voice effect (core/voice/CleanVoice.h)
+    if (!gst_cs_voice_register()) {
+        fprintf(stderr, "warning: could not register gcsvoice; the Clean Voice effect is unavailable\n");
     }
     if (!gcc_cut_register()) {
         fprintf(stderr, "warning: could not register gcccuttap; the Track Between node is unavailable\n");
@@ -702,6 +711,9 @@ int main(int argc, char *argv[]) {
     const auto maskStore = std::make_shared<MaskStore>();
     ObjectMask objectMask(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<ObjectMask>("VideoEditor", 1, 0, "ObjectMask", &objectMask);
+    CleanVoice cleanVoice(&aiModels);
+    qmlRegisterSingletonInstance<CleanVoice>("VideoEditor", 1, 0, "CleanVoice", &cleanVoice);
+    ObjectLinks::voice = CleanVoice::resolved;
     ObjectLinks objectLinks;
     qmlRegisterSingletonInstance<ObjectLinks>("VideoEditor", 1, 0, "ObjectLinks", &objectLinks);
     MaskTracker maskTracker(&aiModels, &aiWorker, maskStore);
@@ -827,6 +839,7 @@ int main(int argc, char *argv[]) {
     aiControl.shutdown();
     aiWorker.shutdown();
     speech.shutdown();
+    cleanVoice.shutdown();
     testApi.reset();
 
     // Cleanup GStreamer

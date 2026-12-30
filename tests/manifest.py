@@ -265,6 +265,9 @@ T("timeline-monitor", "timeline", "A timeline in the clip monitors",
 T("clip-speed", "timeline", "Clip speed",
   "dialog, pictures and pitch at 2x, 0.5x, 1.25x, render = preview, trim, split, fades, keyframes, transitions, AI",
   [app("test_app_clip_speed.py", env={"GCS_RENDER_TAP_FRAMES": ",".join(map(str, range(226)))})], modes=BOTH, needs=("numpy",))
+T("clean-voice", "timeline", "Clean Voice (the effect that takes noise out from behind a voice)",
+  "made once in the cache, Strength, trim, split, speed, inside a timeline, export refused while it is missing, failure, cancel, long recordings",
+  [app("test_app_clean_voice.py")], modes=BOTH, needs=("numpy",))
 T("nested-ui", "timeline", "Timelines dragged, pasted and opened with the mouse",
   "from the Timelines tab, copy and paste, double click, refusals, Automatic size",
   [app("test_app_nested_ui.py")], modes=BOTH, needs=("numpy",))

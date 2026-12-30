@@ -688,10 +688,20 @@
 <tr><td>Flip</td><td>Mirrors the picture: <b class="ui">Horizontal</b> swaps left and right, <b class="ui">Vertical</b> up and down.</td></tr>
 <tr><td>Rotate</td><td>Turns the picture, clockwise with a positive <b class="ui">Angle</b>. <b class="ui">No empty corners</b> enlarges it until it fills the frame, for example to level a tilted horizon.</td></tr>
 <tr><td>Volume</td><td>Loudness of a sound clip. 1.0 changes nothing.</td></tr>
+<tr><td>Clean Voice</td><td>Takes wind, water, engines and other noise out from behind a voice. See <a href="#clean-voice">below</a>.</td></tr>
 </tbody></table>
 <p>Blur, Mosaic, Sharpen, Glow, Vignette and Film Grain here change the whole picture. To change only a part of it, for example a face, use them on <a href="#node-effects">a node in the Colour tab</a>.</p>
 <p>Crop, Flip and Rotate always work after the clip's other effects and its grade, wherever they are in the list. So the windows and object masks of the grade stay on their things.</p>
 <p>In CPU mode Brightness, Contrast and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
+<h3 id="clean-voice">Clean Voice</h3>
+<ol>
+<li>The first time: download its model in <b class="ui">Settings &gt; AI &gt; Models &gt; Sound</b>.</li>
+<li>Drag <b class="ui">Clean Voice</b> onto a sound clip.</li>
+<li>The sound of the whole recording is cleaned once, on the CPU. The effect shows how far it is. You can go on working; until it is ready you hear the original.</li>
+<li>Set <b class="ui">Strength</b>: 100 is only the cleaned sound, less leaves some of the noise. It works at once and can change over time.</li>
+</ol>
+<p>The cleaned sound is kept in the project's cache (<b class="ui">Project Settings &gt; Cache</b>, Cleaned sound). If you delete it, it is made again. An export has to wait until it is ready. The effect is made for voices: music mostly disappears.</p>
+
 <h3 id="effect-stack">The Effect Stack</h3>
 <figure><img src="images/effect-stack.jpg" alt="An effect card with keyframes"><figcaption>Color Balance with three keyframes for the brightness.</figcaption></figure>
 <table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>

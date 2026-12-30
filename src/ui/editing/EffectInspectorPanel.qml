@@ -41,6 +41,7 @@ Rectangle {
         brightness: "Brightness",
         contrast: "Contrast",
         volume: "Volume",
+        cleanvoice: "Clean Voice",
         curves: "Curves",
         blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain",
         crop: "Crop", flip: "Flip", rotate: "Rotate"
@@ -168,7 +169,7 @@ Rectangle {
 
     // How a parameter is called on the screen, where its own name says little.
     readonly property var paramLabels: ({ transform: { fposx: "Position X", fposy: "Position Y", fwidth: "Width", fheight: "Height" },
-                                          fade: { "in": "Fade in (s)", out: "Fade out (s)" } })
+                                          fade: { "in": "Fade in (s)", out: "Fade out (s)" }, cleanvoice: { strength: "Strength" } })
     function paramLabel(type, name) { return (paramLabels[type] || {})[name] || PE.label(type, name) || name }
 
     function writeEffects(effects, label) {
@@ -437,6 +438,41 @@ Rectangle {
                         id: paramsCol
                         Layout.fillWidth: true
                         spacing: 2
+
+                        // Clean Voice: how far its sound is
+                        RowLayout {
+                            id: voiceRow
+                            objectName: "cleanVoiceRow"
+                            visible: effectDelegate.effectData.type === "cleanvoice" && voiceState !== "ready"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: visible ? implicitHeight : 0
+                            spacing: 6
+                            readonly property string file: effectDelegate.effectData.type === "cleanvoice" && root.timelinePanel ? root.timelinePanel.clipFile(root.selectedClipId) : ""
+                            readonly property string voiceState: (CleanVoice.revision, file === "" ? "no-file" : CleanVoice.state(file))
+                            Text {
+                                objectName: "cleanVoiceText"
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: voiceRow.voiceState === "failed" || voiceRow.voiceState === "no-model" || voiceRow.voiceState === "no-file" ? "#f0c070" : "#cccccc"
+                                font.pixelSize: 11
+                                text: {
+                                    switch (voiceRow.voiceState) {
+                                    case "running": return "Cleaning the sound: " + Math.round(CleanVoice.progress * 100) + " %. The original is heard until then."
+                                    case "waiting": return "Waiting for its turn to be cleaned. The original is heard until then."
+                                    case "failed": return "The sound could not be cleaned: " + CleanVoice.why(voiceRow.file)
+                                    case "no-model": return "The model for this is not downloaded yet. The original is heard."
+                                    case "no-file": return "This works on recordings only: put it on the clips inside the timeline."
+                                    }
+                                    return effectDelegate.effectData.enabled ? "The original is heard until the sound is cleaned." : ""
+                                }
+                            }
+                            Button {
+                                objectName: "cleanVoiceButton"
+                                visible: voiceRow.voiceState === "no-model" || voiceRow.voiceState === "failed"
+                                text: voiceRow.voiceState === "failed" ? "Try again" : "Models..."
+                                onClicked: voiceRow.voiceState === "failed" ? CleanVoice.retry(voiceRow.file) : ApplicationWindow.window.showAiModels("clean-voice")
+                            }
+                        }
 
                         // Fit to frame (transform only)
                         ColumnLayout {

@@ -68,6 +68,7 @@ void AiModels::load(const QByteArray &json, bool localHttp, QString *error)
             {QStringLiteral("purpose"), e.task == QLatin1String("auto-balance")
                  ? QStringLiteral("Automatic colour balance (Colour tab)")
                  : e.task == QLatin1String("speech") ? QStringLiteral("Transcripts of clips (Clip Monitor)")
+                 : e.task == QLatin1String("clean-voice") ? QStringLiteral("Clean Voice effect (Audio Effects)")
                  : e.task == QLatin1String("object-mask") ? QStringLiteral("Object Mask (Colour tab)")
                  : e.task == QLatin1String("mask-edges") ? QStringLiteral("Object Mask: fine edges (Colour tab)") : e.task},
             {QStringLiteral("family"), e.family}, {QStringLiteral("language"), e.language}, {QStringLiteral("languageName"), e.languageName},
@@ -229,6 +230,7 @@ QString AiModels::deviceKey(const AiEntry &e) { return kDevices + QLatin1Char('/
 void AiModels::readDevice(AiModelItem *it)
 {
     const QSettings s;
+    if (!it->m_entry.devices.contains(QStringLiteral("gpu"))) { it->m_device = QStringLiteral("cpu"); return; }     // no choice
     it->m_device = s.value(deviceKey(it->m_entry), s.value(kDeviceForAll, QStringLiteral("gpu"))).toString();
 }
 

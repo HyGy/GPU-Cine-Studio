@@ -187,6 +187,7 @@ Item {
     // The groups: what the models are for. A new kind gets its own line here.
     readonly property var kinds: [
         { name: "Transcript", tasks: ["speech"], use: "Used by the Transcript tab under the Clip Monitor (Editing and Logging)." },
+        { name: "Sound", tasks: ["clean-voice"], use: "Used by the Clean Voice effect: Editing, Effects, Audio Effects." },
         { name: "Colour", tasks: ["auto-balance"], use: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model." },
         { name: "Object Mask", tasks: ["object-mask", "mask-edges"], use: "Used by the Object Mask palette of the Colour tab: click an object in the picture, a SAM model finds it and follows it through the clip. ViTMatte makes the edges of that mask finer (Fine edges)." },
         { name: "Other", tasks: [], use: "" }
@@ -342,9 +343,16 @@ Item {
                                 Label { anchors.verticalCenter: parent.verticalCenter; text: "Runs on:"; color: page.colorSubText; font.pixelSize: 11 }
                                 Where {
                                     objectName: "aiDevice_" + card.m.modelId
+                                    visible: card.info.devices.indexOf("gpu") >= 0
                                     width: 330
                                     device: card.m.device
                                     onChosen: function(d) { AiModels.setDevice(card.m.modelId, d) }
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: card.info.devices.indexOf("gpu") < 0
+                                    text: "the CPU"
+                                    color: page.colorText; font.pixelSize: 11
                                 }
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -463,9 +471,9 @@ Item {
                                             y: parent.height + 4
                                             visible: parent.hovered
                                             delay: 600
-                                            text: card.info.engine === "whisper" ? "Loads the model and runs it on a second of silence" : "Runs the model twice on a made-up grey picture"
+                                            text: card.info.engine === "voice" ? "Cleans a second of noise" : card.info.engine === "whisper" ? "Loads the model and runs it on a second of silence" : "Runs the model twice on a made-up grey picture"
                                         }
-                                        onClicked: card.info.engine === "whisper" ? Speech.test(card.m.modelId) : AiWorker.test(card.m.modelId)
+                                        onClicked: card.info.engine === "voice" ? CleanVoice.test(card.m.modelId) : card.info.engine === "whisper" ? Speech.test(card.m.modelId) : AiWorker.test(card.m.modelId)
                                     }
                                     PageButton {
                                         objectName: "aiDelete_" + card.m.modelId

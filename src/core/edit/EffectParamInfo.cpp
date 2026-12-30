@@ -43,6 +43,7 @@ const QHash<QString, Info> &table()
         {QStringLiteral("volume.volume"), {0, 2, true,
                                            "LINEAR gain, not dB: 1.0 = unity (0 dB), 0.5 = -6 dB, 0.25 = -12 dB, "
                                            "0 = silence, 2.0 = +6 dB (dB = 20*log10(value))"}},
+        {QStringLiteral("cleanvoice.strength"), {0, 100, true, "percent of the cleaned sound over the original: 0 = the original, 100 = only the cleaned one"}},
         // The effects a colour node can have too (gstgradefxcommon.h); lengths follow the picture's height
         {QStringLiteral("blur.strength"), {0, 100, true, "0 = none, 10 = soft, 100 = 8 % of the picture's height"}},
         {QStringLiteral("blur.direction"), {-100, 100, true, "-100 = only up and down, 0 = both, 100 = only sideways"}},

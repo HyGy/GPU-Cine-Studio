@@ -32,6 +32,8 @@ public:
 
     // The clip list with everything filled in, the layers of Track Between nodes too (TrackBetween.h), at every depth. w, h: the canvas; projectDir: where masks/ is.
     static QVariantList resolved(const QVariantList &clips, double w, double h, const QString &projectDir);
+    // The Clean Voice effects of a clip go through here on the way: CleanVoice::resolved(effects, recording, projectDir).
+    static QString (*voice)(const QString &, const QString &, const QString &);
     static QJsonObject resolvedGrade(const QJsonObject &grade);
 
     // Position and Zoom of a title that follows: {params: {fposx: {kf: [...]}, ...}}, or {why}.

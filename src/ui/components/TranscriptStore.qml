@@ -75,6 +75,7 @@ QtObject {
         queue = []
         jobs.clear()
         Speech.open(dir)
+        CleanVoice.open(dir)
         texts = new Map()
         notes = new Map()
         steps = new Map()

@@ -445,6 +445,12 @@ Item {
         }
     }
 
+    // A recording's cleaned sound is there: the engine gets the clips with it (in place, CleanVoice.h).
+    Connections {
+        target: CleanVoice
+        function onReady() { editingWorkspace.updateTimelineEngine() }
+    }
+
     MediaStallDialog {
         id: mediaStallDialog
         objectName: "mediaStallDialog"

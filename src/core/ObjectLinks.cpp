@@ -344,6 +344,8 @@ QJsonObject ObjectLinks::resolvedGrade(const QJsonObject &grade)
     return out;
 }
 
+QString (*ObjectLinks::voice)(const QString &, const QString &, const QString &) = nullptr;
+
 QVariantList ObjectLinks::resolved(const QVariantList &clips, double w, double h, const QString &projectDir)
 {
     QVariantList out = clips;
@@ -372,6 +374,8 @@ QVariantList ObjectLinks::resolved(const QVariantList &clips, double w, double h
             }
             to.insert(S("effects"), QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)));
         }
+        if (voice && text.contains(QLatin1String("\"cleanvoice\"")))
+            to.insert(S("effects"), voice(to.value(S("effects"), text).toString(), c.value(S("itemPath")).toString(), projectDir));
         if (to.isEmpty() && !c.contains(S("under"))) continue;
         QVariantMap n = c;
         n.remove(S("under"));

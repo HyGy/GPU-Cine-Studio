@@ -2532,6 +2532,14 @@ Rectangle {
     }
 
     // {w,h} of the clip's source media (bin metadata), or null if unknown.
+    // The recording of a clip, "" = it is none (a timeline, a title)
+    function clipFile(clipId) {
+        var row = findClipRowById(clipId)
+        if (row < 0) return ""
+        var c = clipsModel.get(row)
+        return c.clipKind === "timeline" || c.clipKind === "title" ? "" : c.itemPath || ""
+    }
+
     function clipSourceSize(clipId) {
         var row = findClipRowById(clipId)
         if (row < 0) return null

@@ -212,6 +212,9 @@ const QHash<QString, RegistryEntry> &registry()
         // property: see KdenliveImporter.cpp's volume branch for the
         // 10^(dB/20) conversion this depends on.
         { "volume",       { "volume name=effect0", nullptr, true } },
+        // "location" (the recording's cleaned sound) comes from CleanVoice::resolved(), never from the
+        // project. 48 kHz: what the cleaned sound is in; the places are counted in its samples.
+        { "cleanvoice",   { "audioconvert ! audioresample ! gcsvoice name=effect0 ! audioconvert ! audioresample", nullptr, true } },
     };
     return table;
 }
@@ -1005,7 +1008,7 @@ void setGradeTimeOffset(GESClip *clip)
     GList *effects = ges_clip_get_top_effects(clip);       // transfer full
     for (GList *l = effects; l; l = l->next) {
         const gchar *type = ges_meta_container_get_string(GES_META_CONTAINER(l->data), kEffectTypeMetaKey);
-        if (type && (qstrcmp(type, kGradeGraphType) == 0 || qstrcmp(type, kFxGraphType) == 0))   // its own, that of the timeline inside, effects
+        if (type && (qstrcmp(type, kGradeGraphType) == 0 || qstrcmp(type, kFxGraphType) == 0 || qstrcmp(type, "cleanvoice") == 0))   // its own, that of the timeline inside, effects
             ges_timeline_element_set_child_properties(GES_TIMELINE_ELEMENT(l->data), "time-offset", in, NULL);
     }
     g_list_free_full(effects, gst_object_unref);
@@ -1179,7 +1182,7 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
         }
         if (!enabled && ges_track_element_is_active(GES_TRACK_ELEMENT(effect)))
             qWarning() << "ClipEffects: disabled effect active after add" << id;
-        if (type == QLatin1String(kGradeGraphType) || type == QLatin1String(kFxGraphType)) setGradeTimeOffset(clip);
+        if (type == QLatin1String(kGradeGraphType) || type == QLatin1String(kFxGraphType) || type == QLatin1String("cleanvoice")) setGradeTimeOffset(clip);
         // A top-effect's control-source time base is CLIP-START-relative,
         // not media-time (verified live - different from the clip's own
         // source element, see applyAnimation()'s comment), so the offset
@@ -1470,7 +1473,7 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
         // A removed param: the rebuild leaves the element default, a live
         // update could not know that default - rebuild.
         if (vb.isUndefined()) return false;
-        if (isPathParam(k)) return false;
+        if (isPathParam(k) && type != QLatin1String("cleanvoice")) return false;
         LiveOp op;
         op.effectId = id;
         op.type = type;
@@ -1496,6 +1499,9 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
             // The whole grade as one string: the element re-plans it in
             // place (LUT paths resolved in applyLive()).
             op.kind = LiveOp::SetParam;
+            op.value = vb.toVariant();
+        } else if (vb.isString() && type == QLatin1String("cleanvoice") && k == QLatin1String("location")) {
+            op.kind = LiveOp::SetParam;     // the cleaned sound is there now: heard from the next buffer on
             op.value = vb.toVariant();
         } else {
             return false;   // strings (curve points, ...), arrays, objects

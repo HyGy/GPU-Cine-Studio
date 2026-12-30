@@ -178,6 +178,8 @@ set(SOURCES
     src/core/MemoryTrim.cpp
     src/core/speech/SpeechLines.cpp
     src/core/speech/SpeechWorker.cpp
+    src/core/voice/CleanVoice.cpp
+    src/core/voice/VoiceWorker.cpp
     src/core/Theme.cpp
     src/core/ColorSchemeWatcher.cpp
     src/core/X11ThreadInit.cpp
@@ -190,6 +192,7 @@ set(SOURCES
     src/core/GradePictureLoader.cpp
     src/core/gl/gstglgradegraph.c
     src/core/cpu/gstcsgradegraph.c
+    src/core/cpu/gstcsvoice.c
     src/core/cpu/gstcut.c
     src/core/CutLayer.cpp
     src/core/TrackBetween.cpp
@@ -308,6 +311,8 @@ set(HEADERS
     src/core/speech/Speech.h
     src/core/speech/SpeechLines.h
     src/core/speech/SpeechWorker.h
+    src/core/voice/CleanVoice.h
+    src/core/voice/VoiceWorker.h
     src/core/Theme.h
     src/core/ColorSchemeWatcher.h
     src/core/gl/gstgllut3d.h
@@ -318,6 +323,7 @@ set(HEADERS
     src/core/cpu/gstcsgrade.h
     src/core/gl/gstglgradegraph.h
     src/core/cpu/gstcsgradegraph.h
+    src/core/cpu/gstcsvoice.h
     src/core/cpu/gstcut.h
     src/core/CutLayer.h
     src/core/TrackBetween.h

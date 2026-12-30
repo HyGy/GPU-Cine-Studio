@@ -32,7 +32,8 @@ struct AiEntry {
     // plugin gives wrong numbers on Intel for ViTMatte, 2026-12-29.)
     QMap<QString, int> fixed;
     // "" = ONNX Runtime (AiWorkerHost); "whisper" = whisper.cpp, which comes with
-    // the program (core/speech/Speech.h) and needs no runtime. wordTimes: the
+    // the program (core/speech/Speech.h) and needs no runtime; "voice" = the file is
+    // itself the program that is run (core/voice/CleanVoice.h). wordTimes: the
     // model's kind, for the times of the words.
     QString engine, wordTimes;
     // One model of a family with one for each language (buzzasr.json): `language`

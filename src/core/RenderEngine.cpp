@@ -12,6 +12,7 @@
 #include "ClipEffects.h"
 #include "CutLayer.h"
 #include "ObjectLinks.h"
+#include "voice/CleanVoice.h"
 #include "GlDisplay.h"
 #include "GlTimeline.h"
 #include "TimeConv.h"
@@ -1619,6 +1620,12 @@ int RenderEngine::startRender(const QString &outputPath,
         calculatedDuration = qMax(calculatedDuration, clip.startTime + clip.durationSeconds);
 
     if (clips.isEmpty()) { emit error("No clips to render"); return -1; }
+    // An export must not differ from what the timeline will sound like in a minute.
+    if (const QStringList wait = CleanVoice::missing(clipList, settings.value("projectDir").toString()); !wait.isEmpty()) {
+        emit error(QStringLiteral("Clean Voice has not finished with the sound of %1. Wait for it, or switch the effect off.")
+                       .arg(QFileInfo(wait.first()).fileName() + (wait.size() > 1 ? QStringLiteral(" and %1 more").arg(wait.size() - 1) : QString())));
+        return -1;
+    }
     if (calculatedDuration <= 0.0) { emit error("Total duration is zero"); return -1; }
     const double rangeStart = qMax(0.0, settings.value("rangeStart", 0.0).toDouble());
     const double rangeEnd = qMin(calculatedDuration, settings.value("rangeEnd", 0.0).toDouble());

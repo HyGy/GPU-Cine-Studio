@@ -93,7 +93,9 @@ Rectangle {
             // Linear amplitude multiplier (1.0=unity/no change), NOT
             // dB - see ClipEffects.cpp's "volume" registry entry.
             { type: "volume", name: "Volume", mediaType: "audio",
-              params: { volume: 1.0 } }
+              params: { volume: 1.0 } },
+            { type: "cleanvoice", name: "Clean Voice", mediaType: "audio",
+              params: { strength: 100 } }
         ] }
     ]
 

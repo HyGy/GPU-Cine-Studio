@@ -425,6 +425,34 @@
           "sha256": "bf28d2e0be2c073286e88d60ad649d7123da2749a2d99133fd1098d5887e0225"
         }
       ]
+    },
+    {
+      "id": "clean-voice",
+      "name": "Clean Voice",
+      "task": "clean-voice",
+      "engine": "voice",
+      "summary": "Takes wind, water, engines and other noise out from behind a voice. Runs on the CPU.",
+      "version": "0.5.6",
+      "author": "Hendrik Schr\u00f6ter and others (DeepFilterNet 3)",
+      "homepage": "https://github.com/Rikorose/DeepFilterNet",
+      "licence": {
+        "name": "MIT or Apache-2.0",
+        "url": "https://github.com/Rikorose/DeepFilterNet/blob/main/LICENSE"
+      },
+      "attribution": "DeepFilterNet by Hendrik Schr\u00f6ter, Tobias Rosenkranz, Alberto N. Escalante-B. and Andreas Maier.",
+      "trainingData": "Speech, noises and room sounds of the DNS Challenge 4 collection, say its authors.",
+      "runtimes": [],
+      "devices": [
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "deep-filter",
+          "url": "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl",
+          "size": 36417296,
+          "sha256": "70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da"
+        }
+      ]
     }
   ]
 }

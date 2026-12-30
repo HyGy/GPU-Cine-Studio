@@ -2316,6 +2316,8 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
                     }
                     if (!inpointFirst)
                         ok = ges_timeline_element_set_inpoint(elem, newInPointNs) && ok;
+                    // (what goes by the time of the recording: Clean Voice, a grade)
+                    if (GES_IS_CLIP(elem)) ClipEffects::setGradeTimeOffset(GES_CLIP(elem));
 
                     if (!ok) {
                         // GES correctly refused an invalid intermediate
