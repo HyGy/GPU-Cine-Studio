@@ -199,6 +199,21 @@ def rotate(im):
     return small(out).convert("RGB")
 
 
+def clean_voice():
+    """noise at the left, only the words are left at the right"""
+    im, d = big(colour=(*BACK, 255))
+    noise = np.random.default_rng(4)
+    for i in range(33):
+        x = 10 + i * 5.2
+        word = 34 * abs(math.sin(i * 0.62)) * (0.35 + 0.65 * abs(math.sin(i * 0.21 + 1)))
+        if x < W / 2:
+            r = 14 + 22 * noise.random()
+            d.line(pts((x, H / 2 - r), (x, H / 2 + r)), fill=(128, 132, 138), width=int(2.6 * S))
+        d.line(pts((x, H / 2 - max(1.5, word)), (x, H / 2 + max(1.5, word))), fill=(90, 200, 140), width=int(2.6 * S))
+    d.line(pts((W / 2, 0), (W / 2, H)), fill=(255, 255, 255), width=S)
+    return small(im).convert("RGB")
+
+
 def volume():
     def draw(d):
         c = (126, 200, 150, 255)
@@ -233,6 +248,7 @@ def main():
         "flip": flip(im),
         "rotate": rotate(im),
         "volume": volume(),
+        "cleanvoice": clean_voice(),
     }
     os.makedirs(OUT, exist_ok=True)
     for name, p in pictures.items():

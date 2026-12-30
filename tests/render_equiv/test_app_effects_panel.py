@@ -26,7 +26,7 @@ IN_SECTIONS = {
     "Stylize": ["blur", "mosaic", "sharpen", "glow", "vignette", "grain"],
     "Shape": ["transform", "crop", "flip", "rotate"],
     "Compositing": ["imageoverlay", "colorkey", "fade"],
-    "Audio": ["volume"]}
+    "Audio": ["volume", "cleanvoice"]}
 
 
 def main():
