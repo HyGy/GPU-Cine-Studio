@@ -84,6 +84,8 @@
         <file>ui/editing/TimelineDropArea.qml</file>
         <file>ui/editing/WaveformView.qml</file>
         <file>ui/editing/EffectBrowserPanel.qml</file>
+        <file>ui/editing/EffectCard.qml</file>
+        <file>ui/editing/TransitionCard.qml</file>
         <file>ui/editing/GeneratorList.qml</file>
         <file>ui/editing/EffectInspectorPanel.qml</file>
         <file>ui/editing/EffectParamSlider.qml</file>
@@ -131,6 +133,8 @@
         <file>ui/colour/PictureDialog.qml</file>
         <file>ui/colour/EffectsPanel.qml</file>
         <file>ui/components/PictureEffects.js</file>
+        <file>ui/components/CardBrowser.qml</file>
+        <file>ui/components/BrowserCard.qml</file>
         <file>ui/colour/MaskWarning.qml</file>
         <file>ui/colour/MaskOverlay.qml</file>
         <file>ui/colour/WindowTrack.js</file>
@@ -190,5 +194,43 @@
 		<file>icons/edit-cut.svg</file>
 		<file>icons/edit-copy.svg</file>
 		<file>icons/edit-paste.svg</file>
+		<file>images/effects/blur.png</file>
+		<file>images/effects/brightness.png</file>
+		<file>images/effects/colorbalance.png</file>
+		<file>images/effects/colorkey.png</file>
+		<file>images/effects/contrast.png</file>
+		<file>images/effects/crop.png</file>
+		<file>images/effects/curves.png</file>
+		<file>images/effects/fade.png</file>
+		<file>images/effects/flip.png</file>
+		<file>images/effects/gamma.png</file>
+		<file>images/effects/glow.png</file>
+		<file>images/effects/grain.png</file>
+		<file>images/effects/imageoverlay.png</file>
+		<file>images/effects/lut3d.png</file>
+		<file>images/effects/mosaic.png</file>
+		<file>images/effects/rotate.png</file>
+		<file>images/effects/sharpen.png</file>
+		<file>images/effects/transform.png</file>
+		<file>images/effects/vignette.png</file>
+		<file>images/effects/volume.png</file>
+		<file>images/transitions/bar-wipe-lr.png</file>
+		<file>images/transitions/bar-wipe-tb.png</file>
+		<file>images/transitions/barndoor-dbl.png</file>
+		<file>images/transitions/barndoor-dtl.png</file>
+		<file>images/transitions/barndoor-h.png</file>
+		<file>images/transitions/barndoor-v.png</file>
+		<file>images/transitions/barnvee-u.png</file>
+		<file>images/transitions/box-wipe-bl.png</file>
+		<file>images/transitions/box-wipe-br.png</file>
+		<file>images/transitions/box-wipe-rc.png</file>
+		<file>images/transitions/clock-cw12.png</file>
+		<file>images/transitions/diagonal-tl.png</file>
+		<file>images/transitions/diagonal-tr.png</file>
+		<file>images/transitions/four-box-wipe-ci.png</file>
+		<file>images/transitions/from.png</file>
+		<file>images/transitions/iris-rect.png</file>
+		<file>images/transitions/to.png</file>
+		<file>shaders/transition.frag.qsb</file>
     </qresource>
 </RCC>
