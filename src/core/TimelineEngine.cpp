@@ -2743,6 +2743,7 @@ void TimelineEngine::play() {
     }
 
     qDebug() << "play(): Setting pipeline to PLAYING";
+    m_lateWordsFrom->store(g_get_monotonic_time() + kStartGraceUs);
     GstStateChangeReturn ret = gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_PLAYING);
     // GES has just set the size of this queue to 2 seconds (ges-pipeline.c, on the way to PLAYING).
     if (GstElement *queue = gst_bin_get_by_name(GST_BIN(m_pipeline), "vqueue")) {
@@ -3301,6 +3302,16 @@ bool TimelineEngine::installGLSink() {
     m_glSinkElement = sinkElement;
     m_timelineGradeEl = grade && GST_OBJECT_PARENT(grade) == GST_OBJECT(sinkBin) ? grade : nullptr;
     m_glSinkInstalled = true;
+    if (GstPad *pad = gst_element_get_static_pad(sinkElement, "sink")) {
+        using Until = std::shared_ptr<std::atomic<gint64>>;
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM,
+            [](GstPad *, GstPadProbeInfo *info, gpointer data) -> GstPadProbeReturn {
+                return GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_QOS
+                        && g_get_monotonic_time() < static_cast<Until *>(data)->get()->load()
+                    ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
+            }, new Until(m_lateWordsFrom), [](gpointer p) { delete static_cast<Until *>(p); });
+        gst_object_unref(pad);
+    }
     return true;
 }
 

@@ -79,8 +79,34 @@ def check_speeds(api):
               all(abs(seen[f] - want[f]) <= 0.501 and out.get(f) == seen[f] for f in FRAMES), {"want": want, "monitor": seen, "export": out})
 
 
+def check_start(api):
+    """Playing begins with the next picture, and none of the first ones is left out: the picture that
+    waited for the start is always "late", the mixer left out the next two or three for it."""
+    gl = api.eval(f"{E}.glMode") is True
+
+    def big(text):                                  # (it shows on a large canvas only; too much for the CPU timeline)
+        d = json.loads(stepped(0.0)(text))
+        if gl:
+            d["timelines"]["items"][0]["settings"].update(width=3840, height=1640)
+        return json.dumps(d)
+    T.load_fixture(api, "pause_start", big)
+    ready(api)
+    gaps = []
+    for start in (7.4, 8.52, 9.2, 10.0, 11.0, 6.96, 6.96):     # the last two: from the gap, the clip begins with the next picture
+        seek(api, start)
+        api.exec(f"{E}.setFrameWatch(true); {E}.play(); return true;")
+        time.sleep(0.6)
+        api.exec(f"{E}.pause(); return true;")
+        ready(api)
+        pts = [f["pts"] / 1e6 for f in api.eval(f"{E}.frameWatchLog()") if "pts" in f]
+        api.exec(f"{E}.setFrameWatch(false); return true;")
+        first = [start * 1000] + [p for p in pts if p > start * 1000 + 1][:7]
+        gaps.append(round(max(b - a for a, b in zip(first, first[1:])) / FRAME) - 1)
+    # (one start may stumble on a busy computer)
+    check("playing starts without leaving out pictures", sum(g > 0 for g in gaps) <= 1, {"left out": gaps})
+
+
 def check_pictures(api):
-    steps()
     for offset in (0.4, 0.425):                     # on a picture of the file; in the later half of one
         T.load_fixture(api, f"pause_steps_{round(offset * 1000)}", stepped(offset))
         ready(api)
@@ -140,6 +166,8 @@ def main():
         check(f"{ws}: the playhead is on the frame that is seen", all(-1 <= r["playhead"] - r["picture"] < FRAME for r in rows),
               {"ms": [round(r["playhead"] - r["picture"], 1) for r in rows]})
         check(f"{ws}: the playhead does not step back (one frame at most)", all(r["playhead_back"] <= FRAME for r in rows), {"ms": [r["playhead_back"] for r in rows]})
+    steps()
+    check_start(api)
     check_pictures(api)
     check_speeds(api)
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)

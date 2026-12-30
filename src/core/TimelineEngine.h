@@ -588,6 +588,12 @@ private:
     int m_heldFrameSerial = 0;
     QTimer *m_holdTimeout = nullptr;
     QTimer *m_holdRelease = nullptr;
+    // Until then (g_get_monotonic_time()) the sink's word that a picture came late goes no further.
+    // The picture that waited in PAUSED is always "late" when playing starts, and for it the mixer
+    // leaves out the next ones though they are ready (twice the lateness: 2-4 pictures, more when
+    // the next clip begins just then). A probe on the sink's pad, which may outlive this object.
+    static constexpr gint64 kStartGraceUs = 700000;
+    std::shared_ptr<std::atomic<gint64>> m_lateWordsFrom = std::make_shared<std::atomic<gint64>>(0);
     // setFrameWatch() test seam (probe on m_glSinkElement's sink pad).
     gulong m_frameWatchProbe = 0;
     QMutex m_frameWatchMutex;
