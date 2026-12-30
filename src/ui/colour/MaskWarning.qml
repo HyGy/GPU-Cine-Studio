@@ -8,7 +8,6 @@ Popup {
     id: root
     objectName: "maskWarning"
     property var mask: null             // MaskTask
-    property var media: null            // function(clipId): WindowTrackTask.media()
     readonly property var w: mask ? mask.warning : null
     property string refused: ""         // why it cannot go on now
 
@@ -17,7 +16,7 @@ Popup {
         var m = !w ? null : w.edges ? mask.edgeModel : mask.model
         return m ? (AiModels.devices, AiModels.otherGpus(m.modelId)) : []
     }
-    function goOn(gpu) { refused = mask.goOn(w, media(w.clip), gpu) }
+    function goOn(gpu) { refused = mask.goOn(w, gpu) }
     onWChanged: refused = ""
 
     parent: Overlay.overlay

@@ -1,0 +1,117 @@
+{
+  "name": "change_object",
+  "title": "Change or delete an object",
+  "description": "Renames an object, changes its colour, switches its fine edges on or off (hair, fur, motion blur: a second model goes along the edge of every frame in the background; track_object with action status waits for it) or deletes it with its masks. One that is used is only deleted with evenIfUsed: the nodes and titles that use it then do nothing. The user can undo it on the Objects tab; the undo tool does not reach it.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "objectId": {
+        "type": "string",
+        "description": "The object (list_objects)."
+      },
+      "name": {
+        "type": "string",
+        "description": "New name."
+      },
+      "colour": {
+        "type": "string",
+        "description": "New colour, #rrggbb."
+      },
+      "fine": {
+        "type": "boolean",
+        "description": "Fine edges on or off."
+      },
+      "delete": {
+        "type": "boolean",
+        "description": "true: deletes it."
+      },
+      "evenIfUsed": {
+        "type": "boolean",
+        "description": "true: delete it also when something uses it."
+      }
+    },
+    "required": [
+      "objectId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "objectId": {
+        "type": "string",
+        "description": "The object."
+      },
+      "name": {
+        "type": "string",
+        "description": "Its name."
+      },
+      "colour": {
+        "type": "string",
+        "description": "Its colour, #rrggbb."
+      },
+      "itemId": {
+        "type": "string",
+        "description": "Its recording in the Project Bin."
+      },
+      "file": {
+        "type": "string",
+        "description": "The name of that file."
+      },
+      "fine": {
+        "type": "boolean",
+        "description": "Fine edges are on."
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The clicks: index, time_s, x, y, add."
+      },
+      "tracked": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "Parts of the recording that have masks: from_s, to_s (time in the recording)."
+      },
+      "usedBy": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The clips and titles that use it."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made the masks."
+      },
+      "edgesMissing": {
+        "type": "boolean",
+        "description": "Fine edges are on, but some frames have none yet (track_object with action edges makes them)."
+      },
+      "note": {
+        "type": "string",
+        "description": "What there is to know about the result."
+      },
+      "deleted": {
+        "type": "boolean",
+        "description": "It was deleted."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

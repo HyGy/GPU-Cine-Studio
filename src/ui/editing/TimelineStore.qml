@@ -108,6 +108,10 @@ QtObject {
     // active one, so the stored states are current.
     // A clip's effects for the engine: that of a timeline has the grade of the inner one in front.
     function engineEffects(c) { return Nested.isNested(c) ? Nested.engineEffects(items, c) : c.effects || "" }
+    // An entry of an engine's list with what it needs besides (a title that follows an object: the clips under it).
+    function engineClip(c, entry, stored) {
+        return c.clipKind === "title" && String(c.effects || "").indexOf('"follow"') >= 0 ? Object.assign(entry, Nested.under(c, stored || timelinePanel().clipsArray())) : entry
+    }
     // The grade of a timeline as JSON, "" = none.
     function timelineGradeJson(id) {
         var g = !id || id === activeId ? timelinePanel().timelineGrade : Nested.gradeOf(items.get(id))
@@ -324,7 +328,7 @@ QtObject {
                 if (!p.ok) { broken = p.error; return null }
                 if (l === link) top = p
                 files.push(p.path)
-                return { key: p.path, dir: p.dir, timelines: JSON.parse(p.timelines) }
+                return { key: p.path, dir: p.dir, timelines: JSON.parse(p.timelines), objects: JSON.parse(p.objects || "[]") }
             }
             return null
         }, [projectFile()], "")

@@ -13,9 +13,12 @@ Item {
     property string nodeId: ""
     property rect pic: Qt.rect(0, 0, width, height)
     property real clipPosition: 0        // seconds in the media
+    property real ahead: 0               // while it plays: the length of a picture, the masks of the next ones are made before they are due
     property string tool: "add"          // "add" | "subtract" | "delete"
     readonly property bool subtract: tool === "subtract"
     property bool shown: true            // the coloured mask
+    property bool clicks: true           // false: only the mask is shown (the Colour workspace)
+    property var look: null              // {grow, soft, invert, fine}: as a node uses it
 
     readonly property var here: mask && nodeId !== "" ? (mask.revision, mask.pointsAt(clipId, nodeId, clipPosition)) : []
     readonly property bool busy: !!mask && nodeId !== "" && (mask.revision, mask.busy(clipId, nodeId, clipPosition))
@@ -59,47 +62,62 @@ Item {
         RotationAnimator on rotation { running: spinner.visible; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
     }
 
-    // Two pictures: the new one is made in the background while the last one stays, so that
-    // nothing blinks and the picture that plays need not wait. What is too late is left out.
+    // A few pictures: the new one is made in the background while the last one stays, so that
+    // nothing blinks and the picture that plays need not wait. While it plays the next ones are
+    // made in advance; when they come too late, the newest that is due is shown.
     Item {
         id: over
         objectName: "maskOverlayImage"
         x: root.pic.x; y: root.pic.y; width: root.pic.width; height: root.pic.height
         visible: root.shown && source !== ""
-        readonly property string source: root.mask && root.nodeId !== "" ? (root.mask.revision, root.mask.url(root.clipId, root.nodeId, root.clipPosition)) : ""
+        function at(t) { return root.mask.url(root.clipId, root.nodeId, t, root.look) }
+        readonly property string source: root.mask && root.nodeId !== "" ? (root.mask.revision, at(root.clipPosition)) : ""
         property int front: 0
-        readonly property string painted: visible ? String(pictures.itemAt(front) ? pictures.itemAt(front).source : "") : ""
+        readonly property string painted: visible && pictures.itemAt(front) ? String(pictures.itemAt(front).source) : ""
         onSourceChanged: load()
         function load() {
-            var back = pictures.itemAt(1 - front), now = pictures.itemAt(front)
-            if (!back || back.status === Image.Loading) return          // (its end comes here again)
-            if (source === "") { back.source = ""; now.source = ""; return }
-            if (String(now.source) === source) return
-            if (String(back.source) === source) { front = 1 - front; return }
-            back.source = source
+            var i, p, all = []
+            for (i = 0; i < pictures.count; i++) { p = pictures.itemAt(i); if (p) all.push(p) }
+            if (all.length < pictures.count) return
+            if (source === "") { all.forEach(function(p) { p.source = "" }); return }
+            var now = root.clipPosition, want = [{ s: source, t: now }]
+            for (i = 1; root.ahead > 0 && i <= 2; i++) {
+                var s = at(now + i * root.ahead)
+                if (s !== "" && want.every(function(w) { return w.s !== s })) want.push({ s: s, t: now + i * root.ahead })
+            }
+            // what is seen
+            var best = all.findIndex(function(p) { return String(p.source) === source && p.status === Image.Ready })
+            if (best < 0 && root.ahead > 0)
+                all.forEach(function(p, k) { if (p.status === Image.Ready && p.t <= now && now - p.t < 0.5 && (best < 0 || p.t > all[best].t)) best = k })
+            if (best >= 0) front = best
+            // what is to be made
+            want.forEach(function(w) {
+                if (all.some(function(p) { return String(p.source) === w.s })) return
+                var free = all.find(function(p, k) { return k !== front && p.status !== Image.Loading && want.every(function(o) { return o.s !== String(p.source) }) })
+                if (free) { free.t = w.t; free.source = w.s }       // (none: the end of one comes here again)
+            })
         }
         Repeater {
             id: pictures
-            model: 2
+            model: 4
             Image {
                 required property int index
+                property real t: 0          // the picture of the recording it was made for
                 anchors.fill: parent
                 visible: over.front === index
                 asynchronous: true
                 cache: false
                 smooth: true
                 mipmap: true
-                onStatusChanged: {
-                    if (status === Image.Loading || over.front === index) return
-                    if (status === Image.Ready && over.source !== "") over.front = index
-                    Qt.callLater(over.load)
-                }
+                onStatusChanged: if (status !== Image.Loading) Qt.callLater(over.load)
             }
         }
     }
 
     MouseArea {
         objectName: "maskOverlayMouse"
+        enabled: root.clicks
+        visible: root.clicks
         x: root.pic.x; y: root.pic.y; width: root.pic.width; height: root.pic.height
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
@@ -130,7 +148,7 @@ Item {
     }
 
     Repeater {
-        model: root.here
+        model: root.clicks ? root.here : []
         delegate: Rectangle {
             required property var modelData
             readonly property bool add: modelData.point.add
@@ -154,7 +172,7 @@ Item {
     Rectangle {
         id: notice
         objectName: "maskNotice"
-        visible: root.busy || root.tracking || root.refining || root.outcome !== ""
+        visible: root.clicks && (root.busy || root.tracking || root.refining || root.outcome !== "")
         x: root.pic.x + (root.pic.width - width) / 2
         y: root.pic.y + 14
         width: noticeRow.width + 32; height: noticeRow.height + 18; radius: 6

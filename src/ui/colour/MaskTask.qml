@@ -1,28 +1,26 @@
 import QtQuick
 import VideoEditor 1.0
 
-// The object masks of the Object Mask palette. A node's mask is in the clip's grade (saved,
-// undone, copied and split with it): params.objectMask = {
-//   points: [{t, x, y, add, base}]   the clicks: t = media time, x, y 0..1 in the clip's picture.
+// The work on the masks of an object: the clicks, the model's answers, the fine edges and one tracking.
+// ObjectTask.qml is made of it (and has the parts to track); `clip` is the path of a recording, `node`
+// the id of its object, kept by `store` (ObjectStore.qml):
+//   points: [{t, x, y, add, base}]   the clicks: t = media time, x, y 0..1 in the picture.
 //       base: the name of the tracked mask that a click corrects ("" = the clicks find the object)
 //   layers: [{file, t} | {file}]     files below the project (src/core/ml/MaskStore.h): the mask of a
 //       clicked frame, or a track. A later one counts before an earlier one.
 //       fine: the same mask with fine edges (MaskEdges), made after it; it counts while fine is on
-//   grow, soft, invert, fine, model, media (the file name of the media it was made on) }
-// The files are made by ObjectMask (clicks) and MaskTracker. A click is in the grade at once, with
-// the name its file will have: undo and redo need not wait for the model, and a file that is
+//   fine, model
+// The files are made by ObjectMask (clicks) and MaskTracker. A click is in the project at once, with
+// the name its file will have: undo need not wait for the model, and a file that is
 // missing (undone before it was made) is made again when its frame is looked at.
 Item {
     id: root
     property int notes: 0
     readonly property int revision: notes + (store ? store.revision : 0)
     property var states: new Map()                // file -> {look, error, note, ms}: how the model's work went
-    property var store: null                      // ColourStaticStore: how the grade is changed
+    property var store: null                      // ObjectStore: where they are kept
     property var timelinePanel: null
     property real frame: 0.04                     // one picture of the timeline, in media time
-    // For ObjectTask.qml, whose masks belong to a recording: `clip` is then the path of the file, `node` the object.
-    property bool ofFiles: false
-    property var other: null                      // the other MaskTask: both use the same model and the same trackers
     property bool chained: false                  // more parts are tracked after this one: the edges come after the last
     property var onwards: null                    // function(warning): how a tracking that broke off goes on
 
@@ -35,8 +33,7 @@ Item {
     // While the palette is open the model stays loaded, so the first click need not wait for it.
     property bool open: false
     readonly property string prepared: open && model ? model.modelId : ""
-    onPreparedChanged: ObjectMask.prepare(prepared || (other ? other.prepared : ""))
-    onOpenChanged: if (open) wanted = String(Backend.getSetting("colour/maskModel", ""))      // (perhaps chosen at the other place)
+    onPreparedChanged: ObjectMask.prepare(prepared)
     // what can be chosen: a model with its original and its faster version both there is there twice
     readonly property var versions: {
         var out = []
@@ -230,48 +227,7 @@ Item {
         }
     }
 
-    // ---- following the object through the clip
-    // From where: {at, mask, direction, backAt, backMask} or {why}. A clicked frame at the playhead
-    // starts there. Otherwise the playhead need not be on a mask: the nearest frame that was corrected
-    // after it had been tracked, else the ends of the nearest masked part (what it has stays, only
-    // the rest is made). Is nothing missing in this direction, everything is made again from here.
-    function startOf(clip, node, media, t, direction) {
-        var m = mask(clip, node), list = files(clip, node), s = shotAt(clip, node, t)
-        if (s) return nameAt(clip, node, t) ? { at: s.t, mask: nameAt(clip, node, t), direction: direction } : { why: s.error || "The mask of this frame is missing: click the object again." }
-        t = Math.max(media.from, Math.min(media.to - 0.001, t))
-        var fwd = direction !== "reverse", back = direction !== "forward"
-        function far(x) { return Math.abs(x.t - t) }
-        var fixed = m.layers.filter(function(l, i) {
-            return l.t !== undefined && l.t >= media.from - 0.001 && l.t < media.to && ObjectMask.has(l.file)
-                && m.layers.some(function(o, k) { return k < i && o.t === undefined && ObjectMask.maskAt([o.file], l.t) !== "" })
-        }).sort(function(a, b) { return far(a) - far(b) || m.layers.indexOf(b) - m.layers.indexOf(a) })[0]
-        if (fixed) return { at: fixed.t, mask: ObjectMask.maskAt([fixed.file], fixed.t), direction: direction }
-        var part = ObjectMask.ranges(list).filter(function(r) { return r.to > media.from + 0.001 && r.from < media.to - 0.001 })
-                                          .map(function(r) { return { from: Math.max(media.from, r.from), to: Math.min(media.to, r.to) } })
-                                          .sort(function(a, b) { return away(a) - away(b) })[0]
-        function away(r) { return Math.max(0, r.from - t, t - r.to) }
-        if (!part) return { why: "There is no mask in this part of the media: click the object first." }
-        fwd = fwd && part.to < media.to - frame * 0.6
-        back = back && part.from > media.from + frame * 0.6
-        if (!fwd && !back) {
-            var here = nameAt(clip, node, t)
-            return here ? { at: t, mask: here, direction: direction } : { why: "Everything in this direction is tracked already." }
-        }
-        // the very frames at the ends. Masks with nothing in them: the object was not seen there. For
-        // 3 s: it was given up as lost; for less, it had stopped before that: on from where it was seen
-        function end(x, step) {
-            for (var y = x; Math.abs(y - x) < 2.9 && y >= part.from - 0.001 && y < part.to; y += step) {
-                var n = ObjectMask.maskAt(list, y)
-                if (n !== "" && ObjectMask.extent(n).share > 0) return { at: Number(n.split("#").pop()) / 1e6, mask: n }
-            }
-            return null
-        }
-        var a = back ? end(part.from, frame) : null, b = fwd ? end(part.to - 0.002, -frame) : null
-        if (!a && !b) return { why: "The object is not seen any more where the tracked part ends: click it where it is there again." }
-        if (!b) return { at: a.at, mask: a.mask, direction: "reverse" }
-        if (!a) return { at: b.at, mask: b.mask, direction: "forward" }
-        return { at: b.at, mask: b.mask, direction: "both", backAt: a.at, backMask: a.mask }
-    }
+    // ---- following the object (ObjectTask.start() begins it)
     property var job: null                        // {clip, node} while it runs
     readonly property bool tracking: job !== null
     property string trackNote: ""                 // how the last one ended
@@ -279,10 +235,10 @@ Item {
     property string once: ""                      // the model that runs on another GPU for this one tracking
     function onceEnds() { if (once) AiModels.useGpuOnce(once, ""); once = "" }
     // What broke off goes on, on another GPU when one is given ("" = on the usual one)
-    function goOn(o, media, gpu) {
+    function goOn(o, gpu) {
         var m = o.edges ? edgeModel : model
         if (gpu && m) { once = m.modelId; AiModels.useGpuOnce(once, gpu) }
-        var why = o.edges ? refine(o.clip, o.node) : onwards ? onwards(o) : track(o.clip, o.node, media, o.t, o.direction)
+        var why = o.edges ? refine(o.clip, o.node) : onwards(o)
         if (why || o.edges && !refining) onceEnds()
         if (!why) warning = null
         return why
@@ -291,43 +247,11 @@ Item {
     // null = nothing, or the user has seen it
     property var warning: null
     signal trackDone(var r)                       // {ok, message, frames}
-    // media: WindowTrackTask.media(); direction forward | reverse | both. "" = started, else why not
-    // held: the grade is changed by takeHeld() (an AI tool, whose undo step it is), not when it ends
-    function track(clip, node, media, t, direction, held) {
-        if (tracking) return "An object is being tracked already."
-        if (media.why) return media.why
-        if (!model) return "Download a model first (Models...)."
-        if (refining) return "The edges are being refined: wait for that or stop it first."
-        if (ObjectMask.asked.length) return "The mask is still being made: wait for it first."
-        if (timelinePanel.isClipLocked(clip)) return "The clip is on a locked track."
-        if ((store.gradeNode(clip, node) || {}).locked) return "The node is locked."
-        if (!active(clip, node)) return "Click the object first."
-        var begin = startOf(clip, node, media, t, direction)
-        if (begin.why) return begin.why
-        var why = MaskTracker.start(Object.assign({ model: model.modelId, path: media.path, from: media.from, to: media.to,
-                                      marks: mask(clip, node).shots.filter(function(o) { return !near(o.t, begin.at) })
-                                                             .map(function(o) { return { t: o.t, mask: ObjectMask.maskAt([o.file], o.t) } }) }, begin))
-        if (why) return why
-        trackNote = ""
-        trackProblem = null
-        warning = null
-        job = { clip: clip, node: node, t: t, direction: direction, start: media.start, from: media.from, speed: media.speed, held: held === true }
-        return ""
-    }
-    property var ended: null                      // {r, j} of a held one, until takeHeld()
-    function takeHeld() {
-        var e = ended
-        ended = null
-        if (!e) return null
-        job = null
-        return trackEnded(e.r, e.j)
-    }
     Connections {
         target: MaskTracker
         function onFinished(r) {
             var j = root.job
             if (!j) return
-            if (j.held) { root.ended = { r: r, j: j }; return }
             root.job = null
             if (!root.chained) root.onceEnds()
             root.trackEnded(r, j)
@@ -345,7 +269,7 @@ Item {
             ok = why === ""
         }
         if (ok && !root.chained && root.mask(j.clip, j.node).fine) root.refine(j.clip, j.node)
-        var lost = r.lost.map(function(t) { return (j.start + (t - j.from) / j.speed).toFixed(2) }).join(" and ")
+        var lost = r.lost.map(function(t) { return t.toFixed(2) }).join(" and ")
         root.trackNote = r.error ? r.error : why ? why : lost ? "The object is not seen any more from " + lost + " s. If it is there again later, click it there and track on."
             : r.stopped ? "Stopped." : !ok ? "There is no more frame of the clip in this direction." : r.note ? "It " + r.note : ""
         if (r.error) {
@@ -360,16 +284,18 @@ Item {
     // the clicks of this frame with another model
     function again(clip, node, t) { var s = shotAt(clip, node, t); if (s && model) change(clip, node, s.t, mask(clip, node).points, "Object mask with another model") }
     function busy(clip, node, t) { var s = shotAt(clip, node, t); return !!s && ObjectMask.asked.indexOf(shotKey(clip, node, s.t)) >= 0 }
-    function url(clip, node, t) {
+    // look: {grow, soft, invert, fine} as a node uses it, null = as the object is
+    function url(clip, node, t, look) {
         var live = tracking && job.clip === clip && job.node === node ? MaskTracker.maskAt(MaskTracker.track, t) : ""
-        var name = live || shownAt(clip, node, t), m = mask(clip, node)
-        return name ? "image://objectmask/" + encodeURIComponent(name) + "/" + m.grow + "/" + m.soft + "/" + (m.invert ? 1 : 0) + (m.colour ? "-" + m.colour.slice(1) : "") : ""
+        var m = mask(clip, node), k = look || none
+        var name = live || (look && look.fine === false ? nameAt(clip, node, t) : shownAt(clip, node, t))
+        return name ? "image://objectmask/" + encodeURIComponent(name) + "/" + k.grow + "/" + k.soft + "/" + (k.invert ? 1 : 0) + (m.colour ? "-" + m.colour.slice(1) : "") : ""
     }
     Connections {
         target: ObjectMask
         function onResult(r) {
             var k = r.key.split("\n")
-            if (k.length !== 3 || (k[0][0] === "/") !== root.ofFiles) return             // asked for by somebody else
+            if (k.length !== 3) return             // asked for by somebody else
             var s = root.mask(k[0], k[1]).shots.find(function(s) { return String(s.t) === k[2] })
             if (!s || r.file && r.file !== s.file) { if (r.id) ObjectMask.drop(r.id); return }
             root.setState(s.file, r.error ? { error: r.error } : { look: r.id || 0, note: r.note, ms: r.ms })

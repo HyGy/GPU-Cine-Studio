@@ -9,6 +9,7 @@
 #include "GlWorkload.h"
 #include "FrameRate.h"
 #include "ClipEffects.h"
+#include "ObjectLinks.h"
 #include "GlDisplay.h"
 #include "GlTimeline.h"
 #include "TimeConv.h"
@@ -1595,7 +1596,14 @@ int RenderEngine::startRender(const QString &outputPath,
 {
     Q_UNUSED(totalDuration);
 
-    const QList<RenderJob::Clip> clips = ClipBuilder::fromList(clipList);
+    // the canvas as the job counts it: the project's, else the output size
+    double w = settings.value("canvasWidth", 0).toDouble(), h = settings.value("canvasHeight", 0).toDouble();
+    if (!(w > 0 && h > 0)) {
+        const QStringList dim = settings.value("resolution").toString().split(' ').first().split('x');
+        w = dim.first().toDouble();
+        h = dim.last().toDouble();
+    }
+    const QList<RenderJob::Clip> clips = ClipBuilder::fromList(ObjectLinks::resolved(clipList, w > 0 ? w : 1920, h > 0 ? h : 1080, settings.value("projectDir").toString()));
     double calculatedDuration = 0.0;
     for (const RenderJob::Clip &clip : clips)
         calculatedDuration = qMax(calculatedDuration, clip.startTime + clip.durationSeconds);

@@ -1,0 +1,99 @@
+{
+  "name": "follow_object",
+  "title": "Make a title follow an object",
+  "description": "A title clip moves with a tracked object of a recording under it. Only the link is kept, so the movement stays right when clips are moved or trimmed or the object is corrected. On the frame time_s the title stands in its own place (its X and Y position); put it there first. Where the object is not seen it stays where it was last. convert turns the movement into Position and Zoom keyframes, which no longer follow. One undo step.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "clipId": {
+        "type": "string",
+        "description": "A title clip (list_clips)."
+      },
+      "objectId": {
+        "type": "string",
+        "description": "The object (list_objects); it has to be tracked at time_s. Can be left out when the title follows one already."
+      },
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Timeline time of that frame (default: the playhead)."
+      },
+      "size": {
+        "type": "boolean",
+        "description": "true: grows and shrinks with the object (default false)."
+      },
+      "even": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "Smoothness of the movement (default 20)."
+      },
+      "stop": {
+        "type": "boolean",
+        "description": "true: it does not follow any more."
+      },
+      "convert": {
+        "type": "boolean",
+        "description": "true: makes keyframes of the movement."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
+      }
+    },
+    "required": [
+      "clipId"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "clipId": {
+        "type": "string",
+        "description": "The title."
+      },
+      "objectId": {
+        "type": "string",
+        "description": "Empty = it follows nothing."
+      },
+      "at_s": {
+        "type": "number",
+        "description": "The frame in the recording on which the title is in its own place."
+      },
+      "size": {
+        "type": "boolean",
+        "description": "As set."
+      },
+      "even": {
+        "type": "number",
+        "description": "As set."
+      },
+      "changed": {
+        "type": "boolean",
+        "description": "Something was changed."
+      },
+      "undoable": {
+        "type": "boolean",
+        "description": "undo takes it back."
+      },
+      "revision": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

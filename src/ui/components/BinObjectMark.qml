@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import VideoEditor 1.0
+import "../colour"
 
 // The sign of a Project Bin row whose file has objects, or one that is being tracked.
 // A click opens the Objects tab in the Logging workspace.
@@ -15,11 +16,10 @@ Item {
     readonly property bool working: !!task && task.chain !== null && task.chain.path === file
 
     visible: list.length > 0
-    width: working ? busyText.width : 13
+    width: working ? busyText.width : 15
     height: 14
     readonly property color tint: selected ? "white" : list.length ? list[0].colour : "#28c8ff"
-    Rectangle { visible: !mark.working; x: 1; y: 2; width: 11; height: 11; radius: 5.5; color: "transparent"; border.color: mark.tint; border.width: 1.5
-                Rectangle { anchors.centerIn: parent; width: 5; height: 5; radius: 2.5; color: mark.tint } }
+    ToolGlyph { visible: !mark.working; anchors.centerIn: parent; width: 14; height: 14; kind: "mask"; tint: mark.tint }     // (as the Object Mask palette)
     Text { id: busyText; visible: mark.working; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 10; font.bold: true; color: mark.selected ? "white" : "#4a9eff"
            text: visible ? Math.floor(MaskTracker.progress * 100) + "%" : "" }
     MouseArea {

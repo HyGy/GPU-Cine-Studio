@@ -10,10 +10,11 @@ import VideoEditor 1.0
 QtObject {
     id: store
     property int revision: 0
+    onRevisionChanged: ObjectLinks.setObjects(objects)      // (the engines take them from there)
     property var objects: []                // of all files
     property var steps: new Map()           // file -> [{label, list (its objects before), token}]
     readonly property var colours: ["#28c8ff", "#ff9f40", "#6fdc6f", "#ff6fae", "#c79bff", "#ffe14d", "#ff6a5e", "#4fe0c0"]
-    // Which clips use an object: function(id) -> [text], none so far (nodes and effects have masks of their own)
+    // Which clips use an object: function(id) -> [text]
     property var usersOf: function(id) { return [] }
 
     function of(file) { revision; return file === "" ? [] : objects.filter(function(o) { return o.media === file }) }
@@ -112,7 +113,7 @@ QtObject {
     readonly property QtObject refresher: QtObject { function request() {} }
     function gradeNode(file, id) { return object(file, id) }
     function objectMask(file, id) { return object(file, id) }
-    readonly property var labels: ({ "Track object mask": "Tracking", "Add mask point": "Click", "Add mask point (take away)": "Click", "Remove mask point": "Delete Point",
+    readonly property var labels: ({ "Track object mask": "Tracking", "Add mask point": "Click", "Add mask point (take away)": "Click", "Remove mask point": "Delete Point", "Object mask with another model": "Another Model",
                                      "Fine mask edges": "Fine Edges", "Fine mask edges off": "Fine Edges Off" })
     function stage(file, id, change, label, done) {
         var m = change.objectMask

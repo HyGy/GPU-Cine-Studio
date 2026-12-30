@@ -767,10 +767,10 @@ gg_matte_parse (GgMatte * m, const GjVal * params, const gchar * node_id,
   {
     const GjVal *o = gj_get (params, "objectMask");
     const GjVal *l = o && o->k == GJ_OBJ ? gj_get (o, "layers") : NULL;
-    if (l && l->k == GJ_ARR && l->n > 0) {
+    if (l && l->k == GJ_ARR) {    /* (none: an object without a mask, the node does nothing) */
       m->obj = g_new0 (GgObj, 1);
-      m->obj->path = g_new0 (gchar *, l->n);
-      m->obj->file = g_new0 (GccObjFile *, l->n);
+      m->obj->path = g_new0 (gchar *, l->n + 1);
+      m->obj->file = g_new0 (GccObjFile *, l->n + 1);
       for (guint i = 0; i < l->n; i++)
         if (l->items[i]->k == GJ_STR)
           m->obj->path[m->obj->n++] = g_strdup (l->items[i]->str);

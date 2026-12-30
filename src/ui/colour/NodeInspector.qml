@@ -200,7 +200,9 @@ Rectangle {
     // The middle panel switches between "curves", "qualifier" and "window" (the icons of the PaletteBar).
     property string paletteKind: "primaries"
     property var trackTask: null         // WindowTrackTask
-    property var maskTask: null          // MaskTask
+    property var objectTask: null        // ObjectTask
+    property real frame: 0.04            // one picture of the timeline
+    signal objectEditRequested(string objectId, real seconds)
     property alias maskPanel: maskPanel
     // page of the primaries palette: "wheels" (Lift / Gamma / Gain), "bars" (the same as sliders) or
     // "log" (Shadow / Midtone / Highlights)
@@ -901,10 +903,13 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.nodeType === "corrector" && root.page === 8
-            mask: root.maskTask
+            task: root.objectTask
+            store: root.store
+            timelinePanel: root.timelinePanel
+            onEditRequested: function(id, seconds) { root.objectEditRequested(id, seconds) }
             media: trackerPanel.media
             // the frame that is shown: masks belong to frames, the playhead may stand between two
-            readonly property real step: root.maskTask ? root.maskTask.frame : 0.04
+            readonly property real step: root.frame
             clipPosition: !trackerPanel.media.path ? 0 : trackerPanel.media.from + Math.max(0, Math.floor((trackerPanel.clipPosition - trackerPanel.media.from) / step + 0.05)) * step
             inClip: trackerPanel.inClip
             timelineEngine: root.timelineEngine

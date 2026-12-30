@@ -166,6 +166,23 @@ var cases = {
         var r = linkedItems("lnk1", { project: "/p/x", timelineId: "a", paths: { "/m/a b.mov": "/new/a b.mov" } }, reader({ "/p/x": file("/p", [tl("a", [c])]) }), [])
         return same(r.items[0].state.clips[0].itemPath, "/new/a b.mov")
     },
+    "linked: its objects come along, with absolute files": function() {
+        var fx = JSON.stringify([{ type: "grade", nodes: [{ id: "n1", params: { objectMask: { object: "o1", grow: 5, invert: true } } }, { id: "n2", params: { objectMask: { object: "gone" } } }] }])
+        var follow = JSON.stringify([{ type: "transform", params: {}, follow: { object: "o1", at: 2, size: true, even: 20 } }])
+        var f = file("/p", [tl("a", [media("1", "V1", 0, 2, { effects: fx }), media("2", "V2", 0, 2, { clipKind: "title", effects: follow })])])
+        f.objects = [{ id: "o1", fine: true, media: "/m/1.mov", layers: [{ file: "masks/000/a.gcsmask", fine: "masks/000/b.gcsmask" }, { t: 1, file: "masks/000/c.gcsmask" }] }]
+        var c = linkedItems("lnk1", { project: "/p/x", timelineId: "a", paths: { "/m/1.mov": "/new/1.mov" } }, reader({ "/p/x": f }), []).items[0].state.clips
+        var l = [{ file: "/p/masks/000/a.gcsmask", fine: "/p/masks/000/b.gcsmask" }, { file: "/p/masks/000/c.gcsmask" }]
+        var n = JSON.parse(c[0].effects)[0].nodes
+        return all([same(n[0].params.objectMask, { layers: l, grow: 5, soft: 0, invert: true, fine: true }), same(n[1].params.objectMask, { object: "gone" }),
+                    same(JSON.parse(c[1].effects)[0].follow, { at: 2, size: true, even: 20, track: { media: "/new/1.mov", layers: l } })])
+    },
+    "a title that follows takes the clips under it along": function() {
+        var title = media("t", "V2", 5, 4, { clipKind: "title", hasVideo: true, effects: '[{"type":"transform","follow":{"object":"o"}}]' })
+        var clips = [title, media("1", "V1", 0, 5, { hasVideo: true }), media("2", "V1", 5, 2, { hasVideo: true, speed: 2 }), media("3", "V1", 7, 9, { hasVideo: true }), media("4", "A1", 5, 9, { hasVideo: false })]
+        return all([same(under(title, clips).under.map(function(c) { return [c.startTime, c.speed] }), [[5, 2], [7, 1]]), same(under(clips[1], clips), {}),
+                    same(under(Object.assign({}, title, { effects: "" }), clips), {})])
+    },
     "what is in a timeline, for Clip Information": function() {
         var t = { id: "a", settings: {}, state: { tracks: [{ type: "video" }, { type: "audio" }, { type: "audio" }], clips: [
             { clipId: "1", hasVideo: true, isLinked: true, hasTransition: true, effects: '[{"type":"grade"},{"type":"fade"}]' },

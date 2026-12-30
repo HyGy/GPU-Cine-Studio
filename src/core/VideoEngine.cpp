@@ -305,6 +305,11 @@ qint64 VideoEngine::currentPosition() {
     return m_position;
 }
 
+qint64 VideoEngine::positionNow() const {
+    gint64 ns = 0;
+    return m_pipeline && gst_element_query_position(m_pipeline, GST_FORMAT_TIME, &ns) ? ns / GST_MSECOND : m_position;
+}
+
 void VideoEngine::seekWithFlags(qint64 positionMs, int flags) {
     if (!m_pipeline) {
         return;

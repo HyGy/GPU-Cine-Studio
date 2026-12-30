@@ -855,7 +855,8 @@ QVariantMap BackendManager::readProjectTimelines(const QString &filePath) const
     const QString name = root.value("projectSettings").toObject().value("name").toString();
     return {{"ok", true}, {"gone", false}, {"path", info.canonicalFilePath()}, {"dir", info.canonicalPath()},
             {"name", name.isEmpty() ? info.completeBaseName() : name},
-            {"timelines", QString::fromUtf8(QJsonDocument(timelines).toJson(QJsonDocument::Compact))}};
+            {"timelines", QString::fromUtf8(QJsonDocument(timelines).toJson(QJsonDocument::Compact))},
+            {"objects", QString::fromUtf8(QJsonDocument(root.value("objects").toArray()).toJson(QJsonDocument::Compact))}};
 }
 
 QVariantMap BackendManager::projectFileInfo(const QString &path) const

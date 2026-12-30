@@ -16,16 +16,17 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gpu_equiv"))
 sys.path.append(os.environ.get("GCS_MASK_SITE", ""))        # where OpenCV is (the runner hides the user's packages)
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import ai_fixture as F  # noqa: E402
-import test_app_mask_grade as G  # noqa: E402
+import maskfile as M  # noqa: E402
 import test_app_mask_track as B  # noqa: E402
 from clip_common import GcsApi, T  # noqa: E402
 from test_app_grade_keyframes import ready  # noqa: E402
 
-P, S = B.P, B.S
+P, S = B.P, "root.objectTask"
 EVAL = os.environ["GCS_MASK_EVAL"]
 OUT = os.environ.get("GCS_MASK_OUT", os.path.join(EVAL, "out", "app"))
 SCENES = {"person": [(1200, 430), (1190, 700)], "rider": [(1142, 365), (1138, 395)], "indoor": [(960, 300), (1150, 800)],
@@ -75,14 +76,14 @@ def main():
     threading.Thread(target=watch, daemon=True).start()
 
     def tool(name, **a):
-        r = api.tool(name, dict({"clipId": "c3", "nodeId": "n1"}, **a), source="ai", client="check")
+        r = api.tool(name, a, source="ai", client="check")
         assert r["ok"], r
         return r
 
     def wait(t0, frames):
         r = {"working": True}
         while r.get("working"):
-            r = tool("track_object_mask", action="status", wait_s=20)
+            r = tool("track_object", action="status", wait_s=20)
         return r, f"{(time.time() - t0) / frames:.2f} s/frame"
     ok = True
     for sc in os.environ.get("GCS_MASK_SCENES", "rider").split(","):
@@ -99,21 +100,24 @@ def main():
         for model in MODELS:
             if BACKEND == "cpu":
                 api.exec(f"AiModels.setDevice({json.dumps(model)}, 'cpu'); AiModels.setDevice('vitmatte-small', 'cpu'); return true;")
-            api.exec(f"{S}.wanted = {json.dumps(model)}; {P}.setClipGrade('c3', {json.dumps(G.grade(G.om(layers=[])))}, 'setup'); return true;"); ready(api)
+            api.exec(f"{S}.wanted = {json.dumps(model)}; return true;"); ready(api)
+            api.exec(f"Backend.projectBinModel.addFile({json.dumps(B.MOVIE)}); return true;"); time.sleep(3)
+            item, oid = api.eval(f"Backend.projectBinModel.itemIdForPath({json.dumps(B.MOVIE)})"), None
             t0 = time.time()
             for x, y in SCENES[sc]:
-                r = tool("add_mask_point", x=x / w, y=y / h, time_s=B.START)
+                r = tool("add_object_point", x=x / w, y=y / h, time_s=0, **({"objectId": oid} if oid else {"itemId": item}))
+                oid = r["objectId"]
             print(f"{sc:7} {model:11} {BACKEND}: clicks {time.time() - t0:.1f} s", r["found"], r.get("note", ""), flush=True)
             t0 = time.time()
-            tool("track_object_mask", time_s=B.START, direction="forward", wait_s=0)
+            tool("track_object", objectId=oid, wait_s=0)
             r, each = wait(t0, N)
             print(f"   tracked {r['frames']} frames, {each}", r.get("note", ""), "video memory at most", most[0], "MB", flush=True)
             t0 = time.time()
-            tool("set_object_mask", fine=True)
+            tool("change_object", objectId=oid, fine=True)
             r, each = wait(t0, N)
             print(f"   fine edges, {each}", r.get("note", ""), "missing" if r.get("edgesMissing") else "", "video memory at most", most[0], "MB", flush=True)
-            layer = [x for x in api.eval(f"{S}.mask('c3', 'n1')")["layers"] if "t" not in x][-1]
-            a, b = (G.M.read(os.path.join(home, layer[k]))["frames"] for k in ("file", "fine"))
+            layer = [x for x in api.eval(f"{S}.mask({json.dumps(B.MOVIE)}, {json.dumps(oid)})")["layers"] if "t" not in x][-1]
+            a, b = (M.read(os.path.join(home, layer[k]))["frames"] for k in ("file", "fine"))
             iou = {"file": [], "fine": []}
             for f in range(0, min(N, len(a)), 2):
                 ref = cv2.imread(os.path.join(EVAL, "masks", sc, "sam3", f"{f // 2:04d}.png"), 0) > 127

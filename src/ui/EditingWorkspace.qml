@@ -140,7 +140,7 @@ Item {
         var clipsList = []
         for (var i = 0; i < timelinePanel.clipsModel.count; i++) {
             var clip = timelinePanel.clipsModel.get(i)
-            clipsList.push({
+            clipsList.push(timelineStore.engineClip(clip, {
                 clipId: clip.clipId,
                 trackId: clip.trackId,
                 itemName: clip.itemName,
@@ -161,7 +161,7 @@ Item {
                 clipKind: clip.clipKind || "",
                 titleParams: clip.titleParams || "",
                 nestedClips: clip.clipKind === "timeline" ? timelineStore.nestedClipsOf(clip.timelineRef) : []
-            })
+            }))
         }
         return clipsList
     }
@@ -955,6 +955,8 @@ Item {
         formatTimecode: editingWorkspace.formatTimecode
         projectMonitor: projectMonitor
         timelineStore: editingWorkspace.timelineStore
+        objectTask: root.objectTask
+        onObjectEditRequested: function(id, seconds) { root.editObject(colourLayout.maskOverlay.panel.file, id, seconds) }
     }
     property alias colourLayout: colourLayout
 
@@ -993,7 +995,10 @@ Item {
         selectedClipId: editingWorkspace.selectedClipId
         timelinePanel: timelinePanel
         timelineEngine: timelineEngine
+        objectStore: root.objects
+        onObjectEditRequested: function(file, id, seconds) { root.editObject(file, id, seconds) }
     }
+    readonly property var titleFollow: titleInspectorPanel.follow
     // The settings of the title that was double-clicked (timeline or bin).
     function showTitlePanel() {
         root.currentWorkspace = "Editing"

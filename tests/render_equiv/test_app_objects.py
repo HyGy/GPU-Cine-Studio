@@ -155,6 +155,20 @@ def main():
     bad = on_ball(0.0, 0.8, 1.2, 1.96, 2.0, 2.04, 2.4, 2.8, 3.32)
     check("the masks are on the ball everywhere, also where the parts meet", bad == {}, bad)
     snap("objects_tracked.png")
+    # while it plays, the mask over the picture is that of the picture
+    seek(0.2)
+    api.exec("var p = Qt.createQmlObject('import QtQuick; Item { id: pr; property var got: []; property var tick: null; property alias running: fa.running; FrameAnimation { id: fa; onTriggered: pr.tick() } }', root.contentItem); p.objectName = 'lateProbe';"
+             f"var e = {E}, o = {inside(MON, 'maskOverlayImage')};"
+             "p.tick = function() { var n = decodeURIComponent(o.painted).split('#')[1]; if (n && e.playing) p.got = p.got.concat([e.positionNow() - parseInt(n) / 1000]) }; p.running = true; return true;")
+    probe = inside("root.contentItem", "lateProbe")
+    api.exec(f"{E}.play(); return true;")
+    wait_until(lambda: api.eval(f"{E}.position") > 2600, 20, "playing")
+    late = sorted(api.eval(f"{probe}.got"))
+    api.exec(f"{probe}.running = false; return true;")
+    api.exec(f"{E}.pause(); return true;"); settle()
+    mid, most = (late[len(late) // 2], late[int(len(late) * 0.9)]) if late else (999, 999)
+    print("  playing: mask behind the picture, ms: median", mid, "90 %", most, "of", len(late), flush=True)
+    check("while it plays the mask is that of the picture (one lasts 40 ms)", len(late) > 40 and -5 <= mid <= 45 and most <= 85, {"median": mid, "90 %": most, "n": len(late)})
     push("objectTrack")
     check("once more: where it was lost it does not go on by itself", "Nothing leads into" in note(), {"note": note()})
 
@@ -269,7 +283,7 @@ def main():
         snap("objects_warning.png")
         api.exec("AiWorker.setForTests(60000, {}); return true;")
         n = api.eval(f"{S}.done")
-        check("its button goes on", api.eval(f"{S}.goOn({S}.warning, {{}}, '')") == "", {})
+        check("its button goes on", api.eval(f"{S}.goOn({S}.warning, '')") == "", {})
         wait_until(lambda: api.eval(f"{S}.done") > n, 120, "the end of the tracking"); settle()
         check("to the end, only what was missing; the warning is gone", near(ranges(), [(0, 6.4)]) and api.eval(f"{S}.warning") is None and len(tracks()) >= 2, {"r": ranges()})
 

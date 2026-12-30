@@ -26,6 +26,7 @@ Item {
     readonly property string timelineId: timelineView.timelineId
     readonly property var player: timelineId !== "" ? timelineView : videoEngine
     property var timelineRows: []           // its Clip Information
+    readonly property alias objectsPanel: objectsPanel
     property int infoTab: Math.max(0, Math.min(2, Number(Backend.getSetting("logging/infoTab", 0)) || 0))        // 0 Clip Information, 1 Transcript, 2 Objects
     function readTimelineRows() {
         if (timelineId === "" || !store) { timelineRows = []; return }
@@ -1276,6 +1277,7 @@ Item {
                         Layout.topMargin: 5
                         tabs: projectBinTabs
                         store: root.transcripts
+                        objects: root.objects
                     }
 
                     // the shown tab's content

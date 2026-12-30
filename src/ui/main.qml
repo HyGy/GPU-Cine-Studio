@@ -478,7 +478,7 @@ ApplicationWindow {
             // video rows, A1's audio rows still render.
             if (stored ? (tr && tr.silenced) : tp.isTrackSilenced(clip.trackId)) continue
             var gain = stored ? (tr ? tr.volume : 1.0) * stored.masterVolume : tp.trackVolumeOf(clip.trackId) * tp.masterVolume
-            clips.push({
+            clips.push(store.engineClip(clip, {
                 clipId: clip.clipId,
                 trackId: clip.trackId,
                 trackVolume: Math.min(10, gain),
@@ -517,7 +517,7 @@ ApplicationWindow {
                 clipKind: clip.clipKind || "",
                 titleParams: clip.titleParams || "",
                 nestedClips: clip.clipKind === "timeline" ? store.nestedClipsOf(clip.timelineRef, timelineId) : []
-            })
+            }, stored ? stored.clips : null))
         }
 
         return clips
@@ -677,10 +677,53 @@ ApplicationWindow {
     // The objects of the recordings (Logging, Objects tab) and the work on them.
     readonly property alias objects: objectStore
     readonly property alias objectTask: objectTask
-    ObjectStore { id: objectStore }
-    ObjectTask { id: objectTask; store: objectStore; other: maskCommands.mask }
-    Binding { target: maskCommands.mask; property: "other"; value: objectTask; when: maskCommands.mask !== null }
-    MaskWarning { mask: objectTask; media: function() { return {} } }
+    ObjectStore {
+        id: objectStore
+        usersOf: function(id) {
+            var seen = new Set()
+            root.clipsWithObjects().forEach(function(u) { if (u.ids.indexOf(id) >= 0) seen.add((u.clip.clipKind === "title" ? "title " : "") + "\"" + u.clip.itemName + "\" on " + u.timeline) })
+            return Array.from(seen)
+        }
+    }
+    ObjectTask { id: objectTask; store: objectStore }
+    MaskWarning { mask: objectTask }
+    // Something about an object changed: the timelines that use it show it at once.
+    Connections {
+        target: objectStore
+        function onRevisionChanged() { Qt.callLater(root.refreshObjects) }
+    }
+    function clipsWithObjects() {          // [{timeline, clip, ids}] of every timeline
+        var out = [], store = timelineStoreRef
+        if (!store || store.suppressCapture || !isProjectOpen) return out
+        store.captureActive()
+        store.items.forEach(function(it) {
+            ;(it && it.state && it.state.clips || []).forEach(function(c) {
+                var text = String(c.effects || "")
+                if (text.indexOf('"object"') < 0) return
+                var ids = []
+                try {
+                    JSON.parse(text).forEach(function(e) {
+                        if (e.follow && e.follow.object) ids.push(e.follow.object)
+                        ;(e.nodes || []).forEach(function(n) { if (n.params && n.params.objectMask && n.params.objectMask.object) ids.push(n.params.objectMask.object) })
+                    })
+                } catch (x) {}
+                if (ids.length) out.push({ timeline: it.name, clip: c, ids: ids })
+            })
+        })
+        return out
+    }
+    function refreshObjects() {
+        if (!clipsWithObjects().length) return
+        editingWorkspaceLoader.item.updateTimelineEngine()
+        timelineStoreRef.revision++         // (a timeline shown in a Clip Monitor)
+    }
+    // Logging, Objects tab, this object on this picture ("" = none yet)
+    function editObject(file, id, seconds) {
+        var item = Backend.projectBinModel.itemIdForPath(file)
+        if (!item) { editingWorkspaceLoader.item.timelinePanel.showTimelineNotice("This recording is not in the Project Bin: add it there first."); return }
+        openInLogging(item, 2, seconds)
+        if (id) loggingWorkspaceLoader.item.objectsPanel.chooseOf(file, id)
+    }
 
     // The multi-timeline store (TimelineStore.qml).
     readonly property var timelineStoreRef:
@@ -1119,14 +1162,8 @@ ApplicationWindow {
         exportDialog: timelineExportDialog
         workspace: editingWorkspaceLoader.item
     }
-    MaskCommands {
-        id: maskCommands
-        readonly property var colour: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout : null
-        mask: colour ? colour.maskTask : null
-        media: function(id) { return colour.trackTask.media(id) }
-        timelinePanel: colour ? colour.trackTask.timelinePanel : null
-    }
-    StudioCommands { id: studioCommands; masks: maskCommands; project: projectCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; trackTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.trackTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
+    ObjectCommands { id: objectCommands; task: objectTask; workspace: editingWorkspaceLoader.item }
+    StudioCommands { id: studioCommands; objects: objectCommands; project: projectCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; trackTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.trackTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
     function studioCommand(json) { return JSON.stringify(studioCommands.run(JSON.parse(json))) }
 
     // The undo histories go with the project file just written.

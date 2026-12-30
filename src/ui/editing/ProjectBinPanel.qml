@@ -205,6 +205,7 @@ Rectangle {
             visible: binTabs.section !== "generators"
             tabs: binTabs
             store: root.transcripts
+            objects: root.objects
         }
 
         Button {

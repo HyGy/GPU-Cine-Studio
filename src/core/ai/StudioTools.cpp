@@ -94,31 +94,34 @@ void StudioTools::registerTools(ToolRegistry *registry)
         }
         waitResult("trackWindowResult", "trackWindowStop", c, std::move(done));
     }, 600000);
-    // An edit at once (one undo step), then the model's work.
-    const auto masks = [this](const char *what, const QJsonObject &a, const CallContext &c) {
+    // The objects of the recordings have an undo of their own; what uses them is an edit of the timeline.
+    registry->registerTool(spec("list_objects"), Mode::Read, [this](const QJsonObject &a, const CallContext &) { return run(a, "objects"); });
+    registry->registerTool(spec("change_object"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &) { return run(a, "objectChange"); });
+    registry->registerAsyncTool(spec("add_object_point"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        if (!a.contains(S("remove")) && !(a.contains(S("x")) && a.contains(S("y")))) { done(bad(S("x and y are needed (or remove)."))); return; }
+        const QJsonObject r = run(a, "objectPoint");
+        if (!r.value(S("ok")).toBool()) { done(r); return; }
+        waitResult("objectPointResult", nullptr, c, std::move(done));
+    }, 330000);
+    registry->registerAsyncTool(spec("track_object"), Mode::Exclusive, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
+        const QJsonObject r = run(a, "objectTrack");
+        if (!r.value(S("ok")).toBool()) { done(r); return; }
+        waitResult("objectTrackResult", "objectTrackStop", c, std::move(done), QDateTime::currentMSecsSinceEpoch() + qint64(a.value(S("wait_s")).toDouble(120) * 1000));
+    }, 630000);
+    const auto uses = [this](const char *what, const QJsonObject &a, const CallContext &c) {
         if (const QJsonObject g = m_edit ? m_edit->readyError() : QJsonObject(); !g.isEmpty()) return g;
         UndoStack *history = m_edit ? m_edit->undoStack() : nullptr;
         if (history) history->setAttribution(S("ai"), c.clientName);
-        const QJsonObject r = run(a, what);
+        QJsonObject r = run(a, what);
         if (history) history->setAttribution(S("user"), QString());
+        if (r.value(S("ok")).toBool()) {
+            r.insert(S("undoable"), r.value(S("changed")).toBool());
+            r.insert(S("revision"), double(m_edit ? m_edit->revision() : 0));
+        }
         return r;
     };
-    registry->registerAsyncTool(spec("add_mask_point"), Mode::Exclusive, [this, masks](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
-        if (!a.contains(S("remove")) && !(a.contains(S("x")) && a.contains(S("y")))) { done(bad(S("x and y are needed (or remove)."))); return; }
-        const QJsonObject r = masks("maskPoint", a, c);
-        if (!r.value(S("ok")).toBool()) { done(r); return; }
-        waitResult("maskPointResult", nullptr, c, std::move(done));
-    }, 330000);
-    registry->registerAsyncTool(spec("track_object_mask"), Mode::Exclusive, [this, masks](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
-        const QJsonObject r = masks("maskTrack", a, c);
-        if (!r.value(S("ok")).toBool()) { done(r); return; }
-        waitResult("maskTrackResult", "maskTrackStop", c, std::move(done), QDateTime::currentMSecsSinceEpoch() + qint64(a.value(S("wait_s")).toDouble(120) * 1000));
-    }, 630000);
-    registry->registerTool(spec("set_object_mask"), Mode::Exclusive, [this, masks](const QJsonObject &a, const CallContext &c) {
-        QJsonObject r = masks("maskSet", a, c);
-        if (r.value(S("ok")).toBool()) r.insert(S("revision"), double(m_edit ? m_edit->revision() : 0));
-        return r;
-    });
+    registry->registerTool(spec("set_object_mask"), Mode::Exclusive, [uses](const QJsonObject &a, const CallContext &c) { return uses("objectMask", a, c); });
+    registry->registerTool(spec("follow_object"), Mode::Exclusive, [uses](const QJsonObject &a, const CallContext &c) { return uses("objectFollow", a, c); });
     // wait_s: until nothing asked about is running any more
     registry->registerAsyncTool(spec("get_render_jobs"), Mode::Read, [this](const QJsonObject &a, const CallContext &c, ToolRegistry::Done done) {
         QJsonObject q = a;

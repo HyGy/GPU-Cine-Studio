@@ -37,12 +37,14 @@ Item {
     readonly property string objectId: { choices; var id = chosen.get(file); return objects.some(function(o) { return o.id === id }) ? id : objects.length ? objects[0].id : "" }
     readonly property var object: objects.find(function(o) { return o.id === objectId }) || null
     function choose(id) { chosen.set(file, id); choices++; note = "" }
+    function chooseOf(path, id) { chosen.set(path, id); choices++ }        // (its file may still be loading)
     property string tool: "add"
     property bool shown: true
     property string note: ""
     onFileChanged: { note = ""; tool = "add" }
     onPositionChanged: note = ""
     onObjectIdChanged: note = ""
+    onToolChanged: note = ""
     Connections { target: root.task; ignoreUnknownSignals: true; function onDoneChanged() { if (root.task.last && root.task.last.path === root.file && root.task.last.id === root.objectId) root.note = root.task.trackNote } }
     function firstClick(x, y) {
         if (!task.modelReady) { note = "Download a model first (Models...)."; return }
@@ -289,6 +291,8 @@ Item {
                         onActivated: function(i) {
                             root.task.choose(root.task.versions[i])
                             currentIndex = Qt.binding(function() { return modelBox.chosen })
+                            // what was clicked here is looked for with the new one; a tracked part stays as it is
+                            if (root.shot && !root.store.ranges(root.object).some(function(r) { return r.from <= root.position && r.to > root.position })) root.task.again(root.file, root.objectId, root.position)
                         }
                     }
                     Small { objectName: "objectModels"; text: "Models..."; onClicked: root.modelsRequested()

@@ -28,6 +28,9 @@ Rectangle {
     property string selectedClipId: ""
     property var timelinePanel: null
     property var timelineEngine: null
+    property var objectStore: null      // ObjectStore
+    signal objectEditRequested(string file, string objectId, real seconds)
+    readonly property alias follow: titleFollow
 
     // --- TWO EDIT TARGETS -------------------------------------------
     // The same form edits either a title CLIP on the timeline or a
@@ -312,12 +315,15 @@ Rectangle {
                     value: root.num("ypos", 0.5)
                 }
                 TitleFollow {
+                    id: titleFollow
                     objectName: "titleFollow"
                     Layout.fillWidth: true
                     visible: root.clipMode
-                    titleId: root.clipMode ? root.selectedClipId : ""
+                    selected: root.clipMode ? root.selectedClipId : ""
                     timelinePanel: root.timelinePanel
                     timelineEngine: root.timelineEngine
+                    objectStore: root.objectStore
+                    onEditRequested: function(file, id, seconds) { root.objectEditRequested(file, id, seconds) }
                 }
             }
         }

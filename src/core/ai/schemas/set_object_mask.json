@@ -1,7 +1,7 @@
 {
   "name": "set_object_mask",
-  "title": "Adjust an object mask",
-  "description": "Changes the edge of a node's object mask, inverts it or removes it; without a value it only tells how the mask is now (points, masked parts). One undo step.",
+  "title": "Use an object in a node",
+  "description": "Makes a corrector node of a clip change only an object of the clip's recording (list_objects, add_object_point, track_object), or with invert everything else, and sets how this node uses its edge. The node only names the object: when the object is corrected, every node that uses it shows that. Without a value it only tells how it is now. Where the object is not tracked the node does nothing (`masked`). One undo step.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -13,6 +13,10 @@
       "nodeId": {
         "type": "string",
         "description": "A corrector node of its grade (get_clip); set_clip_grade makes one."
+      },
+      "objectId": {
+        "type": "string",
+        "description": "The object; needed when the node has none yet."
       },
       "grow": {
         "type": "number",
@@ -32,11 +36,11 @@
       },
       "fine": {
         "type": "boolean",
-        "description": "Fine edges (hair, fur, motion blur): a second model, vitmatte-small, goes along the edge of every frame in the background; track_object_mask with action status waits for it."
+        "description": "false: this node does not use the fine edges the object has."
       },
       "clear": {
         "type": "boolean",
-        "description": "true: removes the mask of this node, all its clicks and its track."
+        "description": "true: the node has no object mask any more; the object stays."
       },
       "expectedRevision": {
         "type": "integer",
@@ -57,17 +61,36 @@
         "type": "boolean"
       },
       "clipId": {
-        "type": "string"
+        "type": "string",
+        "description": "The clip."
       },
       "nodeId": {
-        "type": "string"
+        "type": "string",
+        "description": "The node."
       },
-      "points": {
-        "type": "array",
-        "items": {
-          "type": "object"
-        },
-        "description": "The clicks: index, time_s, x, y, add."
+      "objectId": {
+        "type": "string",
+        "description": "Empty = the node has no object mask."
+      },
+      "name": {
+        "type": "string",
+        "description": "The object's name."
+      },
+      "grow": {
+        "type": "number",
+        "description": "As set."
+      },
+      "soft": {
+        "type": "number",
+        "description": "As set."
+      },
+      "invert": {
+        "type": "boolean",
+        "description": "As set."
+      },
+      "fine": {
+        "type": "boolean",
+        "description": "As set."
       },
       "masked": {
         "type": "array",
@@ -76,31 +99,13 @@
         },
         "description": "Parts of the clip that have a mask: from_s, to_s (timeline time). Elsewhere the node does nothing."
       },
-      "grow": {
-        "type": "number"
-      },
-      "soft": {
-        "type": "number"
-      },
-      "invert": {
-        "type": "boolean"
-      },
-      "fine": {
-        "type": "boolean"
-      },
-      "edgesMissing": {
+      "changed": {
         "type": "boolean",
-        "description": "Fine edges are on, but some frames have none yet (track_object_mask with action edges makes them)."
-      },
-      "model": {
-        "type": "string",
-        "description": "The model the user chose."
-      },
-      "note": {
-        "type": "string"
+        "description": "Something was changed."
       },
       "undoable": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "undo takes it back."
       },
       "revision": {
         "type": "integer"

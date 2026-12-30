@@ -12,7 +12,7 @@ QtObject {
     property var settings: null         // SettingsDialog
     property var autoTask: null         // AutoColourTask
     property var trackTask: null        // WindowTrackTask
-    property var masks: null            // MaskCommands
+    property var objects: null          // ObjectCommands
     property var project: null          // ProjectCommands
     property var projectJson: null      // function: the project as it is now, a string
 
@@ -77,12 +77,15 @@ QtObject {
         case "trackWindow": return trackTask ? trackWindow(o) : no("busy", "The timeline is still loading, try again.")
         case "trackWindowResult": return trackTask.answer()
         case "trackWindowStop": Tracker.stop(); return {}
-        case "maskPoint": return masks.point(o)
-        case "maskPointResult": return masks.pointResult()
-        case "maskTrack": return masks.track(o)
-        case "maskTrackResult": return masks.trackResult()
-        case "maskTrackStop": MaskTracker.stop(); MaskEdges.stop(); return {}
-        case "maskSet": return masks.set(o)
+        case "objects": return objects.list(o)
+        case "objectPoint": return objects.point(o)
+        case "objectPointResult": return objects.pointResult()
+        case "objectTrack": return objects.track(o)
+        case "objectTrackResult": return objects.trackResult()
+        case "objectTrackStop": MaskTracker.stop(); MaskEdges.stop(); return {}
+        case "objectChange": return objects.change(o)
+        case "objectMask": return objects.workspace ? objects.mask(o) : no("busy", "The timeline is still loading, try again.")
+        case "objectFollow": return objects.workspace ? objects.follow(o) : no("busy", "The timeline is still loading, try again.")
         }
         return no("invalid_argument", "Unknown command.")
     }

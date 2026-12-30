@@ -433,38 +433,31 @@ Item {
 
     // the Tracker palette's work, for any clip (also the tool track_window)
     property alias trackTask: trackTask
+    property var objectTask: null       // ObjectTask: the objects of the recordings
+    signal objectEditRequested(string objectId, real seconds)       // in Logging, of the shown clip's recording
     WindowTrackTask {
         id: trackTask
         timelinePanel: root.timelinePanel
         store: staticStore
     }
 
-    // the Object Mask palette: the masks, and the mask and the clicks over the picture
-    property alias maskTask: maskTask
+    // the Object Mask palette: the mask over the picture
     property alias maskOverlay: maskOverlay
-    MaskTask {
-        id: maskTask
-        open: root.active && root.middleShown === "mask"
-        timelinePanel: root.timelinePanel
-        store: staticStore
-        frame: gradeKeyframes.eps * 2
-    }
-    property alias maskWarning: maskWarning
-    MaskWarning { id: maskWarning; mask: maskTask; media: function(clip) { return trackTask.media(clip) } }
     MaskOverlay {
         id: maskOverlay
         objectName: "maskOverlay"
+        readonly property var panel: curvesInspector.maskPanel
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         anchors.fill: parent
-        visible: root.active && root.middleShown === "mask" && curvesInspector.nodeType === "corrector" && curvesInspector.maskPanel.inClip
-        enabled: visible && root.lockedTrack === "" && curvesInspector.maskPanel.usable
-        mask: maskTask
-        onRefused: function(why) { curvesInspector.maskPanel.note = why }
-        clipId: root.clipId
-        nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
-        clipPosition: curvesInspector.maskPanel.clipPosition
-        tool: curvesInspector.maskPanel.tool
-        shown: curvesInspector.maskPanel.shown
+        visible: root.active && root.middleShown === "mask" && curvesInspector.nodeType === "corrector" && panel.inClip && panel.object !== null
+        clicks: false
+        enabled: false
+        mask: root.objectTask
+        look: panel.m
+        clipId: visible ? panel.file : ""
+        nodeId: visible ? panel.object.id : ""
+        clipPosition: panel.clipPosition
+        shown: panel.shown
         pic: root.placedRect
     }
 
@@ -672,7 +665,7 @@ Item {
                 return { primaries: t.wheels, lut: t.lut || (!!n && n.type === "lut3d"), curves: t.curves, mixer: t.mixer,
                          qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
                          tracker: !!n && staticStore.windows(root.clipId, id).some(function(w) { return !!w.track }),
-                         mask: !!n && (maskTask.revision, maskTask.active(root.clipId, id)),
+                         mask: !!n && staticStore.objectMask(root.clipId, id) !== null,
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
             onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
@@ -714,7 +707,9 @@ Item {
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
                 trackTask: trackTask
-                maskTask: maskTask
+                objectTask: root.objectTask
+                frame: gradeKeyframes.eps * 2
+                onObjectEditRequested: function(id, seconds) { root.objectEditRequested(id, seconds) }
                 keys: gradeKeyframes
                 SplitView.minimumWidth: 260
                 SplitView.preferredWidth: root.wideRight ? (root.saved("primariesWidth") || Math.round(bottomRow.width * 0.48)) : root.saved("curvesWidth") || Math.round(bottomRow.width * 0.24)

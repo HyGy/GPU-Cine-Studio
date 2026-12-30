@@ -167,6 +167,31 @@ function absoluteAssets(effects, dir) {
     return !changed ? effects : typeof effects === "string" ? JSON.stringify(list) : list
 }
 
+// The objects of the recordings that a clip of another project uses (ObjectLinks.h) are that
+// project's: what is needed of them is written into the clip. `objects`: that project's.
+function withObjects(effects, objects, dir, paths) {
+    function located(path) { return paths && paths[plainPath(path)] || path }
+    if (!effects || !objects || !objects.length || String(typeof effects === "string" ? effects : JSON.stringify(effects)).indexOf('"object"') < 0) return effects
+    var list = JSON.parse(typeof effects === "string" ? effects : JSON.stringify(effects))
+    function layers(id) {
+        var o = objects.find(function(x) { return x.id === id })
+        return !o ? null : { media: located(o.media), fine: o.fine === true, layers: (o.layers || []).map(function(l) {
+            var out = { file: dir + "/" + l.file }
+            if (l.fine) out.fine = dir + "/" + l.fine
+            return out
+        }) }
+    }
+    list.forEach(function(e) {
+        ;(e.nodes || []).forEach(function(n) {
+            var m = n.params ? n.params.objectMask : null, o = m && m.object ? layers(m.object) : null
+            if (o) n.params.objectMask = { layers: o.layers, grow: m.grow || 0, soft: m.soft || 0, invert: m.invert === true, fine: o.fine && m.fine !== false }
+        })
+        var t = e.follow && e.follow.object ? layers(e.follow.object) : null
+        if (t) { e.follow = Object.assign({}, e.follow, { track: { media: t.media, layers: t.layers } }); delete e.follow.object }
+    })
+    return typeof effects === "string" ? JSON.stringify(list) : list
+}
+
 // The store items of a linked timeline: itself under the id `linkId`, the ones
 // inside it as "<linkId>:<their id>". `link`: {project, timelineId, paths: {old:
 // new} source files that were located here}; its other fields are the caller's. `read(link, dir)`: the other project, {key (the same
@@ -202,7 +227,7 @@ function linkedItems(linkId, link, read, above, dir) {
             if (isNested(c)) o.timelineRef = name(c.timelineRef)
             var located = c.itemPath && link.paths ? link.paths[plainPath(c.itemPath)] : undefined
             if (located) o.itemPath = located
-            if (c.effects) o.effects = absoluteAssets(c.effects, p.dir)
+            if (c.effects) o.effects = withObjects(absoluteAssets(c.effects, p.dir), p.objects, p.dir, link.paths)
             return o
         }) })
         if (state.timelineGrade) state.timelineGrade = absoluteAssets(state.timelineGrade, p.dir)
@@ -264,6 +289,18 @@ function trackStates(state) {
     return map
 }
 
+// A title that follows an object needs the clips under it, those of hidden tracks too, which are
+// not in an engine's list. Written into the title's entry of the list, else nothing.
+function under(c, clips) {
+    if (c.clipKind !== "title" || String(c.effects || "").indexOf('"follow"') < 0) return {}
+    return { under: clips.filter(function(o) {
+        return !o.clipKind && o.hasVideo && o.startTime < c.startTime + c.durationSeconds && o.startTime + o.durationSeconds > c.startTime
+    }).map(function(o) {
+        return { trackId: o.trackId, itemPath: o.itemPath || "", startTime: o.startTime, durationSeconds: o.durationSeconds, sourceOffset: o.sourceOffset || 0,
+                 speed: o.speed || 1, hasVideo: true, clipKind: "", effects: typeof o.effects === "string" ? o.effects : JSON.stringify(o.effects || []) }
+    }) }
+}
+
 // The clips of a timeline for a "timeline" clip's nestedClips (NestedSource.h),
 // inner timelines filled in at every depth. Hidden and muted tracks are left
 // out. A circle or a missing timeline (a damaged file) gives an empty list
@@ -288,6 +325,7 @@ function engineClips(items, id, above) {
             effects: isNested(c) ? engineEffects(items, c) : c.effects || "", clipKind: c.clipKind || "", titleParams: c.titleParams || ""
         }
         if (isNested(c)) o.nestedClips = engineClips(items, c.timelineRef, path)
+        Object.assign(o, under(c, clipsOf(item)))
         out.push(o)
     })
     return out

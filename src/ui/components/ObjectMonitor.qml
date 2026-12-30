@@ -11,6 +11,18 @@ Item {
     readonly property var task: panel ? panel.task : null
     readonly property bool ready: !!panel && panel.file !== "" && engine.playing === false
 
+    // The masks go with the picture that is seen: asked for at every drawn one.
+    readonly property bool live: visible && !!engine && engine.playing === true && !!panel && panel.objectId !== "" && panel.shown
+    property real playingAt: 0
+    onLiveChanged: if (live) playingAt = panel.position
+    FrameAnimation {
+        running: root.live
+        onTriggered: {
+            var f = root.panel.frame, t = Math.floor((root.engine.positionNow() + 1) / 1000 / f) * f + 0.0005
+            if (t !== root.playingAt) root.playingAt = t
+        }
+    }
+
     MaskOverlay {
         objectName: "objectOverlay"
         anchors.fill: parent
@@ -18,7 +30,8 @@ Item {
         mask: root.task
         clipId: root.panel ? root.panel.file : ""
         nodeId: root.panel ? root.panel.objectId : ""
-        clipPosition: root.panel ? root.panel.position : 0
+        clipPosition: !root.panel ? 0 : root.live ? root.playingAt : root.panel.position
+        ahead: root.live ? root.panel.frame : 0
         tool: root.panel ? root.panel.tool : "add"
         shown: !!root.panel && root.panel.shown
         onRefused: function(why) { root.panel.note = why }

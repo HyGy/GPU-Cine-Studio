@@ -19,13 +19,14 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ai_fixture as F  # noqa: E402
 from clip_common import GcsApi, R, T, snap, xdo  # noqa: E402
-from test_app_grade_keyframes import CL, MID, click, inside, point, ready, seek, undo_count  # noqa: E402
+from clip_common import settle  # noqa: E402
+from objects_page import MON, O, PN, S, Page  # noqa: E402
+from test_app_grade_keyframes import inside, point, ready  # noqa: E402
 import test_app_nested as N  # noqa: E402
 import test_app_mask_grade as G  # noqa: E402
 import test_app_mask_track as B  # noqa: E402
 
 check, wait_until, P, E, J = R.check, R.wait_until, R.P, R.E, json.dumps
-S, OV = CL + ".maskTask", CL + ".maskOverlay"
 W, H, START, OFF = B.W, B.H, B.START, B.OFF
 FRAMES = (175, 196, 224, 249)
 WIDE = 9                                                    # the masks are that much larger than the ball
@@ -44,19 +45,18 @@ def main():
     F.set_list(api, runtimes, [F.tracking_model(srv, "sam21-tiny", ids), F.edge_model(srv, "vitmatte-small", ids)])
     api.exec("AiModels.download('sam21-tiny'); return true;")
     check("the mask's model is there", F.wait_state(api, "sam21-tiny", "ready", "failed") == "ready", {})
-    api.exec(f"{P}.selectOnly('c3'); root.currentWorkspace = 'Colour'; return true;"); ready(api)
 
     def put(om, label="setup"):
         api.exec(f"{P}.setClipGrade('c3', {J(G.grade(om))}, {J(label)}); return true;"); ready(api)
     api.exec(f"{P}.setClipGrade('c3', null, 'none'); return true;"); ready(api)
     plain = N.preview(api, FRAMES, "plain")
+    pg = Page(api, B.MOVIE, (W, H))
+    pg.open()
+    G.known(api, ("oball", "Ball", [G.FILE]))
     put(G.om())
-    api.exec(f"{CL}.nodeEditor.select('n1'); return true;"); ready(api)
-    seek(api, START + 1.2)
-    click(api, inside(CL + ".paletteBar", "paletteTab_mask"))
-    mask = lambda: api.eval(f"{S}.mask('c3', 'n1')")  # noqa: E731
-    note = lambda: api.eval(inside(MID, "maskNote") + ".text")  # noqa: E731
-    seen = lambda n: api.eval(inside(MID, n) + ".visible")  # noqa: E731
+    pg.seek(1.6)
+    mask, note, FO = pg.mask, pg.note, f"{pg.file}, 'oball'"
+    steps = lambda: api.eval(f"({O}.steps.get({pg.file}) || []).length")  # noqa: E731
 
     def times(f):
         path = os.path.join(home, f or "")
@@ -80,30 +80,29 @@ def main():
 
     a = ring(N.preview(api, FRAMES, "rough"))
     check("(the first masks take too much)", a[0] > 20 and a[1] < 110, {"beside, ball": a})
-    seek(api, START + 1.2)
-    u = undo_count(api)
-    click(api, inside(MID, "maskFine"))
-    check("without its model: said, nothing changed", "ViTMatte" in note() and undo_count(api) == u and api.eval(inside(MID, "maskFine") + ".checked") is False, {"note": note()})
+    u = steps()
+    pg.push("objectFine")
+    check("without its model: said, nothing changed", "ViTMatte" in note() and steps() == u and pg.p("objectFine", "checked") is False, {"note": note()})
     snap("mask_fine_none.png")
     api.exec("AiModels.download('vitmatte-small'); return true;")
     check("ViTMatte's place in the list", F.wait_state(api, "vitmatte-small", "ready", "failed") == "ready", {"error": F.item(api, "vitmatte-small", "error")})
     check("it is no model to click with", len(api.eval(f"{S}.versions.map(function(v) {{ return v.name }})")) == 1, {})
 
     # ---- stopped, gone on with
-    api.exec(f"{MID}.maskPanel.note = ''; return true;")
-    x, y = point(api, inside(MID, "maskStop"))
-    api.exec(f"{S}.setFine('c3', 'n1', true); return true;")
+    api.exec(f"{PN}.note = ''; return true;")
+    x, y = point(api, inside(PN, "objectStop"))
+    api.exec(f"{S}.setFine({FO}, true); return true;")
     wait_until(lambda: api.eval("MaskEdges.progress") > 0.02, 60, "some progress")
-    text = api.eval(inside(OV, "maskNoticeText") + ".text")
+    text = api.eval(inside(MON, "maskNoticeText") + ".text")
     xdo("mousemove", "--sync", x, y); xdo("click", 1); idle()
     snap("mask_fine_stopped.png")
     l = mask()["layers"][0]
     part, whole = times(l["fine"]), times(G.FILE)
-    check("it runs at once, one undo step, says how far it is", undo_count(api) == u + 1 and text.startswith("Refining the edges... ") and "%" in text, {"text": text})
-    check("stopped: what is done stays, and that some are left is said", 1 < len(part) < len(whole) and "Stopped" in note() and seen("maskFineGoOn") is True, {"done": len(part), "of": len(whole), "note": note()})
-    click(api, inside(MID, "maskFineGoOn")); idle()
+    check("it runs at once, one undo step, says how far it is", steps() == u + 1 and text.startswith("Refining the edges... ") and "%" in text, {"text": text})
+    check("stopped: what is done stays, and that some are left is said", 1 < len(part) < len(whole) and "Stopped" in note() and pg.p("objectFineGoOn") is True, {"done": len(part), "of": len(whole), "note": note()})
+    pg.push("objectFineGoOn"); idle()
     f = mask()["layers"][0]["fine"]
-    check("gone on with: every frame has one, in a new file", times(f) == whole and f != l["fine"] and seen("maskFineGoOn") is False, {"n": len(times(f))})
+    check("gone on with: every frame has one, in a new file", times(f) == whole and f != l["fine"] and pg.p("objectFineGoOn") is False, {"n": len(times(f))})
     b = N.preview(api, FRAMES, "fine")
     a = ring(b)
     check("the ball and nothing beside it", a[0] < 6 and a[1] < 110, {"beside, ball": a})
@@ -114,40 +113,40 @@ def main():
             o.write(i.read())
     r, _ = N.render(api, clips, 10.0, "fine")
     N.same("render == preview", b, r)
-    seek(api, START + 1.2)
-    shown = api.eval(inside(OV, "maskOverlayImage") + ".source")
+    pg.seek(1.6)
+    shown = api.eval(inside(MON, "maskOverlayImage") + ".source")
     check("the coloured mask is the fine one too", os.path.basename(f) in shown, {"source": shown})
 
-    # ---- off and on, undo
-    click(api, inside(MID, "maskFine"))
+    # ---- off and on, undo; and off for one node only
+    pg.push("objectFine")
     a = ring(N.preview(api, FRAMES, "off"))
     check("off: the first masks again", a[0] > 20, {"beside, ball": a})
-    api.exec(f"{S}.setFine('c3', 'n1', true); return true;")
+    api.exec(f"{S}.setFine({FO}, true); return true;")
     busy = api.eval(f"{S}.refining")
     ready(api)
     check("on again: they are there already", busy is False and ring(N.preview(api, FRAMES, "on"))[0] < 6, {"busy": busy})
-    T.steps(api, "undo", 1); ready(api)
+    pg.undo(); ready(api)
     check("undo: off", mask()["fine"] is False and ring(N.preview(api, FRAMES, "undone"))[0] > 20, {})
-    T.steps(api, "redo", 1); ready(api)
+    api.exec(f"{S}.setFine({FO}, true); return true;"); ready(api)
+    put(G.om(fine=False))
+    check("a node can leave them out", ring(N.preview(api, FRAMES, "node"))[0] > 20, {})
+    put(G.om())
 
     # ---- a click and a track of their own
-    seek(api, START + 1.2)
-    click(api, inside(MID, "maskClear"))
-    check("clear", mask()["layers"] == [], mask())
-    x, y = B.centre(OFF + 1.2)
-    click(api, inside(OV, "maskOverlayMouse"), 1, x / W, y / H)
-    wait_until(lambda: api.eval("ObjectMask.asked.length") == 0, 60, "the click")
+    pg.push("objectNew")
+    pg.seek(1.6)
+    x, y = B.centre(1.6)
+    pg.on(x / W, y / H); pg.idle()
     check("a clicked mask without fine edges stays so", mask()["fine"] is False and "fine" not in mask()["layers"][-1], mask())
-    click(api, inside(MID, "maskFine")); idle()
+    pg.push("objectFine"); idle()
     l = mask()["layers"]
     check("one frame", len(times(l[-1]["fine"])) == 1, {"layers": l})
-    click(api, inside(MID, "maskForward"))
-    wait_until(lambda: api.eval("MaskTracker.running") is True, 30, "tracking"); idle()
+    pg.track("objectForward"); idle()
     l = [x for x in mask()["layers"] if "t" not in x]
     check("the track gets its fine edges by itself", len(l) == 1 and len(times(l[0]["file"])) > 20 and times(l[0]["fine"]) == times(l[0]["file"]), {"layers": l})
-    x, y = B.centre(OFF + 2.0)
-    seek(api, START + 2.0)
-    api.exec(f"{S}.addPoint('c3', 'n1', {OFF + 2.0}, {(x - 12) / W}, {y / H}, false); return true;"); idle()
+    pg.seek(2.4)
+    x, y = B.centre(2.4)
+    pg.push("objectSubtract"); pg.on((x - 12) / W, y / H); pg.idle(); idle()
     l = mask()["layers"][-1]
     check("a correction on the way too", "t" in l and len(times(l["fine"])) == 1, l)
 

@@ -2,129 +2,91 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
-import "FollowMath.js" as FM
 
-// "Follow object" of a title clip: the title moves with an object that was tracked with the
-// Object Mask palette on a clip under it. Its movement becomes the keyframes of the title's
-// Position and Zoom, so preview, render and the keyframe editor need nothing new. On the frame
-// at the playhead the title stays exactly where it is; from there it goes with the object.
-// The effect entry also has follow: {clip, node, at, size, even, base}: what it was made from
-// (at = media time of the followed clip; base = the position before, with the canvas it is for).
+// "Follow object" of a title clip: the title moves with an object of the recording that is under it
+// (Logging, Objects tab). Only the link is kept, in the title's Position and Zoom effect:
+//   follow: {object, at, size, even}    at: the picture (media time) on which the title stands where
+//                                       the effect's own values put it
+// The movement is worked out from it whenever the clips go to an engine (ObjectLinks.h), so it is
+// right again by itself when a clip is moved or trimmed or the object is corrected.
 ColumnLayout {
     id: root
-    property string titleId: ""
+    property string selected: ""        // the title that is chosen on the timeline
+    property string titleId: selected
     property var timelinePanel: null
     property var timelineEngine: null
+    property var objectStore: null      // ObjectStore
+    signal editRequested(string file, string objectId, real seconds)
     property string note: ""
     property bool wantSize: false       // chosen before it follows
     property real wantEven: 20
     onTitleIdChanged: note = ""
     spacing: 6
 
-    readonly property int revision: timelinePanel ? timelinePanel.effectsRevision + timelinePanel.titleParamsRevision : 0
-    readonly property var objects: visible && titleId !== "" ? (revision, tracked()) : []
-    readonly property var entry: titleId !== "" && timelinePanel ? (revision, timelinePanel.clipEffects(titleId).find(function(e) { return e.type === "transform" }) || null) : null
-    readonly property var now: entry && entry.follow ? entry.follow : null
+    readonly property int revision: (timelinePanel ? timelinePanel.effectsRevision + timelinePanel.titleParamsRevision : 0) + (objectStore ? objectStore.revision : 0)
+    readonly property var objects: visible && titleId !== "" && objectStore ? (revision, there()) : []
+    readonly property var entry: titleId !== "" && timelinePanel ? (revision, transformOf(timelinePanel.clipEffects(titleId))) : null
+    readonly property var now: entry && entry.follow && entry.follow.object ? entry.follow : null
+    // why it cannot follow as things are, "" = it does
+    readonly property string problem: visible && now ? (revision, moves(now).why || "") : ""
 
-    // every tracked object on a clip that is there together with the title
-    function tracked() {
-        var out = [], me = timelinePanel.clipTiming(titleId), model = timelinePanel.clipsModel
+    function transformOf(list) { return list.find(function(e) { return e.type === "transform" }) || null }
+    // the tracked objects of the recordings under the title
+    function there() {
+        var out = [], seen = new Set(), me = timelinePanel.clipTiming(titleId), model = timelinePanel.clipsModel
         if (!me) return out
         for (var i = 0; i < model.count; i++) {
             var c = model.get(i)
             if (c.clipKind || !c.hasVideo || c.startTime >= me.startTime + me.durationSeconds || c.startTime + c.durationSeconds <= me.startTime) continue
-            var g = timelinePanel.clipGrade(c.clipId)
-            ;(g ? g.nodes : []).forEach(function(n, k) {
-                var m = n.params ? n.params.objectMask : null
-                if (m && m.layers.some(function(l) { return l.t === undefined }))
-                    out.push({ clip: c.clipId, node: n.id, name: c.itemName + ", " + (n.label || "node " + (k + 1)) })
-            })
+            var file = Speech.plainPath(c.itemPath)
+            if (seen.has(file)) continue
+            seen.add(file)
+            objectStore.of(file).forEach(function(o) { if (objectStore.tracks(o).length) out.push({ id: o.id, file: file, name: o.name + "  (" + c.itemName + ")" }) })
         }
         return out
     }
+    function canvas() {
+        var s = timelinePanel.projectCanvasSize()
+        if (s) return s
+        var p = timelineEngine.clipPlacement(timelinePanel.timelineGradeId)
+        return p.canvasWidth > 0 ? { w: p.canvasWidth, h: p.canvasHeight } : { w: 1920, h: 1080 }
+    }
+    // {params, at} or {why}: what the engines make of it
+    function moves(o) {
+        var all = timelinePanel.clipsArray(), me = all.find(function(c) { return c.clipId === titleId }), c = canvas(), e = transformOf(timelinePanel.clipEffects(titleId))
+        return me ? ObjectLinks.follow(me, all, o, e ? e.params : {}, o.now !== undefined ? o.now : timelineEngine.position / 1000, c.w, c.h, String(Backend.getSetting("project/location", ""))) : { why: "" }
+    }
 
-    // Why not, or "" = done, one undo step. o: {clip, node, at, size, even}; at null = the playhead
+    // Why not, or "" = done, one undo step. o: {object, size, even}; at: left out = the picture at the playhead
     function follow(o) {
-        var tp = timelinePanel, me = tp.clipTiming(titleId), on = tp.clipTiming(o.clip)
+        var tp = timelinePanel
         if (tp.isClipLocked(titleId)) return "The title is on a locked track."
-        var g = on ? tp.clipGrade(o.clip) : null, n = g ? g.nodes.find(function(x) { return x.id === o.node }) : null
-        var m = n && n.params ? n.params.objectMask : null
-        if (!me || !m) return "The tracked object is not there any more."
-        function media(t) { return on.sourceOffset + (t - on.startTime) * on.speed }
-        var from = Math.max(me.startTime, on.startTime), to = Math.min(me.startTime + me.durationSeconds, on.startTime + on.durationSeconds)
-        if (to <= from) return "The title and the tracked clip are not there at the same time."
-        var files = m.layers.map(function(l) { return l.file })
-        var way = ObjectMask.motion(files, media(from), media(to))
-        if (way.length < 2) return "The object is not tracked where the title is: track the clip first (Colour, Object Mask)."
-
-        // project pixels; the engine's own may be fewer (Preview Scale)
-        var place = timelineEngine.clipPlacement(o.clip)
-        if (!(place.canvasWidth > 0 && place.canvasHeight > 0)) return "The picture is not ready yet, try again."
-        var size = tp.projectCanvasSize() || { w: place.canvasWidth, h: place.canvasHeight }
-        if (!place.ok) {        // nobody has placed it: fitted into the frame
-            var src = tp.clipSourceSize(o.clip) || { w: place.canvasWidth, h: place.canvasHeight }
-            var fit = tp.computeFitRect(src.w, src.h, place.canvasWidth, place.canvasHeight, "fit", "center", "center")
-            place = { x: fit.fposx, y: fit.fposy, width: fit.fwidth, height: fit.fheight, canvasWidth: place.canvasWidth }
-        }
-        var fx = tp.clipEffects(o.clip).find(function(e) { return e.type === "transform" && e.enabled !== false && !tp.transformIsPlaceholder(e.params) })
-        var scale = size.w / place.canvasWidth
-        function side(param, plain, t) { return fx && fx.params[param] !== undefined ? FM.at(fx.params[param], t) : plain * scale }
-        way.forEach(function(s) {
-            var w = side("fwidth", place.width, s.t), h = side("fheight", place.height, s.t)
-            s.px = side("fposx", place.x, s.t) + s.x * w
-            s.py = side("fposy", place.y, s.t) + s.y * h
-            s.big = Math.log(s.size * Math.sqrt(w * h))
-        })
-        var soft = o.even / 100 * 0.5
-        var xs = FM.even(way, "px", soft * on.speed), ys = FM.even(way, "py", soft * on.speed), bigs = FM.even(way, "big", soft * 2 * on.speed)
-
-        // the title's picture before: the whole canvas, or what Position and Zoom had been set to
-        var list = tp.clipEffects(titleId), e = list.find(function(x) { return x.type === "transform" }), base = null
-        if (e && e.follow) base = e.follow.base
-        else if (e && !tp.transformIsPlaceholder(e.params)) {
-            if (["fposx", "fposy", "fwidth", "fheight"].some(function(k) { return typeof e.params[k] === "object" })) return "The title has position keyframes of its own: remove those first."
-            base = Object.assign({ w: size.w, h: size.h }, e.params)
-        }
-        var b = { fposx: 0, fposy: 0, fwidth: size.w, fheight: size.h }
-        if (base) Object.keys(b).forEach(function(k) { b[k] = tp.rescaleTransformValue(k, Number(base[k]), base.w, base.h, size.w, size.h) })
-
-        var ref = o.at
-        if (ref === null) {
-            var p = timelineEngine.position / 1000
-            ref = media(p >= from && p < to ? p : from)
-        }
-        var r = 0
-        way.forEach(function(s, i) { if (Math.abs(s.t - ref) < Math.abs(way[r].t - ref)) r = i })
-        var kf = { fposx: [], fposy: [], fwidth: [], fheight: [] }
-        way.forEach(function(s, i) {
-            var t = me.sourceOffset + on.startTime + (s.t - on.sourceOffset) / on.speed - me.startTime
-            var z = o.size ? Math.max(0.1, Math.min(10, Math.exp(bigs[i] - bigs[r]))) : 1
-            kf.fposx.push({ t: t, v: xs[i] + z * (b.fposx - xs[r]) })
-            kf.fposy.push({ t: t, v: ys[i] + z * (b.fposy - ys[r]) })
-            kf.fwidth.push({ t: t, v: z * b.fwidth })
-            kf.fheight.push({ t: t, v: z * b.fheight })
-        })
-        var params = {}
-        Object.keys(kf).forEach(function(k) {
-            if (!o.size && k !== "fposx" && k !== "fposy") { params[k] = b[k]; return }
-            params[k] = { kf: FM.thin(kf[k], 0.2).map(function(q) { return { t: Math.round(Math.max(0, q.t) * 1e6) / 1e6, v: Math.round(q.v * 100) / 100 } }) }
-        })
-        if (!e) { e = { id: "fx_" + Date.now() + "_" + Math.floor(Math.random() * 10000), type: "transform", name: "Position and Zoom" }; list.push(e) }
+        var list = tp.clipEffects(titleId), e = transformOf(list)
+        if (e && ["fposx", "fposy", "fwidth", "fheight"].some(function(k) { return typeof e.params[k] === "object" })) return "The title has position keyframes of its own: remove those first (Effects, Position and Zoom)."
+        var r = moves(o)
+        if (r.why !== undefined) return r.why
+        if (!e) { e = { id: "fx_" + Date.now() + "_" + Math.floor(Math.random() * 10000), type: "transform", name: "Position and Zoom", params: { fposx: 0, fposy: 0, fwidth: 0, fheight: 0 } }; list.push(e) }
         e.enabled = true
-        e.params = params
-        e.follow = { clip: o.clip, node: o.node, at: way[r].t, size: o.size, even: o.even, base: base }
+        e.follow = { object: o.object, at: r.at, size: o.size === true, even: o.even }
         write(list, "Follow object")
         return ""
     }
     function stop() {
         var tp = timelinePanel, list = tp.clipEffects(titleId), i = list.findIndex(function(x) { return x.type === "transform" && x.follow })
         if (i < 0 || tp.refuseLockedClip(titleId)) return
-        var base = list[i].follow.base, size = tp.projectCanvasSize() || base
-        if (base) {
-            ;["fposx", "fposy", "fwidth", "fheight"].forEach(function(k) { list[i].params[k] = tp.rescaleTransformValue(k, Number(base[k]), base.w, base.h, size.w, size.h) })
-            delete list[i].follow
-        } else list.splice(i, 1)
+        if (tp.transformIsPlaceholder(list[i].params)) list.splice(i, 1)
+        else delete list[i].follow
         write(list, "Stop following the object")
+    }
+    // The movement as keyframes of its own; from then on nothing changes them but the user.
+    function convert() {
+        var tp = timelinePanel, list = tp.clipEffects(titleId), e = transformOf(list), r = now ? moves(now) : { why: "It does not follow anything." }
+        if (tp.isClipLocked(titleId)) return "The title is on a locked track."
+        if (r.why !== undefined) return r.why
+        e.params = r.params
+        delete e.follow
+        write(list, "Convert to keyframes")
+        return ""
     }
     function write(list, label) {
         timelinePanel.beginUndoableEdit()
@@ -138,6 +100,24 @@ ColumnLayout {
         note = follow(o)
     }
 
+    // follow_object (ObjectCommands.qml): any title of the timeline. {why} or how it is now
+    function command(o) {
+        var was = titleId, why = ""
+        titleId = Qt.binding(function() { return o.clipId })
+        if (o.stop) { if (now) stop(); else why = "It does not follow anything." }
+        else if (o.convert) why = convert()
+        else {
+            var n = now || {}, id = o.objectId || n.object
+            why = !id ? "objectId is needed." : follow({ object: id, size: o.size !== undefined ? o.size : n.size === true, even: o.even !== undefined ? o.even : n.even !== undefined ? n.even : 20,
+                                                        now: o.time_s, at: o.time_s === undefined && n.object === id ? n.at : undefined })
+        }
+        var out = why ? { why: why } : now ? { objectId: now.object, at_s: now.at, size: now.size, even: now.even } : { objectId: "" }
+        titleId = Qt.binding(function() { return root.selected })
+        return out
+    }
+
+    component Small: Button { implicitHeight: 26; font.pixelSize: 11 }
+
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#444444" }
     Text { text: "Follow an object"; color: "#cccccc"; font.pixelSize: 11; font.bold: true }
     ComboBox {
@@ -149,32 +129,34 @@ ColumnLayout {
         visible: root.objects.length > 0
         model: root.objects
         textRole: "name"
-        currentIndex: Math.max(0, root.now ? root.objects.findIndex(function(o) { return o.clip === root.now.clip && o.node === root.now.node }) : 0)
+        currentIndex: Math.max(0, root.now ? root.objects.findIndex(function(o) { return o.id === root.now.object }) : 0)
+        onActivated: function(i) { if (root.now && root.objects[i].id !== root.now.object) root.note = root.follow({ object: root.objects[i].id, size: root.now.size, even: root.now.even }) }
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
         visible: root.objects.length > 0 || root.now !== null
         spacing: 6
-        Button {
+        Small {
             objectName: "followGo"
-            implicitHeight: 26; font.pixelSize: 11
             enabled: root.objects.length > 0
-            text: root.now ? "Follow again from here" : "Follow object"
-            onClicked: {
-                var o = root.objects[box.currentIndex]
-                root.note = root.follow({ clip: o.clip, node: o.node, at: null, size: sizeBox.checked, even: evenSlider.value })
-            }
+            text: root.now ? "From this frame" : "Follow object"
+            onClicked: root.note = root.follow({ object: root.objects[box.currentIndex].id, size: sizeBox.checked, even: evenSlider.value })
             ToolTip.visible: hovered; ToolTip.delay: 500
-            ToolTip.text: "On this frame the title stays where it is, and moves with the object from there. Put it in its place first."
+            ToolTip.text: "On this frame the title stands in its own place, and it moves with the object before and after that. Put it in its place first."
         }
-        Button {
-            objectName: "followStop"
-            implicitHeight: 26; font.pixelSize: 11
-            visible: root.now !== null
-            text: "Stop following"
-            onClicked: { root.note = ""; root.stop() }
+        Small { objectName: "followStop"; visible: root.now !== null; text: "Stop following"; onClicked: { root.note = ""; root.stop() } }
+        Small {
+            objectName: "followKeys"; visible: root.now !== null; enabled: root.problem === ""
+            text: "Convert to keyframes"
+            onClicked: root.note = root.convert()
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "To change the movement by hand (Effects, Position and Zoom). It does not follow the object any more then."
         }
-        Item { Layout.fillWidth: true }
+        Small {
+            objectName: "followEdit"; visible: root.now !== null && root.objects.length > 0
+            text: "Edit in Logging"
+            onClicked: { var o = root.objects[box.currentIndex]; root.editRequested(o.file, o.id, root.now.at) }
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Correct or track the object there: the title follows the new one at once"
+        }
     }
     CheckBox {
         id: sizeBox
@@ -210,10 +192,11 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         font.pixelSize: 11
-        color: root.note !== "" ? "#e8b04a" : "#888888"
+        color: root.note !== "" || root.problem !== "" ? "#e8b04a" : "#888888"
         text: root.note !== "" ? root.note
-            : root.now ? "The title moves with the object. X and Y position still move it, against the object. When the clip was moved, trimmed or tracked again, press Follow again."
+            : root.problem !== "" ? root.problem + " The title stands still."
+            : root.now ? "The title moves with the object, also when a clip is moved or trimmed or the object is corrected. X and Y position still move it, against the object. Where the object is not seen it stays where it was last."
             : root.objects.length ? "Go to a frame where the object is seen, put the title in its place, then press Follow object."
-            : "Track an object on a clip under this title first: Colour page, Object Mask palette. Then it can be chosen here."
+            : "Track an object on the recording under this title first: Logging workspace, Objects tab. Then it can be chosen here."
     }
 }

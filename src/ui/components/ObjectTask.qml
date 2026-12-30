@@ -7,7 +7,6 @@ import "../colour"
 // "clip" is the path of a file here and "node" the id of an object.
 MaskTask {
     id: task
-    ofFiles: true
     timelinePanel: panel
     onwards: function(w) { return start(w.clip, w.node, last ? last.from : 0, last ? last.to : 0, w.t, w.direction) }
     QtObject {
@@ -20,6 +19,7 @@ MaskTask {
     property var last: null                 // the one before
     property int done: 0                    // counts the ends
     readonly property bool working: chain !== null || tracking || refining
+    function busyWith(path, id) { return chain !== null && chain.path === path && chain.id === id || edgeJob !== null && edgeJob.clip === path && edgeJob.node === id }
 
     // The next part to do: {at, mask, direction, from, to, key}, or null (redo: from a corrected picture). A clicked picture in a
     // part that is missing comes first (the one next to the playhead), else it goes on from a
@@ -97,7 +97,7 @@ MaskTask {
         trackNote = ""
         trackProblem = null
         warning = null
-        job = { clip: c.path, node: c.id, t: c.t, direction: c.direction, start: 0, from: 0, speed: 1, held: false }
+        job = { clip: c.path, node: c.id, t: c.t, direction: c.direction }
         return ""
     }
     onTrackDone: function(r) {

@@ -11,12 +11,14 @@ ColumnLayout {
     id: root
     property var tabs: null                 // BinTabs
     property var store: null                // TranscriptStore
+    property var objects: null              // ObjectStore
     property bool said: false               // the words are looked for in the transcripts
     property var on: []                     // names of the switches that are on
     readonly property var words: bare(field.text).split(" ").filter(function(w) { return w !== "" })
     readonly property bool active: words.length > 0 || on.length > 0
     readonly property var switches: [
         { id: "text", name: "Transcript", tip: "Only files with a transcript" },
+        { id: "objects", name: "Objects", tip: "Only videos in which an object was selected (Logging, Objects tab)" },
         { id: "fx", name: "Effects", tip: "Only what has an effect on a timeline" },
         { id: "grade", name: "Grade", tip: "Only what has a colour grade on a timeline" },
         { id: "used", name: "Used", tip: "Only what is on a timeline" },
@@ -54,7 +56,7 @@ ColumnLayout {
                 if (!called) return
             } else {
                 if (!called || said && words.length > 0 && !hasWords(textOf(r.path))) return
-                if (!on.every(function(s) { return s === "text" ? r.path !== "" && Speech.has(r.path) : s === "unused" ? !r.used : r[s] === true })) return
+                if (!on.every(function(s) { return s === "text" ? r.path !== "" && Speech.has(r.path) : s === "objects" ? r.path !== "" && !!objects && objects.of(Speech.plainPath(r.path)).length > 0 : s === "unused" ? !r.used : r[s] === true })) return
             }
             for (var id = r.id; id !== "" && !ids.has(id); id = above.get(id) || "") ids.add(id)
         })
@@ -68,6 +70,10 @@ ColumnLayout {
         function onRowsRemoved() { later.restart() }
         function onDataChanged() { later.restart() }
         function onModelReset() { later.restart() }
+    }
+    Connections {
+        target: root.objects
+        function onRevisionChanged() { if (root.on.indexOf("objects") >= 0) later.restart() }
     }
     Connections {
         target: root.store

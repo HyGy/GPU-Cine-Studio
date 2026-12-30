@@ -3,60 +3,52 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
 
-// Object Mask palette: click an object in the picture, see its mask at once, correct
-// it with more clicks, follow it through the clip: the node changes only the object.
+// Object Mask palette: which object of the recording the node changes, and how its edge is. The
+// objects are made, tracked and corrected in Logging (Objects tab); a node only names one:
+// params.objectMask = {object, grow, soft, invert, fine}, so a correction there is here at once.
 Item {
     id: root
-    property var mask: null              // MaskTask
+    property var task: null              // ObjectTask
+    property var store: null             // ColourStaticStore
+    property var timelinePanel: null
     property var media: ({ why: "" })    // WindowTrackTask.media()
     property var timelineEngine: null
     property string clipId: ""
     property string nodeId: ""
     property real clipPosition: 0        // seconds in the media
     property bool inClip: false
-    property string tool: "add"           // "add" | "subtract" | "delete" (a point)
     property bool shown: true
-    readonly property bool canTrack: usable && has && !tracking && !refining && !media.why
-    readonly property string problem: has && mask.trackProblem && mask.trackProblem.clip === clipId && mask.trackProblem.node === nodeId ? mask.trackProblem.text : ""
+    signal editRequested(string objectId, real seconds)
 
-    readonly property var m: mask && nodeId !== "" ? (mask.revision, mask.mask(clipId, nodeId)) : null
-    readonly property bool has: !!m && (m.points.length > 0 || m.layers.length > 0)
-    readonly property bool usable: !!mask && mask.modelReady
-    readonly property var shot: has ? (mask.revision, mask.shotAt(clipId, nodeId, clipPosition)) : null
-    readonly property bool busy: !!shot && mask.busy(clipId, nodeId, clipPosition)
-    readonly property bool tracking: !!mask && mask.tracking
-    readonly property bool here: tracking && mask.job.clip === clipId && mask.job.node === nodeId
-    readonly property bool tracked: has && (mask.revision, mask.trackedAt(clipId, nodeId, clipPosition)) !== ""
-    // the parts that have a track, and the one that is growing
-    readonly property var ranges: here ? (MaskTracker.progress, MaskTracker.ranges(MaskTracker.track)) : has ? (mask.revision, ObjectMask.ranges(m.layers.filter(function(l) { return l.t === undefined }).map(function(l) { return l.file }))) : []
-    readonly property bool refining: !!mask && mask.refining
-    // edges that were not finished (stopped, or the program was closed)
-    readonly property bool unfinished: has && m.fine && !refining && !tracking && (mask.revision, mask.rough(clipId, nodeId)).length > 0
+    readonly property string file: media.path ? Speech.plainPath(media.path) : ""
+    readonly property var objects: task && file !== "" ? task.store.of(file) : []
+    readonly property var saved: store && nodeId !== "" ? (store.revision, store.objectMask(clipId, nodeId)) : null
+    readonly property var m: Object.assign({ object: "", grow: 0, soft: 0, invert: false, fine: true }, saved)
+    readonly property bool has: saved !== null
+    readonly property var object: objects.find(function(o) { return o.id === m.object }) || null
+    readonly property var ranges: object ? task.store.ranges(object) : []
+    // parts of the clip where the object has no mask: the node does nothing there
+    readonly property var gaps: object ? task.store.missing(object, media.from, media.to, task.frame) : []
+    readonly property bool working: object !== null && task.chain !== null && task.chain.id === object.id
+    readonly property bool fineThere: object !== null && object.fine === true
     property string note: ""
-    Connections { target: root.mask; function onTrackDone(r) { root.note = r.message } }
-    function track(direction) { note = mask.track(clipId, nodeId, media, clipPosition, direction) }
     onClipIdChanged: note = ""
     onNodeIdChanged: note = ""
-    onClipPositionChanged: note = ""
-    onShotChanged: note = ""
 
-    function manage() { ApplicationWindow.window.showAiModels(mask.model ? mask.model.modelId : "object-mask") }
-    function set(name, value, later) { note = mask.set(clipId, nodeId, name, value, later) }
-    Binding { target: root.mask; property: "shown"; value: ({ clip: root.clipId, node: root.nodeId, t: root.clipPosition }); when: root.mask !== null }
-
-    component Tool: Rectangle {
-        id: tool
-        property string kind: ""
-        property string tip: ""
-        property bool on: false
-        signal clicked()
-        width: 30; height: 24; radius: 3
-        color: on ? "#3a5a78" : tma.containsMouse && enabled ? "#3a3e44" : "#2d3035"; border.color: on ? "#3daee9" : "#46494e"
-        opacity: enabled ? 1 : 0.4
-        ToolGlyph { anchors.centerIn: parent; width: 13; height: 13; kind: tool.kind; tint: "#e8eaed" }
-        MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; onClicked: tool.clicked() }
-        ToolTip.visible: tma.containsMouse; ToolTip.delay: 500; ToolTip.text: tip
+    // Writes the node's mask: one undo step (later: a slider that is still moving). null = none
+    function put(changes, label, later) {
+        if (timelinePanel.isClipLocked(clipId)) { note = "The clip is on a locked track."; return }
+        var n = store.gradeNode(clipId, nodeId)
+        if (!n || n.locked) { note = n ? "The node is locked." : "Select a node."; return }
+        note = ""
+        var o = changes ? Object.assign({}, m, changes) : null
+        if (o) { delete o.points; delete o.layers; delete o.media; delete o.model }     // (of the form before the objects)
+        store.stage(clipId, nodeId, { objectMask: o }, label, !later)
     }
+    function set(name, value, later) { var o = {}; o[name] = value; put(o, "Adjust object mask", later) }
+    function choose(id) { if (id !== m.object || !has) put(id ? { object: id } : null, id ? "Object mask" : "Remove object mask") }
+    function time(s) { return (media.start + (s - media.from) / media.speed).toFixed(1) }
+
     component Small: Button { implicitHeight: 24; font.pixelSize: 11 }
     component Check: CheckBox { implicitHeight: 22; font.pixelSize: 11 }
 
@@ -72,122 +64,85 @@ Item {
         ColumnLayout {
             id: col
             width: flick.width
-            height: Math.max(flick.height, implicitHeight)
             spacing: 6
 
-            // ---- the model: only the choice; everything else is in Settings > AI > Models
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
                 ComboBox {
-                    id: modelBox
-                    objectName: "maskModel"
+                    id: box
+                    objectName: "maskObject"
                     Layout.fillWidth: true
                     implicitHeight: 24
                     font.pixelSize: 11
-                    enabled: count > 0
-                    model: root.mask ? root.mask.versions : []
-                    readonly property int chosen: root.mask ? root.mask.version : -1
+                    enabled: root.nodeId !== "" && (root.objects.length > 0 || root.has)
+                    readonly property var rows: [{ id: "", name: "No object: the node changes the whole picture", colour: "" }].concat(root.objects)
+                    readonly property int chosen: root.has ? rows.findIndex(function(o) { return o.id === root.m.object && o.id !== "" }) : 0
+                    model: rows
                     currentIndex: chosen
-                    displayText: root.usable && chosen >= 0 ? root.mask.versions[chosen].name : "No model is downloaded"
-                    onActivated: function(i) {
-                        root.mask.choose(root.mask.versions[i])
-                        currentIndex = Qt.binding(function() { return modelBox.chosen })
-                        root.mask.again(root.clipId, root.nodeId, root.clipPosition)
-                    }
+                    displayText: rows[chosen] ? rows[chosen].name : "The object is not in this project"
+                    leftPadding: dot.visible ? 24 : 8
+                    onActivated: function(i) { root.choose(rows[i].id); currentIndex = Qt.binding(function() { return box.chosen }) }
+                    Rectangle { id: dot; visible: root.object !== null; x: 9; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 4.5; color: root.object ? root.object.colour : "transparent" }
                     delegate: ItemDelegate {
                         required property var modelData
                         required property int index
                         width: ListView.view ? ListView.view.width : 200
                         height: 26
-                        highlighted: modelBox.highlightedIndex === index
-                        contentItem: Text { text: modelData.name; color: "white"; font.pixelSize: 11 }
+                        highlighted: box.highlightedIndex === index
+                        contentItem: Row {
+                            spacing: 7
+                            Rectangle { visible: modelData.colour !== ""; width: 9; height: 9; radius: 4.5; color: modelData.colour || "transparent"; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: modelData.name; color: "white"; font.pixelSize: 11; textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter }
+                        }
                     }
                 }
                 Small {
-                    objectName: "maskModels"
-                    text: "Models..."
-                    onClicked: root.manage()
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Settings > AI > Models: download, check and delete"
+                    objectName: "maskEdit"
+                    text: root.objects.length ? "Edit in Logging" : "New Object in Logging"
+                    enabled: root.file !== ""
+                    onClicked: root.editRequested(root.m.object || "", root.inClip ? root.clipPosition : root.media.from)
+                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Objects are clicked, tracked and corrected in the Logging workspace, on the same picture"
                 }
-            }
-
-            // ---- clicks and tracking
-            Flow {
-                Layout.fillWidth: true
-                spacing: 4
-                enabled: root.usable && root.nodeId !== ""
-                Tool { objectName: "maskAdd"; kind: "maskPlus"; on: root.tool === "add"; tip: "Click what belongs to the object (Shift: the other way)"; onClicked: root.tool = "add" }
-                Tool { objectName: "maskSubtract"; kind: "maskMinus"; on: root.tool === "subtract"; tip: "Click a part that should not be in the mask (Shift: the other way)"; onClicked: root.tool = "subtract" }
-                Tool { objectName: "maskDelete"; kind: "maskDelete"; on: root.tool === "delete"; tip: "Click a + or - point to delete it, as if it had never been clicked"; onClicked: root.tool = "delete" }
-                Tool { objectName: "maskShow"; kind: "maskEye"; on: root.shown; tip: "Show the mask in colour over the picture"; onClicked: root.shown = !root.shown }
-                Item { width: 8; height: 1 }
-                Small { objectName: "maskBoth"; text: "Track Clip"; enabled: root.canTrack; onClicked: root.track("both")
-                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Track the whole clip, forward and back (from any frame): what is missing is made" }
-                Tool { objectName: "maskReverse"; kind: "trackReverse"; enabled: root.canTrack; tip: "Track back to the clip's start (from any frame)"; onClicked: root.track("reverse") }
-                Tool { objectName: "maskForward"; kind: "trackForward"; enabled: root.canTrack; tip: "Track forward to the clip's end (from any frame)"; onClicked: root.track("forward") }
-                Tool { objectName: "maskStop"; kind: "trackStop"; enabled: root.tracking || root.refining; tip: "Stop: what is done so far stays"; onClicked: { MaskTracker.stop(); MaskEdges.stop() } }
-                Item { width: 8; height: 1 }
-                Small { objectName: "maskClear"; text: "Clear"; enabled: root.has && !root.here; onClicked: { root.note = root.mask.clear(root.clipId, root.nodeId) }
-                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Remove the mask of this node" }
             }
             Text {
                 objectName: "maskNote"
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 font.pixelSize: 11
-                color: root.note !== "" || root.problem !== "" || root.shot && root.shot.error || root.usable && root.has && !root.shot && !root.tracked ? "#e8b04a" : "#aeb3b9"
-                text: root.here ? "Tracking: you can go on working meanwhile. The square button stops it."
-                      : root.note !== "" ? root.note
-                      : root.refining ? "Refining the edges: you can go on working meanwhile. The square button stops it."
-                      : root.problem !== "" ? "The tracking broke off. " + root.problem
-                      : root.has && root.mask.edgeNote !== "" ? root.mask.edgeNote
+                color: root.note !== "" || root.has && !root.object || root.gaps.length > 0 ? "#e8b04a" : "#aeb3b9"
+                text: root.note !== "" ? root.note
                       : root.nodeId === "" ? "Select a node."
                       : root.media.why ? root.media.why
-                      : !root.inClip ? "Move the playhead into the clip."
-                      : !root.usable ? "Download a model first (Models...), then click the object in the picture."
-                      : root.busy ? (root.shot.look ? "Looking closer..." : "Looking for the object...")
-                      : root.shot && root.shot.error ? root.shot.error
-                      : !root.has ? "Click the object in the picture: the whole of it is looked for."
-                      : !root.shot && root.tracked ? "Tracked. If it is wrong here, click what is missing, or with - what is too much, then track on from here."
-                      : !root.shot ? "No mask on this frame. Track Clip goes on from the nearest frame that has one; or click the object here too."
-                      : (root.shot.note ? "It " + root.shot.note + "\n" : "")
-                        + "Is something missing? Click it. Is something too much? Click it with - (or with Shift). When it is right, click Track Clip."
+                      : root.has && root.m.object === "" ? "This mask was made in the node by an earlier version. It still works; choose an object to replace it."
+                      : root.has && !root.object ? "The node does nothing: its object is not among those of this recording. Choose another one."
+                      : root.working ? "The object is being tracked: the mask comes when that is done."
+                      : !root.objects.length ? "This recording has no objects yet. Click one and track it in Logging, then choose it here."
+                      : !root.has ? "Choose an object: then the node changes only that."
+                      : !root.ranges.length ? "The object is not tracked yet, so the node does nothing. Track it in Logging."
+                      : root.gaps.length ? "Not tracked in this clip: " + root.gaps.slice(0, 3).map(function(g) { return root.time(g.from) + " - " + root.time(g.to) + " s" }).join(", ")
+                                           + (root.gaps.length > 3 ? ", ..." : "") + ". The node does nothing there."
+                      : "The object is tracked in the whole clip."
             }
 
-            // ---- where there is a mask, and the clicks
+            // ---- where the clip has a mask
             Rectangle {
                 id: strip
                 objectName: "maskStrip"
                 Layout.fillWidth: true
-                implicitHeight: 26
+                implicitHeight: 22
                 color: "#1a1c1f"; border.color: "#35383d"
                 readonly property real a: root.media.path ? root.media.from : 0
                 readonly property real b: root.media.path ? root.media.to : 1
                 function px(s) { return 1 + (s - a) / Math.max(0.001, b - a) * (width - 2) }
-                Repeater {                      // the tracked parts
+                Repeater {
                     model: root.ranges
                     delegate: Rectangle {
                         required property var modelData
                         objectName: "maskRange"
-                        x: strip.px(Math.max(strip.a, modelData.from)); y: 8; height: 10; color: "#1f5f78"
+                        x: strip.px(Math.max(strip.a, modelData.from)); y: 6; height: 10; color: root.object ? root.object.colour : "#1f5f78"; opacity: 0.6
                         width: Math.max(1, strip.px(Math.min(strip.b, modelData.to)) - x)
                         visible: modelData.to > strip.a && modelData.from < strip.b
-                    }
-                }
-                Repeater {                      // the pictures that have a mask
-                    model: root.has ? root.m.shots : []
-                    delegate: Rectangle {
-                        required property var modelData
-                        x: strip.px(modelData.t) - 1; y: 5; width: 3; height: 16; color: "#2b8fb5"
-                    }
-                }
-                Repeater {
-                    model: root.has ? root.m.points : []
-                    delegate: Rectangle {
-                        required property var modelData
-                        x: strip.px(modelData.t) - 3; y: 10; width: 6; height: 6; rotation: 45
-                        color: modelData.add ? "#4cd06c" : "#ff6a5e"
                     }
                 }
                 Rectangle { visible: root.inClip; x: strip.px(root.clipPosition); y: 1; width: 1; height: parent.height - 2; color: "#ff5a4a" }
@@ -203,46 +158,42 @@ Item {
                 }
             }
 
-            // ---- the finished mask
+            // ---- how this node uses it
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                enabled: root.has
+                enabled: root.object !== null
                 opacity: enabled ? 1 : 0.45
                 ColourSlider {
                     objectName: "maskGrow"; Layout.fillWidth: true
-                    label: "Shrink / Grow"; from: -50; to: 50; decimals: 0; value: root.m ? root.m.grow : 0; defaultValue: 0
+                    label: "Shrink / Grow"; from: -50; to: 50; decimals: 0; value: root.m.grow; defaultValue: 0
                     onMoved: function(v) { root.set("grow", Math.round(v), true) }
                     onTyped: function(v) { root.set("grow", Math.round(v)) }
                     onResetRequested: root.set("grow", 0)
                 }
                 ColourSlider {
                     objectName: "maskSoft"; Layout.fillWidth: true
-                    label: "Softness"; from: 0; to: 100; decimals: 0; value: root.m ? root.m.soft : 0; defaultValue: 0
+                    label: "Softness"; from: 0; to: 100; decimals: 0; value: root.m.soft; defaultValue: 0
                     onMoved: function(v) { root.set("soft", Math.round(v), true) }
                     onTyped: function(v) { root.set("soft", Math.round(v)) }
                     onResetRequested: root.set("soft", 0)
                 }
             }
             RowLayout {
-                enabled: root.has
+                enabled: root.object !== null
                 spacing: 10
-                Check { objectName: "maskInvert"; text: "Invert"; checked: !!root.m && root.m.invert; onToggled: root.set("invert", checked) }
+                Check { objectName: "maskInvert"; text: "Invert"; checked: root.m.invert; onToggled: { root.set("invert", checked); checked = Qt.binding(function() { return root.m.invert }) }
+                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "The node changes everything but the object" }
                 Check {
-                    id: fineBox
-                    objectName: "maskFine"; text: "Fine edges"
-                    checked: !!root.m && root.m.fine
-                    onToggled: { root.note = root.mask.setFine(root.clipId, root.nodeId, checked); checked = Qt.binding(function() { return !!root.m && root.m.fine }) }
+                    objectName: "maskFine"; text: "Fine edges"; enabled: root.fineThere
+                    checked: root.fineThere && root.m.fine
+                    onToggled: { root.set("fine", checked); checked = Qt.binding(function() { return root.fineThere && root.m.fine }) }
                     ToolTip.visible: hovered; ToolTip.delay: 500
-                    ToolTip.text: "Hair, fur and blurred edges: a second model (ViTMatte) goes along the edge of every mask, once"
+                    ToolTip.text: root.fineThere ? "Use the fine edges the object has" : "The object has no fine edges: switch them on in Logging"
                 }
-                Small {
-                    objectName: "maskFineGoOn"; text: "Go on"; visible: root.unfinished
-                    onClicked: root.note = root.mask.refine(root.clipId, root.nodeId)
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Some frames have no fine edges yet"
-                }
+                Check { objectName: "maskShow"; text: "Show the mask"; checked: root.shown; onToggled: root.shown = checked
+                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "In the object's colour over the picture, while this palette is open" }
             }
-            Item { Layout.fillHeight: true }
         }
     }
 }

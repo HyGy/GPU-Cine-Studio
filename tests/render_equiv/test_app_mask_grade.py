@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An object mask in a clip's grade, in the running app, with mask files made here (no
+"""A node of a clip's grade that changes only an object of the recording, in the running app, with mask files made here (no
 model): a bright ball moves over a dark ground, the masks are where the ball is, the node
 turns what they select black.
 
@@ -29,7 +29,6 @@ import maskfile as M  # noqa: E402
 
 check, wait_until, P, E, J = R.check, R.wait_until, R.P, R.E, json.dumps
 W, H, FPS, START, OFF = B.W, B.H, B.FPS, B.START, B.OFF
-S = CL + ".maskTask"
 FRAMES = tuple(range(175, 250, 7)) + (176, 249)              # of the timeline: 7 s .. 10 s
 FILE = "masks/000/ball_test.gcsmask"
 SIDE = 160                                                   # of the square around the ball, picture pixels
@@ -49,13 +48,19 @@ def track(path, radius, last=84):
     return M.write(path, (W, H), out, name="ball.mp4")
 
 
+def known(api, *objects):
+    """The recording's objects, as the project file would have them. objects: (id, name, [mask files])"""
+    api.exec(f"root.objects.open({J([{'id': i, 'name': n, 'colour': '#28c8ff', 'media': B.MOVIE, 'points': [], 'layers': [{'file': f} for f in files], 'fine': False, 'model': ''} for i, n, files in objects])}); return true;")
+    ready(api)
+
+
 def grade(om, **params):
     return {"type": "grade", "id": "g", "enabled": True,
             "nodes": [{"id": "n1", "type": "corrector", "enabled": True, "params": dict(params or {"gain-master": 0}, objectMask=om)}]}
 
 
 def om(**k):
-    return dict({"points": [], "layers": [{"file": FILE}], "grow": 0, "soft": 0, "invert": False, "media": "ball.mp4"}, **k)
+    return dict({"object": "oball", "grow": 0, "soft": 0, "invert": False, "fine": True}, **k)
 
 
 def picture(raw):
@@ -71,6 +76,9 @@ def main():
     ready(api)
     track(os.path.join(home, FILE), B.RADIUS + 3)
     track(os.path.join(R.WORK, FILE), B.RADIUS + 3)              # (N.render()'s project folder)
+
+    api.exec(f"Backend.projectBinModel.addFile({J(B.MOVIE)}); return true;")
+    known(api, ("oball", "Ball", [FILE]), ("otwo", "Two parts", [FILE, "masks/000/ball_part.gcsmask"]))
 
     def rows(**changes):
         """the clip list with the ball alone, changed"""
@@ -114,7 +122,7 @@ def main():
     empty = [e[:4] + (bytes(len(e[4])), True) for e in empty]
     for d in (home, R.WORK):
         M.write(os.path.join(d, "masks/000/ball_part.gcsmask"), (W, H), empty, name="ball.mp4")
-    two = om(layers=[{"file": FILE}, {"file": "masks/000/ball_part.gcsmask"}])
+    two = om(object="otwo")
     frames = tuple(range(175 + 45 - 10 - 3, 175 + 45 - 10 + 5))
     for tag, more in (("", 0.0), (", a third of a frame later", 0.0133)):
         c = [dict(x, effects=J([grade(two)])) for x in rows(sourceOffset=OFF + more)]
@@ -127,6 +135,8 @@ def main():
             N.same("two parts: render == preview", a, r)
     for d in (home, R.WORK):
         os.remove(os.path.join(d, "masks/000/ball_part.gcsmask"))
+
+    known(api, ("oball", "Ball", [FILE]))
 
     # ---- the export
     base = rows(effects="")
@@ -174,7 +184,7 @@ def main():
     time.sleep(0.7); ready(api)
     check("a slider: one undo step, in the grade", undo_count(api) == u + 1 and api.eval(f"{P}.clipGrade('c3').nodes[0].params.objectMask.grow") == 20, {"undo": [u, undo_count(api)]})
     T.steps(api, "undo", 1); ready(api)
-    check("undone", api.eval(f"{S}.mask('c3', 'n1').grow") == 0, {})
+    check("undone", api.eval(f"{P}.clipGrade('c3').nodes[0].params.objectMask.grow") == 0, {})
 
     before = N.preview(api, FRAMES, "one")
     api.tool("split_clips", {"clipIds": ["c3"], "at_s": 8.52}, source="ai", client="claude"); ready(api)
@@ -185,19 +195,57 @@ def main():
     other = api.eval(f"{P}.clipsArray().filter(function(c){{ return c.hasVideo && c.itemPath && c.itemPath.indexOf('ball') < 0 }})[0].clipId")
     api.exec(f"{CL}.gradeOps.pasteGrade([{J(other)}]); return true;"); ready(api)
     node = api.eval(f"{P}.clipGrade({J(other)}).nodes[0].params")
-    check("pasted on a clip of other media: the grade without the mask, and that is said", node == {"gain-master": 0} and "belongs to another media" in (notice(api) or ""),
+    check("pasted on a clip of other media: the grade without the mask, and that is said", node == {"gain-master": 0} and "belongs to another recording" in (notice(api) or ""),
           {"node": node, "notice": notice(api)})
     T.steps(api, "undo", 1); ready(api)
 
+    # ---- the palette: which object
+    name = lambda: api.eval(inside(MID, "maskObject") + ".displayText")  # noqa: E731
+    note = lambda: api.eval(inside(MID, "maskNote") + ".text")  # noqa: E731
+    pick = lambda i: (api.exec("var o = " + inside(MID, "maskObject") + f"; o.activated({i}); return true;"), ready(api))  # noqa: E731
+    params = lambda: api.eval(f"{P}.clipGrade('c3').nodes[0].params")  # noqa: E731
+    api.exec(f"{P}.selectOnly('c3'); {CL}.nodeEditor.select('n1'); return true;"); ready(api)
+    check("the palette names the object and says where it has no mask", name() == "Ball" and note().startswith("Not tracked in this clip: "), {"name": name(), "note": note()})
+    empty = N.preview(api, FRAMES, "p0")
+    u = undo_count(api)
+    pick(0)
+    check("no object: one step, the node changes the whole picture", undo_count(api) == u + 1 and "objectMask" not in params() and "Choose an object" in note()
+          and max(int(picture(v).max()) for v in N.preview(api, FRAMES, "p1").values()) < 40, {"params": params(), "note": note()})
+    pick(1)
+    check("chosen: only its name is in the grade", params()["objectMask"] == {"object": "oball", "grow": 0, "soft": 0, "invert": False, "fine": True}, params())
+    N.same("and the picture is as before", N.preview(api, FRAMES, "p2"), empty)
+    snap("mask_palette.png")
+    # corrected in Logging: the node shows it at once, and its undo there too
+    wide = "masks/000/ball_wide.gcsmask"
+    track(os.path.join(home, wide), B.RADIUS + 30)
+    api.exec(f"root.objects.stage({J(B.MOVIE)}, 'oball', {{objectMask: {{points: [], layers: [{{file: {J(wide)}}}], fine: false}}}}, 'Tracking'); return true;"); ready(api)
+    w = N.preview(api, FRAMES, "p3")
+    more = {f: int((np.abs(picture(w[f]) - picture(empty[f])).max(2) > 12).sum()) for f in FRAMES if f < 200}
+    check("the object is corrected: the node uses the new one at once", min(more.values()) > 3000 and params()["objectMask"]["object"] == "oball", more)
+    api.exec(f"root.objects.undo({J(B.MOVIE)}); return true;"); ready(api)
+    N.same("undone there: the old one", N.preview(api, FRAMES, "p4"), empty)
+    os.remove(os.path.join(home, wide))
+    users = api.eval("root.objects.usersOf('oball')")
+    check("who uses it", len(users) == 1 and '"ball.mp4" on ' in users[0], {"users": users})
+    seek(api, START + 1.2)
+    click(api, inside(MID, "maskEdit"))
+    LW = "loggingWorkspaceLoader.item"
+    wait_until(lambda: api.eval(f"!!({LW} && {LW}.objectsPanel.file === {J(B.MOVIE)} && {LW}.objectsPanel.seconds > 7)") is True, 30, "Logging")
+    wait_until(lambda: abs(api.eval(f"{LW}.objectsPanel.position") - OFF - 1.2) < 0.05, 20, "the same picture")
+    check("Edit in Logging: that object, on the same picture", api.eval("root.currentWorkspace") == "Logging" and api.eval(f"{LW}.infoTab") == 2 and api.eval(f"{LW}.objectsPanel.objectId") == "oball",
+          {"tab": api.eval(f"{LW}.infoTab"), "object": api.eval(f"{LW}.objectsPanel.objectId")})
+    snap("mask_edit_in_logging.png")
+    api.exec("root.currentWorkspace = 'Colour'; return true;"); ready(api)
+
     # ---- what the program made
-    use = lambda: api.eval("ObjectMask.usage(JSON.stringify(root.timelineStoreRef.getTimelinesJSONObject()))")  # noqa: E731
+    use = lambda: api.eval("ObjectMask.usage(JSON.stringify(root.timelineStoreRef.getTimelinesJSONObject()) + root.objects.usedText())")  # noqa: E731
     shutil.copy(os.path.join(home, FILE), os.path.join(home, "masks/000/old_test.gcsmask"))
     api.exec("root.saveProject(); return true;"); settle()
     r = use()
     size = os.path.getsize(os.path.join(home, FILE))
     check("the list of what the program made: by media, and what nothing uses", r["path"] == home + "/masks" and r["bytes"] == 2 * size
           and [(c["key"], c["files"]) for c in r["children"]] == [("of:ball.mp4", 1), ("unused", 1)], r)
-    api.exec("ObjectMask.forget('unused', JSON.stringify(root.timelineStoreRef.getTimelinesJSONObject())); return true;")
+    api.exec("ObjectMask.forget('unused', JSON.stringify(root.timelineStoreRef.getTimelinesJSONObject()) + root.objects.usedText()); return true;")
     check("the unused ones can go", sorted(os.listdir(home + "/masks/000")) == ["ball_test.gcsmask"], {})
 
     # ---- opened again, and moved somewhere else with its folder

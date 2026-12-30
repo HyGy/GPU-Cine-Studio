@@ -102,6 +102,7 @@ for _id, _prog, _title, _desc in (
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
         ("unit-mask-math", "tst_maskmath", "Object mask: the arithmetic", "pictures for the model, masks back, the cut around the object, which answer is taken, grow and soften"),
+        ("unit-object-links", "tst_objectlinks", "Objects in nodes and titles", "layers filled in, a title follows over cuts, gaps, speed, tracks and sizes; smoothing, few keyframes"),
         ("unit-half-precision", "tst_halfprecision", "AI models with 16-bit numbers", "what gets 16 bits and what stays, inputs and outputs, broken files, stopping; large steps in parts"),
         ("unit-frame-encode", "tst_frameencode", "Preview frame encoding", "scaling and encoding of preview_frame images")):
     T(_id, "unit", _title, _desc, [unit(_prog)], modes="none", timeout=120, parts="functions")
@@ -219,26 +220,26 @@ for _p, _w in (("ui", "the palette bar, tracks, Auto-Keyframe, select, drag, men
 T("tracker", "colour", "Colour tab: window tracker",
   "both ways, one frame, in parts, moved after it, saved, nothing to follow, AI",
   [app("test_app_tracker.py")], modes=BOTH, needs=("numpy",))
-T("object-mask", "colour", "Colour tab: object mask palette",
-  "only downloaded models in the list, clicks on the picture -> a mask, its settings, a model that needs one more file",
+T("object-mask", "colour", "Logging: clicks on an object",
+  "only downloaded models in the list, clicks on the picture -> a mask, points taken away, undo, a model that needs one more file",
   [app("test_app_object_mask.py")], modes=BOTH, needs=("numpy",))
-T("mask-track", "colour", "Colour tab: following an object mask through the clip",
-  "forward / back / both, stop, lost, undo, a corrected frame on the way, the AI process killed meanwhile; the masks are where the object is",
+T("mask-track", "colour", "Logging: tracking an object when something comes between",
+  "a corrected frame on the way, the AI process killed, the video memory full, going on with another GPU; the masks are where the object is",
   [app("test_app_mask_track.py")], modes=BOTH, needs=("numpy",))
 T("title-follow", "colour", "A title that follows a tracked object",
-  "it keeps its distance on every frame, export = preview, undo, stop, size, smoothness, a clip that is smaller in the frame",
+  "it keeps its distance on every frame, also when the clip is moved or cut, its track hidden or the object corrected; export = preview, undo, stop, keyframes, size, smoothness, a smaller clip",
   [app("test_app_title_follow.py", env={"GCS_RENDER_TAP_FRAMES": "192,202,212,222,232,242"})], modes=BOTH, needs=("numpy",))
 T("objects", "colour", "Logging: the Objects tab",
   "clicks on the Clip Monitor, whole clip or In-Out, finished parts are never made again, stop, lost, own undo, names, delete, saved, marks in the bins, memory warning",
   [app("test_app_objects.py")], modes=BOTH, needs=("numpy",))
-T("mask-ai", "colour", "AI tools: object mask",
-  "add_mask_point, track_object_mask (also without waiting), set_object_mask; refusals, a locked track, one AI undo step each",
+T("mask-ai", "colour", "AI tools: the objects of the recordings",
+  "list, click, track (also without waiting), change, delete; used by a node and by a title; refusals, a locked track, one AI undo step each",
   [app("test_app_mask_ai.py")], modes=BOTH, needs=("numpy",))
-T("mask-fine", "colour", "Colour tab: fine edges of an object mask",
+T("mask-fine", "colour", "Fine edges of an object",
   "no model: said; stop, go on, only the object changes, export = preview, off / on / undo, clicks and tracks get theirs by themselves",
   [app("test_app_mask_fine.py", env={"GCS_RENDER_TAP_FRAMES": "175,196,224,249"})], modes=BOTH, needs=("numpy",))
 T("mask-grade", "colour", "Colour tab: an object mask limits its node",
-  "the mask is that of the shown frame (trimmed, faster clips), export = preview, undo, split, other media, saved, a copied project, the list of files",
+  "the mask is that of the shown frame (trimmed, faster clips), export = preview, undo, split, other media, the palette, a corrected object, Edit in Logging, saved, a copied project, the list of files",
   [app("test_app_mask_grade.py", env={"GCS_RENDER_TAP_FRAMES": "175,176,182,189,196,203,207,208,209,210,211,212,213,214,217,224,231,238,245,249"})], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",

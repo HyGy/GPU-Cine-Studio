@@ -1,0 +1,151 @@
+{
+  "name": "track_object",
+  "title": "Track an object",
+  "description": "Follows an object (add_object_point) through its recording, so that every frame has its mask. Slow: about 1 to 3 seconds for each frame, so give from_s and to_s when only a part of a long recording is used. It works in the background: the call answers when it is done, or after wait_s with working: true, stage, progress and left_s; call again with action status to wait on. With fine edges on (change_object) a second model goes over every frame after that (stage edges). When the object is lost (covered, out of the picture) for 3 seconds it stops there and `note` says from where: click it on a later frame and track on. Everything that uses the object shows the new masks at once.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "objectId": {
+        "type": "string",
+        "description": "The object (list_objects); not needed for status and stop."
+      },
+      "action": {
+        "type": "string",
+        "description": "track (default): makes the masks that are missing; again: makes them anew, also where there are some; status: only wait for what is running; stop: ends it, what is done stays; edges: makes the fine edges that are missing.",
+        "enum": [
+          "track",
+          "again",
+          "status",
+          "stop",
+          "edges"
+        ]
+      },
+      "from_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Beginning of the part of the recording (default 0)."
+      },
+      "to_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Its end (default: the end of the recording)."
+      },
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "The clicked frame to start from (default: the last one)."
+      },
+      "direction": {
+        "type": "string",
+        "description": "From there to the end of the part, to its beginning, or both (default).",
+        "enum": [
+          "forward",
+          "reverse",
+          "both"
+        ]
+      },
+      "wait_s": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 600,
+        "description": "Answer after this many seconds at the latest (default 120)."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "objectId": {
+        "type": "string",
+        "description": "The object."
+      },
+      "name": {
+        "type": "string",
+        "description": "Its name."
+      },
+      "colour": {
+        "type": "string",
+        "description": "Its colour, #rrggbb."
+      },
+      "itemId": {
+        "type": "string",
+        "description": "Its recording in the Project Bin."
+      },
+      "file": {
+        "type": "string",
+        "description": "The name of that file."
+      },
+      "fine": {
+        "type": "boolean",
+        "description": "Fine edges are on."
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The clicks: index, time_s, x, y, add."
+      },
+      "tracked": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "Parts of the recording that have masks: from_s, to_s (time in the recording)."
+      },
+      "usedBy": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The clips and titles that use it."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made the masks."
+      },
+      "edgesMissing": {
+        "type": "boolean",
+        "description": "Fine edges are on, but some frames have none yet (track_object with action edges makes them)."
+      },
+      "note": {
+        "type": "string",
+        "description": "What there is to know about the result."
+      },
+      "working": {
+        "type": "boolean",
+        "description": "It is still running."
+      },
+      "stage": {
+        "type": "string",
+        "description": "tracking or edges."
+      },
+      "progress": {
+        "type": "number",
+        "description": "0..1"
+      },
+      "left_s": {
+        "type": "number",
+        "description": "Seconds left, -1 = not known yet."
+      },
+      "frames": {
+        "type": "integer",
+        "description": "Frames followed."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

@@ -9,6 +9,7 @@
 #include "ClipBuilder.h"
 #include "NestedSource.h"
 #include "ClipEffects.h"
+#include "ObjectLinks.h"
 #include "TitleClips.h"
 #include "GesTransitions.h"
 #include "TimeConv.h"
@@ -1570,6 +1571,10 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
     if (const int fixed = sanitizeClipTimes(clipsSanitized)) {
         qWarning() << "setClips:" << fixed << "clip(s) had a negative, non-finite or out-of-range "
                       "startTime/sourceOffset/durationSeconds - clamped (corrupt project data?)";
+    }
+    {   // the objects of the recordings that clips use, written in
+        const CanvasSpec c = canvasFor(clipsSanitized);
+        clipsSanitized = ObjectLinks::resolved(clipsSanitized, c.width, c.height, m_projectDir);
     }
     const QVariantList &clips = clipsSanitized;
 
@@ -3985,7 +3990,7 @@ bool TimelineEngine::setClipGradeLive(const QString &clipId, const QString &grad
     const QJsonObject grade = d.object();
     const QString gradeId = grade.value(QLatin1String("id")).toString(QStringLiteral("grade"));
     const bool ok = ClipEffects::setParam(clip, gradeId, QString::fromLatin1(ClipEffects::kGradeGraphParam),
-                                          ClipEffects::gradeGraphJson(grade), m_projectDir);
+                                          ClipEffects::gradeGraphJson(ObjectLinks::resolvedGrade(grade)), m_projectDir);
     if (ok) emit clipEffectParamSet();
     return ok;
 }

@@ -306,7 +306,7 @@
 <table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
 <tr><td>Find files by name</td><td>Write a part of the name in the field above the list. Several words: all of them must be in it. Capitals and accents do not matter. ✕ shows everything again.</td></tr>
 <tr><td>Find files by what is said in them</td><td>Switch on <b class="ui">“t”</b> beside the field: the words are looked for in the <a href="#transcripts">transcripts</a>.</td></tr>
-<tr><td>See only some files</td><td>Click <b class="ui">Transcript</b>, <b class="ui">Effects</b>, <b class="ui">Grade</b>, <b class="ui">Used</b> or <b class="ui">Not used</b>. Several together: only what is true for all. Effects and Grade: the file has a clip with it on a timeline.</td></tr>
+<tr><td>See only some files</td><td>Click <b class="ui">Transcript</b>, <b class="ui">Objects</b>, <b class="ui">Effects</b>, <b class="ui">Grade</b>, <b class="ui">Used</b> or <b class="ui">Not used</b>. Several together: only what is true for all. Effects and Grade: the file has a clip with it on a timeline.</td></tr>
 <tr><td>Make a folder</td><td>Click <b class="ui">+ Folder</b>. Double-click a folder to rename it. Drag files into it.</td></tr>
 <tr><td>Look at a file</td><td>Click it. It opens in the Clip Monitor. A double-click plays it.</td></tr>
 <tr><td>Use a file</td><td>Drag it onto a track of the timeline.</td></tr>
@@ -515,16 +515,19 @@
 <h4 id="follow">A title that moves with an object</h4>
 <p>A name can stay beside a person who walks, or an arrow with text at a car.</p>
 <ol class="steps">
-<li>On the <b class="ui">Colour</b> page select the object on the clip and follow it with <b class="ui">Track Clip</b>: see <a href="#object-mask">Object Mask</a>. The node need not change any colour.</li>
-<li>Back in <b class="ui">Editing</b>, double-click the title above that clip. Go to a frame where the object is seen well, and put the title in its place with <b class="ui">X position</b> and <b class="ui">Y position</b>.</li>
+<li>In <b class="ui">Logging</b> click the object in the recording and track it: see <a href="#objects">Objects</a>.</li>
+<li>In <b class="ui">Editing</b>, double-click the title above a clip of that recording. Go to a frame where the object is seen well, and put the title in its place with <b class="ui">X position</b> and <b class="ui">Y position</b>.</li>
 <li>At <b class="ui">Follow an object</b> choose the object and click <b class="ui">Follow object</b>. On this frame the title stays where it is; from there it goes with the object, forward and back.</li>
 </ol>
 <table><thead><tr><th>Setting</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>Grow and shrink with it</td><td>The title also gets bigger when the object comes nearer.</td></tr>
 <tr><td>Smoothness</td><td>Takes trembling out of the movement. High values make the title slower than quick turns of the object.</td></tr>
-<tr><td>Follow again from here</td><td>Makes the movement anew, after the clip was moved, trimmed or tracked again.</td></tr>
+<tr><td>From this frame</td><td>The title stands in its own place on this frame, instead of the one chosen before.</td></tr>
+<tr><td>Convert to keyframes</td><td>Makes <b class="ui">Position and Zoom</b> keyframes of the movement, to change it by hand. The title does not follow the object any more then.</td></tr>
+<tr><td>Edit in Logging</td><td>Opens the object, to correct it or track more of it.</td></tr>
 <tr><td>Stop following</td><td>The title stands where it was before.</td></tr>
 </tbody></table>
+<p>When you move, trim or cut the clip, or correct the object, the title goes along by itself. Where the object is not seen, the title stays where it was last.</p>
 <p>The movement is written as keyframes of <b class="ui">Position and Zoom</b>, where you can also change it by hand. On a title, <b class="ui">Position and Zoom</b> and <b class="ui">Fade from/to Black</b> work; the colour effects do nothing, as the title has colours of its own.</p>
 
 <h3 id="transcripts">Transcripts</h3>
@@ -572,7 +575,12 @@
 <figure><img src="images/find-in-transcripts.jpg" alt="The Find in Transcripts window"><figcaption>Every place where the word is said.</figcaption></figure>
 
 <h3 id="objects">Objects: follow something in a recording</h3>
-<p>In <a href="#logging">Logging</a>, the <b class="ui">Objects</b> tab under the Clip Monitor finds a person, a car or anything else you click, and follows it through the recording. The object belongs to the file, not to one clip on the timeline. It needs the same models as the <a href="#object-mask">Object Mask</a>; <b class="ui">Models...</b> brings you to them.</p>
+<p>In <a href="#logging">Logging</a>, the <b class="ui">Objects</b> tab under the Clip Monitor finds a person, a car or anything else you click, and follows it through the recording. The object belongs to the file, not to one clip on the timeline. It needs a model that you download once; <b class="ui">Models...</b> brings you to them.</p>
+<table><thead><tr><th>Model</th><th>Good for</th></tr></thead><tbody>
+<tr><td>SAM 2.1 Tiny</td><td>Every graphics card. Fast, and enough for most objects.</td></tr>
+<tr><td>SAM 3</td><td>Difficult shots: shaking pictures, objects that look alike. Slower; a graphics card with 6 GB or more is best.</td></tr>
+<tr><td>ViTMatte Small</td><td>Only for <b class="ui">Fine edges</b> (hair, fur, movement that is blurred), together with one of the other two.</td></tr>
+</tbody></table>
 <ol class="steps">
 <li>Load a video, open the <b class="ui">Objects</b> tab and click the object on the picture. It gets its colour there.</li>
 <li>Is something missing? Click it too. Is something too much? Click it with the <b class="ui">-</b> tool, or hold <kbd>Shift</kbd>. The <b class="ui">x</b> tool deletes a point.</li>
@@ -587,7 +595,8 @@
 <tr><td>Hair, fur, blurred edges</td><td><b class="ui">Fine edges</b></td></tr>
 <tr><td>Take something back</td><td><b class="ui">Undo</b> on this tab. It is separate from the undo of the timeline.</td></tr>
 </tbody></table>
-<p>A small ring in the Project Bin marks the files that have objects. Point at it to see their names, click it to open them.</p>
+<p>The masks are files in the folder <code>masks</code> of your project. <b class="ui">File &gt; Project Settings... &gt; Cache</b> shows how much room they take and deletes the ones that nothing uses any more.</p>
+<p>The icon of a person in a dashed frame marks the files in the Project Bin that have objects. Point at it to see their names, click it to open them. <b class="ui">Objects</b> above the list shows only these files.</p>
 
 <h3 id="subtitles">Subtitles</h3>
 <p>Subtitles have tracks of their own above the video tracks. A new timeline has none. You can make several, for example one for each language; the eye chooses the one that is shown.</p>
@@ -850,28 +859,22 @@
 </ol>
 <p>The graph shows the movement that was found. <b class="ui">Clear</b> removes it. If the window loses the object, stop, go back to the last good picture, correct the window and go on from there. Titles, timelines used as clips and the timeline grade cannot be tracked.</p>
 
-<h3 id="object-mask">Object Mask: select by clicking</h3>
-<figure><img src="images/palette-mask.jpg" alt="The Object Mask palette"><figcaption>One click has found the whole object. The bar shows where the clip has a mask.</figcaption></figure>
-<p>Click a person, a car or the sky, and the program finds its outline and follows it through the clip. The node then changes only that. It needs a model that you download once: click <b class="ui">Models...</b> in the palette.</p>
-<table><thead><tr><th>Model</th><th>Good for</th></tr></thead><tbody>
-<tr><td>SAM 2.1 Tiny</td><td>Every graphics card. Fast, and enough for most objects.</td></tr>
-<tr><td>SAM 3</td><td>Difficult shots: shaking pictures, objects that look alike. Slower; a graphics card with 6 GB or more is best.</td></tr>
-<tr><td>ViTMatte Small</td><td>Only for <b class="ui">Fine edges</b>, together with one of the other two.</td></tr>
-</tbody></table>
+<h3 id="object-mask">Object Mask: change only an object</h3>
+<figure><img src="images/palette-mask.jpg" alt="The Object Mask palette"><figcaption>The node changes only the chosen object. The bar shows where the clip has a mask of it.</figcaption></figure>
+<p>A node can change only a person, a car or the sky. The object is clicked and tracked once in <a href="#objects">Logging</a>; every clip of that recording can use it, in as many nodes as you like.</p>
 <ol class="steps">
-<li>Select a node, open the <b class="ui">Object Mask</b> palette and click the object on the monitor. After a moment it is coloured.</li>
-<li>Is something missing? Click it too. Is something too much? Click it with the <b class="ui">-</b> tool, or hold <kbd>Shift</kbd>. The <b class="ui">x</b> tool deletes a point again. You need not wait between the clicks.</li>
-<li>When the mask is right, click <b class="ui">Track Clip</b>: the object is followed to the end and back to the start of the clip. This takes one to three seconds for each frame. You can go on working; the square button stops it, and what is done stays. Click the same button again and it goes on with what is missing; the playhead may be anywhere. If the video memory gets full on the way, a warning tells you; it can go on from there, also on another graphics card of the computer.</li>
-<li>Now set the colours of the node. Only the object changes.</li>
+<li>Select a node, open the <b class="ui">Object Mask</b> palette and choose the object in the list. If the recording has none yet, <b class="ui">New Object in Logging</b> takes you there, on the same picture.</li>
+<li>Set the colours of the node. Only the object changes.</li>
 </ol>
-<figure><img src="images/mask-picture.jpg" alt="A balloon selected with one click"><figcaption>One click on the balloon has selected it with its basket.</figcaption></figure>
-<p>Play the clip once with the coloured mask on. If it is wrong somewhere, go to that frame, correct it with a click and track on from there. If the object leaves the picture for more than three seconds, tracking stops and the palette tells you where; click the object again when it is back.</p>
+<figure><img src="images/mask-picture.jpg" alt="A balloon as an object"><figcaption>The balloon and its basket, found with one click.</figcaption></figure>
 <table><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody>
-<tr><td>Shrink / Grow, Softness</td><td>Moves the edge in or out, and softens it.</td></tr>
+<tr><td>Edit in Logging</td><td>Opens the object on the same picture. What you correct there is right in every node and title that uses it.</td></tr>
+<tr><td>Shrink / Grow, Softness</td><td>Moves the edge in or out, and softens it, for this node only.</td></tr>
 <tr><td>Invert</td><td>The node changes everything but the object.</td></tr>
-<tr><td>Fine edges</td><td>A second model goes along the edge of every frame: for hair, fur and movement that is blurred. It is made once, and takes less time than the tracking.</td></tr>
+<tr><td>Fine edges</td><td>Uses the fine edges, when the object has them.</td></tr>
+<tr><td>Show the mask</td><td>The object in its colour over the picture, while the palette is open.</td></tr>
 </tbody></table>
-<p>The masks are files in the folder <code>masks</code> of your project, so they need not be made again. <b class="ui">File &gt; Project Settings... &gt; Cache</b> shows how much room they take and deletes the ones that nothing uses any more. Where a clip has no mask, the node does nothing.</p>
+<p>Where the object is not tracked, the node does nothing; the palette tells you which part of the clip that is. When you paste a grade on a clip of another recording, its object is left out.</p>
 
 <h3 id="key">Key</h3>
 <figure><img src="images/palette-key.jpg" alt="The Key palette"><figcaption>The key is everything the node has selected.</figcaption></figure>
@@ -1025,7 +1028,7 @@
 <ul>
 <li>Look: read the timelines, the bin and the transcripts, see pictures of the preview and of your files, measure the sound.</li>
 <li>Edit: add, move, split, trim and delete clips, change speed, transitions, effects, keyframes, grades, tracks and subtitles.</li>
-<li>Organise: import files, make bin folders and timelines, save stills, start transcripts and renders, select an object with a mask and follow it, make, switch and delete proxies, change the size of the preview (1:1, 1:2, 1:4).</li>
+<li>Organise: import files, make bin folders and timelines, save stills, start transcripts and renders, select objects in a recording, track them and use them in a grade or for a title, make, switch and delete proxies, change the size of the preview (1:1, 1:2, 1:4).</li>
 <li>Operate: play and pause, use the Clip Monitor, open, save and create projects, export and import timelines. It never writes over another file, and never closes a project with unsaved changes without saving it.</li>
 </ul>
 <p>Almost every edit is an undo step that begins with "AI:", so you can take it back. Locked tracks are locked for the AI too; it can lock and unlock a track, so say so if one has to stay locked. Only you can download or delete AI models: the assistant can ask for it, and the program then shows you its question.</p>

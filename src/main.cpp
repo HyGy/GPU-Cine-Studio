@@ -33,6 +33,7 @@
 #include "core/ml/MaskEdges.h"
 #include "core/ml/MaskTracker.h"
 #include "core/ml/ObjectMask.h"
+#include "core/ObjectLinks.h"
 #include "core/ColourMatte.h"
 #include "core/WindowTracker.h"
 #include "core/ProjectBinModel.h"
@@ -695,6 +696,8 @@ int main(int argc, char *argv[]) {
     const auto maskStore = std::make_shared<MaskStore>();
     ObjectMask objectMask(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<ObjectMask>("VideoEditor", 1, 0, "ObjectMask", &objectMask);
+    ObjectLinks objectLinks;
+    qmlRegisterSingletonInstance<ObjectLinks>("VideoEditor", 1, 0, "ObjectLinks", &objectLinks);
     MaskTracker maskTracker(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<MaskTracker>("VideoEditor", 1, 0, "MaskTracker", &maskTracker);
     MaskEdges maskEdges(&aiModels, &aiWorker, maskStore);

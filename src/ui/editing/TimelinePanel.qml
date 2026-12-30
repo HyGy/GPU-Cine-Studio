@@ -2188,14 +2188,14 @@ Rectangle {
         var row = findClipRowById(clipId)
         return row < 0 ? null : { itemPath: clipsModel.get(row).itemPath || "", sourceOffset: clipsModel.get(row).sourceOffset || 0 }
     }
-    // An object mask is made of the frames of one media file: it does not go onto another one.
+    // An object belongs to one recording: a node that uses it cannot go onto another one.
     function withoutForeignMasks(gradeObj, clipId) {
-        var media = String((clipMedia(clipId) || {}).itemPath || "").split("/").pop()
-        var foreign = function(n) { return !!n.params && !!n.params.objectMask && n.params.objectMask.media !== media }
+        var media = Speech.plainPath(String((clipMedia(clipId) || {}).itemPath || ""))
+        var foreign = function(n) { return !!n.params && !!n.params.objectMask && !root.objects.object(media, n.params.objectMask.object) }
         if (!gradeObj || !(gradeObj.nodes || []).some(foreign)) return gradeObj
         var g = JSON.parse(JSON.stringify(gradeObj))
         g.nodes.forEach(function(n) { if (foreign(n)) delete n.params.objectMask })
-        showTimelineNotice("The object mask was left out: it belongs to another media file. Click the object on this clip.")
+        showTimelineNotice("The object mask was left out: its object belongs to another recording.")
         return g
     }
     function gradeOnClip(gradeObj, clipId, from) {

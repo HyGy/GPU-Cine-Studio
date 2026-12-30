@@ -12,8 +12,8 @@ class ToolRegistry;
 // The parts of the program beside the timeline: renders (get_render_settings,
 // start_render, get_render_jobs, cancel_render), the project's LUTs (list_luts,
 // manage_lut), the AI models (list_ai_models, manage_ai_model) and what one of
-// them does to a clip (auto_colour, track_window, add_mask_point, track_object_mask,
-// set_object_mask). The work is
+// them does to a clip (auto_colour, track_window, set_object_mask, follow_object) and the objects of the recordings (list_objects,
+// add_object_point, track_object, change_object). The work is
 // done in QML, where the user's own clicks do it: main.qml studioCommand(),
 // StudioCommands.qml. Here only the paths a call names are looked at: nothing
 // that is on the disk is ever written over.

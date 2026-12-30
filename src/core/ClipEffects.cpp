@@ -746,7 +746,7 @@ QString gradeGraphJson(const QJsonObject &grade)
             if (const QString f = l.toObject().value(QLatin1String("file")).toString(); !f.isEmpty()) layers.append(f);
             if (const QString f = l.toObject().value(QLatin1String("fine")).toString(); !f.isEmpty() && om.value(QLatin1String("fine")).toBool()) layers.append(f);
         }
-        if (!layers.isEmpty())
+        if (!layers.isEmpty() || om.contains(QLatin1String("object")))
             params.insert(QStringLiteral("objectMask"), QJsonObject{{QStringLiteral("layers"), layers}, {QStringLiteral("grow"), om.value(QLatin1String("grow")).toDouble()},
                 {QStringLiteral("soft"), om.value(QLatin1String("soft")).toDouble()}, {QStringLiteral("invert"), om.value(QLatin1String("invert")).toBool()}});
         if (type == QLatin1String("corrector")) { params.remove(QStringLiteral("lut")); params.remove(QStringLiteral("lutIntensity")); }

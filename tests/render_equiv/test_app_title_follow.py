@@ -16,7 +16,7 @@ from clip_common import GcsApi, R, T, snap  # noqa: E402
 from test_app_grade_keyframes import click, inside, ready, seek  # noqa: E402
 import test_app_nested as N  # noqa: E402
 import test_app_mask_track as B  # noqa: E402
-from test_app_mask_grade import grade, om, picture  # noqa: E402
+from test_app_mask_grade import known, picture  # noqa: E402
 import maskfile as M  # noqa: E402
 
 check, wait_until, P, E, J = R.check, R.wait_until, R.P, R.E, json.dumps
@@ -86,14 +86,14 @@ def main():
     def other(name, *a, **k):
         """another tracking of the same clip"""
         track(os.path.join(home, f"masks/000/{name}.gcsmask"), *a, **k)
-        api.exec(f"{P}.setClipGrade('c3', {J(grade(om(layers=[{'file': f'masks/000/{name}.gcsmask'}]), **{'gain-master': 1}))}, 'mask'); return true;"); ready(api)
+        known(api, ("oball", "Ball", [f"masks/000/{name}.gcsmask"]))
 
     def press(name):
         api.exec(f"var o = {at(name)}, f = o.parent; while (f && f.contentY === undefined) f = f.parent; if (f) f.contentY = Math.max(0, f.contentHeight - f.height); return true;")
         ready(api)
         click(api, at(name)); ready(api)
 
-    def moved(shots, zero, share=1.0, off=1.6):
+    def moved(shots, zero, share=1.0, off=2.4):
         """frames where the title is not as far from its place as the ball from where it was at REF"""
         r, bad = ball(REF * FPS), {}
         for f, s in shots.items():
@@ -104,23 +104,70 @@ def main():
         return bad
 
     check("nothing is tracked: it says what to do", "Track an object" in text() and api.eval(at("followGo") + ".visible") is False, {"note": text()})
-    api.exec(f"{P}.setClipGrade('c3', {J(grade(om(), **{'gain-master': 1}))}, 'mask'); return true;"); ready(api)
+    known(api, ("oball", "Ball", [FILE]))
     still = seen()
     zero = still[FRAMES[0]]
     check("the title stands still", zero is not None and all(s[:2] == zero[:2] for s in still.values()), still)
     seek(api, REF)
-    check("the tracked object can be chosen", api.eval(at("followObject") + ".currentText") == "ball.mp4, node 1", {"text": api.eval(at("followObject") + ".currentText")})
+    check("the tracked object can be chosen", api.eval(at("followObject") + ".currentText") == "Ball  (ball.mp4)", {"text": api.eval(at("followObject") + ".currentText")})
     press("followGo")
     snap("title_follow.png")
-    e = entry()
-    n = {k: len(v["kf"]) if isinstance(v, dict) else v for k, v in e["params"].items()}
-    check("its movement is in Position and Zoom, with few keyframes; it says so", e["follow"]["clip"] == "c3" and abs(e["follow"]["at"] - (REF - START + OFF)) < 0.021
-          and 2 <= n["fposx"] < 12 and 3 < n["fposy"] < 45 and n["fwidth"] == W and text().startswith("The title moves with the object"), {"entry": n, "follow": e["follow"], "note": text()})
+    e, f = entry(), (entry() or {}).get("follow", {})
+    check("only the link is kept, the title's own place stays; it says so", f.get("object") == "oball" and abs(f["at"] - (REF - START + OFF)) < 0.021 and f["size"] is False and f["even"] == 20
+          and not any(isinstance(v, dict) for v in e["params"].values()) and text().startswith("The title moves with the object"), {"entry": e, "note": text()})
+    k = api.eval(f"{root}.moves({root}.now).params")
+    n = {a: len(v["kf"]) if isinstance(v, dict) else v for a, v in k.items()}
+    check("the movement has few keyframes", 2 <= n["fposx"] < 12 and 3 < n["fposy"] < 45 and n["fwidth"] == W, n)
     a = N.preview(api, FRAMES, "p")
     shots = {f: red(v) for f, v in a.items()}
     check("the title keeps its distance from the ball on every frame", moved(shots, zero) == {}, moved(shots, zero))
     r, _ = N.render(api, api.eval(f"{P}.clipsArray()"), 10.0, "follow")
     N.same("render == preview", a, r, cpu_rim=api.eval("AiModels.cpuMode"))
+
+    # what is under the title changes: it follows all the same, nothing has to be pressed
+    def moved_clip(what):
+        api.exec(f"{P}.beginUndoableEdit(); {what} {P}.commitUndoableEdit('test'); return true;"); ready(api)
+        api.exec(f"{PANEL}.updateTimelineEngine(); return true;"); ready(api)
+    row = f"{P}.clipsModel.setProperty({P}.findClipRowById('c3'), "
+    moved_clip(row + f"'startTime', {START - 0.4});")
+    late, r0, bad = seen(), ball(REF * FPS), {}
+    for q, s in late.items():
+        if q / FPS - START + 0.4 + OFF > B.GONE - 0.05:                # (the ball is gone: it stays)
+            continue
+        b = B.centre(q / FPS - START + 0.4 + OFF)
+        if s is None or max(abs(s[0] - zero[0] - b[0] + r0[0]), abs(s[1] - zero[1] - b[1] + r0[1])) > 2.4:
+            bad[q] = {"title": s, "ball": b}
+    check("the clip is moved: the title is on it", bad == {}, bad)
+    api.exec(f"{P}.undo(); return true;"); ready(api)
+    r = api.tool("split_clips", {"clipIds": ["c3"], "at_s": 8.52}, source="ai", client="claude"); ready(api)
+    check("the clip is cut in two: the title follows both", r["ok"] and moved(seen(), zero) == {}, moved(seen(), zero))
+    v1 = api.eval(f"{P}.clipsArray().find(function(c) {{ return c.itemPath.indexOf('ball') >= 0 }}).trackId")
+    r = api.tool("set_track", {"trackId": v1, "hidden": True}, source="ai", client="claude"); ready(api)
+    check("its track is hidden: the title moves as before", r["ok"] and moved(seen(), zero) == {}, {"r": r.get("error"), "bad": moved(seen(), zero)})
+    hidden = N.preview(api, FRAMES, "h")
+    clips = api.eval("root.getTimelineClipsForRender()")
+    r, _ = N.render(api, clips, 10.0, "hidden")
+    N.same("hidden: render == preview", hidden, r, cpu_rim=api.eval("AiModels.cpuMode"))
+    api.exec(f"{P}.undo(); {P}.undo(); return true;"); ready(api)
+    # the object is corrected
+    track(os.path.join(home, "masks/000/off.gcsmask"), lambda t: B.RADIUS)
+    known(api, ("oball", "Ball", []))
+    check("no masks any more: it stands still and says why", seen() == still and "not tracked where the title is" in text(), {"note": text()})
+    known(api, ("oball", "Ball", ["masks/000/off.gcsmask"]))
+    check("tracked again: it follows at once", moved(seen(), zero) == {} and text().startswith("The title moves"), {"bad": moved(seen(), zero), "note": text()})
+    check("who uses the object", api.eval("root.objects.usersOf('oball')")[0].startswith('title "Rider"'), {"users": api.eval("root.objects.usersOf('oball')")})
+    known(api, ("oball", "Ball", [FILE]))
+
+    # keyframes of its own
+    before = N.preview(api, FRAMES, "k0")
+    press("followKeys")
+    e = entry()
+    check("converted: keyframes, no link", "follow" not in e and len(e["params"]["fposx"]["kf"]) == n["fposx"] and api.eval(at("followStop") + ".visible") is False, e)
+    N.same("and it moves the same", N.preview(api, FRAMES, "k1"), before)
+    press("followGo")
+    check("with keyframes of its own it does not follow, and says so", "keyframes of its own" in text() and "follow" not in entry(), {"note": text()})
+    api.exec(f"{P}.undo(); return true;"); ready(api)
+    check("undo: it follows again", "follow" in entry() and moved(seen(), zero) == {}, entry())
 
     api.exec(f"{P}.undo(); return true;"); ready(api)
     check("one undo step", entry() is None, {"entry": entry()})
@@ -191,17 +238,17 @@ def main():
     api.exec(f"{root}.wantEven = 0; return true;"); press("followGo")
     def off():
         """how far the keyframes are from the ball's own way (its x goes on steadily)"""
-        k = entry()["params"]["fposx"]["kf"]
+        k = api.eval(f"{root}.moves({root}.now).params.fposx.kf")
         t, v = np.array([q["t"] for q in k]), np.array([q["v"] for q in k])
         d = v - B.centre(0)[0] - (B.centre(1)[0] - B.centre(0)[0]) * (t + T0 - START + OFF)
         return round(float((d.max() - d.min()) / 2), 2)
     rough = off()
     api.exec(f"{root}.change('even', 40); return true;"); ready(api)
     even = off()
-    check("smoothness takes the trembling out, at the ends too", rough > 5.5 and even < 1.5, {"off without": rough, "with": even, "keys": len(entry()["params"]["fposx"]["kf"])})
+    check("smoothness takes the trembling out, at the ends too", rough > 5.5 and even < 1.5, {"off without": rough, "with": even, "entry": entry()})
 
-    api.exec(f"{P}.setClipGrade('c3', null, 'none'); return true;"); ready(api)
-    check("the object is gone: following can still be ended", api.eval(at("followGo") + ".enabled") is False and api.eval(at("followStop") + ".visible") is True, {})
+    known(api)
+    check("the object is deleted: it says so, following can be ended", "not there any more" in text() and api.eval(at("followGo") + ".enabled") is False and api.eval(at("followStop") + ".visible") is True and seen() == still, {"note": text()})
     print("PASS" if not R.fails else "FAIL: " + ", ".join(R.fails), flush=True)
     return 0 if not R.fails else 1
 

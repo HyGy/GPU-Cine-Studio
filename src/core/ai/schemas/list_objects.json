@@ -1,0 +1,40 @@
+{
+  "name": "list_objects",
+  "title": "List the objects",
+  "description": "The objects of the project's recordings (Logging workspace, Objects tab): things in the picture that were clicked and tracked, so that every frame has a mask of them. An object belongs to a recording (a file of the Project Bin), not to a clip: every clip of that recording can use it, in a node of its grade (set_object_mask), and a title over it can follow it (follow_object). Times are those of the recording.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "itemId": {
+        "type": "string",
+        "description": "Only the objects of this file (list_bin_items)."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "objects": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The objects: objectId, name, colour, itemId, file, fine, points, tracked (from_s, to_s), usedBy."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  }
+}

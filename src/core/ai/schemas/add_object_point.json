@@ -1,0 +1,132 @@
+{
+  "name": "add_object_point",
+  "title": "Click an object",
+  "description": "Selects a thing in the picture of a recording as the user does on the Objects tab of Logging: one click on it and a SAM model finds the whole object. With itemId a new object is made; with objectId the click corrects that one: add true = this belongs to it too, add false = this does not. The mask is only for this one frame until track_object follows the object. A click in a part that is tracked already corrects only that frame. Take x and y from get_bin_frames of the same file. Check `found` (its box and share of the picture). The first click may take half a minute (the model is loaded). Needs a model the user has downloaded (list_ai_models, task object-mask). The user can undo it on the Objects tab; the undo tool does not reach it.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "itemId": {
+        "type": "string",
+        "description": "A video of the Project Bin (list_bin_items): makes a new object there."
+      },
+      "objectId": {
+        "type": "string",
+        "description": "An object that exists (list_objects)."
+      },
+      "name": {
+        "type": "string",
+        "description": "Name of the new object."
+      },
+      "x": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "description": "0 = left edge of the picture, 1 = right."
+      },
+      "y": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "description": "0 = top, 1 = bottom."
+      },
+      "add": {
+        "type": "boolean",
+        "description": "true (default): belongs to the object. false: does not; for a part that is too much."
+      },
+      "remove": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Instead of a new click: takes away the point of this index (`points`), as if it had never been clicked."
+      },
+      "time_s": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Time of the frame in the recording (default 0)."
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "objectId": {
+        "type": "string",
+        "description": "The object."
+      },
+      "name": {
+        "type": "string",
+        "description": "Its name."
+      },
+      "colour": {
+        "type": "string",
+        "description": "Its colour, #rrggbb."
+      },
+      "itemId": {
+        "type": "string",
+        "description": "Its recording in the Project Bin."
+      },
+      "file": {
+        "type": "string",
+        "description": "The name of that file."
+      },
+      "fine": {
+        "type": "boolean",
+        "description": "Fine edges are on."
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The clicks: index, time_s, x, y, add."
+      },
+      "tracked": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "Parts of the recording that have masks: from_s, to_s (time in the recording)."
+      },
+      "usedBy": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The clips and titles that use it."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made the masks."
+      },
+      "edgesMissing": {
+        "type": "boolean",
+        "description": "Fine edges are on, but some frames have none yet (track_object with action edges makes them)."
+      },
+      "note": {
+        "type": "string",
+        "description": "What there is to know about the result."
+      },
+      "time_s": {
+        "type": "number",
+        "description": "The frame."
+      },
+      "found": {
+        "type": "object",
+        "description": "The mask of this frame: its box x, y, w, h and its share of the picture, all 0..1."
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+  }
+}

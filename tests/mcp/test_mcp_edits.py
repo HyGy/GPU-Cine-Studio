@@ -62,7 +62,7 @@ READ_TOOLS = {"get_status", "introduce", "get_project", "list_tracks", "list_cli
               "list_bin_items", "get_bin_item", "list_effect_types", "list_keyframes", "get_undo_history",
               "get_timeline", "list_timelines", "list_stills", "compare_still", "analyze_audio", "get_bin_frames",
               "get_transcript", "search_transcripts", "get_subtitles",
-              "get_render_settings", "get_render_jobs", "list_luts", "list_ai_models", "get_proxies", "get_clip_monitor"}
+              "get_render_settings", "get_render_jobs", "list_luts", "list_ai_models", "list_objects", "get_proxies", "get_clip_monitor"}
 EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_params", "set_effect_enabled", "remove_effect",
               "delete_clips", "split_clips", "trim_to_playhead", "add_track", "delete_tracks", "set_track",
               "undo", "redo", "set_playhead", "set_playback", "set_keyframes", "remove_keyframes", "add_clip", "add_clips", "import_media", "remove_bin_items", "create_bin_folder", "move_bin_items",
@@ -70,7 +70,7 @@ EDIT_TOOLS = {"set_clip_effects", "set_clip_grade", "add_effect", "set_effect_pa
               "save_still", "apply_still", "delete_still",
               "add_transition", "set_transition", "remove_transition",
               "transcribe", "create_subtitles", "edit_subtitles", "delete_subtitle_track",
-              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window", "add_mask_point", "track_object_mask", "set_object_mask", "set_clip_speed",
+              "start_render", "cancel_render", "manage_lut", "manage_ai_model", "auto_colour", "track_window", "add_object_point", "track_object", "change_object", "set_object_mask", "follow_object", "set_clip_speed",
               "move_clips", "trim_clip", "open_project", "new_project", "save_project", "manage_proxies", "set_preview_scale", "set_clip_monitor",
               "export_timelines", "import_timelines"}
 
@@ -202,8 +202,8 @@ def section_schemas(tools):
         if not ro:
             if not props:
                 probs.append(f"{t['name']}: properties {{}}")
-            # (transcribe does not touch the timeline)
-            if props.get("expectedRevision", {}).get("type") != "integer" and t["name"] != "transcribe":
+            # (these do not touch the timeline)
+            if props.get("expectedRevision", {}).get("type") != "integer" and t["name"] not in ("transcribe", "add_object_point", "track_object", "change_object"):
                 probs.append(f"{t['name']}: no expectedRevision")
             for k, v in props.items():
                 if "type" not in v or not v.get("description"):

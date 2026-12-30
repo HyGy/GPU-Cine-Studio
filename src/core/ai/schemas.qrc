@@ -82,8 +82,11 @@
         <file>schemas/manage_ai_model.json</file>
         <file>schemas/auto_colour.json</file>
         <file>schemas/track_window.json</file>
-        <file>schemas/add_mask_point.json</file>
-        <file>schemas/track_object_mask.json</file>
+        <file>schemas/list_objects.json</file>
+        <file>schemas/add_object_point.json</file>
+        <file>schemas/track_object.json</file>
+        <file>schemas/change_object.json</file>
+        <file>schemas/follow_object.json</file>
         <file>schemas/set_object_mask.json</file>
         <file>schemas/list_stills.json</file>
         <file>schemas/save_still.json</file>

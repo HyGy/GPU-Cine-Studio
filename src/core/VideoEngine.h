@@ -69,6 +69,8 @@ public:
     bool isPlaying() const { return m_playing; }
     bool isGLVideoSink() const;
     qint64 position() const { return m_position; }
+    // Asked from the player itself: position is only told ten times a second while it plays.
+    Q_INVOKABLE qint64 positionNow() const;
     qint64 duration() const { return m_duration; }
     QString currentFile() const { return m_currentFile; }
     bool showMetadata() const { return m_showMetadata; }
