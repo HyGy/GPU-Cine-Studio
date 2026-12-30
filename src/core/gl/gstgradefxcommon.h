@@ -2,7 +2,7 @@
  * Copyright (C) 2026 GPU Cine Studio
  *
  * The effects of a corrector node (params.fx): blur, mosaic, sharpen, glow,
- * vignette, grain. One effect is one op of the graph (GG_OP_FX); its passes
+ * vignette, grain, crop, flip, rotate. One effect is one op of the graph (GG_OP_FX); its passes
  * are planned here for both elements (gstglgradegraph.c renders them,
  * gstcsgradegraph.c is the twin). Included by gstgradegraphcommon.h.
  *
@@ -24,6 +24,11 @@
  *   vignette  amount 50 (-100 white .. 100 black), size 70, softness 60
  *   grain     amount 25, size 20, colour 0; another pattern for every
  *             picture, made from its media time
+ *   crop      left, right, top, bottom 0: % of the picture's width / height
+ *             that become transparent; softness 0: inwards, 0.25 H * s
+ *   flip      horizontal true, vertical false
+ *   rotate    angle 0 (-180..180 degrees, clockwise); fill false: true makes
+ *             the picture as much bigger as it takes to have no empty corner
  *
  * A blur wider than a few pixels is made on a picture halved as often as it
  * allows, so a wide one costs less than a narrow one. Blur and mosaic work on
@@ -35,10 +40,10 @@
 typedef enum
 {
   GG_FX_BLUR, GG_FX_MOSAIC, GG_FX_SHARPEN, GG_FX_GLOW, GG_FX_VIGNETTE,
-  GG_FX_GRAIN, GG_FX_N
+  GG_FX_GRAIN, GG_FX_CROP, GG_FX_FLIP, GG_FX_ROTATE, GG_FX_N
 } GgFxType;
 
-#define GG_FX_VALUES 3
+#define GG_FX_VALUES 5
 #define GG_FX_MAX 32            /* per node */
 
 typedef struct
@@ -66,7 +71,25 @@ static const struct
           {"softness", 60, 0, 100}}},
   {"grain", {{"amount", 25, 0, 100}, {"size", 20, 0, 100},
           {"colour", 0, 0, 100}}},
+  {"crop", {{"left", 0, 0, 100}, {"right", 0, 0, 100}, {"top", 0, 0, 100},
+          {"bottom", 0, 0, 100}, {"softness", 0, 0, 100}}},
+  {"flip", {{"horizontal", 1, 0, 1}, {"vertical", 0, 0, 1}}},
+  {"rotate", {{"angle", 0, -180, 180}, {"fill", 0, 0, 1}}},
 };
+
+G_GNUC_UNUSED static gboolean
+gg_fx_works (const GgFx * f)
+{
+  switch (f->type) {
+    case GG_FX_CROP:
+      return f->v[0] > 0.0f || f->v[1] > 0.0f || f->v[2] > 0.0f
+          || f->v[3] > 0.0f;
+    case GG_FX_FLIP:
+      return f->v[0] >= 0.5f || f->v[1] >= 0.5f;
+    default:                   /* the first value is the strength */
+      return f->v[0] != 0.0f;
+  }
+}
 
 /* The effects that do something, in order; returns their number. */
 G_GNUC_UNUSED static gint
@@ -95,14 +118,45 @@ gg_fx_parse (const GjVal * list, const gchar * node, GPtrArray * warnings,
     if (en && en->k == GJ_FALSE)
       continue;
     f->type = (GgFxType) t;
-    for (gint k = 0; k < GG_FX_VALUES && gg_fx_info[t].v[k].name; k++)
-      f->v[k] = (gfloat) CLAMP (gg_num (params, gg_fx_info[t].v[k].name,
-              gg_fx_info[t].v[k].def), gg_fx_info[t].v[k].min,
+    memset (f->v, 0, sizeof (f->v));
+    for (gint k = 0; k < GG_FX_VALUES && gg_fx_info[t].v[k].name; k++) {
+      const GjVal *b = gj_get (params, gg_fx_info[t].v[k].name);
+      const gdouble d = b && b->k == GJ_TRUE ? 1.0 : b && b->k == GJ_FALSE ?
+          0.0 : gg_num (params, gg_fx_info[t].v[k].name, gg_fx_info[t].v[k].def);
+      f->v[k] = (gfloat) CLAMP (d, gg_fx_info[t].v[k].min,
           gg_fx_info[t].v[k].max);
-    if (f->v[0] != 0.0f)        /* the first value is always the strength */
+    }
+    if (gg_fx_works (f))
       n++;
   }
   return n;
+}
+
+/* Flip and Rotate: where the picture shows its input. m: a point's offset from
+ * the middle, in fractions of the picture's size, -> that in the input (row by
+ * row); FALSE: the effect does not move the picture. */
+G_GNUC_UNUSED static gboolean
+gg_fx_turn (const GgFx * f, gint w, gint h, gfloat m[4])
+{
+  m[1] = m[2] = 0.0f;
+  if (f->type == GG_FX_FLIP) {
+    m[0] = f->v[0] >= 0.5f ? -1.0f : 1.0f;
+    m[3] = f->v[1] >= 0.5f ? -1.0f : 1.0f;
+    return TRUE;
+  }
+  if (f->type == GG_FX_ROTATE) {
+    const gdouble a = f->v[0] * G_PI / 180.0, wh = (gdouble) w / h;
+    const gboolean right = fmod (fabs (f->v[0]), 90.0) == 0.0;
+    const gdouble c = right ? floor (cos (a) + 0.5) : cos (a);
+    const gdouble s = right ? floor (sin (a) + 0.5) : sin (a);
+    const gdouble z = f->v[1] >= 0.5f ? fabs (c) + fabs (s) * MAX (wh, 1.0 / wh)
+        : 1.0;
+    m[0] = m[3] = (gfloat) (c / z);
+    m[1] = (gfloat) (s / z / wh);
+    m[2] = (gfloat) (-s / z * wh);
+    return TRUE;
+  }
+  return FALSE;
 }
 
 /* --- the plan --- */
@@ -115,14 +169,19 @@ gg_fx_parse (const GjVal * list, const gchar * node, GPtrArray * warnings,
 typedef enum
 {
   GG_FP_COPY,                   /* bilinear, to another size */
-  GG_FP_GAUSS,                  /* dx, dy: one texel of `in` */
+  GG_FP_GAUSS,                  /* dx, dy: one texel of `in`, along or down
+                                 * (all others: both) */
   GG_FP_BRIGHT,                 /* p0 threshold */
   GG_FP_MOSAIC,                 /* p0, p1: a cell in texture coordinates */
   GG_FP_SHARPEN,                /* in2: the blur; p0 gain, p1 threshold */
   GG_FP_GLOW,                   /* in2: the blur; p0 gain */
   GG_FP_VIGNETTE,               /* p0 amount, p1 start, p2 width */
-  GG_FP_GRAIN                   /* p0 strength, p1 colour, p2, p3 cells across
+  GG_FP_GRAIN,                  /* p0 strength, p1 colour, p2, p3 cells across
                                  * and down, p4, p5 the table's offset */
+  GG_FP_CROP,                   /* p0..3 the edges: left, top, right, bottom,
+                                 * p4, p5 the width of the fall-off (1 / it) */
+  GG_FP_PLACE                   /* p0..3 gg_fx_turn (), p4, p5 the input's
+                                 * size in pixels of the result */
 } GgFxPassKind;
 
 typedef struct
@@ -154,6 +213,8 @@ gg_fp_add (GgFxPlan * pl, GgFxPassKind kind, gint in, gint w, gint h)
   p->in = p->in2 = in;
   p->w = w;
   p->h = h;
+  p->dx = 1.0f / (gfloat) (in == GG_FX_SRC ? pl->w : pl->p[in].w);
+  p->dy = 1.0f / (gfloat) (in == GG_FX_SRC ? pl->h : pl->p[in].h);
   return p;
 }
 
@@ -278,6 +339,37 @@ gg_fx_passes (const GgFx * f, gint w, gint h, gdouble t, GgFxPass * out)
       p->p[0] = (gfloat) a;
       p->p[1] = (gfloat) (b - soft / 2.0);
       p->p[2] = (gfloat) soft;
+      break;
+    }
+    case GG_FX_CROP:{
+      /* one pixel wide at least; an edge at the picture's own edge has none */
+      const gdouble s = MAX (1.0, 0.25 * h * f->v[4] / 100.0);
+      p = gg_fp_add (&pl, GG_FP_CROP, GG_FX_SRC, w, h);
+      for (gint k = 0; k < 4; k++) {
+        const gint size = k & 1 ? h : w;
+        const gdouble in = f->v[k == 0 ? 0 : k == 1 ? 2 : k == 2 ? 1 : 3] / 100.0
+            * size;
+        const gdouble at = (in >= s ? in : 2.0 * in - s) - (s <= 1.0 ? 0.5 : 0.0);
+        p->p[k] = (gfloat) (at / size);
+      }
+      p->p[4] = (gfloat) (w / s);
+      p->p[5] = (gfloat) (h / s);
+      break;
+    }
+    case GG_FX_FLIP:
+    case GG_FX_ROTATE:{
+      gfloat m[4];
+      gg_fx_turn (f, w, h, m);
+      p = gg_fp_add (&pl, GG_FP_PLACE, GG_FX_SRC, w, h);
+      p->prem = p->unprem = 1.0f;
+      memcpy (p->p, m, sizeof (m));
+      {                         /* 1 / how much of the input a pixel steps */
+        const gdouble a = f->type == GG_FX_ROTATE && f->v[1] >= 0.5f ?
+            1.0 / sqrt (fabs ((gdouble) m[0] * m[3] - (gdouble) m[1] * m[2]))
+            : 1.0;
+        p->p[4] = (gfloat) (w * a);
+        p->p[5] = (gfloat) (h * a);
+      }
       break;
     }
     default:{                  /* GG_FX_GRAIN */
@@ -407,11 +499,30 @@ gg_fx_pixel (const GgFxPass * p, const gfloat * x, const gfloat * b, gfloat u,
         y[c] = x[c] + k * (n[3] + (n[c] - n[3]) * p->p[1]);
       break;
     }
+    case GG_FP_CROP:
+      for (gint c = 0; c < 3; c++)
+        y[c] = x[c];
+      y[3] = x[3] * gg_fx_smooth ((u - p->p[0]) * p->p[4])
+          * gg_fx_smooth ((v - p->p[1]) * p->p[5])
+          * gg_fx_smooth ((1.0f - u - p->p[2]) * p->p[4])
+          * gg_fx_smooth ((1.0f - v - p->p[3]) * p->p[5]);
+      break;
     default:
       for (gint c = 0; c < 3; c++)
         y[c] = x[c];
       break;
   }
+}
+
+/* GG_FP_PLACE: where (u, v) is in the input; how much of the pixel is on it */
+G_GNUC_UNUSED static inline gfloat
+gg_fx_place (const GgFxPass * p, gfloat u, gfloat v, gfloat * iu, gfloat * iv)
+{
+  const gfloat x = u - 0.5f, y = v - 0.5f;
+  *iu = p->p[0] * x + p->p[1] * y + 0.5f;
+  *iv = p->p[2] * x + p->p[3] * y + 0.5f;
+  return gg_kclamp (MIN (*iu, 1.0f - *iu) * p->p[4] + 0.5f)
+      * gg_kclamp (MIN (*iv, 1.0f - *iv) * p->p[5] + 0.5f);
 }
 
 #endif

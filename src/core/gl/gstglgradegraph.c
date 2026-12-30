@@ -187,11 +187,14 @@ static const gchar *graph_matte_glsl =
     /* the object mask: 0 none, 1 on, 2 inverted, 3 not in this frame */
     "uniform float m_obj;\n"
     "uniform vec4 m_objr;\n"
+    "uniform vec4 m_objm;\n"
     "float gg_mobj (vec2 uv)\n"
     "{\n"
     "#ifdef HAVE_MATTE\n"
     "  if (m_obj < 0.5) return 1.0;\n"
     "  if (m_obj > 2.5) return 0.0;\n"
+    "  uv -= 0.5;\n"
+    "  uv = vec2 (dot (m_objm.xy, uv), dot (m_objm.zw, uv)) + 0.5;\n"
     "  vec2 p = (uv - m_objr.xy) * m_objr.zw;\n"
     "  float k = TEX2D (mobj, p).r;\n"
     "  if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) k = 0.0;\n"
@@ -608,6 +611,15 @@ static const gchar *fx_frag_body =
     "  if (alpha.x > 0.5) c.rgb *= c.a;\n"
     "  return c;\n"
     "}\n"
+    /* between the texels: the premultiplied ones are mixed */
+    "vec4 fx_lin (vec2 uv)\n"
+    "{\n"
+    "  if (alpha.x < 0.5) return TEX2D (tex, uv);\n"
+    "  vec2 q = uv / d - 0.5, f = fract (q);\n"
+    "  q = (floor (q) + 0.5) * d;\n"
+    "  return mix (mix (fx_at (q), fx_at (q + vec2 (d.x, 0.0)), f.x),\n"
+    "              mix (fx_at (q + vec2 (0.0, d.y)), fx_at (q + d), f.x), f.y);\n"
+    "}\n"
     "float fx_smooth (float x)\n"
     "{\n"
     "  x = clamp (x, 0.0, 1.0);\n"
@@ -621,7 +633,8 @@ static const gchar *fx_frag_body =
     "{\n"
     "  vec4 x = fx_at (v_texcoord);\n"
     "  vec4 y = x;\n"
-    "  if (kind < 0.5) {\n"
+    "  if (kind < 0.5) {\n"                             /* COPY */
+    "    y = fx_lin (v_texcoord);\n"
     "  } else if (kind < 1.5) {\n"                      /* GAUSS */
     "    y = x * g[0];\n"
     "    for (int i = 1; i < 11; i++)\n"
@@ -635,7 +648,7 @@ static const gchar *fx_frag_body =
     "    y = vec4 (0.0);\n"
     "    for (int j = 0; j < 4; j++)\n"
     "      for (int i = 0; i < 4; i++)\n"
-    "        y += fx_at (mid + ((vec2 (float (i), float (j)) + 0.5) / 4.0 - 0.5) * p.xy);\n"
+    "        y += fx_lin (mid + ((vec2 (float (i), float (j)) + 0.5) / 4.0 - 0.5) * p.xy);\n"
     "    y /= 16.0;\n"
     "  } else if (kind < 4.5) {\n"                      /* SHARPEN */
     "    float e = dot (vec3 (0.2126, 0.7152, 0.0722),\n"
@@ -650,6 +663,15 @@ static const gchar *fx_frag_body =
     "    float r = sqrt (dot (q, q) * 0.5);\n"
     "    float k = fx_smooth ((r - p.y) / p.z) * p.x;\n"
     "    y.rgb = k > 0.0 ? x.rgb * (1.0 - k) : x.rgb - (1.0 - x.rgb) * k;\n"
+    "  } else if (kind > 8.5) {\n"                      /* PLACE */
+    "    vec2 q = v_texcoord - 0.5;\n"
+    "    q = vec2 (dot (p.xy, q), dot (p.zw, q)) + 0.5;\n"
+    "    vec2 k = clamp (min (q, 1.0 - q) * p2.xy + 0.5, 0.0, 1.0);\n"
+    "    y = fx_lin (q) * (k.x * k.y);\n"
+    "  } else if (kind > 7.5) {\n"                      /* CROP */
+    "    vec2 a = (v_texcoord - p.xy) * p2.xy;\n"
+    "    vec2 b = (1.0 - v_texcoord - p.zw) * p2.xy;\n"
+    "    y.a = x.a * fx_smooth (a.x) * fx_smooth (a.y) * fx_smooth (b.x) * fx_smooth (b.y);\n"
     "  } else {\n"                                      /* GRAIN */
     "    vec2 at = v_texcoord * p.zw;\n"
     "    vec2 c = floor (at), f = at - c;\n"
@@ -1193,6 +1215,7 @@ gst_gl_grade_graph_set_matte_uniforms (GstGLGradeGraph * self,
         gst_gl_shader_set_uniform_1i (sh, "mobj", 9);
       }
     gst_gl_shader_set_uniform_4f (sh, "m_objr", f->x0, f->y0, f->kx, f->ky);
+    gst_gl_shader_set_uniform_4fv (sh, "m_objm", 1, m->obj->m);
   }
 }
 
@@ -1787,7 +1810,9 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   self->time = t;
   self->is_first =
       g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
-  gg_objects_at (g, &self->obj_cache, t, self->is_first);
+  gg_objects_at (g, &self->obj_cache, t, self->is_first,
+      GST_VIDEO_INFO_WIDTH (&filter->out_info),
+      GST_VIDEO_INFO_HEIGHT (&filter->out_info));
   gst_gl_grade_graph_upload_objs (self, context, g);
 
   if (g != self->gl_graph)

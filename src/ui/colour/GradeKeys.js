@@ -94,7 +94,9 @@ function tracks(node) {
     if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : "LUT" }]
     // Resolve's order: the windows, Color Corrector, Qualifier, Key
     var out = ((node.params || {}).windows || []).map(function(w, i) { return { id: "window:" + i, name: w.name || "Window " + (i + 1) } })
-    ;((node.params || {}).fx || []).forEach(function(e, i) { out.push({ id: "fx:" + i, name: PE.name(e.type) }) })
+    ;((node.params || {}).fx || []).forEach(function(e, i) {
+        if (PE.params(e.type).some(function(p) { return typeof p[2] === "number" })) out.push({ id: "fx:" + i, name: PE.name(e.type) })       // (a Flip has only switches)
+    })
     out.push({ id: "color", name: "Color Corrector" }, { id: "qualifier", name: "Qualifier" }, { id: "key", name: "Key" })
     return out
 }

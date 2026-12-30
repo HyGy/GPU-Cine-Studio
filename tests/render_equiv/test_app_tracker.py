@@ -167,6 +167,27 @@ def main():
     n = api.tool("list_keyframes", {"clipId": "c3"}, source="ai", client="claude")
     check("the track is not among the keyframes of the window", "track" not in json.dumps(n), {"n": json.dumps(n)[:300]})
 
+    # --- the picture of the node is turned by the node before it: the same disc, somewhere else on the monitor
+    for name, effect, place in (("flipped", {"type": "flip", "params": {"horizontal": True, "vertical": False}}, lambda x, y: (W - x, y)),
+                                ("upside down", {"type": "rotate", "params": {"angle": 180, "fill": False}}, lambda x, y: (W - x, H - y))):
+        g = grade(mid)
+        px, py = place(*path(mid)[:2])
+        g["nodes"][0]["params"]["windows"][0].update(pan=round(px / W * 100, 2), tilt=round((1 - py / H) * 100, 2))
+        g["nodes"].insert(0, {"id": "n0", "type": "corrector", "enabled": True, "label": "", "params": {"fx": [effect]}})
+        at_frame(api, mid)
+        put(api, g)
+        go(api, "trackBoth")
+        off = {}
+        for f in (15, 45, 80):
+            bx, by, br = black(api, f)
+            wx, wy = place(*path(f)[:2])
+            off[f] = [round(bx - wx, 2), round(by - wy, 2), round(br / (42 * path(f)[2]) - 1, 3)]
+        r = api.eval(f"{STORE}.windows('c3', 'n1')[0].track.r")
+        turn = math.degrees(path(80)[3] - path(mid)[3]) * (1 if name == "flipped" else -1)
+        check(f"{name}: tracked where it is seen", all(math.hypot(v[0], v[1]) < 3 and abs(v[2]) < 0.06 for v in off.values()) and abs(r - turn) < 2, {"off by": off, "r": r, "want": turn})
+    at_frame(api, mid)
+    put(api, dict(grade(mid), nodes=[dict(grade(mid)["nodes"][0], params={"gain-master": 0, "windows": [w]})]))
+
     # --- saved and opened again
     api.exec("root.saveProject(); return true;"); settle()
     api.exec(f"root.loadProject({J(project)}); return true;")

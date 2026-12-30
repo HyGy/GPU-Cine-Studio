@@ -622,13 +622,28 @@ def fx_graphs(cube):
     one("vignette white, hard", FX("vignette", amount=-80, size=40, softness=0))
     one("grain", FX("grain"))
     one("grain coarse, coloured", FX("grain", amount=100, size=100, colour=100))
+    one("crop", FX("crop", left=10, right=25, top=5.3))
+    one("crop soft", FX("crop", left=2, right=30, top=20, bottom=10, softness=60))
+    for p in ({}, {"vertical": True}, {"horizontal": False, "vertical": True}):
+        one(f"flip {p}", FX("flip", **p))
+    for a in (1.5, -20, 90, 180, -135):
+        one(f"rotate {a}", FX("rotate", angle=a))
+    one("rotate, no empty corners", FX("rotate", angle=7, fill=True))
+    one("rotate, then a crop and a blur", FX("rotate", angle=30), FX("crop", left=20), FX("blur", strength=20))
+    one("rotated in a window", FX("rotate", angle=180), windows=[win("circle", size=50, soft1=10)])
     one("two and one switched off, then a correction", FX("blur", strength=15), FX("mosaic", False), FX("grain", amount=40), **C2)
     one("composite mode", FX("blur", strength=30), **{"composite-mode": "overlay"})
     w = [win("circle", size=50, soft1=10)]
+    one("crop, then a blur", FX("crop", left=30, bottom=20), FX("blur", strength=60))
+    one("crop, then a small mosaic", FX("crop", left=30, bottom=20), FX("mosaic", size=6))
     one("mosaic in a window", FX("mosaic"), windows=w)
     one("blur in a window with a correction", FX("blur", strength=40), windows=w, **{"gain-master": 1.4})
     one("blur with a qualifier that has finesse", FX("blur", strength=40),
         qualifier=dict(qual(lum={"low": 40, "high": 100, "lsoft": 20, "hsoft": 0}), finesse={"blurRadius": 20}), key={"outGain": 0.7})
+    import maskfile as M
+    edge = M.write(os.path.join(os.path.dirname(cube), "turned.gcsmask"), (1920, 1080), [(0, (-300, -200, 1000, 1000), 150, 150, M.disc(150, 0.4, 0.4), True)])
+    for name, turn in (("flip", [FX("flip")]), ("rotate", [FX("rotate", angle=25, fill=True)]), ("flip and a rotate", [FX("flip"), FX("rotate", angle=-70)])):
+        m.append((f"object mask after a {name}", {"nodes": [corr("n1", {"fx": turn}), corr("n2", dict(C2, **{"gain-master": 1.4}, objectMask={"layers": [edge]}))]}))
     m.append(("node LUT after a glow in a window", {"nodes": [corr("n1", {"fx": [FX("glow")], "windows": w}), node_lut(cube, 0.8), corr("n2", C2)]}))
     return m
 
@@ -636,18 +651,21 @@ def fx_graphs(cube):
 def run_fx(backend, cube):
     """GPU = CPU. The edge of a mosaic's cell is a step: p99.9 there. Alpha: a blur changes it."""
     rc = 0
-    for step in (False, True):
+    turns = lambda name: any(k in name for k in ("crop", "flip", "rotate"))  # noqa: E731
+    for step, turn in ((False, False), (True, False), (False, True)):
         args = ["--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0", "--ref",
                 "--input", "pattern:640x360", "--input", "pattern:333x517", "--input", "pattern:1920x1080"]
         for name, g in fx_graphs(cube):
-            if ("mosaic" in name) == step:
+            if "LUT" in name and backend == "gpu-gles":         # no 3D textures there: LUTs do nothing
+                continue
+            if ("mosaic" in name) == step and turns(name) == turn:
                 args += ["--point", point(g)]
-        for g in ({"nodes": [corr("n1", {"fx": [FX("blur", strength=0), FX("glow", amount=0), FX("blur", False)]})]},
-                  {"nodes": [corr("n1", {"fx": []})]}) if not step else ():
+        for g in ({"nodes": [corr("n1", {"fx": [FX("blur", strength=0), FX("glow", amount=0), FX("blur", False), FX("crop"), FX("rotate"), FX("flip", horizontal=False)]})]},
+                  {"nodes": [corr("n1", {"fx": []})]}) if not step and not turn else ():
             args += ["--neutral", point(g)]
-        rc |= run(backend, args + ["--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"] + (["--bar-p999", "1"] if step
+        rc |= run(backend, args + (["--seen"] if turn else []) + ["--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"] + (["--bar-p999", "1"] if step
                                                  # (the software renderer rounds a little more: one pixel of a glow under a steep curve)
-                                                 else ["--bar-max", "3" if backend == "llvmpipe" else "2"]))
+                                                 else ["--bar-max", "3" if turn or backend == "llvmpipe" else "2"]))
     return rc
 
 

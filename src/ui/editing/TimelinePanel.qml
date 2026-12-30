@@ -2507,6 +2507,12 @@ Rectangle {
         return binItemSize(clipsModel.get(row).sourceItemId || "")
     }
 
+    // The shape of the picture the clip's effects and grade work on (never null).
+    function pictureSize(clipId) {
+        var s = clipId === timelineGradeId ? null : clipSourceSize(clipId)
+        return s || projectCanvasSize() || { w: 1920, h: 1080 }
+    }
+
     // The transform effect entry a NEWLY placed clip gets from the project
     // default, or null when none is needed: canvas/source size unknown
     // (never guess), or the result equals what GES does on its own

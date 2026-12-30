@@ -595,6 +595,7 @@ typedef struct
   gdouble grow, soft;
   gboolean invert;
   GccObjField *field;           /* of the frame being made, NULL: it has no mask */
+  gfloat m[4];                  /* the node's input is turned (gg_fx_turn ()) */
 } GgObj;
 
 typedef struct
@@ -639,7 +640,10 @@ gg_obj_value (const GgObj * o, gfloat u, gfloat v)
   gfloat k;
   if (!o->field)
     return 0.0f;
-  k = gcc_obj_field_at (o->field, u, v);
+  u -= 0.5f;
+  v -= 0.5f;
+  k = gcc_obj_field_at (o->field, o->m[0] * u + o->m[1] * v + 0.5f,
+      o->m[2] * u + o->m[3] * v + 0.5f);
   return o->invert ? 1.0f - k : k;
 }
 
@@ -2049,20 +2053,51 @@ gg_obj_field (GgObjCache * c, GccObjFile * f, gint i, gdouble grow,
   return gcc_obj_field_ref (c->e[n].field);
 }
 
-/* Sets the object masks of media time t (s) in g. By the rendering thread,
+/* m: a point of what `from` gives -> that of the recording, after the Flips and
+ * Rotates on the way (the first input of a mixer counts). One that only works
+ * on a part of the picture does not turn the picture. */
+static void
+gg_turn_of (const GgGraph * g, gint from, gint w, gint h, gfloat m[4])
+{
+  m[0] = m[3] = 1.0f;
+  m[1] = m[2] = 0.0f;
+  if (from < 0)
+    return;
+  const GgNode *n = &g->nodes[from];
+  for (gint p = 0; p < n->n_ports; p++)
+    if (n->from[p] != GG_FROM_NONE) {
+      gg_turn_of (g, n->from[p], w, h, m);
+      break;
+    }
+  for (gint k = 0; n->enabled && !gg_key_active (n) && k < n->n_fx; k++) {
+    gfloat f[4], r[4];
+    if (!gg_fx_turn (&n->fx[k], w, h, f))
+      continue;
+    r[0] = m[0] * f[0] + m[1] * f[2];
+    r[1] = m[0] * f[1] + m[1] * f[3];
+    r[2] = m[2] * f[0] + m[3] * f[2];
+    r[3] = m[2] * f[1] + m[3] * f[3];
+    memcpy (m, r, sizeof (r));
+  }
+}
+
+/* Sets the object masks of media time t (s) in g, a picture of w x h. By the rendering thread,
  * before it uses the graph.
  * Where the frames of the media do not begin when those of the timeline do
  * (trimmed between two frames, another frame rate), videorate chose what is
  * shown: the first picture after a seek is the frame that has begun then, on
  * the way it is the frame that begins closest to the time. */
 G_GNUC_UNUSED static void
-gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gboolean first)
+gg_objects_at (GgGraph * g, GgObjCache * c, gdouble t, gboolean first, gint w,
+    gint h)
 {
   for (gint i = 0; i < g->n_nodes; i++) {
     GgObj *o = g->nodes[i].matte.obj;
     if (!o)
       continue;
     g_clear_pointer (&o->field, gcc_obj_field_unref);
+    gg_turn_of (g, g->nodes[i].n_ports > 0 ? g->nodes[i].from[0] : GG_FROM_SRC,
+        w, h, o->m);
     /* the very frame in any file, before the frame beside in a later one */
     for (gint k = 2 * o->n - 1; k >= 0 && !o->field; k--) {
       const gboolean beside = k < o->n;

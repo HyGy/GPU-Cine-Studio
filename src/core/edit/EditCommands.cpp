@@ -1470,7 +1470,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     const QJsonObject f = fv.toObject();
                     const QString ft = f.value(QLatin1String("type")).toString();
                     if (!ClipEffects::isNodeEffect(ft))
-                        return bad(QStringLiteral("%1.type must be blur, mosaic, sharpen, glow, vignette or grain.").arg(where));
+                        return bad(QStringLiteral("%1.type must be blur, mosaic, sharpen, glow, vignette, grain, crop, flip or rotate.").arg(where));
                     if (f.contains(QLatin1String("enabled")) && !f.value(QLatin1String("enabled")).isBool())
                         return bad(QStringLiteral("%1.enabled must be true or false.").arg(where));
                     const QJsonObject fp = f.value(QLatin1String("params")).toObject();
@@ -1479,6 +1479,10 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                         if (!info)
                             return bad(QStringLiteral("%1: %2 has no parameter %3 (it has: %4).")
                                            .arg(where, ft, p.key(), EffectParamInfo::paramInfoJson(ft).keys().join(QStringLiteral(", "))));
+                        if (!info->animatable) {        // a yes / no
+                            if (!p.value().isBool()) return bad(QStringLiteral("%1.params.%2 must be true or false.").arg(where, p.key()));
+                            continue;
+                        }
                         const double v = p.value().toDouble(info->from - 1);
                         if (!p.value().isDouble() || v < info->from || v > info->to)
                             return bad(QStringLiteral("%1.params.%2 must be a number %3..%4.").arg(where, p.key()).arg(info->from).arg(info->to));

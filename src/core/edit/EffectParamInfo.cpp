@@ -59,6 +59,15 @@ const QHash<QString, Info> &table()
         {QStringLiteral("grain.amount"), {0, 100, true, "0 = none"}},
         {QStringLiteral("grain.size"), {0, 100, true, "size of the grains"}},
         {QStringLiteral("grain.colour"), {0, 100, true, "0 = grey grain, 100 = coloured"}},
+        {QStringLiteral("crop.left"), {0, 100, true, "% of the picture's width that becomes transparent"}},
+        {QStringLiteral("crop.right"), {0, 100, true, "% of the picture's width that becomes transparent"}},
+        {QStringLiteral("crop.top"), {0, 100, true, "% of the picture's height that becomes transparent"}},
+        {QStringLiteral("crop.bottom"), {0, 100, true, "% of the picture's height that becomes transparent"}},
+        {QStringLiteral("crop.softness"), {0, 100, true, "how gradually the cropped edges end"}},
+        {QStringLiteral("flip.horizontal"), {0, 1, false, "true / false: left and right change places"}},
+        {QStringLiteral("flip.vertical"), {0, 1, false, "true / false: up and down change places"}},
+        {QStringLiteral("rotate.angle"), {-180, 180, true, "degrees, clockwise"}},
+        {QStringLiteral("rotate.fill"), {0, 1, false, "true / false: the picture is enlarged until no empty corner shows"}},
         {QStringLiteral("curves.intensity"), {0, 1, true, "mix of the curves result, 0..1"}},
     };
     return t;

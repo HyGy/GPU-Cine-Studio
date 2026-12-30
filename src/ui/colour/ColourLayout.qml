@@ -5,6 +5,7 @@ import VideoEditor 1.0
 import "../editing"
 import "GradeKeys.js" as GK
 import "GradeGraph.js" as GG
+import "PictureTurn.js" as PT
 
 // The Colour tab (EditingWorkspace layoutMode "colour"). The regular
 // TimelinePanel is NOT shown here - it is parked in a hidden slot; the tab
@@ -94,7 +95,24 @@ Item {
         var p = root.timelineEngine && root.clipId !== "" ? root.timelineEngine.clipPlacement(root.clipId) : null
         if (!p || !p.ok) p = { ok: false }
         if (JSON.stringify(p) !== JSON.stringify(placement)) placement = p
+        refreshTurn()
     }
+    // Where Flip and Rotate put the selected node's input picture: {before, after} of ObjectLinks.turns
+    property var turn: ({ before: PT.NONE, after: PT.NONE })
+    readonly property bool turned: PT.some(turn.after)
+    function refreshTurn() {
+        var t = { before: PT.NONE, after: PT.NONE }
+        if (root.active && root.clipId !== "") {
+            var list = root.timelinePanel.clipEffects(root.clipId), p = staticStore.pending
+            var g = (p && p.clipId === root.clipId ? staticStore.gradeWith(p) : null) || root.timelinePanel.clipGrade(root.clipId) || { nodes: [] }
+            if (/"type":"(flip|rotate)"/.test(JSON.stringify([list, g.nodes]))) {
+                var s = root.timelinePanel.pictureSize(root.clipId)
+                t = ObjectLinks.turns(list, g, nodeEditor.selectedNodeId, [gradeKeyframes.time], s.w, s.h)[0]
+            }
+        }
+        if (JSON.stringify(t) !== JSON.stringify(turn)) turn = t
+    }
+    Connections { target: gradeKeyframes; function onTimeChanged() { root.refreshTurn() } }
     Timer { interval: 200; repeat: true; running: root.active && root.clipId !== ""; triggeredOnStart: true
             onTriggered: root.refreshPlacement() }
     readonly property rect monitorPic: root.projectMonitor ? root.projectMonitor.pictureRect : Qt.rect(0, 0, 0, 0)
@@ -104,6 +122,7 @@ Item {
         var sx = pic.width / p.canvasWidth, sy = pic.height / p.canvasHeight
         return Qt.rect(pic.x + p.x * sx, pic.y + p.y * sy, p.width * sx, p.height * sy)
     }
+    readonly property rect placedOnMonitor: Qt.rect(placedRect.x - monitorPic.x, placedRect.y - monitorPic.y, placedRect.width, placedRect.height)
     // the overlays drawn on the picture never spill outside the canvas
     Item {
         id: pictureClip
@@ -125,6 +144,7 @@ Item {
         clipId: root.clipId
         nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
         pic: root.placedRect
+        transform: Matrix4x4 { matrix: PT.matrix(root.turn.after, root.placedRect) }
     }
 
     // ---- Qualifier picker on the monitor + Highlight view (src/core/ColourMatte.h) ----
@@ -155,17 +175,26 @@ Item {
     onActiveChanged: updateHighlight()
     Connections { target: staticStore; function onRevisionChanged() { if (root.highlightMode !== "") root.updateHighlight() } }
 
+    Item {                       // a turned picture ends where the clip's picture ends
+        id: turnedClip
+        parent: pictureClip
+        readonly property bool on: root.turned && highlightImage.probe
+        x: on ? root.placedOnMonitor.x : 0; y: on ? root.placedOnMonitor.y : 0
+        width: on ? root.placedOnMonitor.width : parent.width; height: on ? root.placedOnMonitor.height : parent.height
+        clip: on
+    }
     Image {
         id: highlightImage
         objectName: "highlightImage"
-        parent: pictureClip
+        parent: turnedClip
         // the probe picture is the clip's own frame: placed like the clip; the monitor-frame fallback
         // (no probe yet) covers the whole picture
         readonly property bool probe: (Matte.revision, Matte.usingProbe())
         readonly property rect pic: probe ? root.placedRect : root.monitorPic
         // whole pixels, one pixel over each edge: no seam of the picture under it at fractional edges
-        x: Math.floor(pic.x - root.monitorPic.x) - 1; y: Math.floor(pic.y - root.monitorPic.y) - 1
+        x: Math.floor(pic.x - root.monitorPic.x) - 1 - turnedClip.x; y: Math.floor(pic.y - root.monitorPic.y) - 1 - turnedClip.y
         width: Math.ceil(pic.x + pic.width) - Math.floor(pic.x) + 2; height: Math.ceil(pic.y + pic.height) - Math.floor(pic.y) + 2
+        transform: Matrix4x4 { matrix: PT.matrix(turnedClip.on ? root.turn.after : PT.NONE, Qt.rect(0, 0, highlightImage.width, highlightImage.height)) }
         visible: Matte.mode !== "" && root.active
         cache: false
         smooth: true
@@ -180,6 +209,7 @@ Item {
         // picks in the clip's own frame (the node input the picker samples)
         readonly property rect pic: root.placedRect
         x: pic.x - root.monitorPic.x; y: pic.y - root.monitorPic.y; width: pic.width; height: pic.height
+        transform: Matrix4x4 { matrix: PT.matrix(root.turn.after, Qt.rect(0, 0, pickOverlay.width, pickOverlay.height)) }
         // a picker tool chosen (clicking the lit tool again or Esc turns picking off)
         readonly property string tool: root.matteNode !== "" ? (staticStore.revision, staticStore.qualifier(root.clipId, root.matteNode).tool || "") : ""
         visible: root.active && root.middleShown === "qualifier" && root.matteNode !== "" && tool !== ""
@@ -258,6 +288,7 @@ Item {
         objectName: "qualifierPaths"
         parent: pictureClip
         x: pickOverlay.x; y: pickOverlay.y; width: pickOverlay.width; height: pickOverlay.height
+        transform: Matrix4x4 { matrix: PT.matrix(root.turn.after, Qt.rect(0, 0, pathCanvas.width, pathCanvas.height)) }
         readonly property var q: root.active && root.middleShown === "qualifier" && root.matteNode !== "" ? staticStore.qualifier(root.clipId, root.matteNode) : null
         readonly property var lines: q && q.mode === "3d" ? q.d3.strokes : []
         visible: lines.length > 0 && nodeInspectorQualifier.showPaths && root.highlightMode === ""
@@ -328,8 +359,9 @@ Item {
         onVisibleChanged: { at = null; readout = null; waitProbe.stop() }
         // the colour under the pointer, 0..255 (Resolve shows it beside the tool)
         property var readout: null
+        function inNode(x, y) { return PT.point(PT.inverse(root.turn.after), x / width, y / height) }
         function read() {
-            var s = containsMouse ? Matte.sample(mouseX / width, mouseY / height, 2) : null
+            var p = inNode(mouseX, mouseY), s = containsMouse ? Matte.sample(p[0], p[1], 2) : null
             readout = s && s.ok && Matte.usingProbe() ? [s.r, s.g, s.b].map(function(v) { return Math.round(v * 255) }) : null
         }
         onPositionChanged: read()
@@ -362,7 +394,7 @@ Item {
                 }
             }
         }
-        onClicked: function(m) { at = [m.x / width, m.y / height]; tries = 0; pick() }
+        onClicked: function(m) { at = inNode(m.x, m.y); tries = 0; pick() }
         // the node's input picture may still be on its way right after the tool was chosen
         function pick() {
             var s = Matte.sample(at[0], at[1], 2)
@@ -459,6 +491,7 @@ Item {
         clipPosition: panel.clipPosition
         shown: panel.shown
         pic: root.placedRect
+        transform: Matrix4x4 { matrix: PT.matrix(PT.times(root.turn.after, PT.inverse(root.turn.before)), root.placedRect) }
     }
 
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only

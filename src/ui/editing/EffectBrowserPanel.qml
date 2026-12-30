@@ -86,8 +86,8 @@ Rectangle {
               // clip's own start/end respectively (0 = no fade on that
               // side) - see ClipEffects.cpp's applyFade().
               params: { "in": 1.0, "out": 1.0 } }
-        ].concat(PE.list.map(function(e) {       // (a colour node can have these too)
-            return { group: "Stylize", type: e.type, name: e.name, mediaType: "video", params: PE.defaults(e.type) }
+        ].concat(PE.list.slice().sort(function(a, b) { return (b.shape ? 1 : 0) - (a.shape ? 1 : 0) }).map(function(e) {       // (a colour node can have these too)
+            return { group: e.shape ? "Compositing" : "Stylize", type: e.type, name: e.name, mediaType: "video", params: PE.defaults(e.type) }
         })) },
         { name: "Audio Effects", items: [
             // Linear amplitude multiplier (1.0=unity/no change), NOT

@@ -42,7 +42,8 @@ Rectangle {
         contrast: "Contrast",
         volume: "Volume",
         curves: "Curves",
-        blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain"
+        blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain",
+        crop: "Crop", flip: "Flip", rotate: "Rotate"
     })
 
     // Params that must never be driven by a keyframe control source,
@@ -625,7 +626,8 @@ Rectangle {
                                     anchors.right: parent.right
                                     spacing: 6
                                     CheckBox {
-                                        text: paramItem.paramName
+                                        objectName: "effectSwitch_" + paramItem.paramName
+                                        text: root.paramLabel(effectDelegate.effectData.type, paramItem.paramName)
                                         checked: !!effectDelegate.effectData.params[paramItem.paramName]
                                         onToggled: {
                                             var effects = root.currentEffects()

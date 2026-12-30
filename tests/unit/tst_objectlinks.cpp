@@ -126,6 +126,36 @@ private slots:
         NEAR(at(p, "fposx", 1.5), 450, 1.0);
         NEAR(at(p, "fposx", 2.5), 250, 1.0);
     }
+    void theClipIsTurned()
+    {
+        object({"a"});                                              // to the right, 100 pixels a second, at 100, 200 first
+        const auto way = [&](const QString &effects) { return follow(title(0, 3), {clip(0, 3, 0, "V1", 1, effects)}, {{"at", 0.0}, {"even", 0}}).value("params").toMap(); };
+        const QVariantMap f = way(R"([{"type":"flip","params":{"horizontal":true,"vertical":false}}])");
+        NEAR(at(f, "fposx", 2), -200, 1.0);
+        const QString node = R"([{"type":"grade","nodes":[{"id":"n1","type":"corrector","params":{"fx":[{"type":"rotate","params":{"angle":%1}}]%2}}]}])";
+        const QVariantMap r = way(node.arg("90", ""));              // clockwise: right becomes down
+        NEAR(at(r, "fposx", 2), 0, 1.0);
+        NEAR(at(r, "fposy", 2), 200, 1.0);
+        // only a part of the picture is turned: the recording stays
+        NEAR(at(way(node.arg("90", R"(,"windows":[{"on":true}])")), "fposx", 2), 200, 1.0);
+    }
+    void aNodeInATurnedPicture()
+    {
+        const auto map = [](const QVariant &m, double x, double y) {
+            const QVariantList l = m.toList();
+            return QPointF(l[0].toDouble() * x + l[1].toDouble() * y, l[2].toDouble() * x + l[3].toDouble() * y);
+        };
+        const QVariantMap grade = QJsonDocument::fromJson(R"({"nodes":[{"id":"a","type":"corrector","params":{"fx":[{"type":"rotate","params":{"angle":90}}]}},
+            {"id":"b","type":"corrector","params":{}},{"id":"c","type":"corrector","params":{"fx":[{"type":"flip","params":{}}]}}]})").object().toVariantMap();
+        const QVariantList list{QVariantMap{{"type", "flip"}, {"params", QVariantMap{{"horizontal", false}, {"vertical", true}}}}};
+        const QVariantMap b = m_links.turns(list, grade, "b", {0.0}, 1000, 500).first().toMap();
+        // node b gets the turned picture: its right edge's middle is the recording's upper part, 500 pixels above the middle
+        const QPointF p = map(b.value("before"), 0.5, 0);
+        NEAR(p.x(), 0, 1e-9); NEAR(p.y(), -1, 1e-9);
+        // after it both flips come
+        const QPointF q = map(b.value("after"), 0.3, 0.2);
+        NEAR(q.x(), -0.3, 1e-9); NEAR(q.y(), -0.2, 1e-9);
+    }
     void outOfSightItStays()
     {
         QCOMPARE(made("gone", 0, 4, [](double t) { return t > 1.05 && t < 2.95 ? QRect() : steady(t); }), QString("gone"));

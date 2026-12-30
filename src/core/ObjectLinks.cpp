@@ -1,4 +1,5 @@
 #include "ObjectLinks.h"
+#include "PictureTurn.h"
 #include "gl/gstobjectmask.h"
 
 #include <QDir>
@@ -71,19 +72,7 @@ std::shared_ptr<const Way> wayOf(const QString &path)
     return w;
 }
 
-// a param of an effect at t: a number, or {kf: [{t, v}]} with straight lines
-double valueAt(const QVariant &param, double t)
-{
-    if (param.typeId() != QMetaType::QVariantMap) return param.toDouble();
-    const QVariantList k = param.toMap().value(S("kf")).toList();
-    if (k.isEmpty()) return 0;
-    const auto time = [&](qsizetype i) { return k[i].toMap().value(S("t")).toDouble(); };
-    const auto value = [&](qsizetype i) { return k[i].toMap().value(S("v")).toDouble(); };
-    if (t <= time(0)) return value(0);
-    for (qsizetype i = 1; i < k.size(); ++i)
-        if (t <= time(i)) return value(i - 1) + (value(i) - value(i - 1)) * (t - time(i - 1)) / std::max(1e-9, time(i) - time(i - 1));
-    return value(k.size() - 1);
-}
+using PictureTurn::valueAt;
 
 const char *const kPlace[] = {"fposx", "fposy", "fwidth", "fheight"};
 bool nowhere(const QVariantMap &p)                      // a Position and Zoom that nobody has set
@@ -106,6 +95,7 @@ struct Piece                                            // a clip that shows the
     double start, end, off, speed;
     int track;
     QVariantMap place;
+    QVariantList effects;                               // (its Flips and Rotates, those of the grade too)
     double media(double t) const { return off + (t - start) * speed; }
     double time(double m) const { return start + (m - off) / speed; }
 };
@@ -215,7 +205,7 @@ QVariantMap ObjectLinks::follow(const QVariantMap &title, const QVariantList &cl
         if (!c.value(S("clipKind")).toString().isEmpty() || !c.value(S("hasVideo"), true).toBool() || plain(c.value(S("itemPath")).toString()) != media) continue;
         const double s = c.value(S("startTime")).toDouble(), e = s + c.value(S("durationSeconds")).toDouble(), speed = c.value(S("speed"), 1.0).toDouble();
         if (s >= end || e <= begin) continue;
-        pieces << Piece{s, e, c.value(S("sourceOffset")).toDouble(), speed > 0 ? speed : 1, c.value(S("trackId")).toString().mid(1).toInt(), placeOf(effectsOf(c))};
+        pieces << Piece{s, e, c.value(S("sourceOffset")).toDouble(), speed > 0 ? speed : 1, c.value(S("trackId")).toString().mid(1).toInt(), placeOf(effectsOf(c)), effectsOf(c)};
     }
     if (pieces.isEmpty()) return no(S("The recording of the object is not under this title."));
 
@@ -232,10 +222,11 @@ QVariantMap ObjectLinks::follow(const QVariantMap &title, const QVariantList &cl
         for (const Seen &o : s) {
             double at[4];
             for (int i = 0; i < 4; ++i) { const QVariant v = p.place.value(QLatin1String(kPlace[i])); at[i] = v.isValid() ? valueAt(v, o.t) : plainAt[i]; }
+            const PictureTurn::Matrix m = PictureTurn::inverse(PictureTurn::ofClip(p.effects, o.t, pic.width(), pic.height()));
             t << o.t;
-            x << at[0] + o.x * at[2];
-            y << at[1] + o.y * at[3];
-            big << std::log(std::max(1e-6, o.size * std::sqrt(std::abs(at[2] * at[3]))));
+            x << at[0] + (m[0] * (o.x - 0.5) + m[1] * (o.y - 0.5) + 0.5) * at[2];
+            y << at[1] + (m[2] * (o.x - 0.5) + m[3] * (o.y - 0.5) + 0.5) * at[3];
+            big << std::log(std::max(1e-6, o.size * std::sqrt(std::abs((m[0] * m[3] - m[1] * m[2]) * at[2] * at[3]))));
         }
         x = even(t, x, soft * p.speed);
         y = even(t, y, soft * p.speed);
@@ -317,6 +308,17 @@ QVariantMap ObjectLinks::follow(const QVariantMap &title, const QVariantList &cl
         out.insert(QLatin1String(kPlace[i]), QVariantMap{{S("kf"), kf}});
     }
     return {{S("params"), out}, {S("at"), zero.t}};
+}
+
+QVariantList ObjectLinks::turns(const QVariantList &effects, const QVariantMap &grade, const QString &node, const QVariantList &times, double w, double h) const
+{
+    const auto list = [](const PictureTurn::Matrix &m) { return QVariantList{m[0], m[1], m[2], m[3]}; };
+    QVariantList out;
+    for (const QVariant &t : times) {
+        const PictureTurn::Around a = PictureTurn::ofNode(effects, grade, node, t.toDouble(), w, h);
+        out << QVariantMap{{S("before"), list(a.before)}, {S("after"), list(PictureTurn::inverse(a.after))}};
+    }
+    return out;
 }
 
 QJsonObject ObjectLinks::resolvedGrade(const QJsonObject &grade)

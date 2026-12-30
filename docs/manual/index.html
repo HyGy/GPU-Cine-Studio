@@ -682,9 +682,13 @@
 <tr><td>Glow</td><td>Light spreads from the bright parts. <b class="ui">Threshold</b> says how bright a part must be.</td></tr>
 <tr><td>Vignette</td><td>Darker corners, or lighter ones with a negative <b class="ui">Amount</b>.</td></tr>
 <tr><td>Film Grain</td><td>Moving grain like on film, grey or coloured.</td></tr>
+<tr><td>Crop</td><td>Cuts off the edges, in percent of the picture. The clip on the track below shows there. <b class="ui">Softness</b> lets the edge fade.</td></tr>
+<tr><td>Flip</td><td>Mirrors the picture: <b class="ui">Horizontal</b> swaps left and right, <b class="ui">Vertical</b> up and down.</td></tr>
+<tr><td>Rotate</td><td>Turns the picture, clockwise with a positive <b class="ui">Angle</b>. <b class="ui">No empty corners</b> enlarges it until it fills the frame, for example to level a tilted horizon.</td></tr>
 <tr><td>Volume</td><td>Loudness of a sound clip. 1.0 changes nothing.</td></tr>
 </tbody></table>
 <p>Blur, Mosaic, Sharpen, Glow, Vignette and Film Grain here change the whole picture. To change only a part of it, for example a face, use them on <a href="#node-effects">a node in the Colour tab</a>.</p>
+<p>Crop, Flip and Rotate always work after the clip's other effects and its grade, wherever they are in the list. So the windows and object masks of the grade stay on their things.</p>
 <p>In CPU mode Brightness, Contrast and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
 <h3 id="effect-stack">The Effect Stack</h3>
 <figure><img src="images/effect-stack.jpg" alt="An effect card with keyframes"><figcaption>Color Balance with three keyframes for the brightness.</figcaption></figure>
@@ -885,7 +889,7 @@
 <p>Where the object is not tracked, the node does nothing; the palette tells you which part of the clip that is. When you paste a grade on a clip of another recording, its object is left out.</p>
 
 <h3 id="node-effects">Effects on a node</h3>
-<p>Blur, Mosaic, Sharpen, Glow, Vignette and Film Grain are the same <a href="#effect-list">effects</a> as in the Effects workspace. On a node they change only what the node selects.</p>
+<p>Blur, Mosaic, Sharpen, Glow, Vignette, Film Grain, Crop, Flip and Rotate are the same <a href="#effect-list">effects</a> as in the Effects workspace. On a node they change only what the node selects.</p>
 <ol class="steps">
 <li>Select a node and open the <b class="ui">Effects</b> palette (the wand).</li>
 <li>Click <b class="ui">+ Add Effect</b> and choose one. Set its values below the list, or at the right of it when the palette is wide.</li>
@@ -896,6 +900,7 @@
 <tr><td>Put a value back</td><td>Double-click its slider.</td></tr>
 <tr><td>Let it change over time</td><td>Every effect has its own line in the <a href="#grade-keyframes">Keyframes</a> panel.</td></tr>
 </tbody></table>
+<p>Crop, Flip and Rotate also change the picture that the next nodes get. A window you draw on such a node is where you see it on the monitor. A tracked object keeps its mask.</p>
 <h4>Hide a face or a number plate</h4>
 <ol class="steps">
 <li>Track the face as an <a href="#objects">object</a>, or put a <a href="#windows">window</a> on it and <a href="#tracker">track</a> that.</li>

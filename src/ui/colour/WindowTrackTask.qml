@@ -2,6 +2,7 @@ import QtQuick
 import VideoEditor 1.0
 import "GradeKeys.js" as GK
 import "WindowTrack.js" as WT
+import "PictureTurn.js" as PT
 
 // Follows a window of a grade node (src/core/WindowTracker.h) and writes the track
 // into the clip's grade: one undo step. For the Tracker palette and, for any clip,
@@ -34,6 +35,15 @@ Item {
         return g ? g.nodes.filter(function(n) { return n.id === nodeId })[0] || null : null
     }
 
+    // The recording is what is followed; a Flip or Rotate before the node (or null) turns what the node gets.
+    function turns(clipId, nodeId, times) {
+        var g = timelinePanel.clipGrade(clipId)
+        if (!/"type":"(flip|rotate)"/.test(JSON.stringify(g))) return null
+        var s = timelinePanel.pictureSize(clipId)
+        var l = ObjectLinks.turns([], g, nodeId, times, s.w, s.h).map(function(t) { return t.before })
+        return l.some(PT.some) ? { list: l, k: s.w / s.h } : null
+    }
+
     // o: {clipId, nodeId, window (index), at (media time), direction, oneFrame, pan, tilt, zoom, rotate}
     function start(o) {
         if (job || Tracker.running) return no("busy", "A window is being tracked already.")
@@ -50,10 +60,18 @@ Item {
         var w = WT.shown(GK.resolve(ws[o.window], at))
         if (w.aspect === undefined) w.aspect = 50
         var j = { clipId: o.clipId, nodeId: o.nodeId, window: o.window, type: ws[o.window].type, at: at, oneFrame: o.oneFrame === true, m: m }
+        var tn = turns(o.clipId, o.nodeId, [at]), outline = WT.outline(w), centre = [w.pan / 100, 1 - w.tilt / 100]
+        j.pan = w.pan; j.tilt = w.tilt; j.want = { x: o.pan !== false, y: o.tilt !== false }
+        if (tn) {
+            var m0 = tn.list[0]
+            outline = outline.map(function(q) { return [m0[0] * q[0] + m0[1] * q[1] * tn.k, m0[2] * q[0] / tn.k + m0[3] * q[1]] })
+            centre = PT.point(m0, centre[0], centre[1])
+        }
+        var both = turns(o.clipId, o.nodeId, [m.from, at, m.to]) !== null && (j.want.x || j.want.y)     // sideways there may be up here
         result = null
         if (!Tracker.start({ path: m.path, from: m.from, to: m.to, at: at, direction: o.direction || "forward", oneFrame: o.oneFrame === true,
-                             region: WT.outline(w), centre: [w.pan / 100, 1 - w.tilt / 100],
-                             pan: o.pan !== false, tilt: o.tilt !== false, zoom: o.zoom !== false, rotate: o.rotate !== false }))
+                             region: outline, centre: centre,
+                             pan: both || j.want.x, tilt: both || j.want.y, zoom: o.zoom !== false, rotate: o.rotate !== false }))
             return no("busy", "A window is being tracked already.")
         job = j
         return { started: true }
@@ -80,6 +98,10 @@ Item {
         var n = node(j.clipId, j.nodeId), ws = n && n.params ? n.params.windows || [] : []
         if (!n || n.locked || !ws[j.window] || ws[j.window].type !== j.type || timelinePanel.lockedClipIds.has(j.clipId))
             return { ok: false, code: "conflict", message: "The window was changed meanwhile: the track was thrown away." }
+        var tn = turns(j.clipId, j.nodeId, [j.at].concat(s.map(function(p) { return p.t })))
+        if (tn) s = PT.follow(s, function(i) { return tn.list[i + 1] }, tn.list[0], j.pan, j.tilt, tn.k).map(function(p) {
+            return { t: p.t, x: j.want.x ? p.x : 0, y: j.want.y ? p.y : 0, s: p.s, r: p.r }
+        })
         var name = ws[j.window].name || "window"
         put(j.clipId, j.nodeId, j.window, WT.merge(ws[j.window].track, s, j.at), "Track " + name)
         var shown = function(t) { return j.m.start + (t - j.m.from) / j.m.speed }      // media -> timeline

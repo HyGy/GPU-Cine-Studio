@@ -71,6 +71,9 @@ QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade);
 QString gradeGraphJson(const QJsonObject &grade);
 // blur, mosaic, ...: effects both the list and a corrector (params.fx) can have (gstgradefxcommon.h)
 bool isNodeEffect(const QString &type);
+// Crop, Flip, Rotate: in the effect list they run last, after the grade, so that its windows, masks and
+// tracks stay where they are in the recording; on a node they run where the node is.
+bool isShapeEffect(const QString &type);
 // The graph JSON with every lut3d node's "lut-file" resolved against the
 // project dir (unparsable JSON comes back unchanged).
 QString resolveGraphPaths(const QString &graphJson, const QString &projectDir);

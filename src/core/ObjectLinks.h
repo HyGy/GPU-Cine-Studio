@@ -39,6 +39,11 @@ public:
     Q_INVOKABLE QVariantMap follow(const QVariantMap &title, const QVariantList &clips, const QVariantMap &follow, const QVariantMap &params,
                                    double now, double w, double h, const QString &projectDir) const;
 
+    // Where Flip and Rotate put the picture of a node (PictureTurn.h), at each media time of `times`:
+    // [{before, after}]. before: a point of the node's input -> of the recording; after: -> of the clip's
+    // finished picture. Each [a, b, c, d]: x = a x + b y, y = c x + d y, from the middle, in fractions of w and h.
+    Q_INVOKABLE QVariantList turns(const QVariantList &effects, const QVariantMap &grade, const QString &node, const QVariantList &times, double w, double h) const;
+
     // ---- the arithmetic
     struct Seen { double t = 0, x = 0, y = 0, size = 0; };              // media time; 0..1 in the picture; size 0: not seen
     // `key` of the samples made even: at each a straight line laid through its neighbours, the near

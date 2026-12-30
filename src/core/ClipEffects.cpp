@@ -881,8 +881,14 @@ bool isNodeEffect(const QString &type)
 {
     // (as gg_fx_info in gstgradefxcommon.h and PictureEffects.js)
     static const QSet<QString> types{QStringLiteral("blur"), QStringLiteral("mosaic"), QStringLiteral("sharpen"),
-                                     QStringLiteral("glow"), QStringLiteral("vignette"), QStringLiteral("grain")};
+                                     QStringLiteral("glow"), QStringLiteral("vignette"), QStringLiteral("grain"),
+                                     QStringLiteral("crop"), QStringLiteral("flip"), QStringLiteral("rotate")};
     return types.contains(type);
+}
+
+bool isShapeEffect(const QString &type)
+{
+    return type == QLatin1String("crop") || type == QLatin1String("flip") || type == QLatin1String("rotate");
 }
 
 static QJsonObject nodeEffect(const QJsonObject &e)
@@ -899,15 +905,19 @@ static QJsonObject nodeEffect(const QJsonObject &e)
 
 QJsonArray flatten(const QJsonArray &effects)
 {
-    QJsonArray out = listEffects(effects);
-    for (int i = 0; i < out.size(); ++i) {
-        const QJsonObject o = out[i].toObject();
-        if (o.value(QLatin1String("type")).toString() == QLatin1String(kTimelineGradeType)) out[i] = graphEffect(o);
-        else if (isNodeEffect(o.value(QLatin1String("type")).toString())) out[i] = nodeEffect(o);
+    QJsonArray out, shape;
+    const QJsonArray list = listEffects(effects);
+    for (const QJsonValue &v : list) {
+        const QJsonObject o = v.toObject();
+        const QString type = o.value(QLatin1String("type")).toString();
+        if (isShapeEffect(type)) shape.append(nodeEffect(o));
+        else if (type == QLatin1String(kTimelineGradeType)) out.append(graphEffect(o));
+        else if (isNodeEffect(type)) out.append(nodeEffect(o));
+        else out.append(v);
     }
     const QJsonObject grade = gradeOf(effects);
-    if (grade.isEmpty() || grade.value(QLatin1String("nodes")).toArray().isEmpty()) return out;
-    out.append(graphEffect(grade));
+    if (!grade.value(QLatin1String("nodes")).toArray().isEmpty()) out.append(graphEffect(grade));
+    for (const QJsonValue &v : std::as_const(shape)) out.append(v);
     return out;
 }
 

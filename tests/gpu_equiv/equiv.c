@@ -437,6 +437,15 @@ typedef struct
   guint8 win[4], wa[4], wb[4];
 } Stats;
 
+/* --seen: colours count as much as their pixel is opaque, alpha may be off by 1 */
+static gboolean seen = FALSE;
+
+static inline int
+shown (const guint8 * p, int c)
+{
+  return seen && c < 3 ? (p[c] * p[3] + 127) / 255 : p[c];
+}
+
 static gboolean
 compare (GstSample * sa, GstSample * sb, const Image * in, Stats * st)
 {
@@ -473,7 +482,7 @@ compare (GstSample * sa, GstSample * sb, const Image * in, Stats * st)
     for (int x = 0; x < in->w; x++) {
       int worst = 0;
       for (int c = 0; c < 4; c++) {
-        int sd = (int) ra[x * 4 + c] - (int) rb[x * 4 + c];
+        int sd = shown (ra + x * 4, c) - shown (rb + x * 4, c);
         int d = abs (sd);
         ssum[c] += sd;
         hist[c][d]++;
@@ -486,7 +495,7 @@ compare (GstSample * sa, GstSample * sb, const Image * in, Stats * st)
       {
         int w3 = 0;
         for (int c = 0; c < 3; c++)
-          w3 = MAX (w3, abs ((int) ra[x * 4 + c] - (int) rb[x * 4 + c]));
+          w3 = MAX (w3, abs (shown (ra + x * 4, c) - shown (rb + x * 4, c)));
         if (w3 > 2)
           st->over2++;
       }
@@ -533,7 +542,7 @@ passes (const Stats * st, Bar bar, gboolean neutral)
 {
   if (bar == BAR_NONE)
     return TRUE;
-  if (st->max[3] != 0)
+  if (st->max[3] > (seen && !neutral ? 1 : 0))
     return FALSE;
   if (neutral)
     return st->max[0] == 0 && st->max[1] == 0 && st->max[2] == 0;
@@ -698,6 +707,7 @@ main (int argc, char **argv)
     {"bar", 0, 0, G_OPTION_ARG_STRING, &bar_s, "acceptance bar: colorbalance | gamma | none", "NAME"},
     {"bar-cmp", 0, 0, G_OPTION_ARG_STRING, &bar_cmp_s, "comparison the bar applies to: A-B (default) | A-R | A-C | B-C | B-E", "CMP"},
     {"bar-mean", 0, 0, G_OPTION_ARG_DOUBLE, &bar_mean, "bar: RGB mean abs diff limit (default 0.25)", "X"},
+    {"seen", 0, 0, G_OPTION_ARG_NONE, &seen, "compare colours times alpha, alpha itself may be off by 1", NULL},
     {"bar-max", 0, 0, G_OPTION_ARG_INT, &bar_max, "bar: RGB max abs diff limit (default 2)", "N"},
     {"bar-p999", 0, 0, G_OPTION_ARG_INT, &bar_p999, "bar: RGB p99.9 <= N instead of max <= 2 (real footage)", "N"},
     {"auto-cs", 0, 0, G_OPTION_ARG_NONE, &auto_cs, "set effect0's source-colorimetry from the input's caps (like ClipEffects)", NULL},

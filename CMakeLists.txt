@@ -123,6 +123,7 @@ set(SOURCES
     src/core/NestedSource.cpp
     src/core/ClipEffects.cpp
     src/core/ObjectLinks.cpp
+    src/core/PictureTurn.cpp
     src/core/GradeKeys.cpp
     src/core/NodeThumbs.cpp
     src/core/TitleClips.cpp

@@ -156,7 +156,22 @@ Item {
                 enabled: !!root.cur && root.cur.enabled
                 opacity: enabled ? 1 : 0.5
                 Repeater {
-                    model: PE.params(root.curType)
+                    model: PE.params(root.curType).filter(function(p) { return typeof p[2] === "boolean" })
+                    delegate: CheckBox {
+                        required property var modelData
+                        objectName: "fx_" + modelData[0]
+                        implicitHeight: 24
+                        font.pixelSize: 12
+                        text: modelData[1]
+                        checked: !!root.cur && (root.cur.params[modelData[0]] !== undefined ? root.cur.params[modelData[0]] : modelData[2])
+                        onToggled: {
+                            root.store.setEffectValue(root.clipId, root.nodeId, root.sel, modelData[0], checked)
+                            root.store.flush()
+                        }
+                    }
+                }
+                Repeater {
+                    model: PE.params(root.curType).filter(function(p) { return typeof p[2] !== "boolean" })
                     delegate: ColourSlider {
                         required property var modelData
                         readonly property var range: root.ranges[root.curType + "." + modelData[0]]
