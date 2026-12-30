@@ -222,6 +222,11 @@ Rectangle {
         onAccepted: root.ops.putLut(root.nodeId, decodeURIComponent(selectedFile.toString().replace("file://", "")))
     }
 
+    PictureDialog {
+        id: pictureDialog
+        onPicked: function(path) { root.commitParams({ location: path }, "Change picture") }
+    }
+
     readonly property var midDetailField: ({ p: "mid-detail", label: "Mid/Detail", grad: ["#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31", "#9aa0a6", "#2c2e31"], from: -100, to: 100, def: 0, dec: 2, ul: "#9aa0a6" })
     component IconTool : Rectangle {
         id: it
@@ -328,7 +333,7 @@ Rectangle {
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - " + (root.logMode ? "Log Wheels" : root.primariesMode === "bars" ? "Color Bars" : "Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : root.nodeType === "splitter" ? "Splitter"
-                               : root.nodeType === "combiner" ? "Combiner" : "Parallel mixer")
+                               : root.nodeType === "combiner" ? "Combiner" : root.nodeType === "media" ? "Media" : "Parallel mixer")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
@@ -419,6 +424,7 @@ Rectangle {
             color: "#888888"
             font.pixelSize: 11
         }
+        Item { Layout.fillHeight: true; visible: root.middle && !!root.nodeData && root.nodeType !== "corrector" && !(root.page === 5 && root.nodeType === "lut3d") }
         Text {
             Layout.fillWidth: true
             visible: !root.nodeData
@@ -822,6 +828,15 @@ Rectangle {
                 color: "#888888"; font.pixelSize: 11; wrapMode: Text.WordWrap
             }
             Item { Layout.fillHeight: true }
+        }
+
+        MediaPanel {
+            objectName: "mediaPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "media" && root.paletteKind === "primaries"
+            ctl: root
+            onBrowse: pictureDialog.open()
         }
 
         // ---- Parallel mixer ----

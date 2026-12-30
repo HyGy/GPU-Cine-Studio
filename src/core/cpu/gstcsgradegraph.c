@@ -363,9 +363,50 @@ op_composite (const GgNode * n, const gfloat * src, const gfloat * in,
   }
 }
 
+/* A Media node's picture; a transparent pixel is black. */
+static void
+op_media (const GgNode * n, Img dst, gint w, gint h)
+{
+  GgFxPass p;
+  const GccPicLevel *l = &n->pic->lev[gg_media_pass (n, w, h, &p)];
+  gfloat *row = g_new (gfloat, (gsize) w * 4);
+  for (gint y = 0; y < h; y++) {
+    for (gint x = 0; x < w; x++) {
+      gfloat u, v, fx, fy, o[4], *t = row + x * 4;
+      gint x0, x1, y0, y1;
+      const gfloat k = gg_fx_picture (&p, ((gfloat) x + 0.5f) / (gfloat) w,
+          ((gfloat) y + 0.5f) / (gfloat) h, &u, &v);
+      memset (t, 0, sizeof (gfloat) * 4);
+      if (k <= 0.0f)
+        continue;
+      md_tap (u, l->w, &x0, &x1, &fx);
+      md_tap (v, l->h, &y0, &y1, &fy);
+      const guint8 *a = l->px + (gsize) y0 * l->w * 4;
+      const guint8 *b = l->px + (gsize) y1 * l->w * 4;
+      for (gint c = 0; c < 4; c++) {
+        const gfloat q = a[x0 * 4 + c] + (a[x1 * 4 + c] - a[x0 * 4 + c]) * fx;
+        const gfloat r = b[x0 * 4 + c] + (b[x1 * 4 + c] - b[x0 * 4 + c]) * fx;
+        o[c] = (q + (r - q) * fy) / 255.0f * k;
+      }
+      for (gint c = 0; c < 3 && o[3] > 0.0f; c++)
+        t[c] = o[c] / o[3];
+      t[3] = o[3];
+    }
+    store_row (dst, y, w, row);
+  }
+  g_free (row);
+}
+
 static void
 op_mix (const GgOp * op, const GgNode * n, gfloat ** in, gfloat * out, gint w)
 {
+  if (op->kind == GG_OP_LAYER && op->w[0] > 0.5f) {     /* with alphas */
+    memcpy (out, in[0], sizeof (gfloat) * w * 4);
+    for (gint k = 1; k < op->n_in; k++)
+      for (gint x = 0; x < w; x++)
+        gg_blend_over (n->mode, n->opacity, out + x * 4, in[k] + x * 4);
+    return;
+  }
   for (gint x = 0; x < w; x++) {
     const gsize o = (gsize) x * 4;
     gfloat y[3];
@@ -1045,6 +1086,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
         md_blur ((const gfloat *) slot[op->in[0]].d16, grid, md_w, md_h,
             op->kind == GG_OP_MD_BLUR_V);
     }
+    if (op->kind == GG_OP_MEDIA)
+      op_media (n, dst, w, h);
     if (op->kind == GG_OP_FX)
       op_fx (&n->fx[(gint) op->w[0]], t, slot[op->in[0]], dst, w, h);
     if (op->kind == GG_OP_KEY)

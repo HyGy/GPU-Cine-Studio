@@ -131,6 +131,13 @@ QtObject {
         return id
     }
 
+    // A picture on top of the graded one. Returns the Media node's id.
+    function addMedia(path) {
+        var id = ""
+        edit("Add Media node", function(g) { id = GG.addMedia(g, path).id; return true })
+        return id
+    }
+
     // Right-click "Add Node": a node at the world point (x, y), linked to nothing.
     function addFree(type, x, y) {
         var id = ""

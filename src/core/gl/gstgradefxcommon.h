@@ -180,7 +180,10 @@ typedef enum
                                  * and down, p4, p5 the table's offset */
   GG_FP_CROP,                   /* p0..3 the edges: left, top, right, bottom,
                                  * p4, p5 the width of the fall-off (1 / it) */
-  GG_FP_PLACE                   /* p0..3 gg_fx_turn (), p4, p5 the input's
+  GG_FP_PICTURE = 10,           /* a Media node: p0, p1 a frame's fractions ->
+                                 * the picture's, p2, p3 its middle, p4, p5 its
+                                 * size in pixels of the frame, p6 opacity */
+  GG_FP_PLACE = 9               /* p0..3 gg_fx_turn (), p4, p5 the input's
                                  * size in pixels of the result */
 } GgFxPassKind;
 
@@ -512,6 +515,17 @@ gg_fx_pixel (const GgFxPass * p, const gfloat * x, const gfloat * b, gfloat u,
         y[c] = x[c];
       break;
   }
+}
+
+/* GG_FP_PICTURE: where (u, v) is in the picture; how much of it is seen */
+G_GNUC_UNUSED static inline gfloat
+gg_fx_picture (const GgFxPass * p, gfloat u, gfloat v, gfloat * iu,
+    gfloat * iv)
+{
+  *iu = (u - p->p[2]) * p->p[0] + 0.5f;
+  *iv = (v - p->p[3]) * p->p[1] + 0.5f;
+  return gg_kclamp (MIN (*iu, 1.0f - *iu) * p->p[4] + 0.5f)
+      * gg_kclamp (MIN (*iv, 1.0f - *iv) * p->p[5] + 0.5f) * p->p[6];
 }
 
 /* GG_FP_PLACE: where (u, v) is in the input; how much of the pixel is on it */

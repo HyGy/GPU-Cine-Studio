@@ -18,6 +18,9 @@ function isMixer(n) { return !!n && (n.type === "parallel" || n.type === "layer"
 
 function isCombiner(n) { return !!n && n.type === "combiner" }
 function isSplitter(n) { return !!n && n.type === "splitter" }
+function isMedia(n) { return !!n && n.type === "media" }                       // a picture from a file: no input
+// [param, label, from, to, default] of its sliders
+var MEDIA_PARAMS = [["scale", "Scale", 1, 400, 100], ["x", "Position X", -100, 100, 0], ["y", "Position Y", -100, 100, 0], ["opacity", "Opacity", 0, 100, 100]]
 function isSmall(n) { return isMixer(n) || isCombiner(n) || isSplitter(n) }     // the narrow boxes with an icon
 function ports(n) { return isMixer(n) || isCombiner(n) }                       // more than one input
 
@@ -98,7 +101,7 @@ function layout(g, drag, view) {
         var ins = 0
         ls.forEach(function(l) { if (l.to === n.id) ins++ })
         var mixer = isSmall(n), three = isCombiner(n) || isSplitter(n)
-        var nin = isCombiner(n) ? 3 : isMixer(n) ? Math.max(ins + 1, n.inputs || 0) : 1      // + the empty extra input (n.inputs: "Add One Input")
+        var nin = isCombiner(n) ? 3 : isMixer(n) ? Math.max(ins + 1, n.inputs || 0) : isMedia(n) ? 0 : 1      // + the empty extra input (n.inputs: "Add One Input")
         var w = mixer ? MIX_W : NODE_W
         var h = three ? 70 : mixer ? Math.max(44, nin * 16 + 12) : NODE_H
         var taken = {}
@@ -163,6 +166,7 @@ function layout(g, drag, view) {
     var fwd = {}, bwd = {}
     var changed = true
     fwd["src"] = true
+    g.nodes.forEach(function(n) { if (isMedia(n)) fwd[n.id] = true })
     while (changed) { changed = false; ls.forEach(function(l) { if (fwd[l.from] && !fwd[l.to]) { fwd[l.to] = true; changed = true } }) }
     bwd["out"] = true
     changed = true
@@ -274,7 +278,7 @@ function inputAt(lay, wx, wy, r) {
                 return e ? { id: b.id, port: e.port } : null
             }
             if (b.type !== "splitter" && b.mixer) return { id: b.id, port: b.ins.length - 1 }       // the empty extra input
-            return { id: b.id, port: 0 }
+            return b.ins.length ? { id: b.id, port: 0 } : null
         }
     }
     if (inTab(lay.out, wx, wy)) return { id: "out", port: 0 }
@@ -346,6 +350,7 @@ function connect(g, from, to, port) {
     if (from !== "src" && !nodeById(g, outId(from))) return "unknown node " + from
     var tn = to === "out" ? null : nodeById(g, to)
     if (to !== "out" && !tn) return "unknown node " + to
+    if (isMedia(tn)) return "a Media node has no input"
     if (wouldCycle(g, from, to)) return "cycle"
     var mixer = isMixer(tn)
     if (isCombiner(tn)) port = Math.max(0, Math.min(port || 0, 2))
@@ -406,6 +411,7 @@ function makeNode(g, type) {
     var n = { id: newId(g), type: type, enabled: true, label: "", params: {} }
     if (type === "lut3d") n.params = { "lut-file": "", intensity: 1.0 }
     if (type === "layer") n.params = { mode: "normal", opacity: 1.0 }
+    if (type === "media") n.params = { location: "" }
     return n
 }
 
@@ -590,6 +596,29 @@ function addBranch(g, sel, mixType) {
     return { node: n, mixer: m }
 }
 
+// A Media node with the picture `path` on top of what goes to Output: into the Layer
+// Mixer there, or into a new one. Returns the media node.
+function addMedia(g, path) {
+    materialize(g)
+    var last = lastBeforeOut(g), M = nodeById(g, last)
+    if (!M || M.type !== "layer" || M.locked) {
+        if (!last) last = "src"
+        var lay = layout(g, null), b = lay.nodes[last]
+        M = makeNode(g, "layer")
+        M.x = Math.round(b ? b.x + b.w / 2 + 90 : COL * 2); M.y = Math.round(b ? b.y : lay.src.y)
+        g.nodes.push(M)
+        var fed = removeLinksOf(g, function(l) { return l.to === "out" })[0]
+        g.links.push(makeLink(fed ? outRef(fed) : last, M.id, 0), makeLink(M.id, "out", 0))
+    }
+    var n = makeNode(g, "media"), y = M.y
+    g.nodes.forEach(function(o) { if (o.id !== M.id && Math.abs(o.x - (M.x - COL)) < NODE_W) y = Math.max(y, o.y) })
+    n.params = { location: path }
+    n.x = Math.round(M.x - COL); n.y = Math.round(y + ROW)
+    g.nodes.push(n)
+    g.links.push(makeLink(n.id, M.id, g.links.filter(function(l) { return l.to === M.id }).length))
+    return n
+}
+
 function morph(g, id, type) {
     var n = nodeById(g, id)
     if (!n || !isMixer(n) || (type !== "layer" && type !== "parallel")) return false
@@ -605,6 +634,7 @@ function resetNode(g, id) {
     if (n.locked) return "the node is locked"
     if (n.type === "layer") n.params = { mode: "normal", opacity: 1.0 }
     else if (n.type === "lut3d") n.params = { intensity: 1.0 }
+    else if (n.type === "media") n.params = { location: n.params.location || "" }
     else n.params = {}
     return true
 }
@@ -617,7 +647,7 @@ function valid(g) {
         if (!n.id || n.id === "src" || n.id === "out" || n.id.indexOf("/") >= 0) return "bad node id " + n.id
         if (ids[n.id]) return "duplicate id " + n.id
         ids[n.id] = n
-        if (["corrector", "lut3d", "parallel", "layer", "splitter", "combiner"].indexOf(n.type) < 0) return "bad type"
+        if (["corrector", "lut3d", "parallel", "layer", "splitter", "combiner", "media"].indexOf(n.type) < 0) return "bad type"
         if (["parallel", "splitter", "combiner"].indexOf(n.type) >= 0 && n.params && Object.keys(n.params).length) return n.type + " has no params"
         if (n.locked !== undefined && typeof n.locked !== "boolean") return "bad locked"
     }
@@ -643,6 +673,7 @@ function valid(g) {
         if (l.from === "src" && l.to === "out") return "Source cannot be linked straight to Output"
         if (l.from !== "src" && !ids[l.from]) return "unknown from " + l.from
         if (l.to !== "out" && !ids[l.to]) return "unknown to " + l.to
+        if (isMedia(ids[l.to])) return "a Media node has no input"
         if (port < 0 || port >= 256 || port !== Math.floor(port)) return "bad port"
         if (!(l.to !== "out" && ports(ids[l.to])) && port !== 0) return "port on a one-input node"
         if (isCombiner(ids[l.to]) && port > 2) return "bad port"

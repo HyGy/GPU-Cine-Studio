@@ -1388,7 +1388,7 @@ QString checkGradeKeys(const QJsonObject &g, QHash<QString, QString> &nodeType, 
     return {};
 }
 
-// A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer|splitter|combiner
+// A grade entry (ClipEffects.h): nodes of type corrector|lut3d|parallel|layer|splitter|combiner|media
 // (a corrector may carry params.lut / lutIntensity; nodes may carry locked / color)
 // with unique non-empty ids (not "src"/"out"), params of the right types, and
 // optional links forming a valid graph (endpoints exist or src/out, one link
@@ -1421,8 +1421,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         const QString type = n.value(QStringLiteral("type")).toString();
         const bool mixer = type == QLatin1String("parallel") || type == QLatin1String("layer");
         const bool channels = type == QLatin1String("splitter") || type == QLatin1String("combiner");
-        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer && !channels)
-            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel, layer, splitter or combiner.").arg(id));
+        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer && !channels && type != QLatin1String("media"))
+            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel, layer, splitter, combiner or media.").arg(id));
         nodeType.insert(id, type);
         if (n.contains(QStringLiteral("enabled")) && !n.value(QStringLiteral("enabled")).isBool())
             return bad(QStringLiteral("node %1: enabled must be true or false.").arg(id));
@@ -1441,6 +1441,21 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         for (auto it = params.begin(); it != params.end(); ++it) {
             if (channels)
                 return bad(QStringLiteral("node %1: a %2 has no parameters (%3).").arg(id, type, it.key()));
+            if (type == QLatin1String("media")) {                       // gstgradegraphcommon.h
+                static const QHash<QString, QPair<double, double>> kMedia{{QStringLiteral("x"), {-200, 200}}, {QStringLiteral("y"), {-200, 200}},
+                                                                          {QStringLiteral("scale"), {1, 1000}}, {QStringLiteral("opacity"), {0, 100}}};
+                if (it.key() == QLatin1String("location")) {
+                    if (!it.value().isString()) return bad(QStringLiteral("node %1: location must be a string (the path of a picture).").arg(id));
+                } else if (it.key() == QLatin1String("fit")) {
+                    if (!QStringList{QStringLiteral("fit"), QStringLiteral("fill"), QStringLiteral("stretch")}.contains(it.value().toString()))
+                        return bad(QStringLiteral("node %1: fit must be fit, fill or stretch.").arg(id));
+                } else if (const auto r = kMedia.constFind(it.key()); r == kMedia.constEnd()) {
+                    return bad(QStringLiteral("node %1: a media node has location, fit, x, y, scale and opacity (%2).").arg(id, it.key()));
+                } else if (const double v = it.value().toDouble(r->first - 1); !it.value().isDouble() || v < r->first || v > r->second) {
+                    return bad(QStringLiteral("node %1: %2 must be a number %3..%4.").arg(id, it.key()).arg(r->first).arg(r->second));
+                }
+                continue;
+            }
             if (type == QLatin1String("parallel"))
                 return bad(QStringLiteral("node %1: a parallel mixer has no parameters (%2).").arg(id, it.key()));
             if (type == QLatin1String("layer")) {
@@ -1611,6 +1626,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         if (to != QLatin1String("out") && !nodeType.contains(to))
             return bad(QStringLiteral("link %1: unknown node %2.").arg(li).arg(to));
         const QString toType = to == QLatin1String("out") ? QString() : nodeType.value(to);
+        if (toType == QLatin1String("media")) return bad(QStringLiteral("link %1: a media node has no input.").arg(li));
         if (l.contains(QStringLiteral("fromPort"))) {
             const QJsonValue fv = l.value(QStringLiteral("fromPort"));
             const double d = fv.toDouble(-1);

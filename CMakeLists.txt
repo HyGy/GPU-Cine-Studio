@@ -184,6 +184,8 @@ set(SOURCES
     src/core/gl/gstglgrade.c
     src/core/cpu/gstcsgrade.c
     src/core/gl/gstobjectmask.c
+    src/core/gl/gstgradepicture.c
+    src/core/GradePictureLoader.cpp
     src/core/gl/gstglgradegraph.c
     src/core/cpu/gstcsgradegraph.c
     src/core/cpu/gstcsrgbtoyuv.c
@@ -313,6 +315,8 @@ set(HEADERS
     src/core/gl/gstgradegraphcommon.h
     src/core/gl/gstgradefxcommon.h
     src/core/gl/gstobjectmask.h
+    src/core/gl/gstgradepicture.h
+    src/core/GradePictureLoader.h
     src/core/gl/gstlut3dcommon.h
     src/core/gl/gstglbrightcontrast.h
     src/core/gl/gstglbalance.h

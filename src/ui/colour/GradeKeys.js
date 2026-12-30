@@ -91,7 +91,7 @@ function eachNumber(params, track, fn) {
 function tracks(node) {
     if (!node) return []
     if (["parallel", "splitter", "combiner"].indexOf(node.type) >= 0) return []
-    if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : "LUT" }]
+    if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : node.type === "media" ? "Media" : "LUT" }]
     // Resolve's order: the windows, Color Corrector, Qualifier, Key
     var out = ((node.params || {}).windows || []).map(function(w, i) { return { id: "window:" + i, name: w.name || "Window " + (i + 1) } })
     ;((node.params || {}).fx || []).forEach(function(e, i) {

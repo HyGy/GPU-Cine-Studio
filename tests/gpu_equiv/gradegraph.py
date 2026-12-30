@@ -648,6 +648,24 @@ def fx_graphs(cube):
     edge = M.write(os.path.join(os.path.dirname(cube), "turned.gcsmask"), (1920, 1080), [(0, (-300, -200, 1000, 1000), 150, 150, M.disc(150, 0.4, 0.4), True)])
     for name, turn in (("flip", [FX("flip")]), ("rotate", [FX("rotate", angle=25, fill=True)]), ("flip and a rotate", [FX("flip"), FX("rotate", angle=-70)])):
         m.append((f"object mask after a {name}", {"nodes": [corr("n1", {"fx": turn}), corr("n2", dict(C2, **{"gain-master": 1.4}, objectMask={"layers": [edge]}))]}))
+    pam = os.path.join(os.path.dirname(cube), "logo.pam")
+    with open(pam, "wb") as f:          # colours, an edge of alpha, a hole
+        f.write(b"P7 WIDTH 640 HEIGHT 480 DEPTH 4 MAXVAL 255 TUPLTYPE RGB_ALPHA ENDHDR\n")
+        f.write(bytes(v for y in range(480) for x in range(640) for v in (
+            x * 255 // 639, y * 255 // 479, 255 if (x // 40 + y // 40) % 2 else 40,
+            0 if (x - 320) ** 2 + (y - 240) ** 2 < 3600 else min(255, x))))
+    med = lambda **kw: {"id": "p", "type": "media", "enabled": True, "params": dict(kw, location=pam)}  # noqa: E731
+    lay = lambda **kw: {"id": "l", "type": "layer", "enabled": True, "params": dict({"mode": "normal", "opacity": 1.0}, **kw)}  # noqa: E731
+    top = [L("src", "n1"), L("n1", "l"), L("p", "l", 1), L("l", "out")]
+    for name, kw, lk in (("fit", {}, {}), ("fill, moved", {"fit": "fill", "x": 13, "y": -20}, {}), ("small, half seen", {"scale": 17.5, "x": -30, "y": 25, "opacity": 55}, {}),
+                         ("stretched, multiply", {"fit": "stretch"}, {"mode": "multiply", "opacity": 0.7}), ("large, luminosity", {"scale": 260}, {"mode": "luminosity"})):
+        m.append((f"crop media {name}", {"nodes": [corr("n1", C2), med(**kw), lay(**lk)], "links": top}))
+    m.append(("crop media below the clip, which is cropped", {"nodes": [corr("n1", {"fx": [FX("crop", left=30, softness=30)]}), med(fit="fill"), lay(mode="screen", opacity=0.8)],
+              "links": [L("src", "n1"), L("n1", "l", 1), L("p", "l"), L("l", "out")]}))
+    m.append(("crop media, graded and turned", {"nodes": [corr("n1", {}), med(scale=60), corr("n2", dict(C2, fx=[FX("rotate", angle=30)])), lay()],
+              "links": [L("src", "n1"), L("n1", "l"), L("p", "n2"), L("n2", "l", 1), L("l", "out")]}))
+    m.append(("crop media alone", {"nodes": [med(fit="fill")], "links": [L("p", "out")]}))
+    m.append(("crop media that is not there: the clip", {"nodes": [corr("n1", C2), {"id": "p", "type": "media", "params": {"location": "/nothing.png"}}, lay()], "links": top}))
     m.append(("node LUT after a glow in a window", {"nodes": [corr("n1", {"fx": [FX("glow")], "windows": w}), node_lut(cube, 0.8), corr("n2", C2)]}))
     return m
 

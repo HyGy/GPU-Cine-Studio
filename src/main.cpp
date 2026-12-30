@@ -1,3 +1,4 @@
+#include "core/GradePictureLoader.h"
 #include "core/TitleFonts.h"
 #include "core/TitleHighlighter.h"
 #include "core/X11ThreadInit.h"
@@ -328,6 +329,7 @@ int main(int argc, char *argv[]) {
     }
     // "gccgradegraph" (GPU) / "gcsgradegraph" (CPU): a clip's whole grade
     // as one node-graph element (ClipEffects.cpp's "gradegraph" entry).
+    GradePictureLoader::install();      // the pictures of its Media nodes
     if (!gst_gl_grade_graph_register()) {
         fprintf(stderr, "warning: could not register gccgradegraph; GPU colour grade unavailable (CPU fallback)\n");
     }

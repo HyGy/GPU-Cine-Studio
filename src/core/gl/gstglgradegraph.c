@@ -65,6 +65,13 @@ typedef struct
 
 typedef struct
 {
+  GccPicture *pic;              /* owned ref */
+  gint level;
+  guint tex;
+} GlPic;
+
+typedef struct
+{
   GccObjField *field;           /* owned ref: what is in the texture */
   guint tex;
   gboolean used;                /* by this frame */
@@ -107,6 +114,7 @@ struct _GstGLGradeGraph
   GgGraph *gl_graph;            /* plan whose textures are uploaded (ref) */
   guint curve_tex;
   GArray *luts;                 /* GlLut */
+  GArray *pics;                 /* GlPic, of the Media nodes */
   GArray *objs;                 /* GlObj */
   GgObjCache obj_cache;
   gint first;                   /* the next picture follows a seek (atomic) */
@@ -484,14 +492,22 @@ static const gchar *graph_frag_body =
     "  if (mode < 9.5) return max (b, s);\n"                         /* lighten */
     "  return min (b, s);\n"                                         /* darken */
     "}\n"
-    "vec3 gg_layer (vec3 b, vec3 s)\n"
+    "vec3 gg_layerf (vec3 b, vec3 s)\n"
     "{\n"
     "  vec3 f;\n"
     "  if (mode > 10.5 && mode < 11.5) f = gg_setlum (s, gg_lum (b));\n"  /* color */
     "  else if (mode > 11.5) f = gg_setlum (b, gg_lum (s));\n"           /* luminosity */
     "  else f = vec3 (gg_blend1 (b.r, s.r), gg_blend1 (b.g, s.g),\n"
     "                 gg_blend1 (b.b, s.b));\n"
-    "  return b + (f - b) * opacity;\n"
+    "  return f;\n"
+    "}\n"
+    "vec3 gg_layer (vec3 b, vec3 s) { return b + (gg_layerf (b, s) - b) * opacity; }\n"
+    "vec4 gg_over (vec4 b, vec4 s)\n"
+    "{\n"
+    "  float c = opacity * s.a, a = b.a + c - b.a * c;\n"
+    "  vec3 f = gg_layerf (b.rgb, s.rgb);\n"
+    "  return a > 0.0 ? vec4 ((c * (s.rgb + (f - s.rgb) * b.a)\n"
+    "                          + (1.0 - c) * b.a * b.rgb) / a, a) : vec4 (0.0);\n"
     "}\n"
     /* Mid/Detail: documented in gstgradegraphcommon.h, C twins there and in
      * gstcsgradegraph.c. md_step: one grid cell (MD_DOWN) or one step in the
@@ -564,6 +580,15 @@ static const gchar *graph_frag_body =
     "    if (nin > 4.5) y = y + TEX2D (in4, v_texcoord).rgb * w[4];\n"
     "    if (nin > 5.5) y = y + TEX2D (in5, v_texcoord).rgb * w[5];\n"
     "  } else if (op < 3.5) {\n"
+    "    if (w[0] > 0.5) {\n"                               /* with alphas */
+    "      if (nin > 1.5) c0 = gg_over (c0, TEX2D (in1, v_texcoord));\n"
+    "      if (nin > 2.5) c0 = gg_over (c0, TEX2D (in2, v_texcoord));\n"
+    "      if (nin > 3.5) c0 = gg_over (c0, TEX2D (in3, v_texcoord));\n"
+    "      if (nin > 4.5) c0 = gg_over (c0, TEX2D (in4, v_texcoord));\n"
+    "      if (nin > 5.5) c0 = gg_over (c0, TEX2D (in5, v_texcoord));\n"
+    "      fragColor = c0;\n"
+    "      return;\n"
+    "    }\n"
     "    if (nin > 1.5) y = gg_layer (y, TEX2D (in1, v_texcoord).rgb);\n"
     "    if (nin > 2.5) y = gg_layer (y, TEX2D (in2, v_texcoord).rgb);\n"
     "    if (nin > 3.5) y = gg_layer (y, TEX2D (in3, v_texcoord).rgb);\n"
@@ -667,6 +692,15 @@ static const gchar *fx_frag_body =
     "    float r = sqrt (dot (q, q) * 0.5);\n"
     "    float k = fx_smooth ((r - p.y) / p.z) * p.x;\n"
     "    y.rgb = k > 0.0 ? x.rgb * (1.0 - k) : x.rgb - (1.0 - x.rgb) * k;\n"
+    "  } else if (kind > 9.5) {\n"                      /* PICTURE: in2 */
+    "    vec2 q = (v_texcoord - p.zw) * p.xy + 0.5;\n"
+    "    vec2 k = clamp (min (q, 1.0 - q) * p2.xy + 0.5, 0.0, 1.0);\n"
+    "    q = clamp (q, d * 0.5, 1.0 - d * 0.5) / d - 0.5;\n"
+    "    vec2 f = fract (q);\n"                          /* (exact on every GPU) */
+    "    q = (floor (q) + 0.5) * d;\n"
+    "    y = mix (mix (TEX2D (in2, q), TEX2D (in2, q + vec2 (d.x, 0.0)), f.x),\n"
+    "             mix (TEX2D (in2, q + vec2 (0.0, d.y)), TEX2D (in2, q + d), f.x), f.y)\n"
+    "        * (k.x * k.y * p2.z);\n"
     "  } else if (kind > 8.5) {\n"                      /* PLACE */
     "    vec2 q = v_texcoord - 0.5;\n"
     "    q = vec2 (dot (p.xy, q), dot (p.zw, q)) + 0.5;\n"
@@ -930,6 +964,53 @@ gst_gl_grade_graph_free_luts (GstGLGradeGraph * self, const GstGLFuncs * gl,
   }
 }
 
+/* Drops the pictures that no node of `keep` (NULL: none) shows. */
+static void
+gst_gl_grade_graph_free_pics (GstGLGradeGraph * self, const GstGLFuncs * gl,
+    GgGraph * keep)
+{
+  for (guint i = 0; i < self->pics->len;) {
+    GlPic *e = &g_array_index (self->pics, GlPic, i);
+    gboolean used = FALSE;
+    for (gint n = 0; keep && n < keep->n_nodes && !used; n++)
+      used = keep->nodes[n].pic == e->pic;
+    if (used) {
+      i++;
+      continue;
+    }
+    if (e->tex && gl)
+      gl->DeleteTextures (1, &e->tex);
+    gcc_picture_unref (e->pic);
+    g_array_remove_index_fast (self->pics, i);
+  }
+}
+
+static guint
+gst_gl_grade_graph_pic_tex (GstGLGradeGraph * self, const GstGLFuncs * gl,
+    GccPicture * pic, gint level)
+{
+  const GccPicLevel *l = &pic->lev[level];
+  GlPic e = { NULL, level, 0 };
+  for (guint i = 0; i < self->pics->len; i++) {
+    const GlPic *h = &g_array_index (self->pics, GlPic, i);
+    if (h->pic == pic && h->level == level)
+      return h->tex;
+  }
+  gl->GenTextures (1, &e.tex);
+  gl->ActiveTexture (GL_TEXTURE3);
+  gl->BindTexture (GL_TEXTURE_2D, e.tex);
+  gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  gl->PixelStorei (GL_UNPACK_ALIGNMENT, 4);
+  gl->TexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, l->w, l->h, 0, GL_RGBA,
+      GL_UNSIGNED_BYTE, l->px);
+  e.pic = gcc_picture_ref (pic);
+  g_array_append_val (self->pics, e);
+  return e.tex;
+}
+
 static guint
 gst_gl_grade_graph_lut_tex (GstGLGradeGraph * self, const GccLut3D * l)
 {
@@ -1004,6 +1085,7 @@ gst_gl_grade_graph_upload (GstGLGradeGraph * self, GstGLContext * context,
         "below 3.0); the grade's windows and 3D qualifiers are ignored");
   }
 
+  gst_gl_grade_graph_free_pics (self, gl, g);
   gst_gl_grade_graph_free_luts (self, gl, g);
   for (gint n = 0; n < g->n_nodes; n++) {
     GccLut3D *l = g->nodes[n].lut;
@@ -1318,6 +1400,7 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
         w[i] = op->w[i];
       gst_gl_shader_set_uniform_1fv (sh, "w", GG_MAX_IN, w);
       break;
+    case GG_OP_MEDIA:
     case GG_OP_FX:             /* their own shaders: run_fx (), run_key () */
     case GG_OP_KEY:
       break;
@@ -1372,10 +1455,12 @@ gst_gl_grade_graph_fx_buffer (GstGLGradeGraph * self, GstGLContext * context,
   return b;
 }
 
-/* GG_OP_FX: the passes of one effect (gstgradefxcommon.h) into out. */
+/* GG_OP_FX: the passes of one effect (gstgradefxcommon.h) into out; or
+ * GG_OP_MEDIA (fx NULL): the picture of `media`. */
 static gboolean
 gst_gl_grade_graph_run_fx (GstGLGradeGraph * self, GstGLContext * context,
-    const GgFx * fx, GstGLMemory * img, GstGLMemory * out)
+    const GgFx * fx, const GgNode * media, GstGLMemory * img,
+    GstGLMemory * out)
 {
   GstGLFilter *filter = GST_GL_FILTER (self);
   const GstGLFuncs *gl = context->gl_vtable;
@@ -1383,6 +1468,7 @@ gst_gl_grade_graph_run_fx (GstGLGradeGraph * self, GstGLContext * context,
   gint last[GG_FX_MAX_PASSES];
   GstBuffer *bufs[GG_FX_MAX_PASSES] = { NULL };
   gboolean ok = TRUE;
+  guint pic_tex = 0;
   gint np;
 
   if (!self->fx_shader) {
@@ -1409,8 +1495,15 @@ gst_gl_grade_graph_run_fx (GstGLGradeGraph * self, GstGLContext * context,
         GL_RGBA, GL_UNSIGNED_BYTE, gg_fx_noise ());
   }
   self->fx_frame++;
-  np = gg_fx_passes (fx, GST_VIDEO_INFO_WIDTH (&filter->out_info),
-      GST_VIDEO_INFO_HEIGHT (&filter->out_info), self->time, passes);
+  if (fx) {
+    np = gg_fx_passes (fx, GST_VIDEO_INFO_WIDTH (&filter->out_info),
+        GST_VIDEO_INFO_HEIGHT (&filter->out_info), self->time, passes);
+  } else {
+    np = 1;
+    pic_tex = gst_gl_grade_graph_pic_tex (self, gl, media->pic,
+        gg_media_pass (media, GST_VIDEO_INFO_WIDTH (&filter->out_info),
+            GST_VIDEO_INFO_HEIGHT (&filter->out_info), &passes[0]));
+  }
   gg_fx_last_use (passes, np, last);
   for (gint i = 0; i < np && ok; i++) {
     const GgFxPass *p = &passes[i];
@@ -1440,7 +1533,8 @@ gst_gl_grade_graph_run_fx (GstGLGradeGraph * self, GstGLContext * context,
     gst_gl_shader_set_uniform_4fv (sh, "p2", 1, p->p + 4);
     gst_gl_shader_set_uniform_1fv (sh, "g", GG_FX_TAPS + 1, p->g);
     gl->ActiveTexture (GL_TEXTURE3);
-    gl->BindTexture (GL_TEXTURE_2D, gst_gl_memory_get_texture_id (src[1]));
+    gl->BindTexture (GL_TEXTURE_2D, pic_tex ? pic_tex :
+        gst_gl_memory_get_texture_id (src[1]));
     gl->ActiveTexture (GL_TEXTURE4);
     gl->BindTexture (GL_TEXTURE_2D, self->noise_tex);
     if (target != out && !gst_memory_map ((GstMemory *) target, &map,
@@ -1885,7 +1979,8 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       case GG_OP_MD_BLUR_V: opv = OPV_MD_BLUR; break;
       default: opv = OPV_LAYER; break;
     }
-    if (op->kind != GG_OP_KEY && op->kind != GG_OP_FX) {
+    if (op->kind != GG_OP_KEY && op->kind != GG_OP_FX
+        && op->kind != GG_OP_MEDIA) {
       gst_gl_shader_use (self->shader);
       gst_gl_grade_graph_set_op_uniforms (self, gl, g, op, opv);
       for (gint k = 1; k < op->n_in; k++) {
@@ -1908,9 +2003,10 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
     if (op->kind == GG_OP_KEY)
       ok = gst_gl_grade_graph_run_key (self, context, &g->nodes[op->node],
           mem[op->in[0]], op->n_in > 1 ? mem[op->in[1]] : NULL, target);
-    else if (op->kind == GG_OP_FX)
-      ok = gst_gl_grade_graph_run_fx (self, context,
-          &g->nodes[op->node].fx[(gint) op->w[0]], mem[op->in[0]], target);
+    else if (op->kind == GG_OP_FX || op->kind == GG_OP_MEDIA)
+      ok = gst_gl_grade_graph_run_fx (self, context, op->kind == GG_OP_FX ?
+          &g->nodes[op->node].fx[(gint) op->w[0]] : NULL,
+          &g->nodes[op->node], mem[op->in[0]], target);
     else
       gst_gl_filter_render_to_target_with_shader (filter, mem[op->in[0]],
           target, self->shader);
@@ -1990,6 +2086,7 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
   self->matte_tex = 0;
   self->matte_rows = 0;
   gst_gl_grade_graph_free_luts (self, gl, NULL);
+  gst_gl_grade_graph_free_pics (self, gl, NULL);
   gst_gl_grade_graph_free_objs (self, gl);
   if (self->gl_graph) {
     gg_graph_unref (self->gl_graph);
@@ -2163,6 +2260,8 @@ gst_gl_grade_graph_finalize (GObject * object)
   /* GL objects are gone with gl_stop; only the references stay here */
   for (guint i = 0; i < self->luts->len; i++)
     gcc_lut3d_unref (g_array_index (self->luts, GlLut, i).lut);
+  gst_gl_grade_graph_free_pics (self, NULL, NULL);
+  g_array_unref (self->pics);
   g_array_unref (self->luts);
   gst_gl_grade_graph_free_objs (self, NULL);
   g_array_unref (self->objs);
@@ -2271,6 +2370,7 @@ gst_gl_grade_graph_init (GstGLGradeGraph * self)
   g_mutex_init (&self->lock);
   self->graph = gg_graph_new (NULL, NULL);
   self->luts = g_array_new (FALSE, TRUE, sizeof (GlLut));
+  self->pics = g_array_new (FALSE, FALSE, sizeof (GlPic));
   self->objs = g_array_new (FALSE, TRUE, sizeof (GlObj));
   self->node_thumb_width = 128;
   self->probe_node = g_strdup ("");

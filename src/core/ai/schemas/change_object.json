@@ -29,6 +29,11 @@
       "evenIfUsed": {
         "type": "boolean",
         "description": "true: delete it also when something uses it."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
       }
     },
     "required": [

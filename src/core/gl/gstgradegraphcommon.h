@@ -33,6 +33,10 @@
  *    input ports 0..2:  y = (in0.r, in1.g, in2.b); an input without a value
  *    is black. A disabled channel node passes the whole picture on, a
  *    disabled combiner its lowest input.
+ *  - media: a still picture from a file; no input.  params: location,
+ *    fit "fit" | "fill" | "stretch", x, y (% of the frame, from the middle,
+ *    y down), scale (100 = as `fit` makes it), opacity 0..100. A disabled one,
+ *    or one whose file cannot be read, has no value (a mixer skips it).
  *  - No "links" member (the Colour tab's first, serial format): the nodes
  *    are chained in array order, src -> nodes[0] -> ... -> out.
  *  - One link per input port; an output may feed any number of inputs.
@@ -57,6 +61,10 @@
  *    port = on top, as in Resolve) is composited over it:
  *        f = blend_mode (b, s)        b = result so far, s = this input
  *        b = b + (f - b) * opacity    (opacity in [0,1])
+ *    When one of its inputs has an alpha of its own (a Media node, a Crop or
+ *    Rotate on the way: gg_own_alpha ()), all of them are composited with
+ *    their alphas (W3C): c = a_s * opacity,  a = a_b + c - a_b c,
+ *        y = (c (s + (f - s) a_b) + (1 - c) a_b b) / a
  *  - Alpha of every op's result = alpha of its first input (all branches
  *    come from the same src, so it is the source alpha). No keys/mattes
  *    yet: mixers use full coverage. GgOp.key is reserved for a later
@@ -498,7 +506,7 @@ gj_anim_collect (GjVal * v, GArray * out)
 typedef enum
 {
   GG_NODE_CORRECTOR, GG_NODE_LUT3D, GG_NODE_PARALLEL, GG_NODE_LAYER,
-  GG_NODE_CHANNEL, GG_NODE_COMBINER,
+  GG_NODE_CHANNEL, GG_NODE_COMBINER, GG_NODE_MEDIA,
   GG_NODE_KEYMIX,               /* from "keyMixers"; from[] are key inputs */
   GG_NODE_UNKNOWN
 } GgNodeType;
@@ -1045,6 +1053,7 @@ gg_matte_at (const GgMatte * m, const gfloat * c, gfloat u, gfloat v,
 
 #include "gstgradekeycommon.h"
 #include "gstgradefxcommon.h"
+#include "gstgradepicture.h"
 
 /* --- Mid/Detail (documented at the top) --- */
 #define GG_MD_GRID 135          /* cells along the shorter side */
@@ -1115,6 +1124,10 @@ typedef struct
 
   gint channel;                 /* channel: 0..2 */
 
+  GccPicture *pic;              /* media: NULL = no value */
+  gint fit;                     /* 0 fit, 1 fill, 2 stretch */
+  gfloat place[4];              /* x, y, scale, opacity as in the params */
+
   /* layer; corrector: composite mode over its own input */
   GgBlend mode;
   gfloat opacity;
@@ -1141,6 +1154,7 @@ typedef enum
   GG_OP_KEY,                    /* in[0] = the node's input, in[1] = key input */
   GG_OP_KEYMIX,                 /* w[] = codes; in[0] after the first op: the
                                  * mix so far (code -1) */
+  GG_OP_MEDIA,                  /* in[0] is only drawn over */
   GG_OP_FX,                     /* w[0] = the index of the node's effect */
   /* Mid/Detail: these write grid-sized images (gg_md_grid ()) */
   GG_OP_MD_DOWN, GG_OP_MD_BLUR_H, GG_OP_MD_BLUR_V
@@ -1207,6 +1221,7 @@ gg_graph_unref (GgGraph * g)
     g_free (g->nodes[i].chan);
     g_free (g->nodes[i].ref);
     gcc_lut3d_unref (g->nodes[i].lut);
+    gcc_picture_unref (g->nodes[i].pic);
     g_free (g->nodes[i].matte.win);
     gg_obj_free (g->nodes[i].matte.obj);
     g_free (g->nodes[i].codes);
@@ -1339,9 +1354,60 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
     case GG_NODE_CHANNEL:
       n->channel = CLAMP ((gint) gg_num (params, "channel", 0), 0, 2);
       break;
+    case GG_NODE_MEDIA:{
+      const GjVal *f = gj_get (params, "location"), *m = gj_get (params, "fit");
+      GError *err = NULL;
+      n->fit = m && m->k == GJ_STR ? strcmp (m->str, "fill") == 0 ? 1
+          : strcmp (m->str, "stretch") == 0 ? 2 : 0 : 0;
+      n->place[0] = (gfloat) CLAMP (gg_num (params, "x", 0), -200.0, 200.0);
+      n->place[1] = (gfloat) CLAMP (gg_num (params, "y", 0), -200.0, 200.0);
+      n->place[2] = (gfloat) CLAMP (gg_num (params, "scale", 100), 1.0, 1000.0);
+      n->place[3] = (gfloat) CLAMP (gg_num (params, "opacity", 100), 0.0, 100.0);
+      if (n->enabled && f && f->k == GJ_STR && f->str[0]) {
+        n->pic = gcc_picture_get (f->str, &err);
+        if (!n->pic) {
+          g_ptr_array_add (g->warnings, g_strdup_printf ("node %s: %s", n->id,
+                  err ? err->message : "picture not loaded"));
+          g_clear_error (&err);
+        }
+      }
+      break;
+    }
     default:
       break;
   }
+}
+
+/* A Media node's picture in a frame of w x h: its pass; -> the level of it */
+G_GNUC_UNUSED static gint
+gg_media_pass (const GgNode * n, gint w, gint h, GgFxPass * p)
+{
+  const gdouble pw = n->pic->lev[0].w, ph = n->pic->lev[0].h;
+  const gdouble sx = w / pw, sy = h / ph;
+  const gdouble k = n->fit == 1 ? MAX (sx, sy) : MIN (sx, sy);
+  const gdouble z = n->place[2] / 100.0;
+  const gdouble W = (n->fit == 2 ? sx : k) * pw * z;
+  const gdouble H = (n->fit == 2 ? sy : k) * ph * z;
+  gint l = 0;
+  memset (p, 0, sizeof (*p));
+  p->kind = GG_FP_PICTURE;
+  p->in = p->in2 = GG_FX_SRC;
+  p->w = w;
+  p->h = h;
+  p->unprem = 1.0f;
+  p->p[0] = (gfloat) (w / W);
+  p->p[1] = (gfloat) (h / H);
+  p->p[2] = 0.5f + n->place[0] / 100.0f;
+  p->p[3] = 0.5f + n->place[1] / 100.0f;
+  p->p[4] = (gfloat) W;
+  p->p[5] = (gfloat) H;
+  p->p[6] = n->place[3] / 100.0f;
+  while (l + 1 < n->pic->n && n->pic->lev[l + 1].w >= W
+      && n->pic->lev[l + 1].h >= H)
+    l++;
+  p->dx = 1.0f / (gfloat) n->pic->lev[l].w;     /* one point of the picture */
+  p->dy = 1.0f / (gfloat) n->pic->lev[l].h;
+  return l;
 }
 
 /* --- plan building --- */
@@ -1388,7 +1454,9 @@ gg_defined (GgBuild * b, gint from)
   if (b->defined[from] < 0) {
     GgNode *n = &b->g->nodes[from];
     gboolean d = FALSE;
-    if (gg_is_mixer (n->type)) {
+    if (n->type == GG_NODE_MEDIA) {
+      d = n->pic != NULL;
+    } else if (gg_is_mixer (n->type)) {
       for (gint p = 0; p < n->n_ports && !d; p++)
         d = gg_defined (b, n->from[p]);
     } else {
@@ -1479,6 +1547,31 @@ gg_mix_key (GgBuild * b, gint i)
   return -1;
 }
 
+/* Can the node's picture have another alpha than the clip's? */
+static gboolean
+gg_own_alpha (GgBuild * b, gint i)
+{
+  const GgNode *n;
+  if (i < 0)
+    return FALSE;
+  n = &b->g->nodes[i];
+  if (n->type == GG_NODE_MEDIA)
+    return TRUE;
+  for (gint k = 0; n->type == GG_NODE_CORRECTOR && n->enabled
+      && !gg_key_active (n) && k < n->n_fx; k++)
+    if (n->fx[k].type == GG_FX_CROP || n->fx[k].type == GG_FX_ROTATE)
+      return TRUE;
+  for (gint p = 0; p < n->n_ports; p++) {
+    if (!gg_defined (b, n->from[p]))
+      continue;
+    if (gg_own_alpha (b, n->from[p]))
+      return TRUE;
+    if (n->type != GG_NODE_LAYER)
+      break;                    /* the others take that of the first input */
+  }
+  return FALSE;
+}
+
 /* The node's composite mode and matte over its input. */
 static gint
 gg_emit_finish (GgBuild * b, gint i, gint input, gint result)
@@ -1498,6 +1591,12 @@ gg_emit_node (GgBuild * b, gint i)
 {
   GgNode *n = &b->g->nodes[i];
 
+  if (n->type == GG_NODE_MEDIA) {
+    const gint mi = gg_new_op (b, GG_OP_MEDIA, i);
+    GgOp *m = &g_array_index (b->ops, GgOp, mi);
+    m->n_in = 1;
+    return m->out;
+  }
   if (!gg_is_mixer (n->type)) {
     gint s = gg_emit (b, n->from[0]);
     const gint input = s;
@@ -1600,6 +1699,9 @@ gg_emit_node (GgBuild * b, gint i)
     return s;
   }
   gint *slots = g_new (gint, m);
+  gboolean over = FALSE;
+  for (gint k = 0; n->type == GG_NODE_LAYER && k < m && !over; k++)
+    over = gg_own_alpha (b, ins[k]);
   for (gint k = 0; k < m; k++)
     slots[k] = gg_emit (b, ins[k]);
   g_free (ins);
@@ -1619,6 +1721,8 @@ gg_emit_node (GgBuild * b, gint i)
       op->w[op->n_in] = 1.0f / (gfloat) m;
       op->n_in++;
     }
+    if (n->type == GG_NODE_LAYER)
+      op->w[0] = over ? 1.0f : 0.0f;
     prev = op->out;
   }
   g_free (slots);
@@ -1778,6 +1882,7 @@ gg_graph_build (const GjVal * root, const gchar * probe)
       else if (strcmp (type->str, "parallel") == 0) n->type = GG_NODE_PARALLEL;
       else if (strcmp (type->str, "layer") == 0) n->type = GG_NODE_LAYER;
       else if (strcmp (type->str, "channel") == 0) n->type = GG_NODE_CHANNEL;
+      else if (strcmp (type->str, "media") == 0) n->type = GG_NODE_MEDIA;
       else if (strcmp (type->str, "combiner") == 0) n->type = GG_NODE_COMBINER;
     }
     n->enabled = !(en && en->k == GJ_FALSE);
@@ -1830,6 +1935,11 @@ gg_graph_build (const GjVal * root, const gchar * probe)
         break;
       }
       GgNode *tn = &g->nodes[t];
+      if (tn->type == GG_NODE_MEDIA) {
+        gg_fail (g, g_strdup_printf ("link %u: '%s' has no input", li,
+                tn->id));
+        break;
+      }
       if (!gg_is_mixer (tn->type) && p != 0) {
         gg_fail (g, g_strdup_printf ("link %u: node '%s' has one input", li,
                 tn->id));
@@ -2222,6 +2332,24 @@ gg_blend (GgBlend mode, gfloat opacity, gfloat b[3], const gfloat s[3])
       f[i] = gg_blend1 (mode, b[i], s[i]);
   for (int i = 0; i < 3; i++)
     b[i] = b[i] + (f[i] - b[i]) * opacity;
+}
+
+/* The same with alphas, of straight colours; b: the result too. */
+G_GNUC_UNUSED static inline void
+gg_blend_over (GgBlend mode, gfloat opacity, gfloat b[4], const gfloat s[4])
+{
+  const gfloat c = opacity * s[3], a = b[3] + c - b[3] * c;
+  gfloat f[3] = { b[0], b[1], b[2] };
+  if (c <= 0.0f && b[3] > 0.0f)
+    return;                     /* nothing of s here: most of a logo's frame */
+  if (mode == GG_BLEND_NORMAL)
+    memcpy (f, s, sizeof (f));
+  else
+    gg_blend (mode, 1.0f, f, s);
+  for (int i = 0; i < 3; i++)
+    b[i] = a > 0.0f ? (c * (s[i] + (f[i] - s[i]) * b[3])
+        + (1.0f - c) * b[3] * b[i]) / a : 0.0f;
+  b[3] = a;
 }
 
 /* A corrector's last steps: its result y over its input x (composite mode),

@@ -73,9 +73,12 @@ def main():
     check("the selected part stays, the clip below shows through the rest",
           all(np.abs(pic(a[f]) - plain[f])[inside].max() <= 3 and pic(a[f])[outside].max() <= 3 for f in a),
           {f: [int(np.abs(pic(a[f]) - plain[f])[inside].max()), int(pic(a[f])[outside].max())] for f in a})
-    edge = (away > 0.245) & (away < 0.255) & (plain[176].max(2) > 200)
-    k = pic(a[176])[edge].max(1) / plain[176][edge].max(1)
-    check("its soft edge is half transparent", len(k) > 20 and 0.1 < k.mean() < 0.9, {"n": len(k), "mean": float(k.mean()) if len(k) else 0})
+    rings = []                                              # how much is left of the picture, from the inside out
+    for r in np.arange(0.2, 0.32, 0.01):
+        ring = (away >= r) & (away < r + 0.01) & (plain[176].max(2) > 200)
+        rings.append(round(float((pic(a[176])[ring].max(1) / plain[176][ring].max(1)).mean()), 3) if ring.sum() > 20 else None)
+    k = [x for x in rings if x is not None]
+    check("its soft edge is half transparent", k[0] > 0.98 and k[-1] < 0.02 and any(0.25 < x < 0.75 for x in k) and k == sorted(k, reverse=True), rings)
     flip = {"type": "flip", "id": "f", "enabled": True, "params": {"horizontal": True, "vertical": False}}
     cw, ch = R.W, R.H
     small = {"type": "transform", "id": "t", "enabled": True, "params": {"fposx": cw / 4, "fposy": ch / 4, "fwidth": cw / 2, "fheight": ch / 2}}

@@ -921,6 +921,16 @@
 </ol>
 <p>To undo it, drag the blue line away from <b class="ui">Alpha</b>, or click it and press <kbd>Delete</kbd>. A Rotate or Flip on a later node does not turn the alpha; use the ones in the effect list for that.</p>
 
+<h3 id="media-node">Media node: a logo or a texture</h3>
+<p>The picture button of the node editor's toolbar puts a picture on top of the graded one: a logo, a frame, a paper texture. PNG, JPEG, WebP, TIFF and SVG work, with their transparency.</p>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Move, resize or fade it</td><td>Select its node; <b class="ui">Scale</b>, <b class="ui">Position X / Y</b> and <b class="ui">Opacity</b> are in the Primaries palette. They can have keyframes.</td></tr>
+<tr><td>Mix it as light or shadow</td><td>Select the Layer Mixer and choose a <b class="ui">Mode</b>: Screen, Multiply, Overlay...</td></tr>
+<tr><td>Change its colours, blur or turn it</td><td>Put a corrector node on the line between the picture and the mixer.</td></tr>
+<tr><td>Have it on the whole film</td><td>Switch the node editor from <b class="ui">Clip</b> to <b class="ui">Timeline</b> first.</td></tr>
+</tbody></table>
+<p>The project keeps the path of the picture, not the picture itself. A video file does not work here.</p>
+
 <h3 id="luts">LUT</h3>
 <figure><img src="images/palette-lut.jpg" alt="The LUT palette"><figcaption>A node without a LUT.</figcaption></figure>
 <p>A LUT is a ready-made look or conversion in a <code>.cube</code> file. <b class="ui">Choose...</b> puts one on the node. Then you can set its <b class="ui">Intensity</b>. It works after the other corrections of the node, and only inside its selection.</p>

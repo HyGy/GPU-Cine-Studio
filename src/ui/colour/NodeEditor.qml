@@ -329,6 +329,12 @@ Rectangle {
         else select(id)
         return id !== ""
     }
+    function addMedia(path) {
+        if (clipId === "") return
+        var id = ops.addMedia(path)
+        if (id === "") flash(ops.lastError || "The track of the clip is locked.")
+        else { select(id); fit() }
+    }
     function applyLut(path) {
         if (selectedNodeId === "" || path === "") return
         var l = recentLuts.filter(function(x) { return x !== path })
@@ -369,6 +375,8 @@ Rectangle {
         nameFilters: ["3D LUT (*.cube)", "All files (*)"]
         onAccepted: root.applyLut(decodeURIComponent(selectedFile.toString().replace("file://", "")))
     }
+
+    PictureDialog { id: pictureDialog; onPicked: function(path) { root.addMedia(path) } }
 
     Dialog {
         id: labelDialog
@@ -522,6 +530,7 @@ Rectangle {
             MenuItem { text: "Layer Mixer"; onTriggered: root.addFreeAt("layer") }
             MenuItem { text: "Splitter"; onTriggered: root.addFreeAt("splitter") }
             MenuItem { text: "Combiner"; onTriggered: root.addFreeAt("combiner") }
+            MenuItem { objectName: "addMediaItem"; text: "Media..."; onTriggered: pictureDialog.open() }
             MenuItem {
                 objectName: "addKeyMixerItem"
                 text: "Key Mixer"; enabled: root.nodes.length > 0
@@ -615,6 +624,10 @@ Rectangle {
             } else if (kind === "layer") {
                 c.beginPath(); c.moveTo(9, 2.5); c.lineTo(16, 6); c.lineTo(9, 9.5); c.lineTo(2, 6); c.closePath(); c.stroke()
                 c.beginPath(); c.moveTo(2, 9.5); c.lineTo(9, 13); c.lineTo(16, 9.5); c.moveTo(2, 13); c.lineTo(9, 16.5); c.lineTo(16, 13); c.stroke()
+            } else if (kind === "media") {
+                c.strokeRect(2.5, 3.5, 13, 11)
+                c.beginPath(); c.arc(6.5, 7, 1.2, 0, 7); c.fill()
+                c.beginPath(); c.moveTo(3, 13); c.lineTo(8, 9.5); c.lineTo(10, 11.5); c.lineTo(12.5, 8.5); c.lineTo(15, 11.5); c.stroke()
             } else if (kind === "lock" || kind === "unlock") {
                 c.strokeRect(3.5, 8, 11, 7.5)
                 c.beginPath()
@@ -692,6 +705,8 @@ Rectangle {
                        onClicked: root.addBranch("parallel") }
                 TBtn { objectName: "addLayerButton"; icon: "layer"; enabled: root.clipId !== ""; tip: "Add Layer node (Alt+L)"
                        onClicked: root.addBranch("layer") }
+                TBtn { objectName: "addMediaButton"; icon: "media"; enabled: root.clipId !== ""; tip: "Add a picture (logo, frame, texture) on top"
+                       onClicked: pictureDialog.open() }
                 Item {                       // what is graded, a click opens the Clip / Timeline choice
                     id: modeButton
                     objectName: "gradeModeButton"
@@ -977,7 +992,7 @@ Rectangle {
                             x: 0; y: -16
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: nb.nd ? (nb.nd.label || (nb.nd.type === "lut3d" ? "LUT" : "")) : ""
+                            text: nb.nd ? (nb.nd.label || (nb.nd.type === "lut3d" ? "LUT" : nb.nd.type === "media" ? ((nb.nd.params || {}).location || "Media").split("/").pop() : "")) : ""
                             color: "#c4c8cd"
                             font.pixelSize: 11
                             elide: Text.ElideRight

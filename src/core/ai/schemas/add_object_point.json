@@ -43,6 +43,11 @@
         "type": "number",
         "minimum": 0,
         "description": "Time of the frame in the recording (default 0)."
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Optional safety check: the `revision` from your last read (get_status, list_clips, get_clip, ...). When the timeline changed since then the call fails with error `conflict` and changes nothing."
       }
     }
   },

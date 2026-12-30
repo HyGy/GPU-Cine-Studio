@@ -850,8 +850,10 @@ QString resolveGraphPaths(const QString &graphJson, const QString &projectDir)
         QJsonObject p = n.value(QLatin1String("params")).toObject();
         const QString f = p.value(QLatin1String("lut-file")).toString(), r = f.isEmpty() ? f : resolveAssetPath(projectDir, f);
         QJsonObject om = p.value(QLatin1String("objectMask")).toObject();
-        if (r == f && om.isEmpty()) continue;
+        const QString pic = p.value(QLatin1String("location")).toString(), pr = pic.isEmpty() ? pic : resolveAssetPath(projectDir, pic);
+        if (r == f && pr == pic && om.isEmpty()) continue;
         if (r != f) p.insert(QStringLiteral("lut-file"), r);
+        if (pr != pic) p.insert(QStringLiteral("location"), pr);
         if (!om.isEmpty()) {
             QJsonArray layers = om.value(QLatin1String("layers")).toArray();
             for (qsizetype k = 0; k < layers.size(); ++k) layers[k] = resolveAssetPath(projectDir, layers.at(k).toString());
