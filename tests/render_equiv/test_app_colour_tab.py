@@ -1255,7 +1255,7 @@ def check_resolve_ui(api, t, NE):
           [x for x in items if x != "-"] == ["Add Node", "Zoom In", "Zoom Out", "Zoom to Window", "Reset All Grades and Nodes", "Cleanup Node Graph"], {"items": items})
     sub = t.js(f"var m={NE}.canvasMenu; var s=m.itemAt(0).subMenu; if(!s) return null; var o=[]; for(var i=0;i<s.count;i++) o.push(s.itemAt(i).text); return o")
     check("Add Node offers Corrector / Parallel Mixer / Layer Mixer / Splitter / Combiner / Key Mixer",
-          sub == ["Corrector", "Parallel Mixer", "Layer Mixer", "Splitter", "Combiner", "Key Mixer"], {"sub": sub})
+          sub == ["Corrector", "Parallel Mixer", "Layer Mixer", "Splitter", "Combiner", "Media...", "Track Between", "Key Mixer"], {"sub": sub})
     menu_click(api, t, f"{NE}.canvasMenu", "Add Node", sub="Corrector")
     g = t.grade("c1")
     nn = next((n for n in g["nodes"] if n["id"] != "n1"), None)
