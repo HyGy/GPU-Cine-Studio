@@ -1462,6 +1462,30 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 if (!m.isEmpty()) return bad(m);
                 continue;
             }
+            if (type == QLatin1String("corrector") && it.key() == QLatin1String("fx")) {       // gstgradefxcommon.h
+                if (!it.value().isArray()) return bad(QStringLiteral("node %1: fx must be an array of effects.").arg(id));
+                int at = 0;
+                for (const QJsonValue &fv : it.value().toArray()) {
+                    const QString where = QStringLiteral("node %1: fx[%2]").arg(id).arg(at++);
+                    const QJsonObject f = fv.toObject();
+                    const QString ft = f.value(QLatin1String("type")).toString();
+                    if (!ClipEffects::isNodeEffect(ft))
+                        return bad(QStringLiteral("%1.type must be blur, mosaic, sharpen, glow, vignette or grain.").arg(where));
+                    if (f.contains(QLatin1String("enabled")) && !f.value(QLatin1String("enabled")).isBool())
+                        return bad(QStringLiteral("%1.enabled must be true or false.").arg(where));
+                    const QJsonObject fp = f.value(QLatin1String("params")).toObject();
+                    for (auto p = fp.begin(); p != fp.end(); ++p) {
+                        const EffectParamInfo::Info *info = EffectParamInfo::find(ft, p.key());
+                        if (!info)
+                            return bad(QStringLiteral("%1: %2 has no parameter %3 (it has: %4).")
+                                           .arg(where, ft, p.key(), EffectParamInfo::paramInfoJson(ft).keys().join(QStringLiteral(", "))));
+                        const double v = p.value().toDouble(info->from - 1);
+                        if (!p.value().isDouble() || v < info->from || v > info->to)
+                            return bad(QStringLiteral("%1.params.%2 must be a number %3..%4.").arg(where, p.key()).arg(info->from).arg(info->to));
+                    }
+                }
+                continue;
+            }
             // The object mask: which object of the clip's recording, and its edge (set_object_mask).
             if (type == QLatin1String("corrector") && it.key() == QLatin1String("objectMask")) {
                 const QJsonObject o = it.value().toObject();
@@ -1519,7 +1543,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                     QStringList names = kRanges.keys();
                     names << QStringLiteral("curve-points") << QStringLiteral("lut") << QStringLiteral("lutIntensity")
                           << QStringLiteral("composite-mode")
-                          << QStringLiteral("qualifier") << QStringLiteral("windows") << QStringLiteral("key") << QStringLiteral("objectMask");
+                          << QStringLiteral("qualifier") << QStringLiteral("windows") << QStringLiteral("key") << QStringLiteral("objectMask") << QStringLiteral("fx");
                     names.sort();
                     return bad(QStringLiteral("node %1: unknown corrector parameter %2 (known: %3).")
                                    .arg(id, it.key(), names.join(QStringLiteral(", "))));

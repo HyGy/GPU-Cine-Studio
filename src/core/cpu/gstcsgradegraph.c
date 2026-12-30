@@ -584,6 +584,222 @@ op_key (const GgNode * n, Img src, const gfloat * kin, gfloat * out, gint w,
   g_free (lum);
 }
 
+/* ---------------------------------------------------------------- effects
+ * GG_OP_FX: the passes planned by gstgradefxcommon.h on RGBA float pictures,
+ * rounded to 16 bits where the GPU's textures are. */
+
+typedef struct
+{
+  gfloat *d;
+  gint w, h;
+} FxImg;
+
+static inline gfloat
+fx_u16 (gfloat v)
+{
+  return (gfloat) (gint) (gg_kclamp (v) * 65535.0f + 0.5f) / 65535.0f;
+}
+
+/* The whole input as floats, multiplied by its alpha when asked. */
+static FxImg
+fx_load (Img src, gint w, gint h, gboolean prem)
+{
+  FxImg o = { g_new (gfloat, (gsize) w * h * 4), w, h };
+  for (gint y = 0; y < h; y++) {
+    gfloat *r = o.d + (gsize) y * w * 4;
+    load_row (src, y, w, r);
+    for (gint x = 0; prem && x < w; x++)
+      for (gint c = 0; c < 3; c++)
+        r[x * 4 + c] *= r[x * 4 + 3];
+  }
+  return o;
+}
+
+/* The picture `in` in another size (GL_LINEAR), one row. */
+static void
+fx_scale_row (FxImg in, gint y, gint h, gint w, const gint * x0,
+    const gint * x1, const gfloat * fx, gfloat * out)
+{
+  gint y0, y1;
+  gfloat fy;
+  if (in.w == w && in.h == h) {
+    memcpy (out, in.d + (gsize) y * w * 4, sizeof (gfloat) * w * 4);
+    return;
+  }
+  md_tap (((gfloat) y + 0.5f) / (gfloat) h, in.h, &y0, &y1, &fy);
+  const gfloat *a = in.d + (gsize) y0 * in.w * 4;
+  const gfloat *b = in.d + (gsize) y1 * in.w * 4;
+  for (gint x = 0; x < w; x++, out += 4) {
+    const gfloat *a0 = a + x0[x], *a1 = a + x1[x];
+    const gfloat *b0 = b + x0[x], *b1 = b + x1[x];
+    for (gint c = 0; c < 4; c++) {
+      const gfloat t = a0[c] + (a1[c] - a0[c]) * fx[x];
+      const gfloat u = b0[c] + (b1[c] - b0[c]) * fx[x];
+      out[c] = t + (u - t) * fy;
+    }
+  }
+}
+
+static void
+fx_gauss (const GgFxPass * p, FxImg in, FxImg out)
+{
+  const gint w = in.w, h = in.h, e = GG_FX_TAPS;
+  gfloat *pad = p->dx > 0.0f ? g_new (gfloat, (gsize) (w + 2 * e) * 4) : NULL;
+  for (gint y = 0; y < h; y++) {
+    const gfloat *c = in.d + (gsize) y * w * 4;
+    gfloat *o = out.d + (gsize) y * w * 4;
+    if (pad) {
+      for (gint x = 0; x < e; x++) {
+        memcpy (pad + x * 4, c, sizeof (gfloat) * 4);
+        memcpy (pad + (e + w + x) * 4, c + (w - 1) * 4, sizeof (gfloat) * 4);
+      }
+      memcpy (pad + e * 4, c, sizeof (gfloat) * w * 4);
+      c = pad + e * 4;
+    }
+    for (gint x = 0; x < w * 4; x++)
+      o[x] = c[x] * p->g[0];
+    for (gint i = 1; i <= GG_FX_TAPS; i++) {
+      const gfloat *a = pad ? c + i * 4 : in.d + (gsize) MIN (y + i, h - 1) * w * 4;
+      const gfloat *b = pad ? c - i * 4 : in.d + (gsize) MAX (y - i, 0) * w * 4;
+      const gfloat k = p->g[i];
+      for (gint x = 0; x < w * 4; x++)
+        o[x] += (a[x] + b[x]) * k;
+    }
+    for (gint x = 0; x < w * 4; x++)
+      o[x] = fx_u16 (o[x]);
+  }
+  g_free (pad);
+}
+
+/* The mean of a cell: 4 x 4 taps around (u, v) */
+static void
+fx_cell (const GgFxPass * p, FxImg in, gfloat u, gfloat v, gfloat * out)
+{
+  out[0] = out[1] = out[2] = out[3] = 0.0f;
+  for (gint j = 0; j < 4; j++) {
+    gint y0, y1;
+    gfloat fy;
+    md_tap (v + (((gfloat) j + 0.5f) / 4.0f - 0.5f) * p->p[1], in.h, &y0, &y1,
+        &fy);
+    for (gint i = 0; i < 4; i++) {
+      gint x0, x1;
+      gfloat fx;
+      md_tap (u + (((gfloat) i + 0.5f) / 4.0f - 0.5f) * p->p[0], in.w, &x0,
+          &x1, &fx);
+      const gfloat *a = in.d + (gsize) y0 * in.w * 4;
+      const gfloat *b = in.d + (gsize) y1 * in.w * 4;
+      for (gint c = 0; c < 4; c++) {
+        const gfloat t = a[x0 * 4 + c] + (a[x1 * 4 + c] - a[x0 * 4 + c]) * fx;
+        const gfloat s = b[x0 * 4 + c] + (b[x1 * 4 + c] - b[x0 * 4 + c]) * fx;
+        out[c] += (t + (s - t) * fy) / 16.0f;
+      }
+    }
+  }
+}
+
+static void
+fx_unpremultiply (gfloat * r, gint w)
+{
+  for (gint x = 0; x < w; x++, r += 4)
+    for (gint c = 0; c < 3; c++)
+      r[c] = r[3] > 0.0f ? r[c] / r[3] : 0.0f;
+}
+
+static void
+op_fx (const GgFx * f, gdouble time, Img src, Img dst, gint w, gint h)
+{
+  GgFxPass passes[GG_FX_MAX_PASSES];
+  gint last[GG_FX_MAX_PASSES];
+  FxImg buf[GG_FX_MAX_PASSES] = { {NULL, 0, 0} };
+  const gint np = gg_fx_passes (f, w, h, time, passes);
+  gfloat *row = g_new (gfloat, (gsize) w * 4 * 3);
+  gfloat *row2 = row + (gsize) w * 4, *rout = row2 + (gsize) w * 4;
+  gint *x0 = g_new (gint, (gsize) w * 2), *x1 = x0 + w;
+  gfloat *fx = g_new (gfloat, w);
+
+  gg_fx_last_use (passes, np, last);
+  for (gint i = 0; i < np; i++) {
+    const GgFxPass *p = &passes[i];
+    const gboolean final = i == np - 1;
+    /* the two that are read once per pixel at its own place come by rows */
+    const gboolean rows = p->in == GG_FX_SRC && p->kind != GG_FP_GAUSS
+        && p->kind != GG_FP_MOSAIC && p->w == w && p->h == h;
+    const FxImg in = p->in >= 0 ? buf[p->in] : rows ? (FxImg) { NULL, w, h }
+        : fx_load (src, w, h, p->prem > 0.5f);
+    const FxImg in2 = p->in2 >= 0 ? buf[p->in2] : in;
+    if (!final)
+      buf[i] = (FxImg) { g_new (gfloat, (gsize) p->w * p->h * 4), p->w, p->h };
+    if (p->kind == GG_FP_GAUSS) {
+      fx_gauss (p, in, buf[i]);
+    } else {
+      const FxImg from = p->in2 != p->in ? in2 : in;
+      gint cy = G_MININT;
+      for (gint x = 0; x < p->w; x++) {
+        md_tap (((gfloat) x + 0.5f) / (gfloat) p->w, from.w, &x0[x], &x1[x],
+            &fx[x]);
+        x0[x] *= 4;
+        x1[x] *= 4;
+      }
+      for (gint y = 0; y < p->h; y++) {
+        const gfloat v = ((gfloat) y + 0.5f) / (gfloat) p->h;
+        gfloat *o = final ? rout : buf[i].d + (gsize) y * p->w * 4;
+        if (p->kind == GG_FP_MOSAIC) {
+          const gint c = (gint) floorf ((v - 0.5f) / p->p[1] + 0.001f);
+          gint cx = G_MININT;
+          for (gint x = 0; x < w && c != cy; x++) {     /* a new row of cells */
+            const gint k = (gint) floorf ((((gfloat) x + 0.5f) / (gfloat) w
+                    - 0.5f) / p->p[0] + 0.001f);
+            if (k != cx)
+              fx_cell (p, in, ((gfloat) k + 0.5f) * p->p[0] + 0.5f,
+                  ((gfloat) c + 0.5f) * p->p[1] + 0.5f, &o[x * 4]);
+            else
+              memcpy (&o[x * 4], &o[x * 4 - 4], sizeof (gfloat) * 4);
+            cx = k;
+          }
+          if (c != cy)
+            fx_unpremultiply (o, w);
+          cy = c;
+        } else {
+          const gfloat *a = row, *b = row;
+          if (rows)
+            load_row (src, y, w, row);
+          else
+            fx_scale_row (in, y, p->h, p->w, x0, x1, fx, row);
+          if (p->in2 != p->in) {
+            fx_scale_row (in2, y, p->h, p->w, x0, x1, fx, row2);
+            b = row2;
+          }
+          if (p->kind == GG_FP_COPY)
+            memcpy (o, a, sizeof (gfloat) * p->w * 4);
+          else
+            for (gint x = 0; x < p->w; x++)
+              gg_fx_pixel (p, a + x * 4, b + x * 4,
+                  ((gfloat) x + 0.5f) / (gfloat) p->w, v, o + x * 4);
+          if (p->unprem > 0.5f)
+            fx_unpremultiply (o, p->w);
+        }
+        if (final)
+          store_row (dst, y, w, o);
+        else
+          for (gint x = 0; x < p->w * 4; x++)
+            o[x] = fx_u16 (o[x]);
+      }
+    }
+    if (p->in < 0)
+      g_free (in.d);
+    for (gint s = 0; s < 2; s++) {
+      const gint k = s ? p->in2 : p->in;
+      if (k >= 0 && last[k] == i)
+        g_clear_pointer (&buf[k].d, g_free);
+    }
+  }
+  for (gint i = 0; i < np; i++)
+    g_free (buf[i].d);
+  g_free (row);
+  g_free (x0);
+  g_free (fx);
+}
+
 static void
 op_keymix (const GgOp * op, const Img * slot, gfloat * out, gsize size)
 {
@@ -811,6 +1027,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
         md_blur ((const gfloat *) slot[op->in[0]].d16, grid, md_w, md_h,
             op->kind == GG_OP_MD_BLUR_V);
     }
+    if (op->kind == GG_OP_FX)
+      op_fx (&n->fx[(gint) op->w[0]], t, slot[op->in[0]], dst, w, h);
     if (op->kind == GG_OP_KEY)
       op_key (n, slot[op->in[0]], op->n_in > 1 ?
           (const gfloat *) slot[op->in[1]].d16 : NULL, (gfloat *) dst.d16, w, h,

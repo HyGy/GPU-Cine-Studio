@@ -106,6 +106,10 @@ const QHash<QString, RegistryEntry> &registry()
         // "corrector" entry above is no longer used by flatten() (kept for
         // GCS_GPU_EFFECTS compatibility and the equivalence tests). Kill
         // switch: GCS_GPU_EFFECTS=-gradegraph.
+        // One effect of the Effects tab that a colour node can have too
+        // (isNodeEffect()): the same element with a graph of one node.
+        { "fxgraph",      { "videoconvert ! video/x-raw,format=RGBA ! gcsgradegraph name=effect0 ! videoconvert",
+                            "glcolorconvert ! gccgradegraph name=effect0 ! glcolorconvert" } },
         { "gradegraph",   { "videoconvert ! video/x-raw,format=RGBA ! gcsgradegraph name=effect0 ! videoconvert",
                             "glcolorconvert ! gccgradegraph name=effect0 ! glcolorconvert" } },
         // GL mode: "gccoverlay" (src/core/gl/gstgloverlay.c) is a GPU port of
@@ -873,12 +877,33 @@ static QJsonObject graphEffect(const QJsonObject &grade)
     return e;
 }
 
+bool isNodeEffect(const QString &type)
+{
+    // (as gg_fx_info in gstgradefxcommon.h and PictureEffects.js)
+    static const QSet<QString> types{QStringLiteral("blur"), QStringLiteral("mosaic"), QStringLiteral("sharpen"),
+                                     QStringLiteral("glow"), QStringLiteral("vignette"), QStringLiteral("grain")};
+    return types.contains(type);
+}
+
+static QJsonObject nodeEffect(const QJsonObject &e)
+{
+    const QJsonObject fx{{QStringLiteral("type"), e.value(QLatin1String("type"))}, {QStringLiteral("params"), e.value(QLatin1String("params"))}};
+    const QJsonObject node{{QStringLiteral("id"), QStringLiteral("fx")}, {QStringLiteral("type"), QStringLiteral("corrector")},
+                           {QStringLiteral("params"), QJsonObject{{QStringLiteral("fx"), QJsonArray{fx}}}}};
+    const QJsonObject graph{{QStringLiteral("nodes"), QJsonArray{node}}};
+    return QJsonObject{{QStringLiteral("id"), e.value(QLatin1String("id"))}, {QStringLiteral("type"), QString::fromLatin1(kFxGraphType)},
+                       {QStringLiteral("enabled"), e.value(QLatin1String("enabled")).toBool(true)},
+                       {QStringLiteral("params"), QJsonObject{{QString::fromLatin1(kGradeGraphParam),
+                                                                QString::fromUtf8(QJsonDocument(graph).toJson(QJsonDocument::Compact))}}}};
+}
+
 QJsonArray flatten(const QJsonArray &effects)
 {
     QJsonArray out = listEffects(effects);
     for (int i = 0; i < out.size(); ++i) {
         const QJsonObject o = out[i].toObject();
         if (o.value(QLatin1String("type")).toString() == QLatin1String(kTimelineGradeType)) out[i] = graphEffect(o);
+        else if (isNodeEffect(o.value(QLatin1String("type")).toString())) out[i] = nodeEffect(o);
     }
     const QJsonObject grade = gradeOf(effects);
     if (grade.isEmpty() || grade.value(QLatin1String("nodes")).toArray().isEmpty()) return out;
@@ -949,7 +974,7 @@ void setGradeTimeOffset(GESClip *clip)
     GList *effects = ges_clip_get_top_effects(clip);       // transfer full
     for (GList *l = effects; l; l = l->next) {
         const gchar *type = ges_meta_container_get_string(GES_META_CONTAINER(l->data), kEffectTypeMetaKey);
-        if (type && qstrcmp(type, kGradeGraphType) == 0)   // its own and that of the timeline inside
+        if (type && (qstrcmp(type, kGradeGraphType) == 0 || qstrcmp(type, kFxGraphType) == 0))   // its own, that of the timeline inside, effects
             ges_timeline_element_set_child_properties(GES_TIMELINE_ELEMENT(l->data), "time-offset", in, NULL);
     }
     g_list_free_full(effects, gst_object_unref);
@@ -1123,7 +1148,7 @@ void applyToClip(GESClip *clip, const QString &effectsJson, const QString &proje
         }
         if (!enabled && ges_track_element_is_active(GES_TRACK_ELEMENT(effect)))
             qWarning() << "ClipEffects: disabled effect active after add" << id;
-        if (type == QLatin1String(kGradeGraphType)) setGradeTimeOffset(clip);
+        if (type == QLatin1String(kGradeGraphType) || type == QLatin1String(kFxGraphType)) setGradeTimeOffset(clip);
         // A top-effect's control-source time base is CLIP-START-relative,
         // not media-time (verified live - different from the clip's own
         // source element, see applyAnimation()'s comment), so the offset
@@ -1159,6 +1184,26 @@ bool setParam(GESClip *clip, const QString &effectId, const QString &param,
             qWarning().noquote() << "ClipEffects::setParam: refusing overlay location:" << why;
             return false;
         }
+    }
+    const char *kind = effect ? ges_meta_container_get_string(GES_META_CONTAINER(effect), kEffectTypeMetaKey) : nullptr;
+    if (kind && qstrcmp(kind, kFxGraphType) == 0 && param != QLatin1String(kGradeGraphParam)) {
+        // one value of the effect: its graph with that value
+        GObject *child = nullptr;
+        if (!ges_timeline_element_lookup_child(GES_TIMELINE_ELEMENT(effect), kGradeGraphParam, &child, nullptr)) return false;
+        gchar *now = nullptr;
+        g_object_get(child, kGradeGraphParam, &now, nullptr);
+        QJsonObject g = QJsonDocument::fromJson(QByteArray(now)).object();
+        g_free(now);
+        g_object_unref(child);
+        QJsonObject n = g.value(QLatin1String("nodes")).toArray().first().toObject(), p = n.value(QLatin1String("params")).toObject();
+        QJsonObject fx = p.value(QLatin1String("fx")).toArray().first().toObject(), v = fx.value(QLatin1String("params")).toObject();
+        v.insert(param, QJsonValue::fromVariant(value));
+        fx.insert(QStringLiteral("params"), v);
+        p.insert(QStringLiteral("fx"), QJsonArray{fx});
+        n.insert(QStringLiteral("params"), p);
+        g.insert(QStringLiteral("nodes"), QJsonArray{n});
+        return setChildPropertyFromVariant(GES_TIMELINE_ELEMENT(effect), QString::fromLatin1(kGradeGraphParam),
+                                           QString::fromUtf8(QJsonDocument(g).toJson(QJsonDocument::Compact)));
     }
     if (effect) {
         if (param == QLatin1String(kGradeGraphParam)) setGradeTimeOffset(clip);
@@ -1415,7 +1460,7 @@ bool planParamOps(const QString &id, const QString &type, const QJsonObject &pa,
             // table on the next frame; the curve editor sets it live too).
             op.kind = LiveOp::SetParam;
             op.value = vb.toVariant();
-        } else if (vb.isString() && type == QLatin1String(kGradeGraphType)
+        } else if (vb.isString() && (type == QLatin1String(kGradeGraphType) || type == QLatin1String(kFxGraphType))
                    && k == QLatin1String(kGradeGraphParam)) {
             // The whole grade as one string: the element re-plans it in
             // place (LUT paths resolved in applyLive()).

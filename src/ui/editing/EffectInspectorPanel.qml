@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import "../components"
 import VideoEditor 1.0
+import "../components/PictureEffects.js" as PE
 
 // Per-clip ordered effect stack: enable toggle, reorder, delete, and
 // live parameter sliders. Reordering/enabling/deleting are instant
@@ -40,7 +41,8 @@ Rectangle {
         brightness: "Brightness",
         contrast: "Contrast",
         volume: "Volume",
-        curves: "Curves"
+        curves: "Curves",
+        blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain"
     })
 
     // Params that must never be driven by a keyframe control source,
@@ -166,7 +168,7 @@ Rectangle {
     // How a parameter is called on the screen, where its own name says little.
     readonly property var paramLabels: ({ transform: { fposx: "Position X", fposy: "Position Y", fwidth: "Width", fheight: "Height" },
                                           fade: { "in": "Fade in (s)", out: "Fade out (s)" } })
-    function paramLabel(type, name) { return (paramLabels[type] || {})[name] || name }
+    function paramLabel(type, name) { return (paramLabels[type] || {})[name] || PE.label(type, name) || name }
 
     function writeEffects(effects, label) {
         timelinePanel.beginUndoableEdit()

@@ -391,7 +391,8 @@ Rectangle {
     readonly property var effectLabels: ({
         colorbalance: "Color Balance", gamma: "Gamma", lut3d: "3D LUT", imageoverlay: "Image Overlay",
         colorkey: "Chroma Key", transform: "Position/Zoom", fade: "Fade", brightness: "Brightness",
-        contrast: "Contrast", volume: "Volume", curves: "Curves", grade: "Colour grade"
+        contrast: "Contrast", volume: "Volume", curves: "Curves", grade: "Colour grade",
+        blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain"
     })
 
     // the bin's selected row; the file itself for its row in "Virtual"

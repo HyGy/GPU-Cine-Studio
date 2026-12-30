@@ -110,6 +110,13 @@ Canvas {
             c.lineWidth = 1.1
             c.beginPath(); c.moveTo(0.8, 6); c.quadraticCurveTo(6, 0.6, 11.2, 6); c.quadraticCurveTo(6, 11.4, 0.8, 6); c.closePath(); c.stroke()
             c.beginPath(); c.arc(6, 6, 1.7, 0, Math.PI * 2); c.fill()
+        } else if (kind === "fx") {                            // a wand with sparks
+            c.lineWidth = 1.4
+            c.beginPath(); c.moveTo(1.4, 10.6); c.lineTo(6.8, 5.2); c.stroke()
+            c.lineWidth = 1
+            c.beginPath(); c.moveTo(8.6, 0.8); c.lineTo(8.6, 5.4); c.moveTo(6.3, 3.1); c.lineTo(10.9, 3.1)
+            c.moveTo(10, 7); c.lineTo(10, 10); c.moveTo(8.5, 8.5); c.lineTo(11.5, 8.5)
+            c.moveTo(3.2, 1.4); c.lineTo(3.2, 4); c.moveTo(1.9, 2.7); c.lineTo(4.5, 2.7); c.stroke()
         } else if (kind === "tracker") {                       // a cross in a ring
             c.lineWidth = 1.1
             c.beginPath(); c.arc(6, 6, 3.6, 0, Math.PI * 2); c.stroke()

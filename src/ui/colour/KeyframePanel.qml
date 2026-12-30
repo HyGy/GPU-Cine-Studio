@@ -57,8 +57,9 @@ Rectangle {
                        name: (n.type === "corrector" ? "Corrector " : tracks[0].name + " ") + (i + 1), label: n.label || "" })
             if (open) tracks.forEach(function(t) {
                 var w = t.id.indexOf("window:") === 0 ? parseInt(t.id.slice(7)) : -1
-                out.push({ node: n.id, track: t.id, level: 2, name: t.name, locked: n.locked === true, window: w,
-                           on: w < 0 || n.params.windows[w].on !== false })
+                var fx = t.id.indexOf("fx:") === 0 ? parseInt(t.id.slice(3)) : -1
+                out.push({ node: n.id, track: t.id, level: 2, name: t.name, locked: n.locked === true, window: w, fx: fx,
+                           on: fx >= 0 ? n.params.fx[fx].enabled !== false : w < 0 || n.params.windows[w].on !== false })
             })
         })
         return out
@@ -269,11 +270,12 @@ Rectangle {
                         }
                         HeadButton {
                             objectName: "keyframeEnable_" + row.key
-                            visible: row.modelData.level === 1 || row.modelData.window >= 0
+                            visible: row.modelData.level === 1 || row.modelData.window >= 0 || row.modelData.fx >= 0
                             x: 4
                             tip: row.modelData.on ? "Turn off" : "Turn on"
                             Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: row.modelData.on ? "#ffffff" : "transparent"; border.color: row.modelData.on ? "#ffffff" : "#777b81" }
                             onClicked: if (row.modelData.level === 1) root.ops.toggleNode(row.modelData.node)
+                                       else if (row.modelData.fx >= 0) root.store.toggleEffect(root.clipId, row.modelData.node, row.modelData.fx)
                                        else root.store.setWindow(root.clipId, row.modelData.node, row.modelData.window, "on", !row.modelData.on)
                         }
                         HeadButton {

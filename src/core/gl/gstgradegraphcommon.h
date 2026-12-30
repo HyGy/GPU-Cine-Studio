@@ -1040,6 +1040,7 @@ gg_matte_at (const GgMatte * m, const gfloat * c, gfloat u, gfloat v,
 }
 
 #include "gstgradekeycommon.h"
+#include "gstgradefxcommon.h"
 
 /* --- Mid/Detail (documented at the top) --- */
 #define GG_MD_GRID 135          /* cells along the shorter side */
@@ -1090,6 +1091,8 @@ typedef struct
   gint *from;                   /* per port: node index, GG_FROM_SRC/NONE */
 
   /* corrector */
+  GgFx *fx;                     /* its effects, before everything else */
+  gint n_fx;
   gfloat md;                    /* Mid/Detail strength, 0 = off */
   GccGradeConsts k;
   gboolean use_curves;
@@ -1134,6 +1137,7 @@ typedef enum
   GG_OP_KEY,                    /* in[0] = the node's input, in[1] = key input */
   GG_OP_KEYMIX,                 /* w[] = codes; in[0] after the first op: the
                                  * mix so far (code -1) */
+  GG_OP_FX,                     /* w[0] = the index of the node's effect */
   /* Mid/Detail: these write grid-sized images (gg_md_grid ()) */
   GG_OP_MD_DOWN, GG_OP_MD_BLUR_H, GG_OP_MD_BLUR_V
 } GgOpKind;
@@ -1201,6 +1205,7 @@ gg_graph_unref (GgGraph * g)
     g_free (g->nodes[i].matte.win);
     gg_obj_free (g->nodes[i].matte.obj);
     g_free (g->nodes[i].codes);
+    g_free (g->nodes[i].fx);
   }
   g_free (g->nodes);
   g_free (g->ops);
@@ -1281,6 +1286,8 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
       n->mode = gg_parse_blend (g, n, gj_get (params, "composite-mode"));
       gg_matte_parse (&n->matte, params, n->id, g->warnings);
       gg_key_parse (&n->key, params);
+      n->n_fx = gg_fx_parse (gj_get (params, "fx"), n->id, g->warnings,
+          &n->fx);
       n->matte.win_row = g->n_win_rows;
       g->n_win_rows += n->matte.n_win + (n->matte.qual == 3 ? 1 : 0);
       n->use_curves =
@@ -1463,6 +1470,20 @@ gg_mix_key (GgBuild * b, gint i)
   return -1;
 }
 
+/* The node's composite mode and matte over its input. */
+static gint
+gg_emit_finish (GgBuild * b, gint i, gint input, gint result)
+{
+  const gint ck = gg_mix_key (b, i);
+  const gint ci = gg_new_op (b, GG_OP_COMPOSITE, i);
+  GgOp *c = &g_array_index (b->ops, GgOp, ci);
+  c->n_in = 2;
+  c->in[0] = input;
+  c->in[1] = result;
+  c->key = ck;
+  return c->out;
+}
+
 static gint
 gg_emit_node (GgBuild * b, gint i)
 {
@@ -1470,6 +1491,20 @@ gg_emit_node (GgBuild * b, gint i)
 
   if (!gg_is_mixer (n->type)) {
     gint s = gg_emit (b, n->from[0]);
+    const gint input = s;
+    gboolean finish = FALSE;    /* mode and matte in an op of their own */
+    if (n->type == GG_NODE_CORRECTOR && n->enabled && n->n_fx > 0) {
+      for (gint k = 0; k < n->n_fx; k++) {
+        const gint fi = gg_new_op (b, GG_OP_FX, i);
+        GgOp *f = &g_array_index (b->ops, GgOp, fi);
+        f->n_in = 1;
+        f->in[0] = s;
+        f->w[0] = (gfloat) k;
+        s = f->out;
+      }
+      if (!n->deferred && (n->mode != GG_BLEND_NORMAL || gg_key_active (n)))
+        n->deferred = finish = TRUE;
+    }
     gboolean pass = !n->enabled || n->type == GG_NODE_UNKNOWN;
     if (n->type == GG_NODE_CORRECTOR && n->k.neutral && !n->use_curves
         && n->md == 0.0f && (n->mode == GG_BLEND_NORMAL || n->deferred))
@@ -1495,7 +1530,7 @@ gg_emit_node (GgBuild * b, gint i)
       return c->out;
     }
     if (pass)
-      return s;
+      return finish ? gg_emit_finish (b, i, input, s) : s;
     if (n->type == GG_NODE_CHANNEL) {
       const gint ci = gg_new_op (b, GG_OP_CHANNELS, i);
       GgOp *c = &g_array_index (b->ops, GgOp, ci);
@@ -1525,7 +1560,7 @@ gg_emit_node (GgBuild * b, gint i)
     op->key = nk;
     if (blur >= 0)
       op->in[op->n_in++] = blur;
-    return op->out;
+    return finish ? gg_emit_finish (b, i, input, op->out) : op->out;
   }
 
   if (n->type == GG_NODE_COMBINER && n->enabled) {

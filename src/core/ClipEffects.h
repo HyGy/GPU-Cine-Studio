@@ -52,6 +52,7 @@ namespace ClipEffects {
 constexpr const char *kGradeType = "grade";
 // The grade's single effect (flatten()): type and its one param.
 constexpr const char *kGradeGraphType = "gradegraph";
+constexpr const char *kFxGraphType = "fxgraph";       // an effect of the list, as a graph of one node
 constexpr const char *kGradeGraphParam = "graph";
 bool isGradeEntry(const QJsonValue &v);
 // The array without its grade entry (the "list" the Effect Stack shows).
@@ -68,6 +69,8 @@ QJsonArray withGrade(const QJsonArray &list, const QJsonObject &grade);
 // generated graph only, into corrector -> lut3d (id "<id>~lut", the
 // corrector's outgoing links moved behind it); the stored grade is unchanged.
 QString gradeGraphJson(const QJsonObject &grade);
+// blur, mosaic, ...: effects both the list and a corrector (params.fx) can have (gstgradefxcommon.h)
+bool isNodeEffect(const QString &type);
 // The graph JSON with every lut3d node's "lut-file" resolved against the
 // project dir (unparsable JSON comes back unchanged).
 QString resolveGraphPaths(const QString &graphJson, const QString &projectDir);

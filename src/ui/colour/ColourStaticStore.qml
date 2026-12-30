@@ -2,6 +2,7 @@ import QtQuick
 import "GradeGraph.js" as GG
 import "KeyGraph.js" as KG
 import "GradeKeys.js" as GK
+import "../components/PictureEffects.js" as PE
 
 // The Qualifier / Window / Key palettes' values of a corrector node. They live in
 // the clip's grade (node params "qualifier" / "windows" / "key", the engine's matte:
@@ -124,10 +125,12 @@ QtObject {
                 if (g.nodes[i].params.windows) ownSides(g.nodes[i].params.windows)
             }
             if (p.nodeKey !== undefined) change.key = p.nodeKey
+            if (p.fx !== undefined) change.fx = p.fx
             if (p.objectMask === null) delete g.nodes[i].params.objectMask
             else if (p.objectMask !== undefined) g.nodes[i].params.objectMask = p.objectMask
             if (p.deletedWindow !== undefined && g.nodes[i].params.windows) g.nodes[i].params.windows.splice(p.deletedWindow, 1)
-            g.nodes[i].params = GK.write(g.nodes[i].params, change, p.when, { qualifier: qualifierDefaults, key: keyDefaults })
+            g.nodes[i].params = GK.write(g.nodes[i].params, change, p.when, { qualifier: qualifierDefaults, key: keyDefaults,
+                                             fx: (p.fx || []).map(function(e) { return { params: PE.defaults(e.type) } }) })
             if (p.nodeKey !== undefined) {              // only what differs from Resolve's neutral values
                 var nk = {}, full = g.nodes[i].params.key
                 for (var f in full) if (full[f] !== keyDefaults[f]) nk[f] = full[f]
@@ -180,6 +183,65 @@ QtObject {
         if (pending && pending.key === key(clipId, nodeId) && pending.objectMask !== undefined) return pending.objectMask
         var n = gradeNode(clipId, nodeId)
         return n && n.params && n.params.objectMask || null
+    }
+
+    // ---- effects (params.fx: [{type, enabled, params}], run in order before the node's corrections) ----
+    function effects(clipId, nodeId) {
+        revision
+        var list = pending && pending.key === key(clipId, nodeId) && pending.fx !== undefined ? pending.fx : savedParam(clipId, nodeId, "fx")
+        return (list || []).map(function(e) {
+            return { type: e.type, enabled: e.enabled !== false, params: Object.assign(PE.defaults(e.type), copy(e.params || {})) }
+        })
+    }
+    function selectedEffect(clipId, nodeId) {
+        revision
+        var s = entry(clipId, nodeId).effect, n = effects(clipId, nodeId).length
+        return Math.min(s === undefined ? 0 : s, n - 1)
+    }
+    function selectEffect(clipId, nodeId, i) { entry(clipId, nodeId).effect = i; bump() }
+    function effectsActive(clipId, nodeId) { return effects(clipId, nodeId).some(function(e) { return e.enabled }) }
+    function setEffectValue(clipId, nodeId, i, name, value) {
+        var list = effects(clipId, nodeId)
+        if (i < 0 || i >= list.length) return
+        list[i].params[name] = value
+        stage(clipId, nodeId, { fx: list }, "Adjust " + PE.name(list[i].type), false)
+    }
+    // The list itself changes: one undo step on what is stored, so every effect keeps its keyframes.
+    // fn(list) -> the effect to select, or false = nothing to do
+    function editEffects(clipId, nodeId, label, fn) {
+        flush()
+        if (!gradeNode(clipId, nodeId) || timelinePanel.isClipLocked(clipId)) return false
+        var g = copy(timelinePanel.clipGrade(clipId))
+        var n = g.nodes.filter(function(x) { return x.id === nodeId })[0]
+        if (n.locked) return false
+        if (!n.params) n.params = {}
+        var list = n.params.fx || [], sel = fn(list)
+        if (sel === false) return false
+        if (list.length) n.params.fx = list
+        else delete n.params.fx
+        entry(clipId, nodeId).effect = sel
+        timelinePanel.setClipGrade(clipId, g, label)
+        bump()
+        refresher.flush()
+        return true
+    }
+    function addEffect(clipId, nodeId, type) {
+        return editEffects(clipId, nodeId, "Add " + PE.name(type), function(l) { l.push({ type: type, enabled: true, params: PE.defaults(type) }); return l.length - 1 })
+    }
+    function removeEffect(clipId, nodeId, i) {
+        var e = effects(clipId, nodeId)[i]
+        return !!e && editEffects(clipId, nodeId, "Remove " + PE.name(e.type), function(l) { l.splice(i, 1); return Math.max(0, Math.min(i, l.length - 1)) })
+    }
+    function toggleEffect(clipId, nodeId, i) {
+        var e = effects(clipId, nodeId)[i]
+        return !!e && editEffects(clipId, nodeId, (e.enabled ? "Switch off " : "Switch on ") + PE.name(e.type), function(l) { l[i].enabled = !e.enabled; return i })
+    }
+    function moveEffect(clipId, nodeId, i, by) {
+        return editEffects(clipId, nodeId, "Reorder effects", function(l) {
+            if (i < 0 || i >= l.length || i + by < 0 || i + by >= l.length) return false
+            l.splice(i + by, 0, l.splice(i, 1)[0])
+            return i + by
+        })
     }
 
     // ---- qualifier ----

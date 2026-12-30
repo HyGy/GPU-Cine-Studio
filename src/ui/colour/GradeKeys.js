@@ -1,4 +1,5 @@
 .pragma library
+.import "../components/PictureEffects.js" as PE
 // Keyframes inside a grade node's params (Colour tab). Any number may be
 // {kf: [{t, v[, hold]}, ...]}: t = the clip's MEDIA time (s), linear in between,
 // hold = the value stays until the next keyframe (Resolve's static keyframe).
@@ -6,7 +7,7 @@
 // twin of the maths is src/core/GradeKeys.cpp.
 //
 // Keyframes are worked with per TRACK, like in Resolve: "color" (the node's own
-// numbers), "qualifier", "window:<index>" and "key". A track's keyframe at t is
+// numbers), "qualifier", "window:<index>", "fx:<index>" (an effect) and "key". A track's keyframe at t is
 // the keyframe of every number in it that changes. Switches, modes, curve
 // points, window points and the 3D qualifier's strokes are constant over the clip.
 
@@ -65,7 +66,7 @@ function shift(v, dt) {
 
 // ---- tracks ----
 function trackOf(path) {
-    return path[0] === "qualifier" ? "qualifier" : path[0] === "windows" ? "window:" + path[1] : path[0] === "key" ? "key" : "color"
+    return path[0] === "qualifier" ? "qualifier" : path[0] === "windows" ? "window:" + path[1] : path[0] === "key" ? "key" : path[0] === "fx" ? "fx:" + path[1] : "color"
 }
 
 function isSwitch(name) { return name === "mix-mono" || name === "mix-lum" }
@@ -93,6 +94,7 @@ function tracks(node) {
     if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : "LUT" }]
     // Resolve's order: the windows, Color Corrector, Qualifier, Key
     var out = ((node.params || {}).windows || []).map(function(w, i) { return { id: "window:" + i, name: w.name || "Window " + (i + 1) } })
+    ;((node.params || {}).fx || []).forEach(function(e, i) { out.push({ id: "fx:" + i, name: PE.name(e.type) }) })
     out.push({ id: "color", name: "Color Corrector" }, { id: "qualifier", name: "Qualifier" }, { id: "key", name: "Key" })
     return out
 }
@@ -221,6 +223,7 @@ function addKey(params, track, when, hold) {
         if (!ks.length && !hasNumbers(p, track)) {
             if (track === "color") p["saturation"] = 1
             else if (track === "key") p.key = { outGain: 1 }
+            else if (track.indexOf("fx:") === 0) { var e = p.fx[parseInt(track.slice(3))]; e.params = PE.defaults(e.type) }
             else if (track === "qualifier") { p.qualifier = p.qualifier || {}; p.qualifier.finesse = p.qualifier.finesse || {}; p.qualifier.finesse.blackClip = 0 }
         }
         eachNumber(p, track, function(o, k) {

@@ -4,7 +4,7 @@ twin, src/core/cpu/gstcsgradegraph.c) on a set of grade graphs, and the
 backward-compatibility check against the old per-node elements.
 Build first: tests/gpu_equiv/build.sh
 
-    tests/gpu_equiv/gradegraph.py [BACKEND] [graphs|matte|keys|compat|defaults|direction|all]
+    tests/gpu_equiv/gradegraph.py [BACKEND] [graphs|fx|matte|keys|compat|defaults|direction|all]
       BACKEND: gpu (default) | gpu-gles | gpu-nvidia | gpu-mesa | llvmpipe
 
 graphs: one equiv run, every graph a --point "graph=<json>"; bar on A-B
@@ -599,6 +599,58 @@ def run_detail_sizes(backend):
     return run(backend, args + ["--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-max", "2", "--bar-mean", "1.0"])
 
 
+def FX(kind, on=True, **params):
+    return {"type": kind, "enabled": on, "params": params}
+
+
+def fx_graphs(cube):
+    """(name, graph): the effects of a node (gstgradefxcommon.h)."""
+    m = []
+    def one(name, *fx, **p):
+        m.append((name, {"nodes": [corr("n1", dict(p, fx=list(fx)))]}))
+    for s in (3, 12, 30, 60, 100):
+        one(f"blur {s}", FX("blur", strength=s))
+    one("blur across only", FX("blur", strength=40, direction=100))
+    one("blur down, a little across", FX("blur", strength=50, direction=-70))
+    for s in (2, 7, 20, 55, 100):
+        one(f"mosaic {s}", FX("mosaic", size=s))
+    one("sharpen", FX("sharpen", amount=60, radius=60))
+    one("sharpen wide, threshold", FX("sharpen", amount=100, radius=100, threshold=40))
+    one("glow", FX("glow"))
+    one("glow low threshold, wide", FX("glow", amount=100, threshold=20, radius=100))
+    one("vignette", FX("vignette"))
+    one("vignette white, hard", FX("vignette", amount=-80, size=40, softness=0))
+    one("grain", FX("grain"))
+    one("grain coarse, coloured", FX("grain", amount=100, size=100, colour=100))
+    one("two and one switched off, then a correction", FX("blur", strength=15), FX("mosaic", False), FX("grain", amount=40), **C2)
+    one("composite mode", FX("blur", strength=30), **{"composite-mode": "overlay"})
+    w = [win("circle", size=50, soft1=10)]
+    one("mosaic in a window", FX("mosaic"), windows=w)
+    one("blur in a window with a correction", FX("blur", strength=40), windows=w, **{"gain-master": 1.4})
+    one("blur with a qualifier that has finesse", FX("blur", strength=40),
+        qualifier=dict(qual(lum={"low": 40, "high": 100, "lsoft": 20, "hsoft": 0}), finesse={"blurRadius": 20}), key={"outGain": 0.7})
+    m.append(("node LUT after a glow in a window", {"nodes": [corr("n1", {"fx": [FX("glow")], "windows": w}), node_lut(cube, 0.8), corr("n2", C2)]}))
+    return m
+
+
+def run_fx(backend, cube):
+    """GPU = CPU. The edge of a mosaic's cell is a step: p99.9 there. Alpha: a blur changes it."""
+    rc = 0
+    for step in (False, True):
+        args = ["--cpu", "gcsgradegraph name=effect0", "--gpu", "gccgradegraph name=effect0", "--ref",
+                "--input", "pattern:640x360", "--input", "pattern:333x517", "--input", "pattern:1920x1080"]
+        for name, g in fx_graphs(cube):
+            if ("mosaic" in name) == step:
+                args += ["--point", point(g)]
+        for g in ({"nodes": [corr("n1", {"fx": [FX("blur", strength=0), FX("glow", amount=0), FX("blur", False)]})]},
+                  {"nodes": [corr("n1", {"fx": []})]}) if not step else ():
+            args += ["--neutral", point(g)]
+        rc |= run(backend, args + ["--bar", "colorbalance", "--bar-cmp", "A-B", "--bar-mean", "1.0"] + (["--bar-p999", "1"] if step
+                                                 # (the software renderer rounds a little more: one pixel of a glow under a steep curve)
+                                                 else ["--bar-max", "3" if backend == "llvmpipe" else "2"]))
+    return rc
+
+
 def point(graph):
     s = json.dumps(graph, separators=(",", ":"))
     assert "=" not in s
@@ -1124,6 +1176,8 @@ def main():
         if what in ("graphs", "all"):
             rc |= run_graphs(backend, cube)
             rc |= run_detail_sizes(backend)
+        if what in ("fx", "all"):
+            rc |= run_fx(backend, cube)
         if what in ("matte", "all"):
             rc |= run_matte(backend, cube)
             rc |= run_matte_where(backend, cube)

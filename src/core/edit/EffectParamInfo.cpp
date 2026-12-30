@@ -43,6 +43,22 @@ const QHash<QString, Info> &table()
         {QStringLiteral("volume.volume"), {0, 2, true,
                                            "LINEAR gain, not dB: 1.0 = unity (0 dB), 0.5 = -6 dB, 0.25 = -12 dB, "
                                            "0 = silence, 2.0 = +6 dB (dB = 20*log10(value))"}},
+        // The effects a colour node can have too (gstgradefxcommon.h); lengths follow the picture's height
+        {QStringLiteral("blur.strength"), {0, 100, true, "0 = none, 10 = soft, 100 = 8 % of the picture's height"}},
+        {QStringLiteral("blur.direction"), {-100, 100, true, "-100 = only up and down, 0 = both, 100 = only sideways"}},
+        {QStringLiteral("mosaic.size"), {0, 100, true, "size of a square, 100 = a quarter of the picture's height, 0 = none"}},
+        {QStringLiteral("sharpen.amount"), {0, 100, true, "0 = none"}},
+        {QStringLiteral("sharpen.radius"), {0, 100, true, "width of the edges that get sharper"}},
+        {QStringLiteral("sharpen.threshold"), {0, 100, true, "smaller differences (noise) stay as they are"}},
+        {QStringLiteral("glow.amount"), {0, 100, true, "0 = none"}},
+        {QStringLiteral("glow.threshold"), {0, 100, true, "how bright a part must be to glow"}},
+        {QStringLiteral("glow.radius"), {0, 100, true, "how far the light spreads"}},
+        {QStringLiteral("vignette.amount"), {-100, 100, true, "darkens (+) or lightens (-) the corners, 0 = none"}},
+        {QStringLiteral("vignette.size"), {0, 100, true, "size of the part that stays untouched"}},
+        {QStringLiteral("vignette.softness"), {0, 100, true, "width of its edge"}},
+        {QStringLiteral("grain.amount"), {0, 100, true, "0 = none"}},
+        {QStringLiteral("grain.size"), {0, 100, true, "size of the grains"}},
+        {QStringLiteral("grain.colour"), {0, 100, true, "0 = grey grain, 100 = coloured"}},
         {QStringLiteral("curves.intensity"), {0, 1, true, "mix of the curves result, 0..1"}},
     };
     return t;

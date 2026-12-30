@@ -310,6 +310,7 @@ set(HEADERS
     src/core/cpu/gstcsgradegraph.h
     src/core/cpu/gstcsrgbtoyuv.h
     src/core/gl/gstgradegraphcommon.h
+    src/core/gl/gstgradefxcommon.h
     src/core/gl/gstobjectmask.h
     src/core/gl/gstlut3dcommon.h
     src/core/gl/gstglbrightcontrast.h

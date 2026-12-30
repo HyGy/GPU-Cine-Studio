@@ -75,6 +75,7 @@
 <li><a href="#windows">Window: select by shape</a></li>
 <li><a href="#tracker">Tracker: let a window follow</a></li>
 <li><a href="#object-mask">Object Mask: select by clicking</a></li>
+<li><a href="#node-effects">Effects: blur, mosaic, glow</a></li>
 <li><a href="#key">Key</a></li>
 <li><a href="#luts">LUT</a></li>
 <li><a href="#gallery">Gallery</a></li>
@@ -675,8 +676,15 @@
 <tr><td>Chroma Key: Advanced (Colour Selection)</td><td>Makes a colour transparent, for example a green wall. <b class="ui">Pick Color...</b> chooses it. The clip on the track below shows through.</td></tr>
 <tr><td>Position and Zoom</td><td>Moves the picture and changes its size.</td></tr>
 <tr><td>Fade from/to Black</td><td>Seconds of fading at the start (in) and at the end (out).</td></tr>
+<tr><td>Blur</td><td>Makes the picture soft. <b class="ui">Direction</b> blurs only up and down (-100) or only sideways (100).</td></tr>
+<tr><td>Mosaic</td><td>Squares of one colour.</td></tr>
+<tr><td>Sharpen</td><td>Makes edges clearer. <b class="ui">Radius</b> is the width of the edges; raise <b class="ui">Threshold</b> when it brings out noise.</td></tr>
+<tr><td>Glow</td><td>Light spreads from the bright parts. <b class="ui">Threshold</b> says how bright a part must be.</td></tr>
+<tr><td>Vignette</td><td>Darker corners, or lighter ones with a negative <b class="ui">Amount</b>.</td></tr>
+<tr><td>Film Grain</td><td>Moving grain like on film, grey or coloured.</td></tr>
 <tr><td>Volume</td><td>Loudness of a sound clip. 1.0 changes nothing.</td></tr>
 </tbody></table>
+<p>Blur, Mosaic, Sharpen, Glow, Vignette and Film Grain here change the whole picture. To change only a part of it, for example a face, use them on <a href="#node-effects">a node in the Colour tab</a>.</p>
 <p>In CPU mode Brightness, Contrast and the chroma key need the package <code>frei0r-plugins</code> of your distribution. On a graphics card they work without it.</p>
 <h3 id="effect-stack">The Effect Stack</h3>
 <figure><img src="images/effect-stack.jpg" alt="An effect card with keyframes"><figcaption>Color Balance with three keyframes for the brightness.</figcaption></figure>
@@ -875,6 +883,25 @@
 <tr><td>Show the mask</td><td>The object in its colour over the picture, while the palette is open.</td></tr>
 </tbody></table>
 <p>Where the object is not tracked, the node does nothing; the palette tells you which part of the clip that is. When you paste a grade on a clip of another recording, its object is left out.</p>
+
+<h3 id="node-effects">Effects on a node</h3>
+<p>Blur, Mosaic, Sharpen, Glow, Vignette and Film Grain are the same <a href="#effect-list">effects</a> as in the Effects workspace. On a node they change only what the node selects.</p>
+<ol class="steps">
+<li>Select a node and open the <b class="ui">Effects</b> palette (the wand).</li>
+<li>Click <b class="ui">+ Add Effect</b> and choose one. Set its values below the list, or at the right of it when the palette is wide.</li>
+</ol>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Switch an effect off for a moment</td><td>Click the dot at the left of its name.</td></tr>
+<tr><td>Change the order</td><td>▲ and ▼. Effects run from top to bottom, before the colours of the node.</td></tr>
+<tr><td>Put a value back</td><td>Double-click its slider.</td></tr>
+<tr><td>Let it change over time</td><td>Every effect has its own line in the <a href="#grade-keyframes">Keyframes</a> panel.</td></tr>
+</tbody></table>
+<h4>Hide a face or a number plate</h4>
+<ol class="steps">
+<li>Track the face as an <a href="#objects">object</a>, or put a <a href="#windows">window</a> on it and <a href="#tracker">track</a> that.</li>
+<li>Add <b class="ui">Mosaic</b> or a strong <b class="ui">Blur</b> to the node.</li>
+<li>Raise <b class="ui">Shrink / Grow</b> of the object mask a little, so that nothing shows at the edge. Then look at the whole clip: a picture where the mask misses the face shows it.</li>
+</ol>
 
 <h3 id="key">Key</h3>
 <figure><img src="images/palette-key.jpg" alt="The Key palette"><figcaption>The key is everything the node has selected.</figcaption></figure>

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import VideoEditor 1.0
+import "../components/PictureEffects.js" as PE
 
 // Categorized, searchable effect list. A plain click on a leaf row
 // does nothing (deliberately - see itemArea's onClicked comment below);
@@ -85,7 +86,9 @@ Rectangle {
               // clip's own start/end respectively (0 = no fade on that
               // side) - see ClipEffects.cpp's applyFade().
               params: { "in": 1.0, "out": 1.0 } }
-        ] },
+        ].concat(PE.list.map(function(e) {       // (a colour node can have these too)
+            return { group: "Stylize", type: e.type, name: e.name, mediaType: "video", params: PE.defaults(e.type) }
+        })) },
         { name: "Audio Effects", items: [
             // Linear amplitude multiplier (1.0=unity/no change), NOT
             // dB - see ClipEffects.cpp's "volume" registry entry.

@@ -666,6 +666,7 @@ Item {
                          qualifier: !!n && staticStore.qualifierActive(root.clipId, id), window: !!n && staticStore.windowsActive(root.clipId, id),
                          tracker: !!n && staticStore.windows(root.clipId, id).some(function(w) { return !!w.track }),
                          mask: !!n && staticStore.objectMask(root.clipId, id) !== null,
+                         fx: !!n && staticStore.effectsActive(root.clipId, id),
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
             onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
@@ -703,7 +704,7 @@ Item {
                 visible: !root.wideRight || root.wideShowsMiddle
                 enabled: root.lockedTrack === ""
                 // RGB Mixer / Curves / Qualifier / Window / Tracker / Key / LUT, the last one shown is remembered
-                paletteKind: ["mixer", "curves", "qualifier", "window", "tracker", "mask", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
+                paletteKind: ["mixer", "curves", "qualifier", "window", "tracker", "mask", "fx", "key", "lut"].indexOf(String(Backend.getSetting("colour/middlePalette", "curves"))) >= 0
                              ? String(Backend.getSetting("colour/middlePalette", "curves")) : "curves"
                 store: staticStore
                 trackTask: trackTask

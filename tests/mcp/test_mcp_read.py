@@ -501,7 +501,7 @@ def section_effects(c):
     log("== list_effect_types")
     data, is_err = call(c, "list_effect_types")
     types = {x["type"]: x for x in data.get("effectTypes", [])}
-    check(not is_err and len(types) == 11 and "title" not in types and types["brightness"]["params"] == {"brightness": 0.5}
+    check(not is_err and len(types) == 17 and set(types["sharpen"]["paramInfo"]) == {"amount", "radius", "threshold"} and "title" not in types and types["brightness"]["params"] == {"brightness": 0.5}
           and types["volume"]["mediaType"] == "audio" and types["curves"]["group"] == "Color"
           and types["volume"]["group"] is None and types["volume"]["category"] == "Audio Effects",
           f"list_effect_types catalog ({len(types)} types)")

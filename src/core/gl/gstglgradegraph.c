@@ -70,6 +70,14 @@ typedef struct
   gboolean used;                /* by this frame */
 } GlObj;
 
+typedef struct
+{
+  GstBufferPool *pool;
+  gint w, h;
+  guint used;                   /* the frame that used it last */
+} FxPool;
+#define FX_POOLS 16
+
 struct _GstGLGradeGraph
 {
   GstGLFilter parent;
@@ -109,6 +117,11 @@ struct _GstGLGradeGraph
   gint pool_w, pool_h;
   GstBufferPool *md_pool;       /* Mid/Detail's grid-sized textures */
   gint md_w, md_h;
+  GstGLShader *fx_shader;       /* GG_OP_FX's passes, made when needed */
+  FxPool fx_pools[FX_POOLS];    /* its smaller pictures, one per size */
+  guint fx_frame;
+  guint noise_tex;
+  gdouble time;                 /* media time of this picture */
   GgThumbClock thumb_clock;
   GstBufferPool *atlas_pool;
   gint atlas_w, atlas_h;
@@ -574,6 +587,82 @@ static const gchar *graph_frag_body =
     "    y = vec3 (gg_md_down ());\n"
     "  }\n"
     "  fragColor = vec4 (y, c0.a);\n"
+    "}\n";
+
+/* The passes of GG_OP_FX; the C twins are in gstgradefxcommon.h (gg_fx_pixel)
+ * and gstcsgradegraph.c. alpha: multiply the input by its alpha / divide the
+ * result by it. */
+static const gchar *fx_frag_body =
+    "uniform sampler2D tex;\n"
+    "uniform sampler2D in2;\n"
+    "uniform sampler2D noise;\n"
+    "uniform float kind;\n"
+    "uniform vec2 d;\n"
+    "uniform vec2 alpha;\n"
+    "uniform vec4 p;\n"
+    "uniform vec4 p2;\n"
+    "uniform float g[11];\n"
+    "vec4 fx_at (vec2 uv)\n"
+    "{\n"
+    "  vec4 c = TEX2D (tex, uv);\n"
+    "  if (alpha.x > 0.5) c.rgb *= c.a;\n"
+    "  return c;\n"
+    "}\n"
+    "float fx_smooth (float x)\n"
+    "{\n"
+    "  x = clamp (x, 0.0, 1.0);\n"
+    "  return x * x * (3.0 - 2.0 * x);\n"
+    "}\n"
+    "vec4 fx_noise (vec2 at)\n"
+    "{\n"
+    "  return TEX2D (noise, (mod (at, 256.0) + 0.5) / 256.0);\n"
+    "}\n"
+    "void main (void)\n"
+    "{\n"
+    "  vec4 x = fx_at (v_texcoord);\n"
+    "  vec4 y = x;\n"
+    "  if (kind < 0.5) {\n"
+    "  } else if (kind < 1.5) {\n"                      /* GAUSS */
+    "    y = x * g[0];\n"
+    "    for (int i = 1; i < 11; i++)\n"
+    "      y += (fx_at (v_texcoord + d * float (i))\n"
+    "          + fx_at (v_texcoord - d * float (i))) * g[i];\n"
+    "  } else if (kind < 2.5) {\n"                      /* BRIGHT */
+    "    float m = max (max (x.r, x.g), x.b);\n"
+    "    y.rgb = x.rgb * (fx_smooth ((m - p.x) / 0.2 + 0.5) * x.a);\n"
+    "  } else if (kind < 3.5) {\n"                      /* MOSAIC */
+    "    vec2 mid = (floor ((v_texcoord - 0.5) / p.xy + 0.001) + 0.5) * p.xy + 0.5;\n"
+    "    y = vec4 (0.0);\n"
+    "    for (int j = 0; j < 4; j++)\n"
+    "      for (int i = 0; i < 4; i++)\n"
+    "        y += fx_at (mid + ((vec2 (float (i), float (j)) + 0.5) / 4.0 - 0.5) * p.xy);\n"
+    "    y /= 16.0;\n"
+    "  } else if (kind < 4.5) {\n"                      /* SHARPEN */
+    "    float e = dot (vec3 (0.2126, 0.7152, 0.0722),\n"
+    "                   x.rgb - TEX2D (in2, v_texcoord).rgb);\n"
+    "    e = e > 0.0 ? max (e - p.y, 0.0) : min (e + p.y, 0.0);\n"
+    "    y.rgb = x.rgb + vec3 (p.x * e);\n"
+    "  } else if (kind < 5.5) {\n"                      /* GLOW */
+    "    vec3 b = min (TEX2D (in2, v_texcoord).rgb * p.x, vec3 (1.0));\n"
+    "    y.rgb = 1.0 - (1.0 - x.rgb) * (1.0 - b);\n"
+    "  } else if (kind < 6.5) {\n"                      /* VIGNETTE */
+    "    vec2 q = 2.0 * v_texcoord - 1.0;\n"
+    "    float r = sqrt (dot (q, q) * 0.5);\n"
+    "    float k = fx_smooth ((r - p.y) / p.z) * p.x;\n"
+    "    y.rgb = k > 0.0 ? x.rgb * (1.0 - k) : x.rgb - (1.0 - x.rgb) * k;\n"
+    "  } else {\n"                                      /* GRAIN */
+    "    vec2 at = v_texcoord * p.zw;\n"
+    "    vec2 c = floor (at), f = at - c;\n"
+    "    c += p2.xy;\n"
+    "    vec4 n = mix (mix (fx_noise (c), fx_noise (c + vec2 (1.0, 0.0)), f.x),\n"
+    "                  mix (fx_noise (c + vec2 (0.0, 1.0)),\n"
+    "                       fx_noise (c + vec2 (1.0, 1.0)), f.x), f.y) - 0.5;\n"
+    "    float l = clamp (dot (vec3 (0.2126, 0.7152, 0.0722), x.rgb), 0.0, 1.0);\n"
+    "    y.rgb = x.rgb + (vec3 (n.a) + (n.rgb - vec3 (n.a)) * p.y)\n"
+    "        * (p.x * (0.3 + 2.8 * l * (1.0 - l)));\n"
+    "  }\n"
+    "  if (alpha.y > 0.5) y.rgb = y.a > 0.0 ? y.rgb / y.a : vec3 (0.0);\n"
+    "  fragColor = y;\n"
     "}\n";
 
 /* The passes of GG_OP_KEY; the C twins are in gstgradekeycommon.h. d: the
@@ -1202,7 +1291,8 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
         w[i] = op->w[i];
       gst_gl_shader_set_uniform_1fv (sh, "w", GG_MAX_IN, w);
       break;
-    case GG_OP_KEY:            /* its own shader: run_key () */
+    case GG_OP_FX:             /* their own shaders: run_fx (), run_key () */
+    case GG_OP_KEY:
       break;
     case GG_OP_COMPOSITE:
       gst_gl_grade_graph_set_finish_uniforms (self, gl, n, TRUE,
@@ -1223,6 +1313,126 @@ gst_gl_grade_graph_set_op_uniforms (GstGLGradeGraph * self,
       break;
     }
   }
+}
+
+/* A picture of w x h for a pass of an effect. */
+static GstBuffer *
+gst_gl_grade_graph_fx_buffer (GstGLGradeGraph * self, GstGLContext * context,
+    gint w, gint h)
+{
+  GstBuffer *b = NULL;
+  GstBufferPool *pool = NULL;
+  if (w == self->pool_w && h == self->pool_h) {
+    pool = self->pool;
+  } else {
+    FxPool *f = &self->fx_pools[0];
+    for (gint i = 0; i < FX_POOLS && !pool; i++) {
+      FxPool *p = &self->fx_pools[i];
+      if (p->pool && p->w == w && p->h == h) {
+        f = p;
+        pool = p->pool;
+      } else if (!p->pool ? f->pool != NULL : f->pool && p->used < f->used) {
+        f = p;                  /* a free place, else the one not used longest */
+      }
+    }
+    if (!pool && gst_gl_grade_graph_ensure_pool (self, context, w, h, &f->pool,
+            &f->w, &f->h))
+      pool = f->pool;
+    f->used = self->fx_frame;
+  }
+  if (!pool || gst_buffer_pool_acquire_buffer (pool, &b, NULL) != GST_FLOW_OK)
+    return NULL;
+  return b;
+}
+
+/* GG_OP_FX: the passes of one effect (gstgradefxcommon.h) into out. */
+static gboolean
+gst_gl_grade_graph_run_fx (GstGLGradeGraph * self, GstGLContext * context,
+    const GgFx * fx, GstGLMemory * img, GstGLMemory * out)
+{
+  GstGLFilter *filter = GST_GL_FILTER (self);
+  const GstGLFuncs *gl = context->gl_vtable;
+  GgFxPass passes[GG_FX_MAX_PASSES];
+  gint last[GG_FX_MAX_PASSES];
+  GstBuffer *bufs[GG_FX_MAX_PASSES] = { NULL };
+  gboolean ok = TRUE;
+  gint np;
+
+  if (!self->fx_shader) {
+    gboolean lut, matte;
+    GError *err = NULL;
+    self->fx_shader = gst_gl_grade_graph_build_shader (context, fx_frag_body,
+        &lut, &matte, &err);
+    if (!self->fx_shader) {
+      g_warning ("gccgradegraph: the effect shader does not compile: %s",
+          err ? err->message : "unknown");
+      g_clear_error (&err);
+      return FALSE;
+    }
+  }
+  if (!self->noise_tex) {
+    gl->GenTextures (1, &self->noise_tex);
+    gl->ActiveTexture (GL_TEXTURE4);
+    gl->BindTexture (GL_TEXTURE_2D, self->noise_tex);
+    gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    gl->TexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    gl->TexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, GG_NOISE_N, GG_NOISE_N, 0,
+        GL_RGBA, GL_UNSIGNED_BYTE, gg_fx_noise ());
+  }
+  self->fx_frame++;
+  np = gg_fx_passes (fx, GST_VIDEO_INFO_WIDTH (&filter->out_info),
+      GST_VIDEO_INFO_HEIGHT (&filter->out_info), self->time, passes);
+  gg_fx_last_use (passes, np, last);
+  for (gint i = 0; i < np && ok; i++) {
+    const GgFxPass *p = &passes[i];
+    GstGLShader *sh = self->fx_shader;
+    GstGLMemory *src[2] = { img, img }, *target = out;
+    GstMapInfo map;
+    for (gint s = 0; s < 2; s++) {
+      const gint from = s ? p->in2 : p->in;
+      if (from >= 0)
+        src[s] = (GstGLMemory *) gst_buffer_peek_memory (bufs[from], 0);
+    }
+    if (i < np - 1) {
+      bufs[i] = gst_gl_grade_graph_fx_buffer (self, context, p->w, p->h);
+      if (!bufs[i]) {
+        ok = FALSE;
+        break;
+      }
+      target = (GstGLMemory *) gst_buffer_peek_memory (bufs[i], 0);
+    }
+    gst_gl_shader_use (sh);
+    gst_gl_shader_set_uniform_1i (sh, "in2", 3);
+    gst_gl_shader_set_uniform_1i (sh, "noise", 4);
+    gst_gl_shader_set_uniform_1f (sh, "kind", (gfloat) p->kind);
+    gst_gl_shader_set_uniform_2f (sh, "d", p->dx, p->dy);
+    gst_gl_shader_set_uniform_2f (sh, "alpha", p->prem, p->unprem);
+    gst_gl_shader_set_uniform_4fv (sh, "p", 1, p->p);
+    gst_gl_shader_set_uniform_4fv (sh, "p2", 1, p->p + 4);
+    gst_gl_shader_set_uniform_1fv (sh, "g", GG_FX_TAPS + 1, p->g);
+    gl->ActiveTexture (GL_TEXTURE3);
+    gl->BindTexture (GL_TEXTURE_2D, gst_gl_memory_get_texture_id (src[1]));
+    gl->ActiveTexture (GL_TEXTURE4);
+    gl->BindTexture (GL_TEXTURE_2D, self->noise_tex);
+    if (target != out && !gst_memory_map ((GstMemory *) target, &map,
+            GST_MAP_WRITE | GST_MAP_GL)) {
+      ok = FALSE;
+      break;
+    }
+    gst_gl_filter_render_to_target_with_shader (filter, src[0], target, sh);
+    if (target != out)
+      gst_memory_unmap ((GstMemory *) target, &map);
+    for (gint s = 0; s < 2; s++) {
+      const gint from = s ? p->in2 : p->in;
+      if (from >= 0 && last[from] == i)
+        gst_clear_buffer (&bufs[from]);
+    }
+  }
+  for (gint i = 0; i < np; i++)
+    gst_clear_buffer (&bufs[i]);
+  return ok;
 }
 
 /* GG_OP_KEY: the passes of a node's key (gstgradekeycommon.h) into out. */
@@ -1574,6 +1784,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       GST_BUFFER_PTS (filter->inbuf), offset);
   g = gg_graph_at (base, t);
   gg_graph_unref (base);
+  self->time = t;
   self->is_first =
       g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
   gg_objects_at (g, &self->obj_cache, t, self->is_first);
@@ -1645,7 +1856,7 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
       case GG_OP_MD_BLUR_V: opv = OPV_MD_BLUR; break;
       default: opv = OPV_LAYER; break;
     }
-    if (op->kind != GG_OP_KEY) {
+    if (op->kind != GG_OP_KEY && op->kind != GG_OP_FX) {
       gst_gl_shader_use (self->shader);
       gst_gl_grade_graph_set_op_uniforms (self, gl, g, op, opv);
       for (gint k = 1; k < op->n_in; k++) {
@@ -1668,6 +1879,9 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
     if (op->kind == GG_OP_KEY)
       ok = gst_gl_grade_graph_run_key (self, context, &g->nodes[op->node],
           mem[op->in[0]], op->n_in > 1 ? mem[op->in[1]] : NULL, target);
+    else if (op->kind == GG_OP_FX)
+      ok = gst_gl_grade_graph_run_fx (self, context,
+          &g->nodes[op->node].fx[(gint) op->w[0]], mem[op->in[0]], target);
     else
       gst_gl_filter_render_to_target_with_shader (filter, mem[op->in[0]],
           target, self->shader);
@@ -1757,6 +1971,15 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
     self->shader = NULL;
   }
   gst_clear_object (&self->key_shader);
+  gst_clear_object (&self->fx_shader);
+  for (gint i = 0; i < FX_POOLS; i++)
+    if (self->fx_pools[i].pool) {
+      gst_buffer_pool_set_active (self->fx_pools[i].pool, FALSE);
+      gst_clear_object (&self->fx_pools[i].pool);
+    }
+  if (self->noise_tex && gl)
+    gl->DeleteTextures (1, &self->noise_tex);
+  self->noise_tex = 0;
 
   GST_GL_BASE_FILTER_CLASS (gst_gl_grade_graph_parent_class)->gl_stop (base);
 }

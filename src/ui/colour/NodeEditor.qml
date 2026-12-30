@@ -1022,6 +1022,8 @@ Rectangle {
                                         visible: !!root.store && (root.store.revision, root.store.windowsActive(root.clipId, nb.nid)) }
                             ToolGlyph { objectName: "nodeMaskIcon_" + nb.nid; kind: "mask"
                                         visible: !!root.store && (root.store.revision, root.store.objectMask(root.clipId, nb.nid) !== null) }
+                            ToolGlyph { objectName: "nodeFxIcon_" + nb.nid; kind: "fx"
+                                        visible: !!root.store && (root.store.revision, root.store.effectsActive(root.clipId, nb.nid)) }
                             ToolGlyph { objectName: "nodeKeyframesIcon_" + nb.nid; kind: "keyed"; visible: !!nb.nd && GK.has(nb.nd.params) }
                         }
                         // key ports (blue): key input triangle, key output square, at the bottom edge
