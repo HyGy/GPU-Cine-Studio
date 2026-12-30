@@ -1318,7 +1318,7 @@ QString checkMatteParam(const QString &id, const QString &key, const QJsonValue 
 
 // The key side of a grade: keyMixers [{id, x, y, params: {inputs: [{mode:
 // add|subtract|intersect, invert}]}}] and keyLinks [{from, to, port}] between
-// correctors (one key input) and key mixers. Adds them to nodeType / inputsOf
+// correctors (one key input), key mixers and "out" (the alpha output). Adds them to nodeType / inputsOf
 // (one cycle check for picture and key links). "" when fine.
 QString checkGradeKeys(const QJsonObject &g, QHash<QString, QString> &nodeType, QHash<QString, QStringList> &inputsOf)
 {
@@ -1369,6 +1369,7 @@ QString checkGradeKeys(const QJsonObject &g, QHash<QString, QString> &nodeType, 
             return QStringLiteral("key link %1 must be {from, to, port}.").arg(li);
         const QString from = l.value(QStringLiteral("from")).toString(), to = l.value(QStringLiteral("to")).toString();
         for (const QString &end : {from, to}) {
+            if (end == QLatin1String("out") && end == to && from != to) continue;       // the alpha output
             const QString t = nodeType.value(end);
             if (t != QLatin1String("corrector") && t != mixerType)
                 return QStringLiteral("key link %1: \"%2\" is not a corrector or a key mixer of this grade.").arg(li).arg(end);

@@ -629,7 +629,8 @@ function valid(g) {
     for (var b = 0; b < kl.length; b++) {
         var e = kl[b], kp = e.port || 0, kk = e.to + "#" + kp
         if (!kids[e.from] && (!ids[e.from] || ids[e.from].type !== "corrector")) return "bad key link from " + e.from
-        if (!kids[e.to] && (!ids[e.to] || ids[e.to].type !== "corrector" || kp !== 0)) return "bad key link to " + e.to
+        if (e.to !== "out" && !kids[e.to] && (!ids[e.to] || ids[e.to].type !== "corrector" || kp !== 0)) return "bad key link to " + e.to
+        if (e.to === "out" && kp !== 0) return "bad key link to out"
         if (ktaken[kk]) return "key input taken " + kk
         ktaken[kk] = true
         if (reaches(g, e.to, e.from)) return "cycle"

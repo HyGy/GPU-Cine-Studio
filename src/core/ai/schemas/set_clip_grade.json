@@ -179,7 +179,7 @@
               "array",
               "null"
             ],
-            "description": "Optional key (matte) links: the key of corrector or key mixer `from` goes into the key input of `to` (a corrector has one, port 0; a key mixer any number). One link per input; picture and key links together may not form a cycle.",
+            "description": "Optional key (matte) links: the key of corrector or key mixer `from` goes into the key input of `to` (a corrector has one, port 0; a key mixer any number; \"out\" as `to`: the alpha output - only what that key selects stays visible and the track below shows through the rest, e.g. a title between a clip and its copy whose object mask goes to out is behind that object; not on the timeline's grade). One link per input; picture and key links together may not form a cycle.",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -194,7 +194,7 @@
                 },
                 "to": {
                   "type": "string",
-                  "description": "A corrector's or key mixer's id."
+                  "description": "A corrector's or key mixer's id, or out."
                 },
                 "port": {
                   "type": "integer",

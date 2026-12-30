@@ -570,6 +570,10 @@ static const gchar *graph_frag_body =
     "    if (nin > 4.5) y = gg_layer (y, TEX2D (in4, v_texcoord).rgb);\n"
     "    if (nin > 5.5) y = gg_layer (y, TEX2D (in5, v_texcoord).rgb);\n"
     "  } else if (op > 8.5) {\n"                                 /* CHANNELS */
+    "    if (w[0] > 3.5) {\n"
+    "      fragColor = vec4 (c0.rgb, c0.a * TEX2D (in2, v_texcoord).r);\n"
+    "      return;\n"
+    "    }\n"
     "    if (w[0] > 2.5)\n"
     "      y = vec3 (c0.r * w[1], TEX2D (in1, v_texcoord).g * w[2],\n"
     "                TEX2D (in2, v_texcoord).b * w[3]);\n"

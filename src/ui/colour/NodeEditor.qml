@@ -126,7 +126,7 @@ Rectangle {
     property string kdragId: ""
     property real kdragDx: 0
     property real kdragDy: 0
-    readonly property var klay: KG.layout(lay, keyGraph, kdragId === "" ? null : { id: kdragId, dx: kdragDx, dy: kdragDy })
+    readonly property var klay: KG.layout(lay, keyGraph, kdragId === "" ? null : { id: kdragId, dx: kdragDx, dy: kdragDy }, !wholeTimeline)
     property string selectedKeyMixer: ""
     property string selectedKeyLink: ""
     property string keyLinkFrom: ""          // a key link being dragged from this key output
@@ -932,6 +932,22 @@ Rectangle {
                 }
                 Tab { objectName: "nodeSourceTab"; geo: root.lay.src; isSource: true }
                 Tab { objectName: "nodeOutputTab"; geo: root.lay.out; isSource: false }
+                Rectangle {                  // the alpha output: a node's key makes the clip transparent
+                    id: alphaTab
+                    objectName: "nodeAlphaTab"
+                    readonly property var geo: root.klay.alpha || null
+                    readonly property bool used: !!geo && root.klay.ports["out"].kin[0].used
+                    visible: !!geo
+                    x: geo ? geo.x - geo.w / 2 : 0; y: geo ? geo.y - geo.h / 2 : 0
+                    width: geo ? geo.w : 0; height: geo ? geo.h : 0
+                    radius: 4; color: "#25282c"
+                    border.color: used ? "#3a8ee6" : "#454a50"
+                    Text { x: -5; anchors.verticalCenter: parent.verticalCenter; text: "\u25b6"; font.pixelSize: 11; color: alphaTab.used ? "#3a8ee6" : "#2a4f78" }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height + 2; text: "Alpha"; color: "#8a8f96"; font.pixelSize: 10 }
+                    HoverHandler { id: alphaHover }
+                    ToolTip.visible: alphaHover.hovered && root.keyLinkFrom === ""; ToolTip.delay: 500
+                    ToolTip.text: "Alpha output: drag the blue square of a node here. Only what that node selects stays visible, the track below shows through the rest."
+                }
 
                 Repeater {
                     model: nodeModel

@@ -911,6 +911,15 @@
 <h3 id="key">Key</h3>
 <figure><img src="images/palette-key.jpg" alt="The Key palette"><figcaption>The key is everything the node has selected.</figcaption></figure>
 <p>White is where the node works. The most useful value is <b class="ui">Key Output &gt; Gain</b>: the strength of the whole node. 0.5 gives half of the correction. <b class="ui">Key Input</b> is the selection that comes from another node over a blue line, <b class="ui">Qualifier</b> the node's own. The two small buttons invert it, or add it instead of limiting.</p>
+<h4 id="alpha-output">Alpha: put a title behind somebody</h4>
+<p>Under <b class="ui">Output</b> there is a blue input named <b class="ui">Alpha</b>. What the linked node selects stays visible; the track below shows through the rest.</p>
+<ol class="steps">
+<li>Put the clip on V1, the title on V2 above it, and a copy of the clip on V3 exactly above the first one.</li>
+<li>Select the copy on V3 and open the Colour workspace.</li>
+<li>Give its node an <a href="#object-mask">object mask</a> of the person, or a window or a qualifier.</li>
+<li>Drag from the blue square of the node to the blue triangle of <b class="ui">Alpha</b>.</li>
+</ol>
+<p>To undo it, drag the blue line away from <b class="ui">Alpha</b>, or click it and press <kbd>Delete</kbd>. A Rotate or Flip on a later node does not turn the alpha; use the ones in the effect list for that.</p>
 
 <h3 id="luts">LUT</h3>
 <figure><img src="images/palette-lut.jpg" alt="The LUT palette"><figcaption>A node without a LUT.</figcaption></figure>

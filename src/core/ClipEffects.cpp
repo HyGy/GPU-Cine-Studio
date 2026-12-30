@@ -923,8 +923,13 @@ QJsonArray flatten(const QJsonArray &effects)
 
 QString timelineGraph(const QString &gradeJson, const QString &projectDir)
 {
-    const QJsonObject g = QJsonDocument::fromJson(gradeJson.toUtf8()).object();
+    QJsonObject g = QJsonDocument::fromJson(gradeJson.toUtf8()).object();
     if (g.value(QLatin1String("nodes")).toArray().isEmpty() || !g.value(QLatin1String("enabled")).toBool(true)) return QString();
+    // nothing is under the finished picture: no alpha output here (a grade copied from a clip may have one)
+    QJsonArray keys;
+    for (const QJsonValue &l : g.value(QLatin1String("keyLinks")).toArray())
+        if (l.toObject().value(QLatin1String("to")).toString() != QLatin1String("out")) keys.append(l);
+    g.insert(QStringLiteral("keyLinks"), keys);
     return resolveGraphPaths(gradeGraphJson(g), projectDir);
 }
 

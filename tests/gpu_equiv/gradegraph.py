@@ -387,6 +387,10 @@ def key_graphs(cube=None):
         m.append(("key: " + name, {"nodes": nodes, "keyMixers": mixers or [],
                                    "keyLinks": links or [{"from": "n1", "to": "n2", "port": 0}]}))
     linked("key input")
+    A = {"from": "n1", "to": "out", "port": 0}
+    m.append(("key: alpha output", {"nodes": [corr("n1", dict(G, windows=W))], "keyLinks": [A]}))
+    m.append(("key: alpha output of a node that changes nothing, then a glow", {"nodes": [corr("n1", {"windows": W}), corr("n2", {"fx": [FX("glow")]})], "keyLinks": [A]}))
+    m.append(("key: alpha output, everything selected", {"nodes": [corr("n1", G)], "keyLinks": [A]}))
     linked("key input inverted, gain, blur", {"inInvert": True, "inGain": 1.4, "inOffset": -0.1, "inBlurR": 20, "inBlurHV": 60})
     linked("key input x own window (matte)", own={"windows": W})
     linked("key input + own window (mask)", {"inMask": True}, {"windows": W})

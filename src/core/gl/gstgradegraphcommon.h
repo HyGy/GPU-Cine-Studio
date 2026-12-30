@@ -1167,6 +1167,7 @@ typedef struct _GgGraph
 
   GgNode *nodes;
   gint n_nodes;
+  gint alpha_from;              /* whose key is the output's alpha, or -1 */
   gint out_from;                /* node index, GG_FROM_SRC or GG_FROM_NONE */
 
   GgOp *ops;
@@ -1344,6 +1345,10 @@ gg_node_params (GgGraph * g, GgNode * n, const GjVal * params)
 }
 
 /* --- plan building --- */
+
+/* w[0] of a GG_OP_CHANNELS: 0..2 = that channel in all three, 3 = three
+ * pictures' channels together, 4 = the picture with its alpha times the key */
+#define GG_CH_ALPHA 4.0f
 
 typedef struct
 {
@@ -1643,7 +1648,8 @@ gg_fail (GgGraph * g, gchar * why)
 /* "keyMixers": [{"id", "params": {"inputs": [{"mode": "add" | "subtract" |
  * "intersect", "invert": bool}, ...]}}] and "keyLinks": [{"from", "to",
  * "port"}] - the blue side of the graph, apart from the picture's "links".
- * Mixers become nodes after the picture's ones. */
+ * Mixers become nodes after the picture's ones. A link to "out" makes the
+ * element's output as opaque as that key (times what the picture was). */
 static void
 gg_parse_keys (GgGraph * g, const GjVal * mixers, const GjVal * links)
 {
@@ -1680,6 +1686,13 @@ gg_parse_keys (GgGraph * g, const GjVal * mixers, const GjVal * links)
     const gint f = from && from->k == GJ_STR ? gg_find_node (g, from->str) : -1;
     const gint t = to && to->k == GJ_STR ? gg_find_node (g, to->str) : -1;
     GgNode *n = t >= 0 ? &g->nodes[t] : NULL;
+    if (f >= 0 && to && to->k == GJ_STR && strcmp (to->str, "out") == 0
+        && port == 0 && g->alpha_from < 0
+        && (g->nodes[f].type == GG_NODE_CORRECTOR
+            || g->nodes[f].type == GG_NODE_KEYMIX)) {
+      g->alpha_from = f;
+      continue;
+    }
     if (f < 0 || !n || port != floor (port) || port < 0 || port >= GG_MAX_PORTS
         || (g->nodes[f].type != GG_NODE_CORRECTOR
             && g->nodes[f].type != GG_NODE_KEYMIX)
@@ -1712,6 +1725,7 @@ gg_graph_build (const GjVal * root, const gchar * probe)
   g->valid = TRUE;
   g->warnings = g_ptr_array_new_with_free_func (g_free);
   g->out_from = GG_FROM_NONE;
+  g->alpha_from = -1;
 
   if (!root || root->k != GJ_OBJ) {
     gg_fail (g, g_strdup ("graph is not a JSON object"));
@@ -1877,6 +1891,18 @@ gg_graph_build (const GjVal * root, const gchar * probe)
       }
       g->final_slot = gg_defined (&b, g->out_from) ? gg_emit (&b, g->out_from)
           : 0;
+      if (g->alpha_from >= 0) {
+        const gint ak = gg_emit_key (&b, g->alpha_from);
+        if (ak >= 0) {          /* (< 0: everything is selected) */
+          const gint ai = gg_new_op (&b, GG_OP_CHANNELS, g->alpha_from);
+          GgOp *a = &g_array_index (b.ops, GgOp, ai);
+          a->n_in = 1;
+          a->in[0] = g->final_slot;
+          a->w[0] = GG_CH_ALPHA;
+          a->key = ak;
+          g->final_slot = a->out;
+        }
+      }
       g->n_ops = b.ops->len;
       g->ops = (GgOp *) g_array_free (b.ops, FALSE);
       g->node_slot = g_new (gint, nn);
@@ -1932,6 +1958,7 @@ gg_graph_new (const gchar * json, const gchar * probe)
     g->valid = TRUE;
     g->warnings = g_ptr_array_new_with_free_func (g_free);
     g->out_from = GG_FROM_NONE;
+    g->alpha_from = -1;
     g->n_slots = 1;
     g->last_use = g_new0 (gint, 1);
     return g;

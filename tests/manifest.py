@@ -244,6 +244,9 @@ T("mask-grade", "colour", "Colour tab: an object mask limits its node",
 T("node-effects", "colour", "Blur, Mosaic, Sharpen, Glow, Vignette, Film Grain: Effects tab and colour nodes",
   "the same picture in both places, a moving slider = the stored value, export = preview, keyframes, windows, the palette, undo, AI",
   [app("test_app_node_effects.py", env={"GCS_RENDER_TAP_FRAMES": "176,190,205,220,240"})], modes=BOTH, needs=("numpy",))
+T("alpha-output", "colour", "Colour tab: a node's key as the clip's transparency",
+  "the clip below shows through, Flip / Position and Zoom / nested timeline, export = preview, the blue link by mouse, undo, not on the timeline's grade, AI",
+  [app("test_app_alpha_output.py", env={"GCS_RENDER_TAP_FRAMES": "176,205,240"})], modes=BOTH, needs=("numpy",))
 T("timeline-grade", "colour", "Colour tab: the grade of the whole timeline",
   "Clip / Timeline choice, one undo step, keyframes, export = preview, inside another timeline, saved, AI",
   [app("test_app_timeline_grade.py", env={"GCS_RENDER_TAP_FRAMES": "12,40,77,100,137,180,205"})], modes=BOTH, needs=("numpy",))

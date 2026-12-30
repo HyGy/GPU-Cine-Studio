@@ -1078,7 +1078,12 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
               ((gfloat) y + 0.5f) / (gfloat) h, (gfloat) w / (gfloat) h);
           break;
         default:
-          op_mix (op, n, rin, rout, w);
+          if (op->kind == GG_OP_CHANNELS && op->w[0] == GG_CH_ALPHA) {
+            memcpy (rout, rin[0], sizeof (gfloat) * w * 4);
+            for (gint x = 0; x < w; x++)
+              rout[x * 4 + 3] *= key[x];
+          } else
+            op_mix (op, n, rin, rout, w);
           break;
       }
       store_row (dst, y, w, rout);

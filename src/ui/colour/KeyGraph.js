@@ -9,8 +9,9 @@ var KMIX_W = 44
 
 function linkKey(l) { return l.from + "~" + l.to + "#" + (l.port || 0) }
 
-// lay: GradeGraph.layout() result; kg: the clip's key graph; drag: {id, dx, dy} of a key mixer
-function layout(lay, kg, drag) {
+// lay: GradeGraph.layout() result; kg: the clip's key graph; drag: {id, dx, dy} of a key mixer.
+// alpha: the output has a key input too ("out"): how opaque the finished picture is
+function layout(lay, kg, drag, alpha) {
     var res = { ports: {}, mixers: {}, mixerIds: [], links: [] }
     kg = kg || { mixers: [], links: [] }
     for (var id in lay.nodes) {
@@ -34,6 +35,11 @@ function layout(lay, kg, drag) {
         res.mixerIds.push(m.id)
         res.ports[m.id] = { kin: kin, kout: { x: left + KMIX_W, y: cy } }
     })
+    if (alpha) {
+        var o = lay.out
+        res.alpha = { x: o.x, y: o.y + o.h / 2 + 30, w: o.w, h: 22 }
+        res.ports["out"] = { kin: [{ x: o.x - o.w / 2, y: res.alpha.y, port: 0, used: false }], kout: null }
+    }
     kg.links.forEach(function(l) {
         var a = res.ports[l.from], t = res.ports[l.to]
         if (!a || !t || !t.kin[l.port || 0]) return
@@ -55,7 +61,7 @@ function hit(kl, wx, wy, r) {
     var inp = inputAt(kl, wx, wy, r / 1.4)
     for (var id in kl.ports) {
         var p = kl.ports[id]
-        if (Math.hypot(wx - p.kout.x, wy - p.kout.y) <= r) return { kind: "kout", id: id }
+        if (p.kout && Math.hypot(wx - p.kout.x, wy - p.kout.y) <= r) return { kind: "kout", id: id }
         if (inp && inp.id === id) return { kind: "kin", id: id, port: inp.port }
     }
     for (var j = kl.mixerIds.length - 1; j >= 0; j--) {
