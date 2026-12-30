@@ -5,8 +5,7 @@ import VideoEditor 1.0
 import "../components"
 import "../components/PictureEffects.js" as PE
 
-// The effects as cards with a picture (EffectCard.qml), by category, with a search and
-// favourites. A plain click on a card does nothing; an effect (with sensible default params)
+// The effects as cards with a picture (EffectCard.qml) in a CardBrowser. A plain click on a card does nothing; an effect (with sensible default params)
 // is added to the selected clip(s) by its "+", or by dragging the card onto a clip.
 Rectangle {
     id: root
@@ -98,54 +97,18 @@ Rectangle {
     // keeps a copy; src/core/ai/TimelineQueries.cpp).
     Component.onCompleted: Edit.setEffectCatalog(root.categories)
 
-    property string searchText: ""
-    property string category: "All"
-
-    // ----- what the column and the cards show
-    readonly property var sections: ["Colour", "Stylize", "Shape", "Compositing", "Audio"]
+    // ----- what the panel shows
     readonly property var presets: {                    // (the picture effects in their own list's order)
         var all = categories[0].items.concat(categories[1].items)
         return all.filter(function(p) { return !PE.find(p.type) })
             .concat(PE.list.map(function(e) { return all.filter(function(p) { return p.type === e.type })[0] }))
     }
-    readonly property bool searching: searchText.trim() !== ""
-    readonly property var shownSections: {              // [{ name, items }]
-        var q = searchText.trim().toLowerCase()
-        if (q === "" && category === "Favourites")
-            return [{ name: category, items: presets.filter(function(p) { return isFavourite(p.type) }) }]
-        return sections.filter(function(s) { return q !== "" || category === "All" || category === s }).map(function(s) {
-            return { name: s, items: presets.filter(function(p) { return sectionOf(p) === s && p.name.toLowerCase().indexOf(q) !== -1 }) }
-        }).filter(function(s) { return s.items.length > 0 })
-    }
-
     function sectionOf(preset) {
         if (preset.mediaType === "audio") return "Audio"
         var e = PE.find(preset.type)
         if (preset.type === "transform" || (e && e.shape)) return "Shape"
         return preset.group === "Color" ? "Colour" : preset.group
     }
-
-    // A search looks in all categories; choosing a category ends it.
-    function showCategory(name) {
-        searchField.clear()
-        category = name
-        flick.contentY = 0
-    }
-
-    // ----- favourites: effect types, in the app's settings
-    property var favourites: Backend.getSetting("effects/favourites", "").split(",").filter(function(t) { return t !== "" })
-
-    function isFavourite(type) { return favourites.indexOf(type) !== -1 }
-    function toggleFavourite(type) {
-        var list = isFavourite(type) ? favourites.filter(function(t) { return t !== type }) : favourites.concat([type])
-        Backend.setSetting("effects/favourites", list.join(","))
-        favourites = list
-    }
-
-    // ----- hook for a live preview (nothing listens yet): the pointer moves over a card,
-    // position 0 (left edge) .. 1 (right edge); effectHoverLeft: it is not on that card any more
-    signal effectHovered(var preset, real position)
-    signal effectHoverLeft()
 
     // What an un-targeted gesture (the "+" button) applies to -
     // the full multi-selection if there is one, else the single
@@ -180,132 +143,22 @@ Rectangle {
             }
         }
 
-        TextField {
-            id: searchField
-            objectName: "effectSearch"
-            Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            placeholderText: "Search effects..."
-            color: "white"
-            font.pixelSize: 12
-            onTextChanged: { root.searchText = text; flick.contentY = 0 }
-            // Enter / Esc end typing (the filter text stays).
-            onAccepted: Backend.shortcuts.releaseTextFocus()
-            Keys.onEscapePressed: Backend.shortcuts.releaseTextFocus()
-            background: Rectangle {
-                color: "#2d2d2d"
-                border.color: "#1d1d1d"
-                radius: 3
-            }
-        }
-
-        RowLayout {
+        CardBrowser {
+            id: cards
+            objectName: "effectBrowser"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 5
-
-            Column {
-                Layout.preferredWidth: 76
-                Layout.fillHeight: true
-
-                Repeater {
-                    model: ["All"].concat(root.sections, ["Favourites"])
-                    delegate: Rectangle {
-                        id: categoryRow
-                        required property string modelData
-                        readonly property bool current: modelData === (root.searching ? "All" : root.category)
-                        objectName: "effectCategory_" + modelData
-                        width: 76; height: 26
-                        radius: 3
-                        color: current ? "#4a4f55" : categoryArea.containsMouse ? "#3a3a3a" : "transparent"
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: 6
-                            text: categoryRow.modelData
-                            color: categoryRow.current ? "white" : "#b0b0b0"
-                            font.pixelSize: 11
-                        }
-                        MouseArea {
-                            id: categoryArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.showCategory(categoryRow.modelData)
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.preferredWidth: 1
-                Layout.fillHeight: true
-                color: "#1d1d1d"
-            }
-
-            Flickable {
-                id: flick
-                objectName: "effectList"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                contentHeight: cards.height
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { }
-
-                readonly property real room: width - 9          // (the scroll bar)
-                readonly property int columns: Math.max(1, Math.floor((room + 4) / 88))
-                readonly property real cardWidth: Math.floor((room - (columns - 1) * 4) / columns)
-
-                ScrollWheel {
-                    id: listWheel
-                    acceptedModifiers: Qt.NoModifier
-                    onWheel: function(event) {
-                        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - listWheel.amount(event) / 2))
-                    }
-                }
-
-                Column {
-                    id: cards
-                    spacing: 8
-
-                    Repeater {
-                        model: root.shownSections
-                        delegate: Column {
-                            id: section
-                            required property var modelData
-                            spacing: 4
-
-                            Text {
-                                visible: root.searching || root.category === "All"
-                                text: section.modelData.name
-                                color: "#cccccc"
-                                font.pixelSize: 12
-                                font.bold: true
-                            }
-                            Grid {
-                                columns: flick.columns
-                                spacing: 4
-                                Repeater {
-                                    model: section.modelData.items
-                                    delegate: EffectCard {
-                                        required property var modelData
-                                        preset: modelData
-                                        panel: root
-                                        width: flick.cardWidth
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Text {
-                        objectName: "effectsEmpty"
-                        visible: root.shownSections.every(function(s) { return s.items.length === 0 })
-                        width: flick.room
-                        wrapMode: Text.Wrap
-                        text: root.searching ? "No effect has this name." : "Click the star on an effect to keep it here."
-                        color: "#999999"
-                        font.pixelSize: 11
-                    }
-                }
+            kind: "effect"
+            settingsKey: "effects/favourites"
+            sections: ["Colour", "Stylize", "Shape", "Compositing", "Audio"]
+            sectionOf: root.sectionOf
+            items: root.presets
+            card: EffectCard {
+                required property var modelData
+                preset: modelData
+                panel: root
+                browser: cards
+                width: cards.cardWidth
             }
         }
     }

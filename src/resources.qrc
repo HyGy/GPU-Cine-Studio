@@ -132,6 +132,8 @@
         <file>ui/colour/PictureDialog.qml</file>
         <file>ui/colour/EffectsPanel.qml</file>
         <file>ui/components/PictureEffects.js</file>
+        <file>ui/components/CardBrowser.qml</file>
+        <file>ui/components/BrowserCard.qml</file>
         <file>ui/colour/MaskWarning.qml</file>
         <file>ui/colour/MaskOverlay.qml</file>
         <file>ui/colour/WindowTrack.js</file>

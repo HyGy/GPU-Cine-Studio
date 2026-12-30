@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""The Effects panel: categories, cards, search, favourites, "+", drag, the line under the pointer.
+"""The Effects panel: categories, cards, search, favourites, "+", drag.
 
   - every effect of the catalogue is on one card, with a picture, in one category
   - 220 px wide (the smallest): one column, nothing cut off; wider: more columns
   - the wheel and two fingers on a touchpad scroll the cards
   - a plain click adds nothing; "+" adds to the selected clips, a drag to the clip under it
   - greyed out without a selected clip of the right kind
-  - the hook for a live preview: effect and position, then "left"
 
 Run through run_app.sh, see tests/manifest.py ("effects-panel").
 """
@@ -38,7 +37,7 @@ def main():
 
     def shown():
         """[[section, [types]]] as the panel has it"""
-        return api.eval(f"{PANEL}.shownSections.map(function(s){{return [s.name, s.items.map(function(p){{return p.type}})]}})")
+        return find(api, PANEL, "effectBrowser", "o.shownSections.map(function(s){return [s.name, s.items.map(function(p){return p.type})]})")
 
     def middle(name):
         x, y, w, h, vis = rect(api, PANEL, name)
@@ -132,22 +131,7 @@ def main():
     point("effectCard_blur"); press("effectStar_blur")
     check("a star off again", shown() == [["Favourites", ["glow"]]] and setting() == "glow", {"shown": shown(), "setting": setting()})
 
-    # ---- the line and the hook
-    press("effectCategory_Stylize"); away()
-    api.exec(f"var p={PANEL}; Backend.setSetting('test/hover', '');"
-             "p.effectHovered.connect(function(e, x){Backend.setSetting('test/hover', e.type + ' ' + x.toFixed(2))});"
-             "p.effectHoverLeft.connect(function(){Backend.setSetting('test/hover', Backend.getSetting('test/hover', '') + ' left')}); return true;")
-    heard = lambda: api.eval("Backend.getSetting('test/hover', '')")  # noqa: E731
-    x, y, w, h, _ = rect(api, PANEL, "effectCard_mosaic")
-    for part in (0.25, 0.7):
-        xd("mousemove", "--sync", round(x + w * part), int(y + h * 0.4)); settle()
-        line = rect(api, PANEL, "effectLine_mosaic")
-        t, v = heard().split()[:2]
-        check(f"the line is at the pointer ({part}), and the hook says so", line[4] is True and abs(line[0] - x - w * part) <= 1.5 and t == "mosaic" and abs(float(v) - part) < 0.02,
-              {"line": line, "heard": heard()})
-    snap("effects_panel_line.png")
-    away()
-    check("gone with the pointer", heard().endswith(" left") and rect(api, PANEL, "effectLine_mosaic")[4] is False, {"heard": heard()})
+    press("effectCategory_Stylize")
 
     # ---- adding
     api.exec(f"{P}.selectOnly('a'); return true;"); settle()

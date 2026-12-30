@@ -1,10 +1,11 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 
-// One effect in the Effects panel: its picture and name, a star, "+", and the source of the
-// drag onto a clip. A plain click does nothing, on purpose: an effect is only added by "+" or
-// by a drag, never by a stray click.
-Item {
+// One effect in the Effects panel: its picture, "+", and the source of the drag onto a clip.
+// A plain click does nothing, on purpose: an effect is only added by "+" or by a drag, never
+// by a stray click.
+BrowserCard {
     id: card
 
     property var preset: null
@@ -12,23 +13,17 @@ Item {
 
     readonly property bool hasTarget: !!panel.timelinePanel
         && panel.timelinePanel.hasCompatibleTarget(panel.targetClipIds(), preset.mediaType)
-    readonly property bool favourite: panel.isFavourite(preset.type)
-    readonly property bool hovered: itemArea.containsMouse || starArea.containsMouse || plusArea.containsMouse
-    // the pointer on the card, 0 (left edge) .. 1 (right edge); -1 = it is not there
-    readonly property real scrub: itemArea.containsMouse && !itemArea.dragActive
-        ? Math.max(0, Math.min(1, itemArea.mouseX / width)) : -1
 
-    objectName: "effectCard_" + preset.type
-    height: picture.height + 32
-
-    property bool told: false           // effectHovered was sent, effectHoverLeft not yet
-    function tellLeft() { if (told) { told = false; panel.effectHoverLeft() } }
-    onScrubChanged: {
-        if (scrub < 0) { tellLeft(); return }
-        told = true
-        panel.effectHovered(preset, scrub)
+    type: preset.type
+    name: preset.name
+    dimmed: !hasTarget
+    pointed: itemArea.containsMouse || plusArea.containsMouse
+    picture: Image {
+        objectName: "effectPicture_" + card.preset.type
+        anchors.fill: parent
+        source: "qrc:/images/effects/" + card.preset.type + ".png"
+        mipmap: true
     }
-    Component.onDestruction: tellLeft()
 
     // The proxy lives in workspaceRoot, so the list's clip does not cut it off (as in ProjectBinPanel.qml).
     Item {
@@ -65,54 +60,6 @@ Item {
                 width: parent.width - 8
             }
         }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        radius: 3
-        color: card.hovered ? "#4a4f55" : "transparent"
-    }
-
-    Item {
-        anchors.fill: parent
-        opacity: card.hasTarget ? 1.0 : 0.5
-
-        Image {
-            id: picture
-            x: 2; y: 2
-            width: parent.width - 4
-            height: Math.round(width * 9 / 16)
-            objectName: "effectPicture_" + card.preset.type
-            source: "qrc:/images/effects/" + card.preset.type + ".png"
-            smooth: true
-            mipmap: true
-        }
-
-        Text {
-            id: nameText
-            anchors.top: picture.bottom
-            anchors.topMargin: 1
-            anchors.left: picture.left
-            anchors.right: picture.right
-            text: card.preset.name
-            color: "white"
-            font.pixelSize: 11
-            lineHeight: 0.9
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-        }
-    }
-
-    Rectangle {
-        objectName: "effectLine_" + card.preset.type
-        visible: card.scrub >= 0
-        x: Math.max(picture.x, Math.min(picture.x + picture.width - 1, Math.round(card.scrub * card.width)))
-        y: picture.y
-        width: 1
-        height: picture.height
-        color: "white"
     }
 
     MouseArea {
@@ -152,39 +99,10 @@ Item {
             dragActive = false
         }
         onCanceled: dragActive = false
-
-        ToolTip.visible: containsMouse && !pressed && nameText.truncated
-        ToolTip.text: card.preset.name
-        ToolTip.delay: 600
     }
 
     Rectangle {
-        x: card.width - 23; y: 5
-        width: 18; height: 18
-        radius: 3
-        color: starArea.containsMouse ? "#5a9eff" : "#a0202020"
-        visible: card.favourite || card.hovered
-
-        Text {
-            anchors.centerIn: parent
-            text: card.favourite ? "★" : "☆"
-            color: card.favourite ? "#ffd24a" : "white"
-            font.pixelSize: 13
-        }
-        MouseArea {
-            id: starArea
-            objectName: "effectStar_" + card.preset.type
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: card.panel.toggleFavourite(card.preset.type)
-        }
-        ToolTip.visible: starArea.containsMouse
-        ToolTip.text: card.favourite ? "Remove from Favourites" : "Add to Favourites"
-        ToolTip.delay: 400
-    }
-
-    Rectangle {
-        x: card.width - 23; y: picture.height - 19
+        x: card.width - 23; y: card.pictureBottom - 21
         width: 18; height: 18
         radius: 3
         color: plusArea.containsMouse && card.hasTarget ? "#5a9eff" : "#a0202020"
