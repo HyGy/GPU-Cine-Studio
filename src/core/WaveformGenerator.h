@@ -98,7 +98,7 @@ signals:
 private:
     struct CachedWaveform {
         QVariantList samples;
-        int samplesPerSecond = 100;
+        double samplesPerSecond = 100;      // what it really has (see cachedWaveform())
     };
     // Keyed by waveform file path. Waveform files are write-once (never
     // modified after generation finishes), so there is no invalidation

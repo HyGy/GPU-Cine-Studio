@@ -500,14 +500,16 @@ WaveformGenerator::CachedWaveform WaveformGenerator::cachedWaveform(const QStrin
     quint32 version, sampleCount, samplesPerSecond;
     stream >> version >> sampleCount >> samplesPerSecond;
 
-    if (version != 1) {
+    if (version != 1 && version != 2) {
         qWarning() << "WaveformGenerator: Unsupported waveform version:" << version;
         file.close();
         m_waveformCache.insert(waveformPath, cw);
         return cw;
     }
 
-    cw.samplesPerSecond = static_cast<int>(samplesPerSecond);
+    // Version 1 (this file's own) says 100, but its pieces are 220 of 22050 samples: 100.227 a second.
+    // Taken as 100 the picture was 1.4 s off after ten minutes. Version 2 (CleanVoice) is exact.
+    cw.samplesPerSecond = version == 1 && samplesPerSecond == 100 ? 22050.0 / 220 : samplesPerSecond;
 
     // Data olvasasa
     cw.samples.reserve(sampleCount);
@@ -538,14 +540,17 @@ QVariantList WaveformGenerator::loadWaveformSlice(const QString &waveformPath, d
         return QVariantList();
     }
 
-    int startIdx = qMax(0, static_cast<int>(startSeconds * cw.samplesPerSecond));
-    int count = static_cast<int>(std::ceil(durationSeconds * cw.samplesPerSecond));
-    int endIdx = qMin(cw.samples.size(), startIdx + count);
-    if (startIdx >= endIdx) {
-        return QVariantList();
+    // 100 a second, as WaveformView takes them, each the one that stands at its time
+    constexpr int kPerSecond = 100;
+    const int count = static_cast<int>(std::ceil(durationSeconds * kPerSecond));
+    QVariantList out;
+    out.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        const auto at = static_cast<qsizetype>((qMax(0.0, startSeconds) + (i + 0.5) / kPerSecond) * cw.samplesPerSecond);
+        if (at >= cw.samples.size()) break;
+        out.append(cw.samples[at]);
     }
-
-    return cw.samples.mid(startIdx, endIdx - startIdx);
+    return out;
 }
 
 bool WaveformGenerator::waveformExists(const QString &waveformPath)

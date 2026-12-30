@@ -297,6 +297,35 @@ Item {
         return Backend.waveformGenerator.loadWaveformSlice(waveformPath, off, dur) || []
     }
 
+    // Clean Voice: what is heard is drawn, the original stands faintly behind it. Its Strength:
+    // null = none, a number, or {kf: [{t, v}]} with media times.
+    readonly property var cleanStrength: {
+        var text = model.effects || ""
+        if (text.indexOf('"cleanvoice"') < 0) return null
+        var e = JSON.parse(text).filter(function(x) { return x.type === "cleanvoice" && x.enabled !== false })[0]
+        return e && e.params.strength !== undefined ? e.params.strength : null
+    }
+    readonly property string cleanWaveformPath: cleanStrength === null || waveformData.length === 0 ? ""
+        : (CleanVoice.revision, CleanVoice.waveform(model.itemPath || ""))
+    readonly property var heardWaveform: {
+        if (cleanWaveformPath === "") return waveformData
+        var off = trimPreviewActive ? trimPreviewSourceOffset : (model.sourceOffset || 0)
+        var dur = (trimPreviewActive ? trimPreviewDuration : model.durationSeconds) * speed
+        var clean = Backend.waveformGenerator.loadWaveformSlice(cleanWaveformPath, off, dur) || []
+        var kf = cleanStrength.kf, k = 0, a = kf ? 0 : cleanStrength / 100
+        return waveformData.map(function(o, i) {
+            var c = clean[i]
+            if (!c) return o
+            if (kf && kf.length) {
+                var t = off + i / 100
+                while (k < kf.length && kf[k].t <= t) ++k
+                var p = kf[Math.max(0, k - 1)], q = kf[Math.min(kf.length - 1, k)]
+                a = (q.t > p.t ? p.v + (q.v - p.v) * Math.max(0, Math.min(1, (t - p.t) / (q.t - p.t))) : p.v) / 100
+            }
+            return { min: o.min + (c.min - o.min) * a, max: o.max + (c.max - o.max) * a }
+        })
+    }
+
     // Filmstrip + name/length bar on video clips (ClipFilmstrip.qml); app-wide
     // switch Backend.timelineThumbnails. Titles / missing media / tiny clips
     // keep the plain look.
@@ -442,8 +471,19 @@ Item {
             x: 2; y: 3
             width: parent.width - 4
             height: Math.max(0, parent.height - audioBar.height - 6)
+            visible: clipItem.cleanWaveformPath !== ""
+            waveformData: visible ? clipItem.waveformData : []
+            waveformColor: "#40e6f4ec"
+            clipDuration: (clipItem.trimPreviewActive ? clipItem.trimPreviewDuration : model.durationSeconds) * clipItem.speed
+        }
+
+        WaveformView {
+            objectName: "clipWaveform"
+            x: 2; y: 3
+            width: parent.width - 4
+            height: Math.max(0, parent.height - audioBar.height - 6)
             visible: (timeline.getTrackType(model.trackId) === "audio") && waveformData.length > 0
-            waveformData: clipItem.waveformData
+            waveformData: clipItem.heardWaveform
             waveformColor: "#e6f4ec"
             // waveformData is already THIS clip's own slice (loadWaveformSlice()),
             // not the full source file anymore - no further offset needed.

@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDataStream>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -13,6 +14,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QThread>
+#include <QtEndian>
+#include <algorithm>
 
 namespace {
 constexpr int kBucket = 1000;
@@ -68,6 +73,8 @@ void CleanVoice::open(const QString &projectDir)
     cancelAll();
     m_dir = projectDir;
     m_failed.clear();
+    m_waveforms.clear();
+    m_drawing.clear();
     touch();
 }
 
@@ -82,6 +89,62 @@ void CleanVoice::tidy()
         else QFile::remove(f.absoluteFilePath());
     }
     m_target.clear();
+}
+
+// ---- its waveform ----------------------------------------------------------------
+
+namespace {
+// As WaveformGenerator reads it (version 2: the 100 are exact): 100 pairs (lowest, highest) a second of the channels' average.
+bool drawWaveform(const QString &sound, const QString &to)
+{
+    constexpr int kPerSecond = 100, kFrames = 48000 / kPerSecond;
+    QFile f(sound);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QByteArray head = f.read(44);
+    if (head.size() != 44) return false;
+    const int channels = qFromLittleEndian<quint16>(head.constData() + 22);
+    if (channels < 1 || channels > 2) return false;
+    const quint32 count = quint32(((f.size() - 44) / (2 * channels) + kFrames - 1) / kFrames);
+    QSaveFile o(to);
+    if (!o.open(QIODevice::WriteOnly)) return false;
+    QDataStream s(&o);
+    s.setByteOrder(QDataStream::LittleEndian);
+    s.setFloatingPointPrecision(QDataStream::SinglePrecision);
+    s.writeRawData("WFM1", 4);
+    s << quint32(2) << count << quint32(kPerSecond);
+    QList<qint16> block(kFrames * channels);
+    for (quint32 i = 0; i < count; ++i) {
+        const qint64 n = f.read(reinterpret_cast<char *>(block.data()), block.size() * 2) / 2;
+        float low = 0, high = 0;
+        for (qint64 k = 0; k + channels <= n; k += channels) {
+            const float v = (channels == 2 ? (block[k] + block[k + 1]) / 2.f : block[k]) / 32768.f;
+            low = std::min(low, v);
+            high = std::max(high, v);
+        }
+        s << low << high;
+    }
+    return s.status() == QDataStream::Ok && o.commit();
+}
+}
+
+QString CleanVoice::waveform(const QString &path)
+{
+    const QString file = plainLocalPath(path);
+    if (const QString w = m_waveforms.value(file); !w.isEmpty() && QFileInfo::exists(w)) return w;
+    const QString sound = find(m_dir, file);
+    if (sound.isEmpty()) return {};
+    const QString to = sound.chopped(4) + QStringLiteral(".wfm");
+    if (QFileInfo::exists(to)) { m_waveforms.insert(file, to); return to; }
+    if (m_drawing.contains(to)) return {};
+    m_drawing.insert(to);
+    QThread *t = QThread::create([sound, to] { drawWaveform(sound, to); });
+    connect(t, &QThread::finished, this, [this, t, to] {
+        if (QFileInfo::exists(to)) m_drawing.remove(to);
+        t->deleteLater();
+        touch();
+    });
+    t->start(QThread::LowPriority);
+    return {};
 }
 
 // ---- the work ------------------------------------------------------------------

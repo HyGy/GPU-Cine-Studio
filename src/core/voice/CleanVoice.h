@@ -2,6 +2,7 @@
 #include <QHash>
 #include <QObject>
 #include <QProcess>
+#include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -41,6 +42,9 @@ public:
     Q_INVOKABLE QString state(const QString &file) const;
     Q_INVOKABLE QString why(const QString &file) const;
     Q_INVOKABLE void request(const QString &file);
+    // The waveform of the cleaned sound, a file as WaveformGenerator reads it, beside the sound. "" =
+    // not there yet; it is made then, and revision tells when it is.
+    Q_INVOKABLE QString waveform(const QString &file);
     Q_INVOKABLE void retry(const QString &file);
     Q_INVOKABLE void cancelAll();
     Q_INVOKABLE void open(const QString &projectDir);
@@ -79,6 +83,8 @@ private:
     QByteArray m_buffer;
     QString m_dir, m_file, m_target, m_testModel, m_testProgram;
     QStringList m_queue;
+    QSet<QString> m_drawing;                // waveforms being made (or that could not be)
+    QHash<QString, QString> m_waveforms;    // recording -> the file, for the many clips that ask
     QHash<QString, QString> m_failed;       // recording -> why
     double m_progress = 0;
     int m_revision = 0;

@@ -176,6 +176,27 @@ def main():
     check("the preview has it, at the clip's place in the recording, without a rebuild", d("location").get("value") == made[0] and int(d("time-offset").get("value", -1)) == 118 * 10**9,
           {"location": d("location"), "offset": d("time-offset")})
 
+    # --- the waveform on the clip (the stand-in halves the sound)
+    api.exec("root.currentWorkspace = 'Editing'; return true;"); settle()
+    wave_of = lambda cid: api.eval("(function(){function F(o){if(!o)return null; if(o.objectName==='clipWaveform' && o.parent.parent.clipId==='" + cid + "')return o; var c=o.children||[];"  # noqa: E731
+                                   "for(var i=0;i<c.length;i++){var r=F(c[i]);if(r)return r} return null} var w=F(root.contentItem); if(!w) return null;"
+                                   "var o=w.parent.parent, n=o.waveformData.length, a=0, b=0; for(var i=0;i<n;i++){a+=o.waveformData[i].max; b+=o.heardWaveform[i].max} return {n:n, ratio:b/a, faint:o.cleanWaveformPath!==''}})()")
+    sound = os.path.join(R.WORK, "own.wfm")
+    api.exec(f"Backend.waveformGenerator.generateWaveform({J(FILE)}, {J(sound)}, 'own'); return true;")
+    wait_until(lambda: os.path.exists(sound) and os.path.getsize(sound) >= 16 + 8 * 100 * SECONDS, 60, "waveform of the original")
+    api.exec(f"var m={P}.clipsModel; for (var i=0;i<m.count;i++) if (m.get(i).trackId==='A1') m.setProperty(i,'waveformPath',{J(sound)}); return true;")
+    wait_until(lambda: (wave_of("ba") or {}).get("faint") is True, 30, "waveform of the cleaned sound")
+    w = {c: wave_of(c) for c in ("aa", "ba")}
+    check("the waveform shows what is heard", w["ba"]["n"] >= 400 and abs(w["ba"]["ratio"] - 0.5) < 0.05 and w["aa"]["ratio"] == 1 and not w["aa"]["faint"], w)
+    # where it stands: the loudest hundredths of a piece at 200 s of the recording, in both files
+    peaks = lambda f, side: np.array([abs(p[side]) for p in api.eval(f"Backend.waveformGenerator.loadWaveformSlice({J(f)}, 200, 4)")])  # noqa: E731
+    a, b = peaks(sound, "max"), peaks(made[0][:-4] + ".wfm", "min")      # (the stand-in turns it upside down)
+    true = np.maximum(x[200 * RATE:204 * RATE].mean(1).reshape(400, 480).max(1), 0)
+    fit = [round(float(np.corrcoef(p, true)[0, 1]), 3) for p in (a, b)]
+    check("both waveforms stand at their time, late in a recording too", len(a) == len(b) == 400 and fit[0] > 0.6 and fit[1] > 0.99, {"like the sound": fit})
+    settle(); snap("clean_voice_waveform.png")
+    api.exec("root.currentWorkspace = 'Effects'; return true;"); ready(api)
+
     # --- what is heard
     s = export(api, folder, "full", 8)
     is_gain("the clip without it: the original", s, x, 1, [(1, 101), (3, 103)])
