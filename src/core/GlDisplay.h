@@ -22,4 +22,18 @@ GstContext *fromSinkMessage(GstMessage *message);
 // Gives the pipeline a display of its own (a render). Before its first state change.
 void giveOwn(GstElement *pipeline);
 
+// Every monitor has a GL context of its own, and all of them are in the list of Qt's one display. An
+// element that is not linked yet (a decoder, the sources of a stack nlecomposition is building) takes the
+// first of that list, and a sink puts its own there whenever it starts. So the sources of the timeline
+// got the Clip Monitor's context while its mixer had its own. Nothing makes one context wait for the
+// other: a picture that was still to be drawn was written over by a later one from the same pool, and
+// after a jump the start of playing went back and forth (2026-12-30).
+
+// The context of this qml6glsink is the one that elements of its pipeline find from now on.
+void prefer(GstElement *sink);
+// The context of this qml6glsink is only for what is linked to it. Once, as soon as the sink is in use.
+void keepPrivate(GstElement *sink);
+// For tests: how many GL contexts the elements of a pipeline have between them.
+int contextsIn(GstElement *pipeline);
+
 } // namespace GlDisplay

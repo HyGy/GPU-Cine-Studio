@@ -2672,6 +2672,7 @@ void TimelineEngine::setClips(const QVariantList &clipsIn)
         m_commitWanted = true;
         m_wasEmpty = false;
     } else {
+        GlDisplay::prefer(m_glSinkElement);
         qDebug() << "setClips: Calling ges_timeline_commit...";
         addAsyncTimeout("setClips commit", 5);
         const bool commitResult = issueCommit(CommitKind::Full, "setClips");
@@ -2743,6 +2744,7 @@ void TimelineEngine::play() {
     }
 
     qDebug() << "play(): Setting pipeline to PLAYING";
+    GlDisplay::prefer(m_glSinkElement);
     m_lateWordsFrom->store(g_get_monotonic_time() + kStartGraceUs);
     GstStateChangeReturn ret = gst_element_set_state(GST_ELEMENT(m_pipeline), GST_STATE_PLAYING);
     // GES has just set the size of this queue to 2 seconds (ges-pipeline.c, on the way to PLAYING).
@@ -2775,6 +2777,11 @@ int TimelineEngine::pictureBufferMb()
 int TimelineEngine::pictureBuffer(int width, int height, int mb)
 {
     return mb == 0 ? 0 : int(PictureBuffers::count(width, height, qint64(mb) * 1024 * 1024));
+}
+
+int TimelineEngine::glContextsForTests() const
+{
+    return m_pipeline ? GlDisplay::contextsIn(GST_ELEMENT(m_pipeline)) : 0;
 }
 
 int TimelineEngine::pictureBufferInUseForTests() const
@@ -2910,6 +2917,7 @@ void TimelineEngine::awaitSeekOnSinks(guint32 seek)
 
 void TimelineEngine::seekImpl(qint64 positionMs, bool fast, bool scrub, bool queuedReplay) {
     if (!m_pipeline) return;
+    GlDisplay::prefer(m_glSinkElement);
     // Any seek that is not a (still eligible) frame step cancels a pending
     // or half-collected scrub grain.
     if (scrub && (m_playing || fast
@@ -4816,6 +4824,7 @@ bool TimelineEngine::issueCommit(CommitKind kind, const char *reason)
     m_commitGl.start();
     m_commitWatchdog->start(kind == CommitKind::Full ? m_commitWatchdogFullMs : m_commitWatchdogLiveMs);
     qDebug() << "COMMIT issue #" << m_commitsIssued << (kind == CommitKind::Full ? "full" : "live") << reason;
+    GlDisplay::prefer(m_glSinkElement);
     const gboolean ok = ges_timeline_commit(m_timeline);
     if (!ok)
         qWarning() << "COMMIT #" << m_commitsIssued

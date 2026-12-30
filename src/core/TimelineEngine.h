@@ -417,6 +417,7 @@ public:
     Q_INVOKABLE static int pictureBufferMb();
     Q_INVOKABLE static int pictureBuffer(int width, int height, int mb);
     Q_INVOKABLE int pictureBufferInUseForTests() const;
+    Q_INVOKABLE int glContextsForTests() const;
     Q_INVOKABLE double canvasFps() const { return m_builtCanvas.fpsD > 0 ? double(m_builtCanvas.fpsN) / m_builtCanvas.fpsD : 0; }
     // Tests: inner timelines alive, previews and renders together.
     Q_INVOKABLE QVariantMap nestedStats() const;

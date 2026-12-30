@@ -1,6 +1,7 @@
 #include "VideoEngine.h"
 #include "GlTimeline.h"
 #include "Qml6GLSink.h"
+#include "GlDisplay.h"
 #include "GstElementDiscovery.h"
 #include <QGuiApplication>
 #include <QDebug>
@@ -132,6 +133,7 @@ void VideoEngine::setupPipeline() {
         if (!m_glVideoItem) {
             qWarning() << "VideoEngine: GCS_VIDEO_SINK=qml6glsink but setGLVideoItem() was never called";
         }
+        if (m_sink) GlDisplay::keepPrivate(m_glSinkElement);
         if (m_sink) g_object_set(G_OBJECT(m_pipeline), "video-sink", m_sink, NULL);
     } else if (!sinkOverride.isEmpty()) {
         m_sink = gst_element_factory_make(sinkOverride.constData(), "videosink");

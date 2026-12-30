@@ -55,6 +55,15 @@ def play_check(api, view, what):
     check(what, ok is not False and main is False, {"from": a, "to": api.eval(f"{view}.position")})
 
 
+def own_context(api, eng, what):
+    """All of a timeline's elements draw in one GL context, whatever another monitor has open: with
+    two of them pictures were written over before they were drawn, playing began back and forth."""
+    api.exec(f"{E}.seek(1000); return true;"); settle(f"{E}.previewSettled()", 20)
+    api.exec(f"{eng}.seek(3520); return true;"); settle(f"{eng}.previewSettled()", 20)
+    n = api.eval(f"{eng}.glContextsForTests()")
+    check(what, n == 1 or (n == 0 and not api.eval(f"{E}.glMode")), {"GL contexts": n})
+
+
 def main():
     api = GcsApi(timeout=90)
     wait_until(lambda: api.eval(f"!!({WS} && {P})") is True, 60, "workspace")
@@ -90,6 +99,7 @@ def main():
           {"ms": api.eval(f"{V}.duration"), "length": length})
     play_check(api, V, "it plays; the open timeline does not meanwhile")
     snap("monitor_linked.png")
+    own_context(api, V + ".engine", "a timeline in the Clip Monitor draws in one GL context")
 
     # --- Clip Information
     api.exec("Backend.selectedProjectBinItemId = 'timeline:lnk1'; return true;"); settle()
@@ -172,6 +182,11 @@ def main():
     api.exec(f"{SM}.openPath('', {J(os.path.join(R.MEDIA, 'pic.mp4'))}, false); return true;"); settle()
     wait_until(lambda: api.eval(f"{SM}.videoEngine.duration") > 0, 15, "file")
     check("a file after it", api.eval(f"{SM}.timelineId") == "" and api.eval(f"{V}.engine === null") is True, {})
+    # clips built while the Clip Monitor has a file
+    ids = [c["clipId"] for c in api.eval(f"{P}.clipsArray()")][:2]
+    api.exec(f"{P}.deleteClipsById({J(ids)}, true, {{}}); return true;"); settle(f"{E}.previewSettled()", 20)
+    api.exec(f"{P}.undo(); return true;"); settle(f"{E}.previewSettled()", 20)
+    own_context(api, E, "the timeline too, with a file in the Clip Monitor")
     wait_until(lambda: api.eval(f"{E}.nestedStats().alive") <= 2, 10, "inner timelines freed")
     check("no player is left behind", api.eval(f"{E}.nestedStats().alive") <= 2, api.eval(f"{E}.nestedStats()"))
 
