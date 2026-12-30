@@ -46,17 +46,32 @@ Item {
         if (e && e.playing) e.pause()
     }
 
-    function syncType() {
-        var list = timelinePanel ? timelinePanel.availableTransitionTypes : []
-        var idx = -1
-        if (info) {
-            // "dissolve" (the default video type name) is GES's "crossfade".
-            var want = info.type === "dissolve" ? "crossfade" : info.type
-            for (var i = 0; i < list.length; i++)
-                if (list[i].nick === want) { idx = i; break }
-        }
-        typeCombo.currentIndex = idx
+    // ("dissolve", the default video type name, is GES's "crossfade")
+    readonly property string currentType: info === null ? "" : info.type === "dissolve" ? "crossfade" : info.type
+    readonly property bool locked: info !== null && timelinePanel.lockedClipIds.has(transId)
+
+    // ----- the cards
+    readonly property var types: (timelinePanel ? timelinePanel.availableTransitionTypes : []).map(function(t) { return { type: t.nick, name: t.label } })
+    readonly property var typesOf: ({
+        "Dissolve": ["crossfade"],
+        "Box": ["box-wipe-br", "box-wipe-bl", "box-wipe-rc"],
+        "Doors": ["barndoor-v", "barndoor-h", "barndoor-dbl", "barndoor-dtl", "barnvee-u"],
+        "Iris": ["iris-rect", "four-box-wipe-ci"],
+        "Clock": ["clock-cw12"]
+    })
+    function sectionOf(item) {
+        for (var s in typesOf) if (typesOf[s].indexOf(item.type) !== -1) return s
+        return "Wipe"
     }
+    function chooseType(type) {
+        if (!info || !info.isVideo || type === currentType) return
+        pauseIfPlaying()
+        timelinePanel.setTransitionTypeById(transId, type)
+        returnFocus()
+    }
+    // another transition: its type is in sight
+    function showCurrent() { if (cards.visible) cards.reveal(currentType) }
+
     // Softness / direction apply to wipes only (a dissolve has no edge).
     readonly property bool isWipe: info !== null && info.isVideo
                                    && info.type !== "crossfade" && info.type !== "dissolve"
@@ -87,15 +102,14 @@ Item {
     }
 
     onInfoChanged: {
-        syncType()
         syncWipeParams()
         if (!busy) syncFields()
         // The transition is gone (removed, undone, clip deleted): drop the
         // selection once the dust of a multi-step model edit has settled.
         if (transId !== "" && info === null) goneTimer.restart()
     }
-    onTransIdChanged: { syncType(); syncFields(); syncWipeParams() }
-    Component.onCompleted: { syncType(); syncFields(); syncWipeParams() }
+    onTransIdChanged: { syncFields(); syncWipeParams(); Qt.callLater(showCurrent) }
+    Component.onCompleted: { syncFields(); syncWipeParams() }
 
     Timer {
         id: goneTimer
@@ -121,11 +135,40 @@ Item {
         verticalAlignment: Text.AlignVCenter
     }
 
-    // ---- selected transition ----
+    // ---- selected transition: the types, and its settings beside them (below, when it is narrow) ----
+    readonly property bool wide: width >= 480
+    CardBrowser {
+        id: cards
+        objectName: "transitionBrowser"
+        x: 8; y: 8
+        width: (panel.wide ? flick.x : panel.width) - 16
+        height: (panel.wide ? panel.height : flick.y) - 16
+        visible: panel.info !== null && panel.info.isVideo
+        onVisibleChanged: Qt.callLater(panel.showCurrent)
+        enabled: !panel.locked
+        opacity: enabled ? 1.0 : 0.55
+        kind: "transition"
+        settingsKey: "transitions/favourites"
+        sections: ["Dissolve", "Wipe", "Box", "Doors", "Iris", "Clock"]
+        sectionOf: panel.sectionOf
+        items: panel.types
+        card: TransitionCard {
+            required property var modelData
+            type: modelData.type
+            name: modelData.name
+            browser: cards
+            width: cards.cardWidth
+            current: type === panel.currentType
+            onChosen: panel.chooseType(type)
+        }
+    }
+
     Flickable {
         id: flick
-        anchors.fill: parent
-        anchors.margins: 8
+        x: cards.visible && panel.wide ? panel.width - width - 8 : 8
+        y: cards.visible && !panel.wide ? Math.round(panel.height * 0.55) : 8
+        width: cards.visible && panel.wide ? 200 : panel.width - 16
+        height: panel.height - y - 8
         visible: panel.info !== null
         clip: true
         contentWidth: width
@@ -135,7 +178,7 @@ Item {
 
         ColumnLayout {
             id: form
-            enabled: !(panel.info !== null && panel.timelinePanel.lockedClipIds.has(panel.transId))
+            enabled: !panel.locked
             opacity: enabled ? 1.0 : 0.55
             width: flick.width
             spacing: 8
@@ -163,24 +206,6 @@ Item {
 
             Rectangle { Layout.fillWidth: true; height: 1; color: "#2a2d31" }
 
-            Label { text: "Type"; color: "#cccccc" }
-            ComboBox {
-                id: typeCombo
-                objectName: "transitionTypeCombo"
-                Layout.fillWidth: true
-                enabled: panel.info !== null && panel.info.isVideo
-                model: panel.timelinePanel ? panel.timelinePanel.availableTransitionTypes : []
-                textRole: "label"
-                displayText: (panel.info && !panel.info.isVideo) ? "Crossfade"
-                             : (currentIndex < 0 && panel.info ? panel.info.type : currentText)
-                onActivated: function(i) {
-                    var nick = panel.timelinePanel.availableTransitionTypes[i].nick
-                    panel.pauseIfPlaying()
-                    panel.timelinePanel.setTransitionTypeById(panel.transId, nick)
-                    panel.syncType()
-                    panel.returnFocus()
-                }
-            }
             Label {
                 Layout.fillWidth: true
                 visible: panel.info !== null && !panel.info.isVideo
