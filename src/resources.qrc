@@ -8,6 +8,7 @@
         <file>ui/styles/GCSStyle/Menu.qml</file>
         <file>ui/styles/GCSStyle/MenuItem.qml</file>
         <file>ui/styles/GCSStyle/MenuSeparator.qml</file>
+        <file>ui/styles/GCSStyle/ToolTip.qml</file>
 		<file>ui/About.qml</file>
 		<file>ui/GPUInfoDialog.qml</file>
 		<file>ui/UpdateDialog.qml</file>
