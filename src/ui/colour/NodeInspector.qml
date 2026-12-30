@@ -38,6 +38,12 @@ Rectangle {
         return ops && nodeId !== "" ? ops.node(nodeId) : null
     }
     readonly property string nodeType: nodeData ? nodeData.type : ""
+    // can the node select a part of the picture?
+    readonly property bool selects: nodeType === "corrector" || nodeType === "between"
+    // does the palette of this page (see `page`) work on the node?
+    function fits(page) { return [2, 3, 7, 8].indexOf(page) >= 0 ? selects : nodeType === "corrector" || page === 5 && nodeType === "lut3d" }
+    property var selection: null         // ColourStaticStore, for the Track Between page
+    signal paletteRequested(string kind)
     readonly property string gradeId: {
         timelinePanel ? timelinePanel.effectsRevision : 0
         var g = ops ? ops.grade() : null
@@ -333,7 +339,7 @@ Rectangle {
                           : (!root.nodeData || root.nodeType === "corrector") ? "Primaries - " + (root.logMode ? "Log Wheels" : root.primariesMode === "bars" ? "Color Bars" : "Color Wheels")
                           : "Node " + (root.ops.nodeIndex(root.ops.grade(), root.nodeId) + 1) + " - "
                             + (root.nodeType === "lut3d" ? "3D LUT" : root.nodeType === "layer" ? "Layer mixer" : root.nodeType === "splitter" ? "Splitter"
-                               : root.nodeType === "combiner" ? "Combiner" : root.nodeType === "media" ? "Media" : "Parallel mixer")
+                               : root.nodeType === "combiner" ? "Combiner" : root.nodeType === "media" ? "Media" : root.nodeType === "between" ? "Track Between" : "Parallel mixer")
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
@@ -368,7 +374,7 @@ Rectangle {
                 // qualifier modes (Resolve: the icons at the right of the Qualifier header)
                 PaletteTabs {
                     objectName: "qualifierModes"
-                    visible: root.paletteKind === "qualifier" && root.nodeType === "corrector"
+                    visible: root.paletteKind === "qualifier" && root.selects
                     iconSize: 14
                     model: [ { kind: "modeHsl", tip: "HSL", current: qualifier.mode === "hsl" },
                              { kind: "modeRgb", tip: "RGB", current: qualifier.mode === "rgb" },
@@ -380,7 +386,7 @@ Rectangle {
                 }
                 Button {
                     objectName: "resetQualifierButton"
-                    visible: root.paletteKind === "qualifier" && root.nodeType === "corrector"
+                    visible: root.paletteKind === "qualifier" && root.selects
                     text: "Reset"
                     implicitHeight: 22
                     font.pixelSize: 11
@@ -413,7 +419,7 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: root.middle && !!root.nodeData && root.nodeType !== "corrector" && !(root.page === 5 && root.nodeType === "lut3d")
+            visible: root.middle && !!root.nodeData && !root.fits(root.page)
             text: (root.paletteKind === "curves" ? "Curves apply" : root.paletteKind === "qualifier" ? "Qualifiers apply"
                    : root.paletteKind === "key" ? "Key settings apply" : root.paletteKind === "lut" ? "LUTs apply"
                    : root.paletteKind === "tracker" ? "Trackers apply"
@@ -424,7 +430,7 @@ Rectangle {
             color: "#888888"
             font.pixelSize: 11
         }
-        Item { Layout.fillHeight: true; visible: root.middle && !!root.nodeData && root.nodeType !== "corrector" && !(root.page === 5 && root.nodeType === "lut3d") }
+        Item { Layout.fillHeight: true; visible: root.middle && !!root.nodeData && !root.fits(root.page) }
         Text {
             Layout.fillWidth: true
             visible: !root.nodeData
@@ -839,6 +845,17 @@ Rectangle {
             onBrowse: pictureDialog.open()
         }
 
+        BetweenPanel {
+            objectName: "betweenPanel"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.nodeType === "between" && root.paletteKind === "primaries"
+            ctl: root
+            store: root.selection
+            timelinePanel: root.timelinePanel
+            onPaletteRequested: function(kind) { root.paletteRequested(kind) }
+        }
+
         // ---- Parallel mixer ----
         Text {
             Layout.fillWidth: true
@@ -885,20 +902,20 @@ Rectangle {
             objectName: "qualifierPanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.nodeType === "corrector" && root.page === 2
+            visible: root.selects && root.page === 2
             store: root.store
             clipId: root.clipId
-            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+            nodeId: root.selects ? root.nodeId : ""
         }
         WindowPanel {
             id: windowPanel
             objectName: "windowPanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.nodeType === "corrector" && root.page === 3
+            visible: root.selects && root.page === 3
             store: root.store
             clipId: root.clipId
-            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+            nodeId: root.selects ? root.nodeId : ""
         }
 
         TrackerPanel {
@@ -906,20 +923,21 @@ Rectangle {
             objectName: "trackerPanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.nodeType === "corrector" && root.page === 7
+            visible: root.selects && root.page === 7
             store: root.store
             task: root.trackTask
             timelineEngine: root.timelineEngine
             clipId: root.clipId
-            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+            nodeId: root.selects ? root.nodeId : ""
         }
 
         MaskPanel {
             id: maskPanel
+            between: root.nodeType === "between"
             objectName: "maskPanel"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.nodeType === "corrector" && root.page === 8
+            visible: root.selects && root.page === 8
             task: root.objectTask
             store: root.store
             timelinePanel: root.timelinePanel
@@ -931,7 +949,7 @@ Rectangle {
             inClip: trackerPanel.inClip
             timelineEngine: root.timelineEngine
             clipId: root.clipId
-            nodeId: root.nodeType === "corrector" ? root.nodeId : ""
+            nodeId: root.selects ? root.nodeId : ""
         }
 
         EffectsPanel {

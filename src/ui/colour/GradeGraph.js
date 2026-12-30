@@ -19,6 +19,12 @@ function isMixer(n) { return !!n && (n.type === "parallel" || n.type === "layer"
 function isCombiner(n) { return !!n && n.type === "combiner" }
 function isSplitter(n) { return !!n && n.type === "splitter" }
 function isMedia(n) { return !!n && n.type === "media" }                       // a picture from a file: no input
+// "Track Between": the picture goes on as it is; what the node selects is cut out of the finished
+// picture and lies above the tracks over the clip, up to params.over. One per grade, the last node.
+function isBetween(n) { return !!n && n.type === "between" }
+function betweenOf(g) { return (g && g.nodes.filter(isBetween)[0]) || null }
+// can it have a selection (qualifier, windows, object mask)?
+function selects(n) { return !!n && (n.type === "corrector" || n.type === "between") }
 // [param, label, from, to, default] of its sliders
 var MEDIA_PARAMS = [["scale", "Scale", 1, 400, 100], ["x", "Position X", -100, 100, 0], ["y", "Position Y", -100, 100, 0], ["opacity", "Opacity", 0, 100, 100]]
 function isSmall(n) { return isMixer(n) || isCombiner(n) || isSplitter(n) }     // the narrow boxes with an icon
@@ -346,7 +352,10 @@ function removeLinksOf(g, pred) {
 function connect(g, from, to, port) {
     if (from === "out") return "nothing comes out of Output"
     if (to === "src") return "nothing goes into Source"
-    if (from === "src" && to === "out") return "Source cannot be linked straight to Output"
+    if (from === "src" && to === "out") {
+        if (!betweenOf(g)) return "Source cannot be linked straight to Output"
+        to = betweenOf(g).id
+    }
     if (from !== "src" && !nodeById(g, outId(from))) return "unknown node " + from
     var tn = to === "out" ? null : nodeById(g, to)
     if (to !== "out" && !tn) return "unknown node " + to
@@ -368,7 +377,41 @@ function connect(g, from, to, port) {
     return true
 }
 
+// Track Between stays the last node: what an edit put after it, or linked to Output beside
+// it, comes before it.
+function keepLast(g) {
+    var B = betweenOf(g)
+    if (!B || !g.links && g.nodes[g.nodes.length - 1] === B) return
+    materialize(g)
+    function source(id) { var l = g.links.filter(function(x) { return x.to === id })[0]; return l ? outRef(l) : "" }
+    var into = source(B.id), last = source("out")
+    if (last === "" || last === B.id) last = into
+    var after = g.links.filter(function(l) { return l.from === B.id && l.to !== "out" })
+    removeLinksOf(g, function(l) { return l.from === B.id || l.to === B.id || l.to === "out" })
+    if (into !== "") after.forEach(function(l) { g.links.push(makeLink(into, l.to, l.port || 0)) })
+    else after.forEach(function(l) { if (isMixer(nodeById(g, l.to))) compact(g, l.to) })
+    if (last !== "") g.links.push(makeLink(last, B.id, 0))
+    g.links.push(makeLink(B.id, "out", 0))
+    var b = last === "" ? null : layout(g, null).nodes[outId(last)]
+    if (b) B.x = Math.max(B.x, Math.round(b.x + b.w / 2 + 46 + NODE_W / 2))
+}
+
+function addBetween(g) {
+    if (betweenOf(g)) return null
+    materialize(g)
+    var B = makeNode(g, "between"), last = lastBeforeOut(g), b = layout(g, null).nodes[last]
+    if (last === "" && !g.nodes.length) last = "src"
+    B.x = b ? Math.round(b.x + b.w / 2 + 46 + NODE_W / 2) : COL
+    B.y = b ? Math.round(b.y) : 0
+    g.nodes.push(B)
+    if (last === "src") g.links.push(makeLink("src", B.id, 0))
+    keepLast(g)
+    return B
+}
+
 function removeLink(g, key) {
+    var B = betweenOf(g)
+    if (B && key === linkKey({ from: B.id, to: "out", port: 0 })) return "Track Between is always the last node before Output"
     var gone = removeLinksOf(g, function(l) { return linkKey(l) === key })
     if (!gone.length) return false
     gone.forEach(function(l) { var n = nodeById(g, l.to); if (isMixer(n)) compact(g, l.to) })
@@ -466,10 +509,11 @@ function shift(g, ids, dx) {
     ids.forEach(function(id) { var n = nodeById(g, id); if (n) n.x += dx })
 }
 
-// the node (id) that feeds Output, "src" when src does, "" when none
+// the node (id) that feeds Output (or the Track Between there), "src" when src does, "" when none
 function lastBeforeOut(g) {
     var r = ""
-    g.links.forEach(function(l) { if (l.to === "out") r = l.from })
+    var B = betweenOf(g), end = B ? B.id : "out"
+    g.links.forEach(function(l) { if (l.to === end) r = l.from })
     return r
 }
 
@@ -491,8 +535,9 @@ function addBefore(g, id, type) {
 // A serial node after `sel` ("" = the one before Output). Returns the new node or null.
 function addSerial(g, sel, type) {
     materialize(g)
-    if (!sel || (sel !== "src" && !nodeById(g, sel))) sel = lastBeforeOut(g)
-    if (!sel) sel = g.nodes.length ? g.nodes[g.nodes.length - 1].id : "src"
+    if (!sel || (sel !== "src" && !nodeById(g, sel)) || isBetween(nodeById(g, sel))) sel = lastBeforeOut(g)
+    var others = g.nodes.filter(function(n) { return !isBetween(n) })
+    if (!sel) sel = others.length ? others[others.length - 1].id : "src"
     var s = sel === "src" ? null : nodeById(g, sel)
     if (isSplitter(s)) return null                  // which of its three outputs?
     var n = makeNode(g, type)
@@ -507,7 +552,10 @@ function addSerial(g, sel, type) {
     outs.forEach(function(l) { l.from = n.id })
     g.nodes.push(n)
     g.links.push({ from: sel, to: n.id, port: 0 })
-    if (!outs.length && !g.links.some(function(l) { return l.to === "out" }) && !s) g.links.push({ from: n.id, to: "out", port: 0 })
+    if (!outs.length && !g.links.some(function(l) { return l.to === "out" && !isBetween(nodeById(g, l.from)) }) && !s) {
+        removeLinksOf(g, function(l) { return l.to === "out" })
+        g.links.push({ from: n.id, to: "out", port: 0 })
+    }
     return n
 }
 
@@ -538,9 +586,9 @@ function addSplitter(g, sel) {
 // Returns {node, mixer} or null.
 function addBranch(g, sel, mixType) {
     materialize(g)
-    if (!sel || !nodeById(g, sel)) {
-        var last = lastBeforeOut(g)
-        sel = last && last !== "src" ? last : (g.nodes.length ? g.nodes[g.nodes.length - 1].id : "")
+    if (!sel || !nodeById(g, sel) || isBetween(nodeById(g, sel))) {
+        var last = lastBeforeOut(g), others = g.nodes.filter(function(n) { return !isBetween(n) })
+        sel = last && last !== "src" ? last : (others.length ? others[others.length - 1].id : "")
     }
     var s = sel ? nodeById(g, sel) : null
     if (!s) return { node: addSerial(g, "", "corrector"), mixer: null }
@@ -635,6 +683,7 @@ function resetNode(g, id) {
     if (n.type === "layer") n.params = { mode: "normal", opacity: 1.0 }
     else if (n.type === "lut3d") n.params = { intensity: 1.0 }
     else if (n.type === "media") n.params = { location: n.params.location || "" }
+    else if (isBetween(n)) n.params = n.params && n.params.over ? { over: n.params.over } : {}
     else n.params = {}
     return true
 }
@@ -647,10 +696,14 @@ function valid(g) {
         if (!n.id || n.id === "src" || n.id === "out" || n.id.indexOf("/") >= 0) return "bad node id " + n.id
         if (ids[n.id]) return "duplicate id " + n.id
         ids[n.id] = n
-        if (["corrector", "lut3d", "parallel", "layer", "splitter", "combiner", "media"].indexOf(n.type) < 0) return "bad type"
+        if (["corrector", "lut3d", "parallel", "layer", "splitter", "combiner", "media", "between"].indexOf(n.type) < 0) return "bad type"
         if (["parallel", "splitter", "combiner"].indexOf(n.type) >= 0 && n.params && Object.keys(n.params).length) return n.type + " has no params"
         if (n.locked !== undefined && typeof n.locked !== "boolean") return "bad locked"
     }
+    var B = betweenOf(g)
+    if (B && g.nodes.filter(isBetween).length > 1) return "only one Track Between"
+    if (B && (g.links ? g.links.some(function(l) { return l.from === B.id ? l.to !== "out" : l.to === "out" }) : g.nodes[g.nodes.length - 1] !== B))
+        return "Track Between has to be the last node before Output"
     var kids = {}, ktaken = {}, km = g.keyMixers || [], kl = g.keyLinks || []
     for (var a = 0; a < km.length; a++) {
         if (!km[a].id || ids[km[a].id] || kids[km[a].id]) return "bad key mixer id " + km[a].id

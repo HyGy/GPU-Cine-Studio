@@ -71,6 +71,7 @@
 #include "core/cpu/gstcsgrade.h"
 #include "core/gl/gstglgradegraph.h"
 #include "core/cpu/gstcsgradegraph.h"
+#include "core/cpu/gstcut.h"
 #include "core/cpu/gstcsrgbtoyuv.h"
 #include "core/NodeThumbs.h"
 #include "core/gl/gstglbrightcontrast.h"
@@ -335,6 +336,9 @@ int main(int argc, char *argv[]) {
     }
     if (!gst_cs_grade_graph_register()) {
         fprintf(stderr, "warning: could not register gcsgradegraph; CPU colour grade unavailable\n");
+    }
+    if (!gcc_cut_register()) {
+        fprintf(stderr, "warning: could not register gcccuttap; the Track Between node is unavailable\n");
     }
     // "gcsrgbtoyuv": the CPU export's canvas -> encoder format step.
     if (!gst_cs_rgb_to_yuv_register()) {

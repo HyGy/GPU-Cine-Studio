@@ -1,6 +1,7 @@
 #include "NestedSource.h"
 #include "PictureBuffers.h"
 #include "ClipEffects.h"
+#include "CutLayer.h"
 #include "TimeConv.h"
 
 #include <QDebug>
@@ -233,6 +234,10 @@ GESTimeline *buildTimeline(const Inner &in, GESTrackType type)
                 qWarning() << "NestedSource: title clip left out" << c.clipId << err;
             continue;
         }
+        if (c.isCut()) {
+            if (video && !CutLayer::addClip(layer, c)) qWarning() << "NestedSource: clip refused" << c.clipId;
+            continue;
+        }
         clipType = GESTrackType(clipType & type);
         if (!clipType) continue;
         GESClip *added = nullptr;
@@ -252,7 +257,8 @@ GESTimeline *buildTimeline(const Inner &in, GESTrackType type)
             continue;
         }
         ClipEffects::applyToClip(added, c.effects, ctx.projectDir, ctx.gl, ClipEffects::DisabledEffects::AddInactive);
-        if (!video) ClipBuilder::applyTrackAudio(added, c);
+        if (video) CutLayer::addTap(added, c);
+        else ClipBuilder::applyTrackAudio(added, c);
     }
 
     // The picture or the sound may end before the timeline does, but the outer
@@ -431,7 +437,7 @@ static void collect(const QVariantList &clips, QStringList &out)
         const Clip c = ClipBuilder::fromMap(v.toMap());
         if (c.isNested()) {
             collect(c.nestedClips, out);
-        } else if (!c.isTitle()) {
+        } else if (!c.isTitle() && !c.isCut()) {
             const QString path = ClipBuilder::localPath(c.itemPath);
             if (!out.contains(path)) out << path;
         }

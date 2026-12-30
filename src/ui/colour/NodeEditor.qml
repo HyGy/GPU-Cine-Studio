@@ -335,6 +335,14 @@ Rectangle {
         if (id === "") flash(ops.lastError || "The track of the clip is locked.")
         else { select(id); fit() }
     }
+    // Track Between: a part of the picture above tracks over the clip
+    readonly property bool canBetween: clipId !== "" && !!timelinePanel && timelinePanel.canHaveBetween(clipId)
+    function addBetween() {
+        if (!canBetween) return
+        var id = ops.addBetween()
+        if (id === "") flash(ops.lastError || "The track of the clip is locked.")
+        else { select(id); fit() }
+    }
     function applyLut(path) {
         if (selectedNodeId === "" || path === "") return
         var l = recentLuts.filter(function(x) { return x !== path })
@@ -531,6 +539,7 @@ Rectangle {
             MenuItem { text: "Splitter"; onTriggered: root.addFreeAt("splitter") }
             MenuItem { text: "Combiner"; onTriggered: root.addFreeAt("combiner") }
             MenuItem { objectName: "addMediaItem"; text: "Media..."; onTriggered: pictureDialog.open() }
+            MenuItem { objectName: "addBetweenItem"; text: "Track Between"; enabled: root.canBetween; onTriggered: root.addBetween() }
             MenuItem {
                 objectName: "addKeyMixerItem"
                 text: "Key Mixer"; enabled: root.nodes.length > 0
@@ -628,6 +637,11 @@ Rectangle {
                 c.strokeRect(2.5, 3.5, 13, 11)
                 c.beginPath(); c.arc(6.5, 7, 1.2, 0, 7); c.fill()
                 c.beginPath(); c.moveTo(3, 13); c.lineTo(8, 9.5); c.lineTo(10, 11.5); c.lineTo(12.5, 8.5); c.lineTo(15, 11.5); c.stroke()
+            } else if (kind === "between") {       // a T between the picture behind and the part in front
+                c.strokeRect(2, 3.5, 14, 11)
+                c.beginPath(); c.moveTo(4.5, 6.5); c.lineTo(10.5, 6.5); c.moveTo(7.5, 6.5); c.lineTo(7.5, 12); c.stroke()
+                c.beginPath(); c.arc(12, 9.6, 1.7, 0, 7); c.fill()
+                c.beginPath(); c.moveTo(8.8, 14.5); c.arc(12, 14.5, 3.2, Math.PI, 0); c.closePath(); c.fill()
             } else if (kind === "lock" || kind === "unlock") {
                 c.strokeRect(3.5, 8, 11, 7.5)
                 c.beginPath()
@@ -707,6 +721,9 @@ Rectangle {
                        onClicked: root.addBranch("layer") }
                 TBtn { objectName: "addMediaButton"; icon: "media"; enabled: root.clipId !== ""; tip: "Add a picture (logo, frame, texture) on top"
                        onClicked: pictureDialog.open() }
+                TBtn { objectName: "addBetweenButton"; icon: "between"; enabled: root.canBetween
+                       tip: "Track Between: a part of this clip in front of the titles and clips on the tracks above"
+                       onClicked: root.addBetween() }
                 Item {                       // what is graded, a click opens the Clip / Timeline choice
                     id: modeButton
                     objectName: "gradeModeButton"
@@ -992,7 +1009,7 @@ Rectangle {
                             x: 0; y: -16
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: nb.nd ? (nb.nd.label || (nb.nd.type === "lut3d" ? "LUT" : nb.nd.type === "media" ? ((nb.nd.params || {}).location || "Media").split("/").pop() : "")) : ""
+                            text: nb.nd ? (nb.nd.label || (nb.nd.type === "lut3d" ? "LUT" : nb.nd.type === "media" ? ((nb.nd.params || {}).location || "Media").split("/").pop() : nb.nd.type === "between" ? "Track Between" : "")) : ""
                             color: "#c4c8cd"
                             font.pixelSize: 11
                             elide: Text.ElideRight

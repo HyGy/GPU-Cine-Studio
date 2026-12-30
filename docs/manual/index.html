@@ -911,15 +911,25 @@
 <h3 id="key">Key</h3>
 <figure><img src="images/palette-key.jpg" alt="The Key palette"><figcaption>The key is everything the node has selected.</figcaption></figure>
 <p>White is where the node works. The most useful value is <b class="ui">Key Output &gt; Gain</b>: the strength of the whole node. 0.5 gives half of the correction. <b class="ui">Key Input</b> is the selection that comes from another node over a blue line, <b class="ui">Qualifier</b> the node's own. The two small buttons invert it, or add it instead of limiting.</p>
-<h4 id="alpha-output">Alpha: put a title behind somebody</h4>
-<p>Under <b class="ui">Output</b> there is a blue input named <b class="ui">Alpha</b>. What the linked node selects stays visible; the track below shows through the rest.</p>
-<ol class="steps">
-<li>Put the clip on V1, the title on V2 above it, and a copy of the clip on V3 exactly above the first one.</li>
-<li>Select the copy on V3 and open the Colour workspace.</li>
-<li>Give its node an <a href="#object-mask">object mask</a> of the person, or a window or a qualifier.</li>
-<li>Drag from the blue square of the node to the blue triangle of <b class="ui">Alpha</b>.</li>
-</ol>
+<h4 id="alpha-output">Alpha: a clip with transparent parts</h4>
+<p>Under <b class="ui">Output</b> there is a blue input named <b class="ui">Alpha</b>. Drag the blue square of a node to it: what that node selects stays visible, the track below shows through the rest. A clip in front of another background is made this way.</p>
 <p>To undo it, drag the blue line away from <b class="ui">Alpha</b>, or click it and press <kbd>Delete</kbd>. A Rotate or Flip on a later node does not turn the alpha; use the ones in the effect list for that.</p>
+
+<h3 id="track-between">Track Between: put a title behind somebody</h3>
+<p>The title stays on its own track and somebody in the picture covers it. No copy of the clip is needed.</p>
+<ol class="steps">
+<li>Put the clip on V1 and the title on V2 above it.</li>
+<li>In the Logging workspace, click the person and track them as an <a href="#objects">object</a>.</li>
+<li>Select the clip on V1, open the Colour workspace and click <b class="ui">Track Between</b> in the node editor's toolbar (the button with a T behind a person).</li>
+<li>The new node is selected. Click <b class="ui">Object Mask</b> in its settings and choose the object.</li>
+</ol>
+<table><thead><tr><th>To do this</th><th>Do that</th></tr></thead><tbody>
+<tr><td>Put more tracks behind</td><td>Choose the highest one at <b class="ui">Goes in between</b>. V3 takes V2 and V3.</td></tr>
+<tr><td>Use something simpler than an object</td><td>Draw a <a href="#windows">window</a> on the node, or pick a colour with its qualifier. A window can be tracked too.</td></tr>
+<tr><td>Correct the edge</td><td><b class="ui">Shrink / Grow</b> and <b class="ui">Softness</b> in the Object Mask palette of the node.</td></tr>
+<tr><td>Switch it off for a moment</td><td>Select the node and press <kbd>Ctrl+D</kbd>.</td></tr>
+</tbody></table>
+<p>The node is always the last one before <b class="ui">Output</b>; new nodes go before it, so the part in front gets the same colours. Where the object is not tracked, the title covers it: the Object Mask palette lists those places. Fades, transitions, position and zoom of the clip move the part in front too.</p>
 
 <h3 id="media-node">Media node: a logo or a texture</h3>
 <p>The picture button of the node editor's toolbar puts a picture on top of the graded one: a logo, a frame, a paper texture. PNG, JPEG, WebP, TIFF and SVG work, with their transparency.</p>

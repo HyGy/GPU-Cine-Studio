@@ -66,7 +66,9 @@ QStringList orderedTrackIds(const QStringList &trackIds)
         else if (id.startsWith("A")) audioIds.append(id);
     }
     std::sort(videoIds.begin(), videoIds.end(), [](const QString &a, const QString &b) {
-        return a.mid(1).toInt() > b.mid(1).toInt();
+        // "V2^1": 2, 1
+        const auto key = [](const QString &id) { return qMakePair(id.section('^', 0, 0).mid(1).toInt(), id.section('^', 1).toInt()); };
+        return key(a) > key(b);
     });
     std::sort(audioIds.begin(), audioIds.end(), [](const QString &a, const QString &b) {
         return a.mid(1).toInt() < b.mid(1).toInt();
@@ -163,6 +165,11 @@ int userEffectIndex(GESClip *gesClip)
 {
     gint n = 0;
     return ges_meta_container_get_int(GES_META_CONTAINER(gesClip), kSpeedEffectsMeta, &n) ? n : 0;
+}
+
+void ownEffectAdded(GESClip *gesClip)
+{
+    ges_meta_container_set_int(GES_META_CONTAINER(gesClip), kSpeedEffectsMeta, userEffectIndex(gesClip) + 1);
 }
 
 bool applySpeed(GESClip *gesClip, const Clip &clip)

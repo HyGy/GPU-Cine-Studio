@@ -52,9 +52,9 @@ Rectangle {
         keyframes.nodes().forEach(function(n, i) {
             var tracks = GK.tracks(n)
             if (!tracks.length) return
-            var open = opened[clipId + "/" + n.id] === true && n.type === "corrector"
-            out.push({ node: n.id, track: "", level: 1, open: open, opens: n.type === "corrector", on: n.enabled !== false, locked: n.locked === true,
-                       name: (n.type === "corrector" ? "Corrector " : tracks[0].name + " ") + (i + 1), label: n.label || "" })
+            var parts = n.type === "corrector" || n.type === "between", open = opened[clipId + "/" + n.id] === true && parts
+            out.push({ node: n.id, track: "", level: 1, open: open, opens: parts, on: n.enabled !== false, locked: n.locked === true,
+                       name: (n.type === "corrector" ? "Corrector " : n.type === "between" ? "Track Between " : tracks[0].name + " ") + (i + 1), label: n.label || "" })
             if (open) tracks.forEach(function(t) {
                 var w = t.id.indexOf("window:") === 0 ? parseInt(t.id.slice(7)) : -1
                 var fx = t.id.indexOf("fx:") === 0 ? parseInt(t.id.slice(3)) : -1

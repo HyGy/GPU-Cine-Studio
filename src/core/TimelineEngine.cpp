@@ -9,6 +9,7 @@
 #include "ClipBuilder.h"
 #include "NestedSource.h"
 #include "ClipEffects.h"
+#include "CutLayer.h"
 #include "ObjectLinks.h"
 #include "TitleClips.h"
 #include "GesTransitions.h"
@@ -976,6 +977,7 @@ void TimelineEngine::addNestedClip(const TimelineClip &c, const QVariantMap &cli
     applied["wipeParams"] = wipeParamsFor(clipMap);
     m_appliedClips.insert(c.clipId, applied);
     ClipEffects::applyToClip(added, c.effects, m_projectDir, m_glMode, ClipEffects::DisabledEffects::AddInactive);
+    CutLayer::addTap(added, c);
     if (c.hasAudio) {
         if (!qEnvironmentVariableIsSet("GCS_DISABLE_PAN")) addPanEffect(added, c.clipId);
         if (!qEnvironmentVariableIsSet("GCS_DISABLE_METER")) addMeterEffect(added, c.clipId);
@@ -1050,6 +1052,22 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
             m_appliedClips.insert(clipId, appliedFields);
         }
         ClipEffects::applyToClip(titleClip, ClipBuilder::titleEffects(c.effects), m_projectDir, m_glMode, ClipEffects::DisabledEffects::AddInactive);
+        return;
+    }
+
+    // What a Track Between node cuts out of another clip.
+    if (c.isCut()) {
+        GESLayer *layer = m_layers.value(trackId, nullptr);
+        GESClip *added = layer && duration > 0 ? CutLayer::addClip(layer, c) : nullptr;
+        if (!added) {
+            qWarning() << "TimelineEngine: layer refused" << clipId << "on" << trackId;
+            return;
+        }
+        m_clipObjects.insert(clipId, added);
+        QVariantMap applied{{"itemPath", QString()}, {"trackId", trackId}, {"startTime", start}, {"durationSeconds", duration}, {"sourceOffset", 0.0},
+                            {"hasVideo", hasVideo}, {"hasAudio", hasAudio}, {"effects", QString()}, {"clipKind", c.clipKind},
+                            {"wipeNick", wipeNickFor(clipMap)}, {"wipeParams", wipeParamsFor(clipMap)}};
+        m_appliedClips.insert(clipId, applied);
         return;
     }
 
@@ -1201,6 +1219,7 @@ void TimelineEngine::addClipToGES(const QVariantMap &clipMap, qint64 &maxDuratio
                     // layer belonging to a timeline.
                     ClipEffects::applyToClip(addedClip, effectsJson, m_projectDir, m_glMode,
                                              ClipEffects::DisabledEffects::AddInactive);
+                    CutLayer::addTap(addedClip, c);
                     if (!m_nodeThumbClip.isEmpty() && clipId == m_nodeThumbClip)
                         ClipEffects::setGradeNodeThumbs(addedClip, true, m_nodeThumbWidth);
                     if (!m_probeClip.isEmpty() && clipId == m_probeClip)
@@ -5078,7 +5097,7 @@ void TimelineEngine::applyTrackActivation(const QString &trackId)
     // pair) GStreamer fails with "NleComposition structure is not valid"
     // and the audio dies. Audio mute is done at the source instead, via
     // a (near-)zero source volume in applyTrackVolume().
-    const bool active = isVideo ? !m_hiddenVideoTracks.contains(trackId) : true;
+    const bool active = isVideo ? !m_hiddenVideoTracks.contains(TrackBetween::sourceTrack(trackId)) : true;
 
     // Restricted to this ONE track on purpose: passing NULL would mean
     // "all tracks", which would couple a video row's hide to the audio
@@ -5531,7 +5550,8 @@ void TimelineEngine::setTrackVideoHidden(const QString &trackId, bool hidden)
     if (hidden == m_hiddenVideoTracks.contains(trackId)) return;
     if (hidden) m_hiddenVideoTracks.insert(trackId);
     else        m_hiddenVideoTracks.remove(trackId);
-    applyTrackActivation(trackId);
+    for (auto it = m_layers.constBegin(); it != m_layers.constEnd(); ++it)
+        if (TrackBetween::sourceTrack(it.key()) == trackId) applyTrackActivation(it.key());
     commitTrackActivation();
 }
 

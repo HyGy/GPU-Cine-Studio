@@ -155,7 +155,7 @@ QtObject {
         var c = workspace.colourLayout, s = c.trackTask.store, tp = workspace.timelinePanel, m = c.trackTask.media(o.clipId)
         if (m.why) return no("invalid_argument", m.why.replace("cannot be tracked", "cannot have an object mask"))
         var n = s.gradeNode(o.clipId, o.nodeId)
-        if (!n) return no("not_found", "The clip has no corrector node " + o.nodeId + " (get_clip shows its grade; set_clip_grade makes one).")
+        if (!n) return no("not_found", "The clip has no corrector or between node " + o.nodeId + " (get_clip shows its grade; set_clip_grade makes one).")
         s.flush()
         var was = s.objectMask(o.clipId, o.nodeId), now = Object.assign({ object: "", grow: 0, soft: 0, invert: false, fine: true }, was), any = o.clear === true
         ;["grow", "soft", "invert", "fine"].forEach(function(k) { if (o[k] !== undefined) { now[k] = o[k]; any = true } })

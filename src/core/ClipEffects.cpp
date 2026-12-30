@@ -1,4 +1,5 @@
 #include "ClipEffects.h"
+#include "TrackBetween.h"
 #include "TimeConv.h"
 
 #include <QDir>
@@ -753,11 +754,12 @@ QString gradeGraphJson(const QJsonObject &grade)
         if (!layers.isEmpty() || om.contains(QLatin1String("object")))
             params.insert(QStringLiteral("objectMask"), QJsonObject{{QStringLiteral("layers"), layers}, {QStringLiteral("grow"), om.value(QLatin1String("grow")).toDouble()},
                 {QStringLiteral("soft"), om.value(QLatin1String("soft")).toDouble()}, {QStringLiteral("invert"), om.value(QLatin1String("invert")).toBool()}});
+        if (type == QLatin1String("between")) params.remove(QStringLiteral("over"));
         if (type == QLatin1String("corrector")) { params.remove(QStringLiteral("lut")); params.remove(QStringLiteral("lutIntensity")); }
         const bool enabled = node.value(QLatin1String("enabled")).toBool(true);
         QJsonObject n;
         n.insert(QStringLiteral("id"), id);
-        n.insert(QStringLiteral("type"), type);
+        n.insert(QStringLiteral("type"), type == QLatin1String("between") ? QStringLiteral("corrector") : type);
         n.insert(QStringLiteral("enabled"), enabled);
         n.insert(QStringLiteral("params"), params);
         nodes.append(n);
@@ -820,6 +822,10 @@ QString gradeGraphJson(const QJsonObject &grade)
         g.insert(QStringLiteral("nodes"), nodes);
         g.insert(QStringLiteral("links"), out);
     }
+    // A Track Between node does nothing to the picture; what it selects is cut out of the result (TrackBetween.h).
+    for (const QJsonValue &nv : nodesIn)
+        if (nv.toObject().value(QLatin1String("type")).toString() == QLatin1String("between") && nv.toObject().value(QLatin1String("enabled")).toBool(true))
+            g.insert(QStringLiteral("cut"), nv.toObject().value(QLatin1String("id")));
     // The key side: a key comes from and goes to the corrector itself, never
     // its generated LUT node. Positions stay behind (moving is no change).
     const QJsonArray keyLinks = grade.value(QLatin1String("keyLinks")).toArray();
@@ -932,6 +938,14 @@ QString timelineGraph(const QString &gradeJson, const QString &projectDir)
     for (const QJsonValue &l : g.value(QLatin1String("keyLinks")).toArray())
         if (l.toObject().value(QLatin1String("to")).toString() != QLatin1String("out")) keys.append(l);
     g.insert(QStringLiteral("keyLinks"), keys);
+    QJsonArray nodes = g.value(QLatin1String("nodes")).toArray();       // and no tracks over it
+    for (qsizetype i = 0; i < nodes.size(); ++i) {
+        QJsonObject n = nodes[i].toObject();
+        if (n.value(QLatin1String("type")).toString() != QLatin1String("between")) continue;
+        n.insert(QStringLiteral("enabled"), false);
+        nodes[i] = n;
+    }
+    g.insert(QStringLiteral("nodes"), nodes);
     return resolveGraphPaths(gradeGraphJson(g), projectDir);
 }
 
@@ -1505,6 +1519,8 @@ bool planLiveUpdate(const QString &oldJson, const QString &newJson, QVector<Live
     };
     QJsonArray a, b;
     if (!parse(oldJson, a) || !parse(newJson, b)) return false;
+    // (the clip gives a part of its picture to the layer above, or no longer: CutLayer::addTap())
+    if ((TrackBetween::overTrack(oldJson, 1) > 0) != (TrackBetween::overTrack(newJson, 1) > 0)) return false;
     // Compared on what applyToClip() builds: the grade is ONE "gradegraph"
     // effect after the list; any change of its nodes, params or links is a
     // change of its "graph" string -> SetParam (no rebuild), the grade's own

@@ -8,6 +8,7 @@
 #include "core/ai/ToolRegistry.h"
 #include "core/ClipEffects.h"
 #include "core/GradeKeys.h"
+#include "core/TrackBetween.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -511,6 +512,20 @@ QJsonObject EditCommands::setClipEffects(const QString &clipId, const QJsonArray
     return res;
 }
 
+// Why the clip cannot have the between node of the grade, or ""
+static QString noBetween(const QJsonObject &clip, const QJsonObject &grade)
+{
+    for (const QJsonValue &v : grade.value(QStringLiteral("nodes")).toArray()) {
+        if (v.toObject().value(QStringLiteral("type")).toString() != QLatin1String("between")) continue;
+        if (clip.value(QStringLiteral("clipId")).toString() == QLatin1String(ClipEffects::kTimelineGradeId) || clip.value(QStringLiteral("clipKind")).toString() == QLatin1String("title"))
+            return QStringLiteral("A between node works on video clips only, not on a title or the whole timeline.");
+        const QString over = v.toObject().value(QStringLiteral("params")).toObject().value(QStringLiteral("over")).toString(), own = clip.value(QStringLiteral("trackId")).toString();
+        if (!over.isEmpty() && TrackBetween::trackNumber(over) <= TrackBetween::trackNumber(own))
+            return QStringLiteral("over must be a video track above the clip, which is on %1.").arg(own);
+    }
+    return {};
+}
+
 QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &grade,
                                        const QString &label, const EditContext &ctx)
 {
@@ -534,6 +549,7 @@ QJsonObject EditCommands::setClipGrade(const QString &clipId, const QJsonValue &
         e.insert(QStringLiteral("type"), QStringLiteral("grade"));
         const QJsonObject bad = checkEffectList(QJsonArray{e});
         if (!bad.isEmpty()) return bad;
+        if (const QString why = noBetween(before.graded(clipId), e); !why.isEmpty()) return error(QStringLiteral("invalid_argument"), why);
         if (!e.contains(QStringLiteral("enabled"))) e.insert(QStringLiteral("enabled"), true);
         QJsonArray nodes;
         for (const QJsonValue &nv : e.value(QStringLiteral("nodes")).toArray()) {
@@ -1410,6 +1426,7 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
     const QJsonValue nv = g.value(QStringLiteral("nodes"));
     if (!nv.isUndefined() && !nv.isArray()) return bad(QStringLiteral("nodes must be an array."));
     QHash<QString, QString> nodeType;       // id -> type
+    QString between;
     for (const QJsonValue &v : nv.toArray()) {
         if (!v.isObject()) return bad(QStringLiteral("every node must be an object."));
         const QJsonObject n = v.toObject();
@@ -1421,8 +1438,12 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         const QString type = n.value(QStringLiteral("type")).toString();
         const bool mixer = type == QLatin1String("parallel") || type == QLatin1String("layer");
         const bool channels = type == QLatin1String("splitter") || type == QLatin1String("combiner");
-        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer && !channels && type != QLatin1String("media"))
-            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel, layer, splitter, combiner or media.").arg(id));
+        if (type != QLatin1String("corrector") && type != QLatin1String("lut3d") && !mixer && !channels && type != QLatin1String("media") && type != QLatin1String("between"))
+            return bad(QStringLiteral("node %1: type must be corrector, lut3d, parallel, layer, splitter, combiner, media or between.").arg(id));
+        if (type == QLatin1String("between")) {                        // TrackBetween.h
+            if (!between.isEmpty()) return bad(QStringLiteral("node %1: at most one between node.").arg(id));
+            between = id;
+        }
         nodeType.insert(id, type);
         if (n.contains(QStringLiteral("enabled")) && !n.value(QStringLiteral("enabled")).isBool())
             return bad(QStringLiteral("node %1: enabled must be true or false.").arg(id));
@@ -1471,9 +1492,16 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 }
                 continue;
             }
-            if (type == QLatin1String("corrector")
+            if (type == QLatin1String("between") && it.key() == QLatin1String("over")) {
+                const QString over = it.value().toString();
+                if (!over.startsWith(QLatin1Char('V')) || over.mid(1).toInt() < 2)
+                    return bad(QStringLiteral("node %1: over must be a video track above the clip, e.g. \"V2\".").arg(id));
+                continue;
+            }
+            const bool selects = type == QLatin1String("corrector") || type == QLatin1String("between");
+            if (selects
                 && (it.key() == QLatin1String("qualifier") || it.key() == QLatin1String("windows")
-                    || it.key() == QLatin1String("key"))) {
+                    || (it.key() == QLatin1String("key") && type == QLatin1String("corrector")))) {
                 const QString m = checkMatteParam(id, it.key(), it.value());
                 if (!m.isEmpty()) return bad(m);
                 continue;
@@ -1507,13 +1535,15 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
                 continue;
             }
             // The object mask: which object of the clip's recording, and its edge (set_object_mask).
-            if (type == QLatin1String("corrector") && it.key() == QLatin1String("objectMask")) {
+            if (selects && it.key() == QLatin1String("objectMask")) {
                 const QJsonObject o = it.value().toObject();
                 const double grow = o.value(QLatin1String("grow")).toDouble(), soft = o.value(QLatin1String("soft")).toDouble();
                 if (o.value(QLatin1String("object")).toString().isEmpty() || o.contains(QLatin1String("layers")) || std::abs(grow) > 50 || soft < 0 || soft > 100)
                     return bad(QStringLiteral("node %1: objectMask can only be passed on as get_clip gave it; change it with set_object_mask.").arg(id));
                 continue;
             }
+            if (type == QLatin1String("between"))
+                return bad(QStringLiteral("node %1: a between node has over, qualifier, windows and objectMask (%2).").arg(id, it.key()));
             if (type == QLatin1String("corrector") && it.key() == QLatin1String("composite-mode")) {
                 if (!kModes.contains(it.value().toString()))
                     return bad(QStringLiteral("node %1: composite-mode must be one of %2.").arg(id, kModes.join(QStringLiteral(", "))));
@@ -1588,6 +1618,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
     QHash<QString, QStringList> inputsOf;        // node -> from nodes
     const QJsonValue lv = g.value(QStringLiteral("links"));
     if (lv.isUndefined() || lv.isNull()) {       // the serial chain
+        if (!between.isEmpty() && nv.toArray().last().toObject().value(QStringLiteral("id")).toString() != between)
+            return bad(QStringLiteral("the between node %1 has to be the last one.").arg(between));
         QString prev;
         for (const QJsonValue &v : nv.toArray()) {
             const QString id = v.toObject().value(QStringLiteral("id")).toString();
@@ -1626,6 +1658,8 @@ QJsonObject checkGradeEntry(const QJsonObject &g)
         if (to != QLatin1String("out") && !nodeType.contains(to))
             return bad(QStringLiteral("link %1: unknown node %2.").arg(li).arg(to));
         const QString toType = to == QLatin1String("out") ? QString() : nodeType.value(to);
+        if (!between.isEmpty() && (from == between) != (to == QLatin1String("out")))
+            return bad(QStringLiteral("link %1: the between node %2 is the last one: it alone goes to out, and nowhere else.").arg(li).arg(between));
         if (toType == QLatin1String("media")) return bad(QStringLiteral("link %1: a media node has no input.").arg(li));
         if (l.contains(QStringLiteral("fromPort"))) {
             const QJsonValue fv = l.value(QStringLiteral("fromPort"));

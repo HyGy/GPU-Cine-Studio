@@ -18,6 +18,9 @@ Item {
     property real clipPosition: 0        // seconds in the media
     property bool inClip: false
     property bool shown: true
+    property bool between: false         // of a Track Between node
+    // what the node does where the object has no mask
+    readonly property string without: between ? "the tracks above cover it" : "the node does nothing"
     signal editRequested(string objectId, real seconds)
 
     readonly property string file: media.path ? Speech.plainPath(media.path) : ""
@@ -76,7 +79,7 @@ Item {
                     implicitHeight: 24
                     font.pixelSize: 11
                     enabled: root.nodeId !== "" && (root.objects.length > 0 || root.has)
-                    readonly property var rows: [{ id: "", name: "No object: the node changes the whole picture", colour: "" }].concat(root.objects)
+                    readonly property var rows: [{ id: "", name: root.between ? "No object" : "No object: the node changes the whole picture", colour: "" }].concat(root.objects)
                     readonly property int chosen: root.has ? rows.findIndex(function(o) { return o.id === root.m.object && o.id !== "" }) : 0
                     model: rows
                     currentIndex: chosen
@@ -115,13 +118,13 @@ Item {
                       : root.nodeId === "" ? "Select a node."
                       : root.media.why ? root.media.why
                       : root.has && root.m.object === "" ? "This mask was made in the node by an earlier version. It still works; choose an object to replace it."
-                      : root.has && !root.object ? "The node does nothing: its object is not among those of this recording. Choose another one."
+                      : root.has && !root.object ? "Now " + root.without + ": the object is not among those of this recording. Choose another one."
                       : root.working ? "The object is being tracked: the mask comes when that is done."
                       : !root.objects.length ? "This recording has no objects yet. Click one and track it in Logging, then choose it here."
-                      : !root.has ? "Choose an object: then the node changes only that."
-                      : !root.ranges.length ? "The object is not tracked yet, so the node does nothing. Track it in Logging."
+                      : !root.has ? (root.between ? "Choose an object: it stays in front of the title." : "Choose an object: then the node changes only that.")
+                      : !root.ranges.length ? "The object is not tracked yet, so " + root.without + ". Track it in Logging."
                       : root.gaps.length ? "Not tracked in this clip: " + root.gaps.slice(0, 3).map(function(g) { return root.time(g.from) + " - " + root.time(g.to) + " s" }).join(", ")
-                                           + (root.gaps.length > 3 ? ", ..." : "") + ". The node does nothing there."
+                                           + (root.gaps.length > 3 ? ", ..." : "") + (root.between ? ". The tracks above cover it there." : ". The node does nothing there.")
                       : "The object is tracked in the whole clip."
             }
 
@@ -183,7 +186,7 @@ Item {
                 enabled: root.object !== null
                 spacing: 10
                 Check { objectName: "maskInvert"; text: "Invert"; checked: root.m.invert; onToggled: { root.set("invert", checked); checked = Qt.binding(function() { return root.m.invert }) }
-                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "The node changes everything but the object" }
+                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: root.between ? "Everything but the object stays in front" : "The node changes everything but the object" }
                 Check {
                     objectName: "maskFine"; text: "Fine edges"; enabled: root.fineThere
                     checked: root.fineThere && root.m.fine

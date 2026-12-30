@@ -259,7 +259,7 @@
                     },
                     "type": {
                       "type": "string",
-                      "description": "corrector | lut3d | parallel | layer | splitter | combiner | media"
+                      "description": "corrector | lut3d | parallel | layer | splitter | combiner | media | between"
                     },
                     "enabled": {
                       "type": "boolean"

@@ -35,7 +35,8 @@ QList<Clip> fromList(const QVariantList &clips);
 QString localPath(const QString &itemPath);
 
 // V tracks from the highest number down (on top), then A tracks upwards: the
-// layer order of a timeline. Ids of other kinds are left out.
+// layer order of a timeline. Ids of other kinds are left out. "V2^1" (TrackBetween.h)
+// comes right above V2.
 QStringList orderedTrackIds(const QStringList &trackIds);
 
 // The video track's restriction caps: an RGBA canvas (GLMemory in GL mode).
@@ -69,6 +70,8 @@ bool applySpeed(GESClip *gesClip, const Clip &clip);
 // user goes in (ges_clip_add_top_effect(); before the speed).
 double speedOf(GESClip *gesClip);
 int userEffectIndex(GESClip *gesClip);
+// One more effect of our own was put at index 0: the user's stay before it.
+void ownEffectAdded(GESClip *gesClip);
 
 // Places a file-backed clip, with its speed; null when the layer refuses it.
 GESClip *addMedia(GESLayer *layer, GESAsset *asset, const Clip &clip, GESTrackType type);

@@ -91,12 +91,13 @@ function eachNumber(params, track, fn) {
 function tracks(node) {
     if (!node) return []
     if (["parallel", "splitter", "combiner"].indexOf(node.type) >= 0) return []
-    if (node.type !== "corrector") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : node.type === "media" ? "Media" : "LUT" }]
+    if (node.type !== "corrector" && node.type !== "between") return [{ id: "color", name: node.type === "layer" ? "Layer Mixer" : node.type === "media" ? "Media" : "LUT" }]
     // Resolve's order: the windows, Color Corrector, Qualifier, Key
     var out = ((node.params || {}).windows || []).map(function(w, i) { return { id: "window:" + i, name: w.name || "Window " + (i + 1) } })
     ;((node.params || {}).fx || []).forEach(function(e, i) {
         if (PE.params(e.type).some(function(p) { return typeof p[2] === "number" })) out.push({ id: "fx:" + i, name: PE.name(e.type) })       // (a Flip has only switches)
     })
+    if (node.type === "between") return out.concat([{ id: "qualifier", name: "Qualifier" }])
     out.push({ id: "color", name: "Color Corrector" }, { id: "qualifier", name: "Qualifier" }, { id: "key", name: "Key" })
     return out
 }

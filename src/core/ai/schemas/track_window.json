@@ -1,7 +1,7 @@
 {
   "name": "track_window",
   "title": "Track a window",
-  "description": "Follows what is inside a window (Power Window) of a corrector node through the clip and makes the window move with it: position, size and rotation (Colour tab, Tracker palette). First make the window around the object on one frame (set_clip_grade), then call this with that frame's time. The track is kept in the window's `track` and comes on top of its own pan / tilt / size / rotate, which can still be changed. Works on the clip's media file, takes from seconds up to minutes for a long 4K clip. When the object is lost (covered, out of the picture) the track ends there: `lost_s`; track on from a later frame, the parts are joined. One undo step. Look at the result with preview_frame. Not for titles, timelines used as clips and the grade of the whole timeline.",
+  "description": "Follows what is inside a window (Power Window) of a corrector or between node through the clip and makes the window move with it: position, size and rotation (Colour tab, Tracker palette). First make the window around the object on one frame (set_clip_grade), then call this with that frame's time. The track is kept in the window's `track` and comes on top of its own pan / tilt / size / rotate, which can still be changed. Works on the clip's media file, takes from seconds up to minutes for a long 4K clip. When the object is lost (covered, out of the picture) the track ends there: `lost_s`; track on from a later frame, the parts are joined. One undo step. Look at the result with preview_frame. Not for titles, timelines used as clips and the grade of the whole timeline.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -12,7 +12,7 @@
       },
       "nodeId": {
         "type": "string",
-        "description": "The corrector node that has the window (get_clip)."
+        "description": "The corrector or between node that has the window (get_clip)."
       },
       "window": {
         "type": "integer",

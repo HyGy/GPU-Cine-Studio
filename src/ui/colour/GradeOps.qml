@@ -90,6 +90,7 @@ QtObject {
         var g = grade() || { id: "grade", type: "grade", enabled: true, nodes: [] }
         var r = fn(g)
         if (r !== true) { lastError = typeof r === "string" ? r : "no change"; return false }
+        GG.keepLast(g)
         var why = GG.valid(g)
         if (why !== "") { console.warn("GradeOps: refused an invalid graph:", why); lastError = why; return false }
         lastError = ""
@@ -135,6 +136,15 @@ QtObject {
     function addMedia(path) {
         var id = ""
         edit("Add Media node", function(g) { id = GG.addMedia(g, path).id; return true })
+        return id
+    }
+
+    // Cuts a part of the picture out, to lie above tracks over the clip. Returns its id, or the
+    // one the grade has already.
+    function addBetween() {
+        var had = GG.betweenOf(grade()), id = ""
+        if (had) return had.id
+        edit("Add Track Between node", function(g) { id = GG.addBetween(g).id; return true })
         return id
     }
 
@@ -275,8 +285,8 @@ QtObject {
             GG.links(g).forEach(function(l) { if (GG.linkKey(l) === key) old = l })
             if (!old) return false
             var from = GG.outRef(old)
-            GG.removeLink(g, key)
-            if (to === "") return true
+            var gone = GG.removeLink(g, key)
+            if (to === "" || gone !== true) return gone
             var r = GG.connect(g, from, to, port)
             return r
         })

@@ -37,6 +37,7 @@
  */
 
 #include "gstglgradegraph.h"
+#include "../cpu/gstcut.h"
 #include "gstgradegraphcommon.h"
 
 #include <gst/gl/gstglfuncs.h>
@@ -133,6 +134,9 @@ struct _GstGLGradeGraph
   GgThumbClock thumb_clock;
   GstBufferPool *atlas_pool;
   gint atlas_w, atlas_h;
+  GstBuffer *cut;               /* of the frame being made, for transform () */
+  GstBufferPool *cut_pool;      /* RGBA, the frame's size (cpu/gstcut.h) */
+  gint cut_w, cut_h;
   GgThumbClock probe_clock;
   /* for the atlases: the filter's own fbo has a frame-sized depth buffer,
    * which cuts off everything drawn outside the frame's size */
@@ -1869,11 +1873,33 @@ gst_gl_grade_graph_thumbs_end (GstGLGradeGraph * self, Thumbs * t)
   t->on = FALSE;
 }
 
-static gboolean
-gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
-    GstGLMemory * out)
+/* A picture for a part cut out, from its own pool. */
+static GstBuffer *
+gst_gl_grade_graph_cut_buffer (GstGLGradeGraph * self, GstGLContext * context)
 {
-  GstGLGradeGraph *self = GST_GL_GRADE_GRAPH (filter);
+  GstGLFilter *filter = GST_GL_FILTER (self);
+  Thumbs t = { 0, };
+  GstBuffer *b;
+
+  t.aw = GST_VIDEO_INFO_WIDTH (&filter->out_info);
+  t.ah = GST_VIDEO_INFO_HEIGHT (&filter->out_info);
+  if (!gst_gl_grade_graph_atlas_acquire (self, context, &t, &self->cut_pool,
+          &self->cut_w, &self->cut_h))
+    return NULL;
+  b = t.atlas;
+  if (!gst_buffer_get_gl_sync_meta (b))
+    gst_buffer_add_gl_sync_meta (context, b);
+  return b;
+}
+
+/* The graph's work on one picture. again: the part cut out of the same frame
+ * (cpu/gstcut.h) goes through an element after the grade. *cut: what this
+ * graph cuts out, transfer full; NULL when it does not. */
+static gboolean
+gst_gl_grade_graph_run (GstGLGradeGraph * self, GstGLMemory * in,
+    GstGLMemory * out, gboolean again, GstBuffer ** cut)
+{
+  GstGLFilter *filter = GST_GL_FILTER (self);
   GstGLContext *context = GST_GL_BASE_FILTER (filter)->context;
   const GstGLFuncs *gl = context->gl_vtable;
   GgGraph *g, *base;
@@ -1906,8 +1932,9 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   g = gg_graph_at (base, t);
   gg_graph_unref (base);
   self->time = t;
-  self->is_first =
-      g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
+  if (!again)
+    self->is_first =
+        g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
   gg_objects_at (g, &self->obj_cache, t, self->is_first,
       GST_VIDEO_INFO_WIDTH (&filter->out_info),
       GST_VIDEO_INFO_HEIGHT (&filter->out_info));
@@ -1941,10 +1968,14 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   mem[0] = in;
 
   /* node thumbnails: each slot is drawn into the atlas while it exists */
-  gst_gl_grade_graph_thumbs_begin (self, context, g, &thumbs);
-  gst_gl_grade_graph_thumbs_slot (self, &thumbs, 0, in);
-  gst_gl_grade_graph_probe_begin (self, context, g, &probe);
-  gst_gl_grade_graph_thumbs_slot (self, &probe, 0, in);
+  memset (&thumbs, 0, sizeof (thumbs));
+  memset (&probe, 0, sizeof (probe));
+  if (!again) {
+    gst_gl_grade_graph_thumbs_begin (self, context, g, &thumbs);
+    gst_gl_grade_graph_thumbs_slot (self, &thumbs, 0, in);
+    gst_gl_grade_graph_probe_begin (self, context, g, &probe);
+    gst_gl_grade_graph_thumbs_slot (self, &probe, 0, in);
+  }
 
   gst_gl_shader_use (self->shader);
   for (gint i = 0; i < g->n_ops && ok; i++) {
@@ -1953,12 +1984,20 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
     GstMapInfo map;
     gfloat opv;
 
-    if (i == g->n_ops - 1 && op->out == g->final_slot) {
-      target = out;
+    if (op->out == g->final_slot && (i == g->n_ops - 1 || g->cut_slot >= 0)) {
+      target = mem[op->out] = out;
       wrote_out = TRUE;
     } else {
       GstBuffer *b = NULL;
-      if (gst_buffer_pool_acquire_buffer (op->kind >= GG_OP_MD_DOWN ?
+      if (op->out == g->cut_slot) {
+        b = gst_gl_grade_graph_cut_buffer (self, context);
+        if (b)
+          *cut = gst_buffer_ref (b);
+        else {
+          ok = FALSE;
+          break;
+        }
+      } else if (gst_buffer_pool_acquire_buffer (op->kind >= GG_OP_MD_DOWN ?
               self->md_pool : self->pool, &b, NULL) != GST_FLOW_OK || !b) {
         ok = FALSE;
         break;
@@ -2048,6 +2087,56 @@ gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
   return ok;
 }
 
+static gboolean
+gst_gl_grade_graph_filter_texture (GstGLFilter * filter, GstGLMemory * in,
+    GstGLMemory * out)
+{
+  GstGLGradeGraph *self = GST_GL_GRADE_GRAPH (filter);
+  GstGLContext *context = GST_GL_BASE_FILTER (filter)->context;
+  GstBuffer *had = gcc_buffer_get_cut (filter->inbuf);
+  GstBuffer *cut = NULL, *none = NULL;
+  gboolean ok = gst_gl_grade_graph_run (self, in, out, FALSE, &cut);
+
+  if (ok && had && !cut) {
+    GstMapInfo from, to;
+    GstMemory *hm = gst_buffer_peek_memory (had, 0), *cm;
+    GstGLSyncMeta *sync = gst_buffer_get_gl_sync_meta (had);
+    cut = gst_gl_grade_graph_cut_buffer (self, context);
+    cm = cut ? gst_buffer_peek_memory (cut, 0) : NULL;
+    if (sync)
+      gst_gl_sync_meta_wait (sync, context);
+    ok = cm && gst_memory_map (hm, &from, GST_MAP_READ | GST_MAP_GL);
+    if (ok && (ok = gst_memory_map (cm, &to, GST_MAP_WRITE | GST_MAP_GL))) {
+      ok = gst_gl_grade_graph_run (self, (GstGLMemory *) hm,
+          (GstGLMemory *) cm, TRUE, &none);
+      gst_memory_unmap (cm, &to);
+    }
+    if (cm)
+      gst_memory_unmap (hm, &from);
+  }
+  if (cut) {
+    GstGLSyncMeta *sync = gst_buffer_get_gl_sync_meta (cut);
+    if (sync)
+      gst_gl_sync_meta_set_sync_point (sync, context);
+  }
+  self->cut = cut;
+  return ok;
+}
+
+static GstFlowReturn
+gst_gl_grade_graph_transform (GstBaseTransform * trans, GstBuffer * inbuf,
+    GstBuffer * outbuf)
+{
+  GstGLGradeGraph *self = GST_GL_GRADE_GRAPH (trans);
+  GstFlowReturn r =
+      GST_BASE_TRANSFORM_CLASS (gst_gl_grade_graph_parent_class)->transform
+      (trans, inbuf, outbuf);
+  /* (the frame's buffer could not be written to while it was mapped) */
+  gcc_buffer_set_cut (outbuf, self->cut);
+  self->cut = NULL;
+  return r;
+}
+
 static void
 gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
 {
@@ -2068,6 +2157,11 @@ gst_gl_grade_graph_gl_stop (GstGLBaseFilter * base)
     gst_buffer_pool_set_active (self->atlas_pool, FALSE);
     gst_object_unref (self->atlas_pool);
     self->atlas_pool = NULL;
+  }
+  if (self->cut_pool) {
+    gst_buffer_pool_set_active (self->cut_pool, FALSE);
+    gst_object_unref (self->cut_pool);
+    self->cut_pool = NULL;
   }
   if (self->probe_pool) {
     gst_buffer_pool_set_active (self->probe_pool, FALSE);
@@ -2355,6 +2449,8 @@ gst_gl_grade_graph_class_init (GstGLGradeGraphClass * klass)
       "A colour grade: corrector and 3D LUT nodes connected by serial, "
       "parallel and layer mixer links, on the GPU", "GPU Cine Studio");
 
+  GST_BASE_TRANSFORM_CLASS (klass)->transform =
+      GST_DEBUG_FUNCPTR (gst_gl_grade_graph_transform);
   GST_BASE_TRANSFORM_CLASS (klass)->before_transform =
       GST_DEBUG_FUNCPTR (gst_gl_grade_graph_before_transform);
   GST_GL_BASE_FILTER_CLASS (klass)->gl_stop = gst_gl_grade_graph_gl_stop;

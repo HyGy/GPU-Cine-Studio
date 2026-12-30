@@ -82,7 +82,7 @@ QtObject {
         var g = timelinePanel.clipGrade(clipId)
         if (!g) return null
         for (var i = 0; i < g.nodes.length; i++)
-            if (g.nodes[i].id === nodeId) return g.nodes[i].type === "corrector" ? g.nodes[i] : null
+            if (g.nodes[i].id === nodeId) return g.nodes[i].type === "corrector" || g.nodes[i].type === "between" ? g.nodes[i] : null
         return null
     }
     function savedParam(clipId, nodeId, name) {

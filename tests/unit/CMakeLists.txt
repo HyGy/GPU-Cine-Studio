@@ -110,12 +110,19 @@ set_target_properties(tst_maskmath PROPERTIES AUTOMOC ON)
 add_test(NAME tst_maskmath COMMAND tst_maskmath)
 
 # What the timelines use of the recordings' objects
-add_executable(tst_objectlinks tst_objectlinks.cpp ${CMAKE_SOURCE_DIR}/src/core/ObjectLinks.cpp ${CMAKE_SOURCE_DIR}/src/core/PictureTurn.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp
+add_executable(tst_objectlinks tst_objectlinks.cpp ${CMAKE_SOURCE_DIR}/src/core/ObjectLinks.cpp ${CMAKE_SOURCE_DIR}/src/core/TrackBetween.cpp ${CMAKE_SOURCE_DIR}/src/core/PictureTurn.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp
     ${CMAKE_SOURCE_DIR}/src/core/ml/MaskStore.cpp ${CMAKE_SOURCE_DIR}/src/core/gl/gstobjectmask.c)
 target_include_directories(tst_objectlinks PRIVATE ${CMAKE_SOURCE_DIR}/src ${GIO_INCLUDE_DIRS})
 target_link_libraries(tst_objectlinks PRIVATE Qt6::Test Qt6::Gui ${GIO_LIBRARIES})
 set_target_properties(tst_objectlinks PROPERTIES AUTOMOC ON)
 add_test(NAME tst_objectlinks COMMAND tst_objectlinks)
+
+# The clips made of Track Between nodes (Qt Core only)
+add_executable(tst_trackbetween tst_trackbetween.cpp ${CMAKE_SOURCE_DIR}/src/core/TrackBetween.cpp)
+target_include_directories(tst_trackbetween PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_trackbetween PRIVATE Qt6::Test Qt6::Core)
+set_target_properties(tst_trackbetween PROPERTIES AUTOMOC ON)
+add_test(NAME tst_trackbetween COMMAND tst_trackbetween)
 
 # AI models written again with 16-bit numbers
 add_executable(tst_halfprecision tst_halfprecision.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/HalfPrecision.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/AttentionParts.cpp)

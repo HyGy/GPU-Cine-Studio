@@ -1,4 +1,5 @@
 #include "ObjectLinks.h"
+#include "TrackBetween.h"
 #include "PictureTurn.h"
 #include "gl/gstobjectmask.h"
 
@@ -377,5 +378,5 @@ QVariantList ObjectLinks::resolved(const QVariantList &clips, double w, double h
         for (auto it = to.cbegin(); it != to.cend(); ++it) n.insert(it.key(), it.value());
         out[i] = n;
     }
-    return out;
+    return TrackBetween::expanded(out);
 }

@@ -1183,11 +1183,14 @@ typedef struct _GgGraph
   gint n_nodes;
   gint alpha_from;              /* whose key is the output's alpha, or -1 */
   gint out_from;                /* node index, GG_FROM_SRC or GG_FROM_NONE */
+  gint cut_from;                /* "cut": whose key cuts a part out, or -1 */
 
   GgOp *ops;
   gint n_ops;
   gint n_slots;                 /* slot 0 = src */
   gint final_slot;
+  gint cut_slot;                /* the result with alpha times that key: a
+                                 * second picture (cpu/gstcut.h); -1 = none */
   gint *last_use;               /* per slot: last op reading it, n_ops =
                                  * the final result, -1 = never read */
   gint n_curve_rows;
@@ -1829,7 +1832,7 @@ gg_graph_build (const GjVal * root, const gchar * probe)
   g->valid = TRUE;
   g->warnings = g_ptr_array_new_with_free_func (g_free);
   g->out_from = GG_FROM_NONE;
-  g->alpha_from = -1;
+  g->alpha_from = g->cut_from = g->cut_slot = -1;
 
   if (!root || root->k != GJ_OBJ) {
     gg_fail (g, g_strdup ("graph is not a JSON object"));
@@ -1960,6 +1963,12 @@ gg_graph_build (const GjVal * root, const gchar * probe)
   }
   if (g->valid)
     gg_parse_keys (g, kmix, gj_get (root, "keyLinks"));
+  if (g->valid) {
+    const GjVal *cut = gj_get (root, "cut");
+    const gint c = cut && cut->k == GJ_STR ? gg_find_node (g, cut->str) : -1;
+    if (c >= 0 && g->nodes[c].type == GG_NODE_CORRECTOR && g->nodes[c].enabled)
+      g->cut_from = c;
+  }
   if (!g->valid)
     goto done;
 
@@ -2013,6 +2022,20 @@ gg_graph_build (const GjVal * root, const gchar * probe)
           g->final_slot = a->out;
         }
       }
+      if (g->cut_from >= 0) {
+        const GgNode *cn = &g->nodes[g->cut_from];
+        const gint ck = gg_key_active (cn) || cn->key_from >= 0 ?
+            gg_emit_key (&b, g->cut_from) : -1;
+        if (ck >= 0) {          /* (else nothing was chosen to be cut out) */
+          const gint ci = gg_new_op (&b, GG_OP_CHANNELS, g->cut_from);
+          GgOp *c = &g_array_index (b.ops, GgOp, ci);
+          c->n_in = 1;
+          c->in[0] = g->final_slot;
+          c->w[0] = GG_CH_ALPHA;
+          c->key = ck;
+          g->cut_slot = c->out;
+        }
+      }
       g->n_ops = b.ops->len;
       g->ops = (GgOp *) g_array_free (b.ops, FALSE);
       g->node_slot = g_new (gint, nn);
@@ -2032,6 +2055,7 @@ done:
     g->n_ops = 0;
     g->n_slots = 1;
     g->final_slot = 0;
+    g->cut_slot = -1;
   }
   g->last_use = g_new (gint, MAX (g->n_slots, 1));
   for (gint s = 0; s < g->n_slots; s++)
@@ -2043,6 +2067,8 @@ done:
       g->last_use[g->ops[o].key] = o;
   }
   g->last_use[g->final_slot] = g->n_ops;
+  if (g->cut_slot >= 0)
+    g->last_use[g->cut_slot] = g->n_ops;
   for (gint o = 0; o < g->n_ops; o++) {
     GgNode *n = &g->nodes[g->ops[o].node];
     if (g->ops[o].kind == GG_OP_CORRECTOR && n->use_curves && n->curve_row < 0)
@@ -2068,7 +2094,7 @@ gg_graph_new (const gchar * json, const gchar * probe)
     g->valid = TRUE;
     g->warnings = g_ptr_array_new_with_free_func (g_free);
     g->out_from = GG_FROM_NONE;
-    g->alpha_from = -1;
+    g->alpha_from = g->cut_from = g->cut_slot = -1;
     g->n_slots = 1;
     g->last_use = g_new0 (gint, 1);
     return g;

@@ -6,6 +6,7 @@ import QtQml.Models
 import VideoEditor 1.0
 import "PushPlanner.js" as Planner
 import "../colour/GradeKeys.js" as GradeKeys
+import "../colour/GradeGraph.js" as GradeGraph
 import "../components"
 
 Rectangle {
@@ -2198,8 +2199,32 @@ Rectangle {
         showTimelineNotice("The object mask was left out: its object belongs to another recording.")
         return g
     }
+    // A Track Between node (GradeGraph.js) needs tracks above and a picture to cut from.
+    function canHaveBetween(clipId) {
+        var row = clipId === timelineGradeId ? -1 : findClipRowById(clipId)
+        return row >= 0 && clipsModel.get(row).clipKind !== "title"
+    }
+    function withoutBetween(gradeObj, clipId) {
+        var node = gradeObj ? GradeGraph.betweenOf(gradeObj) : null
+        if (!node || canHaveBetween(clipId)) return gradeObj
+        var g = JSON.parse(JSON.stringify(gradeObj))
+        GradeGraph.materialize(g)
+        GradeGraph.nodeById(g, node.id).locked = false
+        GradeGraph.removeNode(g, node.id)
+        showTimelineNotice("The Track Between node was left out: it works on video clips only.")
+        return g.nodes.length ? g : null
+    }
+    // The video tracks above a track, the lowest first: [{ trackId, name }]
+    function videoTracksAbove(trackId) {
+        var n = parseInt(String(trackId).substring(1)), out = []
+        for (var i = 0; i < tracksModel.count; i++) {
+            var t = tracksModel.get(i)
+            if (t.type === "video" && parseInt(t.trackId.substring(1)) > n) out.push({ trackId: t.trackId, name: t.name || "" })
+        }
+        return out.sort(function(a, b) { return parseInt(a.trackId.substring(1)) - parseInt(b.trackId.substring(1)) })
+    }
     function gradeOnClip(gradeObj, clipId, from) {
-        gradeObj = withoutForeignMasks(gradeObj, clipId)
+        gradeObj = withoutForeignMasks(withoutBetween(gradeObj, clipId), clipId)
         var to = from && gradeObj ? clipMedia(clipId) : null
         if (!to || (to.itemPath !== "" && to.itemPath === from.itemPath) || !GradeKeys.has(gradeObj)) return gradeObj
         return GradeKeys.shift(gradeObj, to.sourceOffset - from.sourceOffset)

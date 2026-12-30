@@ -13,6 +13,7 @@
  */
 
 #include "gstcsgradegraph.h"
+#include "gstcut.h"
 #include "../gl/gstgradegraphcommon.h"
 
 #include <gst/video/video.h>
@@ -51,6 +52,7 @@ struct _GstCsGradeGraph
   GgThumbClock probe_clock;
 
   /* streaming thread only: reusable intermediate images */
+  GstBuffer *cut;               /* of the frame being made, for transform () */
   guint8 **slots;
   gint n_slot_bufs;
   gsize slot_size;
@@ -951,19 +953,15 @@ thumbs_slot (Thumbs * t, gint slot, Img im, gint w, gint h)
       thumb_cell (t, i, im, w, h);
 }
 
-static GstFlowReturn
-gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
-    GstVideoFrame * inframe, GstVideoFrame * outframe)
+/* The graph's work on one picture. again: the part cut out of the same frame
+ * (gstcut.h) goes through an element after the grade. *cut: what this graph
+ * cuts out, RGBA, transfer full; NULL when it does not. */
+static void
+gst_cs_grade_graph_run (GstCsGradeGraph * self, GstBuffer * inbuf, Img src,
+    Img out, gint w, gint h, gboolean again, GstBuffer ** cut)
 {
-  GstCsGradeGraph *self = GST_CS_GRADE_GRAPH (filter);
-  const gint w = GST_VIDEO_FRAME_WIDTH (inframe);
-  const gint h = GST_VIDEO_FRAME_HEIGHT (inframe);
-  Img src = { GST_VIDEO_FRAME_PLANE_DATA (inframe, 0), NULL,
-    GST_VIDEO_FRAME_PLANE_STRIDE (inframe, 0)
-  };
-  Img out = { GST_VIDEO_FRAME_PLANE_DATA (outframe, 0), NULL,
-    GST_VIDEO_FRAME_PLANE_STRIDE (outframe, 0)
-  };
+  GstVideoFilter *filter = GST_VIDEO_FILTER (self);
+  GstMapInfo cut_map;
   GgGraph *g, *base;
   gint64 offset;
   gdouble t;
@@ -979,11 +977,12 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   offset = self->time_offset;
   g_mutex_unlock (&self->lock);
   t = gg_media_time (&GST_BASE_TRANSFORM (filter)->segment,
-      GST_BUFFER_PTS (inframe->buffer), offset);
+      GST_BUFFER_PTS (inbuf), offset);
   g = gg_graph_at (base, t);
   gg_graph_unref (base);
-  self->is_first =
-      g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
+  if (!again)
+    self->is_first =
+        g_atomic_int_compare_and_exchange (&self->first, TRUE, FALSE);
   gg_objects_at (g, &self->obj_cache, t, self->is_first, w, h);
 
   slot = g_new0 (Img, g->n_slots);
@@ -1003,12 +1002,12 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     gint width;
     guint gen;
     g_mutex_lock (&self->lock);
-    on = self->node_thumbs;
+    on = self->node_thumbs && !again;
     width = self->node_thumb_width;
     gen = self->graph_gen;
     g_mutex_unlock (&self->lock);
     if (on && gg_thumbs_due (&self->thumb_clock, GST_ELEMENT (self),
-              self->is_first, GST_BUFFER_PTS (inframe->buffer),
+              self->is_first, GST_BUFFER_PTS (inbuf),
             gen, width)) {
       gint rows;
       thumbs.on = TRUE;
@@ -1033,8 +1032,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     gen = self->graph_gen * 7919u + self->probe_gen;
     g_mutex_unlock (&self->lock);
     ps = gg_probe_slot (g, node, &pk);
-    if (ps >= 0 && width > 0 && gg_thumbs_due (&self->probe_clock,
-            GST_ELEMENT (self), self->is_first, GST_BUFFER_PTS (inframe->buffer), gen, width)) {
+    if (!again && ps >= 0 && width > 0 && gg_thumbs_due (&self->probe_clock,
+            GST_ELEMENT (self), self->is_first, GST_BUFFER_PTS (inbuf), gen, width)) {
       probe.on = TRUE;
       probe.probe = TRUE;
       probe.n = pk >= 0 ? 2 : 1;        /* below it: the node's key */
@@ -1061,9 +1060,15 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
     Img dst;
 
     slot_buf[op->out] = -1;
-    if (i == g->n_ops - 1 && op->out == g->final_slot) {
+    if (op->out == g->final_slot && (i == g->n_ops - 1 || g->cut_slot >= 0)) {
       dst = out;
       wrote_out = TRUE;
+    } else if (op->out == g->cut_slot) {
+      *cut = gst_buffer_new_allocate (NULL, (gsize) w * h * 4, NULL);
+      gst_buffer_map (*cut, &cut_map, GST_MAP_WRITE);
+      dst.d8 = cut_map.data;
+      dst.d16 = NULL;
+      dst.stride = w * 4;
     } else {
       gint b = 0;
       while (in_use[b])
@@ -1142,6 +1147,8 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
       }
     }
   }
+  if (*cut)
+    gst_buffer_unmap (*cut, &cut_map);
   if (!wrote_out) {
     for (gint y = 0; y < h; y++) {
       load_row (slot[g->final_slot], y, w, rout);
@@ -1151,7 +1158,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
 
   if (thumbs.on) {
     gg_thumb_post (GST_ELEMENT (self), thumbs.ids, thumbs.n, thumbs.cols,
-        thumbs.cw, thumbs.ch, GST_BUFFER_PTS (inframe->buffer),
+        thumbs.cw, thumbs.ch, GST_BUFFER_PTS (inbuf),
         gst_buffer_new_wrapped (thumbs.atlas,
             (gsize) thumbs.aw * thumbs.ah * 4));
     g_free (thumbs.slots);
@@ -1159,7 +1166,7 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   }
   if (probe.on) {
     gg_probe_post (GST_ELEMENT (self), probe.ids, probe.cw, probe.ch, probe.n > 1,
-        GST_BUFFER_PTS (inframe->buffer),
+        GST_BUFFER_PTS (inbuf),
         gst_buffer_new_wrapped (probe.atlas, (gsize) probe.aw * probe.ah * 4));
     g_free (probe.slots);
     g_free (probe.ids);
@@ -1169,7 +1176,52 @@ gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
   g_free (slot_buf);
   g_free (in_use);
   gg_graph_unref (g);
+}
+
+static GstFlowReturn
+gst_cs_grade_graph_transform_frame (GstVideoFilter * filter,
+    GstVideoFrame * inframe, GstVideoFrame * outframe)
+{
+  GstCsGradeGraph *self = GST_CS_GRADE_GRAPH (filter);
+  const gint w = GST_VIDEO_FRAME_WIDTH (inframe);
+  const gint h = GST_VIDEO_FRAME_HEIGHT (inframe);
+  Img src = { GST_VIDEO_FRAME_PLANE_DATA (inframe, 0), NULL,
+    GST_VIDEO_FRAME_PLANE_STRIDE (inframe, 0)
+  };
+  Img out = { GST_VIDEO_FRAME_PLANE_DATA (outframe, 0), NULL,
+    GST_VIDEO_FRAME_PLANE_STRIDE (outframe, 0)
+  };
+  GstBuffer *had = gcc_buffer_get_cut (inframe->buffer);
+
+  gst_cs_grade_graph_run (self, inframe->buffer, src, out, w, h, FALSE,
+      &self->cut);
+  if (had && !self->cut) {
+    GstMapInfo from, to;
+    GstBuffer *none = NULL;
+    self->cut = gst_buffer_new_allocate (NULL, (gsize) w * h * 4, NULL);
+    if (gst_buffer_map (had, &from, GST_MAP_READ)) {
+      gst_buffer_map (self->cut, &to, GST_MAP_WRITE);
+      Img s = { from.data, NULL, w * 4 }, d = { to.data, NULL, w * 4 };
+      gst_cs_grade_graph_run (self, inframe->buffer, s, d, w, h, TRUE, &none);
+      gst_buffer_unmap (self->cut, &to);
+      gst_buffer_unmap (had, &from);
+    }
+  }
   return GST_FLOW_OK;
+}
+
+static GstFlowReturn
+gst_cs_grade_graph_transform (GstBaseTransform * trans, GstBuffer * inbuf,
+    GstBuffer * outbuf)
+{
+  GstCsGradeGraph *self = GST_CS_GRADE_GRAPH (trans);
+  GstFlowReturn r =
+      GST_BASE_TRANSFORM_CLASS (gst_cs_grade_graph_parent_class)->transform
+      (trans, inbuf, outbuf);
+  /* (the frame's buffer could not be written to while it was mapped) */
+  gcc_buffer_set_cut (outbuf, self->cut);
+  self->cut = NULL;
+  return r;
 }
 
 static gboolean
@@ -1427,6 +1479,8 @@ gst_cs_grade_graph_class_init (GstCsGradeGraphClass * klass)
       "parallel and layer mixer links, on the CPU (twin of gccgradegraph)",
       "GPU Cine Studio");
 
+  GST_BASE_TRANSFORM_CLASS (klass)->transform =
+      GST_DEBUG_FUNCPTR (gst_cs_grade_graph_transform);
   GST_BASE_TRANSFORM_CLASS (klass)->before_transform =
       GST_DEBUG_FUNCPTR (gst_cs_grade_graph_before_transform);
   GST_BASE_TRANSFORM_CLASS (klass)->stop =

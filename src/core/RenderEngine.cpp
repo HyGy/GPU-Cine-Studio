@@ -9,6 +9,7 @@
 #include "GlWorkload.h"
 #include "FrameRate.h"
 #include "ClipEffects.h"
+#include "CutLayer.h"
 #include "ObjectLinks.h"
 #include "GlDisplay.h"
 #include "GlTimeline.h"
@@ -919,6 +920,11 @@ bool RenderJob::start()
             continue;
         }
 
+        if (clip.isCut()) {
+            if (!CutLayer::addClip(targetLayer, clip)) qWarning() << "Render: layer refused" << clip.clipId;
+            continue;
+        }
+
         GESTrackType trackType;
         if (!ClipBuilder::trackTypeOf(clip, &trackType)) continue;
 
@@ -959,6 +965,7 @@ bool RenderJob::start()
             if (added) {
                 ClipEffects::applyToClip(added, clip.effects, m_projectDir, glRender,
                                          ClipEffects::DisabledEffects::AddInactive);
+                CutLayer::addTap(added, clip);
                 ClipBuilder::applyTrackAudio(added, clip);
             } else if (broken.isEmpty()) {
                 qWarning() << "Render: layer refused timeline clip on" << clip.trackId;
@@ -1026,6 +1033,7 @@ bool RenderJob::start()
                 // the timeline mode decides GPU vs CPU-wrapped effect chains.
                 ClipEffects::applyToClip(addedClip, clip.effects, m_projectDir, glRender,
                                          ClipEffects::DisabledEffects::AddInactive);
+                CutLayer::addTap(addedClip, clip);
 
                 // Track volume and pan: the render builds its own GES timeline,
                 // so the preview's live track settings are applied here too.

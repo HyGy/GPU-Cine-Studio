@@ -247,6 +247,12 @@ T("node-effects", "colour", "Blur, Mosaic, Sharpen, Glow, Vignette, Film Grain: 
 T("alpha-output", "colour", "Colour tab: a node's key as the clip's transparency",
   "the clip below shows through, Flip / Position and Zoom / nested timeline, export = preview, the blue link by mouse, undo, not on the timeline's grade, AI",
   [app("test_app_alpha_output.py", env={"GCS_RENDER_TAP_FRAMES": "176,205,240"})], modes=BOTH, needs=("numpy",))
+T("track-between", "colour", "Colour tab: a part of a clip in front of the tracks above (Track Between), the pictures",
+  "as with a second copy on top: effects, speed, fade, transitions, nested timeline, more tracks; export = preview; jumps, playing and edits in any order",
+  [app("test_app_track_between.py", env={"GCS_RENDER_TAP_FRAMES": "176,190,205,226,240"})], modes=BOTH, needs=("numpy",))
+T("between-node", "colour", "Colour tab: the Track Between node",
+  "always the last node, its palette, a tracked object and where it is not tracked, split, undo, export = preview, not on a title or the timeline, AI",
+  [app("test_app_between_node.py", env={"GCS_RENDER_TAP_FRAMES": "176,190,203,217,231,245"})], modes=BOTH, needs=("numpy",))
 T("media-node", "colour", "Colour tab: a picture from a file in the grade (Media node)",
   "place, size, transparency, blend mode, keyframes, a missing file, nested timeline, on the timeline's grade, export = preview, node editor, undo, AI",
   [app("test_app_media_node.py", env={"GCS_RENDER_TAP_FRAMES": "176,205,240"})], modes=BOTH, needs=("numpy",))

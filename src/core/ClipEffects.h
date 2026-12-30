@@ -41,7 +41,8 @@ namespace ClipEffects {
 //              "params":{...},"x":0,"y":0}, ...],
 //    "links":[{"from":"src","to":"n1","port":0}, ..., {"from":"n1","to":"out","port":0}]}
 // Node types: corrector | lut3d (one input) | parallel | layer (mixers, any
-// number of input ports; layer params mode + opacity). "links" is optional:
+// number of input ports; layer params mode + opacity) | splitter | combiner |
+// media | between (the last one: TrackBetween.h). "links" is optional:
 // without it the nodes run in array order (the Colour tab's first, serial
 // format). Semantics (src/out pseudo nodes, passthrough rules, blend modes):
 // src/core/gl/gstgradegraphcommon.h.

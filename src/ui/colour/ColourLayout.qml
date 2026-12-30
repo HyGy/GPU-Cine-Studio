@@ -138,11 +138,11 @@ Item {
         objectName: "windowOverlay"
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         anchors.fill: parent
-        visible: root.active && (root.middleShown === "window" || root.middleShown === "tracker") && curvesInspector.nodeType === "corrector"
+        visible: root.active && (root.middleShown === "window" || root.middleShown === "tracker") && curvesInspector.selects
         enabled: visible && root.lockedTrack === ""
         store: staticStore
         clipId: root.clipId
-        nodeId: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
+        nodeId: curvesInspector.selects ? nodeEditor.selectedNodeId : ""
         pic: root.placedRect
         transform: Matrix4x4 { matrix: PT.matrix(root.turn.after, root.placedRect) }
     }
@@ -152,7 +152,7 @@ Item {
     property alias qualifierPaths: pathCanvas
     property alias highlightImage: highlightImage
     property string highlightMode: ""            // "" | "colour" | "bw"
-    readonly property string matteNode: curvesInspector.nodeType === "corrector" ? nodeEditor.selectedNodeId : ""
+    readonly property string matteNode: curvesInspector.selects ? nodeEditor.selectedNodeId : ""
     Binding { target: Matte; property: "engine"; value: root.timelineEngine }
     // The picker and the Highlight sample the selected node's INPUT (Resolve):
     // the grade element posts it while the Qualifier or Key palette or a Highlight is up,
@@ -481,7 +481,7 @@ Item {
         readonly property var panel: curvesInspector.maskPanel
         parent: root.projectMonitor ? root.projectMonitor.overlayLayer : root
         anchors.fill: parent
-        visible: root.active && root.middleShown === "mask" && curvesInspector.nodeType === "corrector" && panel.inClip && panel.object !== null
+        visible: root.active && root.middleShown === "mask" && curvesInspector.selects && panel.inClip && panel.object !== null
         clicks: false
         enabled: false
         mask: root.objectTask
@@ -497,7 +497,7 @@ Item {
     // Highlight switch at the monitor's top right (Resolve: the viewer's highlight button), Colour tab only
     Row {
         objectName: "highlightButtons"
-        // in the monitor header (Colour tab): always shown there, usable only with a corrector node
+        // in the monitor header (Colour tab): always shown there, usable only with a node that selects
         // selected - they show THAT node's qualifier / window selection
         parent: root.projectMonitor ? root.projectMonitor.headerRightSlot : root
         anchors.right: parent.right
@@ -549,6 +549,10 @@ Item {
     readonly property bool wideRight: rightPalette === "keyframes" && keyframesWide
     property bool wideShowsMiddle: false            // which one is left: Primaries or the middle panel
     function showMiddle(kind) { curvesInspector.paletteKind = kind; Backend.setSetting("colour/middlePalette", kind) }
+    function openPalette(kind) {
+        if (wideRight) wideShowsMiddle = kind !== "primaries"
+        if (kind !== "primaries") showMiddle(kind)
+    }
     // the middle palette on the screen ("" = none)
     readonly property string middleShown: wideRight && !wideShowsMiddle ? "" : curvesInspector.paletteKind
     Shortcut { sequence: "["; enabled: root.active && keyframePanel.keyCount > 0; onActivated: gradeKeyframes.jump(keyframePanel.mode === "color" ? nodeEditor.selectedNodeId : "", -1) }
@@ -702,7 +706,7 @@ Item {
                          fx: !!n && staticStore.effectsActive(root.clipId, id),
                          key: !!n && !!n.params && !!n.params.key, keyframes: keyframePanel.keyCount > 0 }
             }
-            onLeftPicked: function(kind) { root.wideShowsMiddle = kind !== "primaries"; if (kind !== "primaries") root.showMiddle(kind) }
+            onLeftPicked: function(kind) { root.openPalette(kind) }
             onMiddlePicked: function(kind) { root.showMiddle(kind) }
             onRightPicked: function(kind) { root.showRight(kind) }
           }
@@ -730,6 +734,8 @@ Item {
                 ops: ops
                 clipId: root.clipId
                 nodeId: nodeEditor.selectedNodeId
+                selection: staticStore
+                onPaletteRequested: function(kind) { root.openPalette(kind) }
             }
             NodeInspector {
                 id: curvesInspector

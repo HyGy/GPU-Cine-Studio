@@ -127,6 +127,7 @@
         <file>ui/colour/MaskTask.qml</file>
         <file>ui/colour/MaskPanel.qml</file>
         <file>ui/colour/MediaPanel.qml</file>
+        <file>ui/colour/BetweenPanel.qml</file>
         <file>ui/colour/PictureDialog.qml</file>
         <file>ui/colour/EffectsPanel.qml</file>
         <file>ui/components/PictureEffects.js</file>

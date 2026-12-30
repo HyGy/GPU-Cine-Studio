@@ -35,6 +35,8 @@ struct TimelineClip {
     QVariantList nestedClips;
 
     bool isTitle() const { return clipKind == QLatin1String("title"); }
+    // the part a Track Between node cuts out of another clip (TrackBetween.h), only in the engines' lists
+    bool isCut() const { return clipKind == QLatin1String("cut"); }
     bool isNested() const { return clipKind == QLatin1String("timeline"); }
 };
 

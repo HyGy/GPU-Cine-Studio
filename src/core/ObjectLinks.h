@@ -30,7 +30,7 @@ public:
     // the project's objects, as in its file: at every change
     Q_INVOKABLE void setObjects(const QVariantList &objects);
 
-    // The clip list with everything filled in, at every depth. w, h: the canvas; projectDir: where masks/ is.
+    // The clip list with everything filled in, the layers of Track Between nodes too (TrackBetween.h), at every depth. w, h: the canvas; projectDir: where masks/ is.
     static QVariantList resolved(const QVariantList &clips, double w, double h, const QString &projectDir);
     static QJsonObject resolvedGrade(const QJsonObject &grade);
 
