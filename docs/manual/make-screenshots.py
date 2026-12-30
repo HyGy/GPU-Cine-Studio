@@ -594,7 +594,7 @@ def effects(a):
     a.do(f"{P}.selectOnly({J(clip(a, 'Balloon.mp4'))})")
     time.sleep(0.8)
     a.away()
-    pic(a, "effects", marks=[left(a.text("Effects", f"{WS}")), (a.text("Color Balance", WS)[0] + 190, a.text("Color Balance", WS)[1] + 8), left(a.text("Project Monitor", WS)), left(a.text("Effect Stack", WS)), left(a.text("Timeline", WS))])
+    pic(a, "effects", marks=[left(a.text("Effects", f"{WS}")), left(a.text("Color Balance", WS)), left(a.text("Project Monitor", WS)), left(a.text("Effect Stack", WS)), left(a.text("Timeline", WS))])
     a.do(f"{P}.selectOnly('')")
     a.size(*WIDE)
 
