@@ -1151,6 +1151,15 @@ Item {
         clipMonSlot.setCollapsed(false)
         sourceMonitor.showItem(itemId)
     }
+    // The source file of a timeline clip in the Logging workspace: selected in its bin and in its monitor,
+    // paused on the picture at the playhead (the clip's first one when the playhead is not on it).
+    function selectSourceInLogging(clipId) {
+        var itemId = timelinePanel.sourceItemOf(clipId), c = timelinePanel.clipTiming(clipId)
+        if (itemId === "" || !c) return
+        var inside = timelineEngine.position / 1000 - c.startTime
+        if (inside < 0 || inside >= c.durationSeconds) inside = 0
+        root.openInLogging(itemId, -1, c.sourceOffset + inside * c.speed)
+    }
     // A line of a transcript (Find in Transcripts): its file in the Clip Monitor
     // there, paused; or where the timeline has it.
     function showSaid(itemId, seconds) {

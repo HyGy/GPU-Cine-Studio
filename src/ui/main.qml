@@ -421,6 +421,7 @@ ApplicationWindow {
         // AI clients first: no tool call may reach the timeline while it is
         // torn down, and the shutdown ends in a raw _exit (forceQuit) that
         // would leave this window's MCP socket + discovery file behind.
+        objectTask.closeProject()
         AiControl.shutdown()
         AiWorker.shutdown()
         Speech.shutdown()
@@ -1142,11 +1143,11 @@ ApplicationWindow {
         Qt.callLater(function() { if (renderWorkspaceLoader.item) renderWorkspaceLoader.item.showQueue(2) })
     }
     // A file of the bin in the Logging workspace, paused; tab: 0 Clip Information,
-    // 1 Transcript, 2 Objects; seconds: where, -1 = where it is / its start.
+    // 1 Transcript, 2 Objects, -1 as it is; seconds: where, -1 = where it is / its start.
     function openInLogging(itemId, tab, seconds) {
         if (!loggingWorkspaceLoader.item || !itemId) return
         currentWorkspace = "Logging"
-        loggingWorkspaceLoader.item.openItem(itemId, tab, seconds)
+        loggingWorkspaceLoader.item.openItem(itemId, tab < 0 ? loggingWorkspaceLoader.item.infoTab : tab, seconds)
     }
     // A row of the Project Bin in the other workspace's bin (Editing <-> Logging): that
     // workspace comes up, the row is selected there and its file is in the monitor, paused.
@@ -1158,8 +1159,7 @@ ApplicationWindow {
     }
     function openObjects(dir, list) {
         objectTask.closeProject()
-        ObjectMask.openProject(dir)
-        objectStore.open(list)
+        objectStore.openProject(dir, list)
     }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
     ProjectCommands {
@@ -1391,8 +1391,7 @@ ApplicationWindow {
         // the Colour workspace's stills (pictures in <project>/stills)
         var gallery = Stills.toJson()
         if (gallery.stills) projectData.gallery = gallery
-        // the recordings' objects (their masks in <project>/masks)
-        if (objectStore.objects.length) projectData.objects = objectStore.toJson()
+        // (the recordings' objects are in a file of their own, <project>/masks/objects.json)
         // its LUTs (files in <project>/luts)
         var luts = Luts.toJson()
         if (luts.luts) projectData.luts = luts

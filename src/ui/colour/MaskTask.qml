@@ -198,13 +198,14 @@ Item {
         var list = rough(clip, node), path = mediaOf(clip)
         if (!list.length || !path) return ""
         // a file never changes: one that was not finished is made again under a new name
-        var half = list.filter(function(l) { return l.fine && ObjectMask.has(l.fine) }), names = new Map()
+        // (a part that was taken from a tracking the program's end broke off has none yet)
+        var half = list.filter(function(l) { return !l.fine || ObjectMask.has(l.fine) }), names = new Map()
         if (half.length) {
             half.forEach(function(l) { names.set(l.file, ObjectMask.newFile(path)) })
             var why = put(clip, node, { layers: mask(clip, node).layers.map(function(l) { return names.has(l.file) ? Object.assign({}, l, { fine: names.get(l.file) }) : l }) }, "Fine mask edges")
             if (why) return why
         }
-        why = MaskEdges.start(edgeModel.modelId, path, list.map(function(l) { return { file: l.file, into: names.get(l.file) || l.fine, before: names.has(l.file) ? l.fine : "" } }))
+        why = MaskEdges.start(edgeModel.modelId, path, list.map(function(l) { return { file: l.file, into: names.get(l.file) || l.fine, before: names.has(l.file) ? l.fine || "" : "" } }))
         if (why) return why
         edgeNote = ""
         edgeJob = { clip: clip, node: node }

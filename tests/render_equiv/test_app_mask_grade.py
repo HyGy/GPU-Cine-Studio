@@ -243,8 +243,9 @@ def main():
     api.exec("root.saveProject(); return true;"); settle()
     r = use()
     size = os.path.getsize(os.path.join(home, FILE))
-    check("the list of what the program made: by media, and what nothing uses", r["path"] == home + "/masks" and r["bytes"] == 2 * size
-          and [(c["key"], c["files"]) for c in r["children"]] == [("of:ball.mp4", 1), ("unused", 1)], r)
+    own = os.path.getsize(os.path.join(home, "masks/objects.json"))
+    check("the list of what the program made: by media, what nothing uses, the objects", r["path"] == home + "/masks" and r["bytes"] == 2 * size + own
+          and [(c["key"], c["files"], c.get("deletable", True)) for c in r["children"]] == [("of:ball.mp4", 1, True), ("unused", 1, True), ("objects", 1, False)], r)
     api.exec("ObjectMask.forget('unused', JSON.stringify(root.timelineStoreRef.getTimelinesJSONObject()) + root.objects.usedText()); return true;")
     check("the unused ones can go", sorted(os.listdir(home + "/masks/000")) == ["ball_test.gcsmask"], {})
 

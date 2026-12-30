@@ -630,6 +630,12 @@ Rectangle {
             onTriggered: timelineContainer.workspace.selectSource(timelineContainer.menuClipId)
         }
         MenuItem {
+            objectName: "menuShowInLogging"
+            text: "Select Source in Logging"
+            enabled: timelineContainer.sourceItemOf(timelineContainer.menuClipId) !== ""
+            onTriggered: timelineContainer.workspace.selectSourceInLogging(timelineContainer.menuClipId)
+        }
+        MenuItem {
             objectName: "menuShowVirtual"
             text: "Show in Virtual"
             onTriggered: timelineContainer.workspace.showClipInVirtual(timelineContainer.menuClipId)

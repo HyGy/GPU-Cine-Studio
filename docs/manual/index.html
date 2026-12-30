@@ -419,7 +419,7 @@
 <tr><td>t</td><td>it has a transcript</td></tr>
 <tr><td>!</td><td>its file is missing</td></tr>
 </tbody></table>
-<p><b class="ui">Select Source in Project Bin</b> and <b class="ui">Open Source in Clip Monitor</b> help you find the file a clip comes from.</p>
+<p><b class="ui">Select Source in Project Bin</b> and <b class="ui">Open Source in Clip Monitor</b> help you find the file a clip comes from. <b class="ui">Select Source in Logging</b> does the same in the Logging workspace: the file is selected in its Project Bin and the Clip Monitor there stands on the picture that is at the playhead.</p>
 </div></div>
 
 <h4 id="linking">Linked picture and sound</h4>
@@ -595,8 +595,10 @@
 <tr><td>Correct a tracked picture</td><td>Click what is missing or too much. Only this picture changes. <b class="ui">Track Again Back</b> and <b class="ui">Track Again Forward</b> make the rest once more from there.</td></tr>
 <tr><td>Hair, fur, blurred edges</td><td><b class="ui">Fine edges</b></td></tr>
 <tr><td>Take something back</td><td><b class="ui">Undo</b> on this tab. It is separate from the undo of the timeline.</td></tr>
+<tr><td>Get a tracked mask back that belongs to no object any more</td><td><b class="ui">Bring Back...</b> under the list. It is there only when the project's folder has such masks of this file.</td></tr>
 </tbody></table>
-<p>The masks are files in the folder <code>masks</code> of your project. <b class="ui">File &gt; Project Settings... &gt; Cache</b> shows how much room they take and deletes the ones that nothing uses any more.</p>
+<p>Objects are saved at once, with every click and every tracking: you need not save the project for them, and <b class="ui">Don't save</b> does not take them away. Long trackings are also saved on the way, so after a crash you go on from there.</p>
+<p>The masks are files in the folder <code>masks</code> of your project; <code>masks/objects.json</code> has the names, colours and clicks. <b class="ui">File &gt; Project Settings... &gt; Cache</b> shows how much room they take and deletes the ones that nothing uses any more.</p>
 <p>The icon of a person in a dashed frame marks the files in the Project Bin that have objects. Point at it to see their names, click it to open them. <b class="ui">Objects</b> above the list shows only these files.</p>
 
 <h3 id="subtitles">Subtitles</h3>

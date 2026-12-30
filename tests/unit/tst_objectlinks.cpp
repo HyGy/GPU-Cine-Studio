@@ -1,5 +1,6 @@
 // What the timelines use of the recordings' objects (src/core/ObjectLinks.h), with mask files made here:
 // a square of 40 x 40 that moves over a picture of 1000 x 500, 10 pictures a second.
+#include "core/ObjectFile.h"
 #include "core/ObjectLinks.h"
 #include "core/ml/MaskStore.h"
 
@@ -188,6 +189,39 @@ private slots:
         QVERIFY(follow(title(0, 2), {clip(0, 2, 0)}, {{"object", "x"}}).value("why").toString().contains("not there"));
         object({});
         QVERIFY(follow(title(0, 2), {clip(0, 2, 0)}, {}).value("why").toString().contains("not tracked"));
+    }
+    void theFile()
+    {
+        QTemporaryDir d;
+        const auto o = [](const char *id, const char *name) { return QJsonObject{{"id", id}, {"name", name}, {"media", "/a.mp4"}, {"layers", QJsonArray()}}; };
+        const auto names = [](const QJsonArray &l) { QStringList n; for (const QJsonValue &v : l) n << v.toObject()["name"].toString(); return n.join(' '); };
+        QSet<QString> one, two;
+        QCOMPARE(ObjectFile::write(d.path(), {}, {}, &one), QString());
+        QVERIFY(!QFile::exists(ObjectFile::path(d.path())));                    // nothing to say: no file
+        QCOMPARE(ObjectFile::write(d.path(), {o("a", "A")}, {}, &one), QString());
+        // two windows with projects of one folder: neither deletes what the other made
+        QCOMPARE(ObjectFile::write(d.path(), {o("b", "B")}, {}, &two), QString());
+        QCOMPARE(names(ObjectFile::read(d.path(), {}, true)), QString("B A"));
+        QCOMPARE(ObjectFile::write(d.path(), {}, {}, &one), QString());         // its own it can
+        QCOMPARE(names(ObjectFile::read(d.path(), {}, true)), QString("B"));
+        QCOMPARE(names(ObjectFile::read(d.path(), {o("b", "old"), o("c", "C")}, true)), QString("B C"));
+        // a tracking that was left: only with its file, only for the project that is opened
+        const QJsonObject t{{"media", "/a.mp4"}, {"id", "b"}, {"file", "masks/000/x.gcsmask"}};
+        QCOMPARE(ObjectFile::write(d.path(), {o("b", "B")}, t, &two), QString());
+        const auto layers = [&](bool own) { return ObjectFile::read(d.path(), {}, own)[0].toObject()["layers"].toArray().size(); };
+        QCOMPARE(layers(true), 0);
+        QVERIFY(QDir(d.path()).mkpath("masks/000"));
+        QFile m(d.path() + "/masks/000/x.gcsmask");
+        QVERIFY(m.open(QIODevice::WriteOnly));
+        QCOMPARE(layers(true), 1);
+        QCOMPARE(layers(false), 0);
+        // damaged: somebody who only looks leaves it alone
+        QFile f(ObjectFile::path(d.path()));
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("[") == 1);
+        f.close();
+        QString problem;
+        QVERIFY(ObjectFile::read(d.path(), {}, false, &problem).isEmpty() && problem.isEmpty() && f.exists());
+        QVERIFY(ObjectFile::read(d.path(), {}, true, &problem).isEmpty() && !problem.isEmpty() && !f.exists());
     }
     void aWholeList()
     {

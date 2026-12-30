@@ -46,7 +46,7 @@ public:
     int frames(int track) const;
     QString nameAt(int track, double seconds) const;    // "" = the track has no mask there
     QList<QPointF> ranges(int track) const;             // from, to (s) of the parts it covers
-    QString save(int track, const QString &file, const QString &name) const;       // "" or why not
+    QString save(int track, const QString &path, const QString &name) const;       // path: absolute. "" or why not
 
     QString nameAt(const QStringList &files, double seconds) const;
     QList<QPointF> ranges(const QStringList &files) const;
@@ -62,6 +62,7 @@ private:
     struct Track { QSize picture; QMap<qint64, Frame> frames; qint64 gap = 40000; };
     mutable QMutex m_mutex;
     QString m_dir;
+    QList<QPair<QString, QString>> m_moves;             // Save As while a track is made: folder of before, of now
     QHash<int, QImage> m_masks;
     QHash<int, Track> m_tracks;
     int m_next = 1;

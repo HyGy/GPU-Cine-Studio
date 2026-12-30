@@ -2,17 +2,20 @@
 
 #include "../BackendManager.h"
 #include "../MediaFrames.h"
+#include "../ObjectFile.h"
 #include "AiModels.h"
 #include "AiWorkerHost.h"
 #include "MaskMath.h"
 #include "MaskStore.h"
 #include "SamFamily.h"
 
+#include <QDateTime>
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QQuickImageProvider>
 #include <QTimer>
 #include <QColor>
@@ -125,7 +128,35 @@ void ObjectMask::drop(int id) { m_store->drop(id); }
 
 // ---- the files of the project ----------------------------------------------
 
-void ObjectMask::openProject(const QString &dir) { m_store->setDir(dir); }
+QVariantMap ObjectMask::openProject(const QString &dir, const QString &inProject)
+{
+    m_store->setDir(dir);
+    m_seen.clear();
+    m_saved.clear();
+    QString problem;
+    const QJsonArray l = ObjectFile::read(dir, QJsonDocument::fromJson(inProject.toUtf8()).array(), true, &problem);
+    QFile f(ObjectFile::path(dir));
+    if (f.open(QIODevice::ReadOnly)) {              // (what was just added to it is still to be written)
+        const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+        m_saved = QJsonDocument(root.value(QLatin1String("objects")).toArray()).toJson(QJsonDocument::Compact)
+            + QJsonDocument(root.value(QLatin1String("tracking")).toObject()).toJson(QJsonDocument::Compact);
+    }
+    return {{QStringLiteral("objects"), QString::fromUtf8(QJsonDocument(l).toJson(QJsonDocument::Compact))}, {QStringLiteral("problem"), problem}};
+}
+
+QString ObjectMask::saveObjects(const QString &objects, const QString &tracking)
+{
+    const QFileInfo masks(m_store->folder());
+    if (m_store->folder().isEmpty()) return {};
+    const QJsonArray l = QJsonDocument::fromJson(objects.toUtf8()).array();
+    const QJsonObject t = QJsonDocument::fromJson(tracking.toUtf8()).object();
+    const QByteArray now = QJsonDocument(l).toJson(QJsonDocument::Compact) + QJsonDocument(t).toJson(QJsonDocument::Compact);
+    if (now == m_saved) { for (const QJsonValue &o : l) m_seen << o.toObject().value(QLatin1String("id")).toString(); return {}; }
+    const QString why = ObjectFile::write(masks.path(), l, t, &m_seen);
+    if (why.isEmpty()) m_saved = now;
+    return why;
+}
+
 bool ObjectMask::copyTo(const QString &dir) { return m_store->copyTo(dir); }
 QString ObjectMask::newFile(const QString &media) const { return m_store->newFile(media); }
 bool ObjectMask::has(const QString &file) const { return m_store->has(file); }
@@ -207,7 +238,31 @@ static QString withProjectFiles(QString used, const QString &masks)
         QFile f(d.filePath(n));
         if (f.open(QIODevice::ReadOnly)) used += QString::fromUtf8(f.readAll());
     }
+    QFile f(ObjectFile::path(d.path()));
+    if (f.open(QIODevice::ReadOnly)) used += QString::fromUtf8(f.readAll());
     return used;
+}
+
+QVariantList ObjectMask::lost(const QString &media, const QString &text) const
+{
+    if (m_store->folder().isEmpty()) return {};
+    const QString used = withProjectFiles(text, m_store->folder()), name = QFileInfo(media).fileName();
+    struct Found { QDateTime when; QVariantMap row; };
+    std::vector<Found> found;
+    for (const QVariant &v : m_store->files()) {
+        const QString file = v.toMap().value(QStringLiteral("file")).toString();
+        if (v.toMap().value(QStringLiteral("name")).toString() != name || used.contains(file)) continue;
+        const QList<qint64> times = m_store->times(file);
+        if (times.size() < 2) continue;             // (a click only)
+        const QList<QPointF> parts = m_store->ranges(QStringList{file});
+        const QDateTime when = QFileInfo(m_store->path(file)).lastModified();
+        found.push_back({when, {{QStringLiteral("file"), file}, {QStringLiteral("from"), parts.first().x()}, {QStringLiteral("to"), parts.last().y()}, {QStringLiteral("frames"), int(times.size())},
+                                {QStringLiteral("when"), when.toString(QStringLiteral("yyyy-MM-dd HH:mm"))}, {QStringLiteral("picture"), file + QLatin1Char('#') + QString::number(times[times.size() / 2])}}});
+    }
+    std::sort(found.begin(), found.end(), [](const Found &a, const Found &b) { return a.when > b.when; });
+    QVariantList out;
+    for (const Found &f : found) out << f.row;
+    return out;
 }
 
 QVariantMap ObjectMask::usage(const QString &text) const
@@ -228,7 +283,16 @@ QVariantMap ObjectMask::usage(const QString &text) const
         l << QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("label"), label}, {QStringLiteral("detail"), detail}, {QStringLiteral("bytes"), k.bytes}, {QStringLiteral("files"), k.files}};
     };
     for (auto i = kids.begin(); i != kids.end(); ++i) add(QStringLiteral("of:") + i.key(), i.key(), {}, i.value());
-    if (old.files > 0) add(QStringLiteral("unused"), QStringLiteral("Not used any more"), QStringLiteral("only undo may still need them"), old);
+    if (old.files > 0) add(QStringLiteral("unused"), QStringLiteral("Not used any more"), QStringLiteral("only undo, or Bring Back on the Objects tab of Logging, may still need them"), old);
+    if (const QFileInfo f(ObjectFile::path(QFileInfo(m_store->folder()).path())); f.isFile()) {
+        const Kid k{double(f.size()), 1};
+        add(QStringLiteral("objects"), QStringLiteral("The objects themselves"), QStringLiteral("objects.json: names, colours, clicks"), k);
+        QVariantMap row = l.last().toMap();
+        row[QStringLiteral("deletable")] = false;
+        l.last() = row;
+        all.bytes += k.bytes;
+        all.files += 1;
+    }
     return {{QStringLiteral("kind"), QStringLiteral("masks")}, {QStringLiteral("label"), QStringLiteral("Object masks")}, {QStringLiteral("path"), m_store->folder()},
             {QStringLiteral("bytes"), all.bytes}, {QStringLiteral("files"), all.files}, {QStringLiteral("deletable"), true}, {QStringLiteral("busy"), false}, {QStringLiteral("children"), l}};
 }

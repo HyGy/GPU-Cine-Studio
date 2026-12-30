@@ -94,6 +94,7 @@ MaskTask {
                                       marks: mask(c.path, c.id).shots.filter(function(o) { return !near(o.t, s.at) && o.t >= s.from && o.t < s.to })
                                                                      .map(function(o) { return { t: o.t, mask: ObjectMask.maskAt([o.file], o.t) } }) })
         if (why) return why
+        store.pending = { media: c.path, id: c.id, file: MaskTracker.file() }
         trackNote = ""
         trackProblem = null
         warning = null
@@ -103,6 +104,7 @@ MaskTask {
     onTrackDone: function(r) {
         var c = chain
         if (!c) return
+        store.pending = null
         var o = store.object(c.path, c.id), s = c.step
         c.frames += r.frames
         if (o && !r.stopped && !r.error && !r.lost.length && s.direction !== "reverse") {
@@ -129,7 +131,8 @@ MaskTask {
         if (active(c.path, c.id) && mask(c.path, c.id).fine) refine(c.path, c.id)
     }
     function stop() { MaskTracker.stop(); MaskEdges.stop() }
-    // Another project: what runs belongs to the old one.
+    // Another project, or the end of the program: what runs belongs to the old one. (store.pending stays in
+    // its file: the masks made so far are taken when it is opened again.)
     function closeProject() {
         if (tracking) MaskTracker.stop()
         if (refining) MaskEdges.stop()

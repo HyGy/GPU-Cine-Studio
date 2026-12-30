@@ -327,7 +327,7 @@ QtObject {
                 if (p.gone) continue
                 if (!p.ok) { broken = p.error; return null }
                 if (l === link) top = p
-                files.push(p.path)
+                files.push(p.path, p.dir + "/masks/objects.json")
                 return { key: p.path, dir: p.dir, timelines: JSON.parse(p.timelines), objects: JSON.parse(p.objects || "[]") }
             }
             return null

@@ -110,7 +110,7 @@ set_target_properties(tst_maskmath PROPERTIES AUTOMOC ON)
 add_test(NAME tst_maskmath COMMAND tst_maskmath)
 
 # What the timelines use of the recordings' objects
-add_executable(tst_objectlinks tst_objectlinks.cpp ${CMAKE_SOURCE_DIR}/src/core/ObjectLinks.cpp ${CMAKE_SOURCE_DIR}/src/core/TrackBetween.cpp ${CMAKE_SOURCE_DIR}/src/core/PictureTurn.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp
+add_executable(tst_objectlinks tst_objectlinks.cpp ${CMAKE_SOURCE_DIR}/src/core/ObjectLinks.cpp ${CMAKE_SOURCE_DIR}/src/core/ObjectFile.cpp ${CMAKE_SOURCE_DIR}/src/core/TrackBetween.cpp ${CMAKE_SOURCE_DIR}/src/core/PictureTurn.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/MaskMath.cpp
     ${CMAKE_SOURCE_DIR}/src/core/ml/MaskStore.cpp ${CMAKE_SOURCE_DIR}/src/core/gl/gstobjectmask.c)
 target_include_directories(tst_objectlinks PRIVATE ${CMAKE_SOURCE_DIR}/src ${GIO_INCLUDE_DIRS})
 target_link_libraries(tst_objectlinks PRIVATE Qt6::Test Qt6::Gui ${GIO_LIBRARIES})

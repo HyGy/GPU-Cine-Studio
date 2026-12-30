@@ -46,7 +46,7 @@ MaskStore::Frame MaskStore::whole(const QImage &g, const QSize &picture)
 
 // ---- files -----------------------------------------------------------------
 
-void MaskStore::setDir(const QString &dir) { const QMutexLocker l(&m_mutex); m_dir = dir; }
+void MaskStore::setDir(const QString &dir) { const QMutexLocker l(&m_mutex); m_dir = dir; m_moves.clear(); }
 
 QString MaskStore::folder() const { const QMutexLocker l(&m_mutex); return m_dir.isEmpty() ? QString() : m_dir + QLatin1Char('/') + kFolder; }
 
@@ -118,7 +118,7 @@ QVariantList MaskStore::files() const
 bool MaskStore::copyTo(const QString &to)
 {
     QString from;
-    { const QMutexLocker l(&m_mutex); from = m_dir; m_dir = to; }
+    { const QMutexLocker l(&m_mutex); from = m_dir; m_dir = to; if (!from.isEmpty() && from != to) m_moves << qMakePair(from, to); }
     if (from.isEmpty() || from == to) return true;
     bool ok = true;
     QDirIterator it(from + QLatin1Char('/') + kFolder, QDir::Files, QDirIterator::Subdirectories);
@@ -164,11 +164,16 @@ void MaskStore::put(int id, qint64 us, const Frame &f, qint64 before)
     t->frames.insert(us, f);
 }
 
-QString MaskStore::save(int id, const QString &file, const QString &name) const
+QString MaskStore::save(int id, const QString &path, const QString &name) const
 {
     Track t;
-    { const QMutexLocker l(&m_mutex); t = m_tracks.value(id); }
-    return write(path(file), name, t.picture, t.gap, t.frames);
+    QString to = path;
+    {
+        const QMutexLocker l(&m_mutex);
+        t = m_tracks.value(id);
+        for (const auto &[from, now] : m_moves) if (to.startsWith(from + QLatin1Char('/'))) to = now + to.mid(from.size());
+    }
+    return write(to, name, t.picture, t.gap, t.frames);
 }
 
 QString MaskStore::nameAt(int id, double seconds) const

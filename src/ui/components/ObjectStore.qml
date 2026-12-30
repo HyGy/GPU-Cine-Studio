@@ -1,8 +1,9 @@
 import QtQuick
 import VideoEditor 1.0
 
-// The objects of the recordings (the Objects tab of Logging), by file: saved in the project file
-// (section "objects"), with an Undo of their own that has nothing to do with the timeline's.
+// The objects of the recordings (the Objects tab of Logging), by file: saved at every change in
+// masks/objects.json of the project's folder, not with the project (what was tracked for minutes is
+// not lost with "Don't save"), with an Undo of their own that has nothing to do with the timeline's.
 // object = { id, name, colour, media (path of the file),
 //   points, layers, fine, model: as in a node's object mask (MaskTask.qml), times are the media's,
 //   end: where the pictures of the file end, once a tracking has got there (0 = not known) }
@@ -10,7 +11,7 @@ import VideoEditor 1.0
 QtObject {
     id: store
     property int revision: 0
-    onRevisionChanged: ObjectLinks.setObjects(objects)      // (the engines take them from there)
+    onRevisionChanged: { ObjectLinks.setObjects(objects); save() }      // (the engines take them from there)
     property var objects: []                // of all files
     property var steps: new Map()           // file -> [{label, list (its objects before), token}]
     readonly property var colours: ["#28c8ff", "#ff9f40", "#6fdc6f", "#ff6fae", "#c79bff", "#ffe14d", "#ff6a5e", "#4fe0c0"]
@@ -20,8 +21,19 @@ QtObject {
     function of(file) { revision; return file === "" ? [] : objects.filter(function(o) { return o.media === file }) }
     function object(file, id) { revision; return objects.find(function(o) { return o.id === id && o.media === file }) || null }
 
-    // ---- the project file
-    function toJson() { return objects }
+    // ---- the file
+    property string problem: ""             // why they could not be read or saved
+    property var pending: null              // {media, id, file}: a tracking that runs, and where its masks go
+    onPendingChanged: save()
+    function save() { problem = ObjectMask.saveObjects(JSON.stringify(objects), pending ? JSON.stringify(pending) : "") || opened }
+    property string opened: ""              // what was wrong when the project was opened
+    // inProject: the section "objects" of a project file of before
+    function openProject(dir, inProject) {
+        var r = ObjectMask.openProject(dir, JSON.stringify(inProject || []))
+        opened = r.problem
+        open(JSON.parse(r.objects))
+    }
+    // These instead of what there is.
     function open(list) {
         objects = (Array.isArray(list) ? list : []).filter(function(o) { return !!o && typeof o.id === "string" && o.id !== "" && typeof o.media === "string" }).map(function(o) {
             return Object.assign({}, o, { name: String(o.name || "Object"), colour: /^#[0-9a-f]{6}$/i.test(o.colour) ? o.colour : colours[0],
@@ -29,6 +41,7 @@ QtObject {
         })
         steps = new Map()
         revision++
+        pending = null                      // (after them: what a broken off tracking left is among them now)
     }
     // The names of the mask files that are in use are in it
     function usedText() { return JSON.stringify(objects) }
@@ -43,6 +56,7 @@ QtObject {
 
     // ---- Undo. Steps with the same token (several parts of one tracking) are one.
     function remember(file, label, token) {
+        opened = ""
         var l = steps.get(file) || [], top = l[l.length - 1]
         if (token && top && top.token === token) return
         l.push({ label: label, list: of(file), token: token || "" })
@@ -73,6 +87,14 @@ QtObject {
         objects = objects.concat([o])
         revision++
         return o.id
+    }
+    // An object of a tracked mask that belongs to none (a row of ObjectMask.lost())
+    function bringBack(file, row) {
+        var id = add(file)
+        change(file, id, { layers: [{ file: row.file }] })
+        steps.get(file)[steps.get(file).length - 1].label = "Bring Back"
+        revision++
+        return id
     }
     function remove(file, id) {
         if (!object(file, id)) return

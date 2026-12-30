@@ -10,6 +10,7 @@ Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 
@@ -252,16 +253,85 @@ def main():
     api.exec(f"{O}.relink(new Map([[{J(there)}, {FILE}]])); return true;"); settle()
     check("a relinked file takes its objects and their undo with it", moved == (0, 2, True) and len(objs()) == 2, {"moved": moved})
 
-    # ---- saved and opened again
+    # ---- saved by themselves, in a file of their own
     was = objs()
     path = api.eval("Backend.getSetting('project/location','') + '/' + Backend.getSetting('project/fileName','')")
+    home = os.path.dirname(path)
+    kept = lambda d=home: json.load(open(d + "/masks/objects.json"))  # noqa: E731
+    check("every change is in masks/objects.json, without saving the project", kept()["objects"] == was and "tracking" not in kept(), {})
     api.exec("root.saveProject(); return true;"); settle()
-    saved = json.load(open(path))
-    check("the project file has a section of its own", [x["name"] for x in saved.get("objects", [])] == ["Object 1", "Red car"], {"keys": list(saved)})
-    api.exec(f"{O}.open([]); root.loadProject({J(path)}); return true;")
-    wait_until(lambda: api.eval("!loadingDialog.visible") is True and len(objs()) == 2, 60, "the project")
-    settle()
-    check("opened again: the same objects and masks, no steps", objs() == was and api.eval(f"{O}.undoLabel({FILE})") == "" and api.eval(f"{O}.ranges({O}.of({FILE})[0]).length") == 1, {})
+    linked = json.loads(api.eval(f"Backend.readProjectTimelines({J(path)}).objects || '[]'"))
+    check("a project that links to this one gets them", linked == was, {"n": len(linked)})
+    check("the project file has nothing of them", "objects" not in json.load(open(path)), {})
+
+    def load(p, n):
+        api.exec(f"root.loadProject({J(p)}); return true;")
+        wait_until(lambda: api.eval("!loadingDialog.visible") is True and api.eval("Backend.getSetting('project/location','')") == os.path.dirname(p) and len(objs()) == n, 60, "the project")
+        api.exec(f"root.openInLogging(Backend.projectBinModel.itemIdForPath({FILE}), 2, 0); return true;")
+        wait_until(lambda: api.eval(f"{PN}.file") == MOVIE and api.eval(f"{PN}.seconds") > 7, 30, "the clip in Logging")
+        settle()
+
+    def copy(name):
+        d = os.path.join(R.WORK, name)
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(home, d)
+        return d, os.path.join(d, os.path.basename(path))
+    api.exec(f"{O}.rename({FILE}, {J(was[1]['id'])}, 'Not saved'); return true;"); settle()
+    d_old, p_old = copy("objects_old")
+    d_bad, p_bad = copy("objects_bad")
+    load(path, 2)
+    check("opened again without saving the project: the same objects and masks, no steps", [x["name"] for x in objs()] == ["Object 1", "Not saved"] and objs()[0] == was[0] and api.eval(f"{O}.undoLabel({FILE})") == ""
+          and api.eval(f"{O}.ranges({O}.of({FILE})[0]).length") == 1, {"names": [x["name"] for x in objs()]})
+
+    # ---- the program ends while it tracks: what was done so far is there. (Its folder as it is then.)
+    api.exec(f"MaskTracker.saveEveryForTests(100); {PN}.choose({J(objs()[1]['id'])}); return true;"); settle()
+    before, dead = ranges(), []
+
+    def die():
+        wait_until(lambda: api.eval("MaskTracker.progress") > 0.4, 60, "some progress")
+        dead.append(copy("objects_dead"))
+    fine_done()
+    track(during=die); fine_done()
+    api.exec("MaskTracker.saveEveryForTests(20000); return true;")
+    d_dead, p_dead = dead[0]
+    t = kept(d_dead).get("tracking") or {}
+    check("while it tracks: noted, with its mask file", t.get("media") == MOVIE and t.get("id") == cur() and os.path.exists(os.path.join(d_dead, t.get("file", "-"))), {"t": t})
+    check("at the end it is no longer noted", "tracking" not in kept() and near(ranges(), [(0, 6.4)]), {"r": ranges()})
+    load(p_dead, 2)
+    api.exec(f"{PN}.choose({J(t['id'])}); return true;"); settle()
+    long = sum(b - a for a, b in ranges())
+    check("after such an end: the object has what was done", sum(b - a for a, b in before) + 0.3 < long < 6.3 and "tracking" not in kept(d_dead), {"before": before, "now": ranges()})
+    push("objectFineGoOn"); fine_done()
+    check("its fine edges go on with the button", all(x.get("fine") for x in objs()[1]["layers"] if "t" not in x) and p("objectFineGoOn", "visible") is False, {"layers": objs()[1]["layers"]})
+
+    # ---- a project of before (they were in the project file); a file that cannot be read
+    before_file = json.load(open(p_old))
+    before_file["objects"] = kept(d_old)["objects"]
+    json.dump(before_file, open(p_old, "w"))
+    os.remove(d_old + "/masks/objects.json")
+    load(p_old, 2)
+    check("objects of a project file of before are taken over", [x["name"] for x in kept(d_old)["objects"]] == ["Object 1", "Not saved"], {})
+    open(d_bad + "/masks/objects.json", "w").write("{ broken")
+    load(p_bad, 0)
+    aside = [f for f in os.listdir(d_bad + "/masks") if f.startswith("objects-damaged-")]
+    check("a damaged file is kept and said", len(aside) == 1 and open(f"{d_bad}/masks/{aside[0]}").read() == "{ broken" and "cannot be read" in note(), {"aside": aside, "note": note()})
+
+    # ---- masks that belong to no object: brought back
+    wait_until(lambda: p("objectLost", "visible") is True, 20, "Bring Back")
+    rows = api.eval(f"{PN}.lost")
+    big = max(rows, key=lambda r: r["frames"])      # (what was tracked in parts is as many files)
+    check("the tracked masks without an object are found, the clicks are not", len(rows) >= 2 and big["frames"] > 60 and all(r["frames"] > 1 for r in rows), {"rows": [(r["from"], r["to"], r["frames"]) for r in rows]})
+    mid = round(big["from"] * FPS + 5) / FPS        # (later the ball is gone for a while)
+    push("objectLost")
+    snap("objects_bring_back.png")
+    api.exec(f"{PN}.bringBack({J(big)}); return true;"); settle()
+    check("brought back: an object, tracked, saved", len(objs()) == 1 and near(ranges(), [(big["from"], big["to"])]) and on_ball(mid) == {} and [o["id"] for o in kept(d_bad)["objects"]] == [cur()]
+          and len(api.eval(f"{PN}.lost")) == len(rows) - 1 and api.eval(f"{O}.undoLabel({FILE})") == "Bring Back", {"r": ranges(), "bad": on_ball(mid)})
+    api.exec(inside(f"{inside(PN, 'objectNote')}.Window.window.contentItem.parent", "objectBringBack") + ".clicked(); return true;"); settle()
+    check("the button in the list does the same", len(objs()) == 2, {})
+    api.exec(inside(f"{inside(PN, 'objectNote')}.Window.window.contentItem.parent", "objectLostClose") + ".clicked(); return true;"); settle()
+    load(path, 2)
+    item = api.eval(f"Backend.projectBinModel.itemIdForPath({FILE})")
 
     # ---- the video memory is full on the way
     if not api.eval("AiModels.cpuMode"):

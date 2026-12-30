@@ -41,6 +41,7 @@ struct MaskTracker::Job {
     QImage seed;
     struct Mark { double t; QImage mask; };
     QList<Mark> marks;
+    QString file;                                   // where the masks go
 };
 
 // The work, on the tracker's thread.
@@ -57,6 +58,9 @@ struct MaskTracker::Follower {
     qint64 before = -1;
     double unseen = -1;                             // since when, -1 = it is seen
     double previous = -1;
+    QElapsedTimer saving;                           // since the file was written last
+    qint64 cost = 0;                                // ms that took
+    bool saved = false;                             // it is there
 
     // The worker belongs to the main thread; here the answer is waited for.
     AiResult ask(const QJsonObject &header, const QList<AiTensor> &pictures)
@@ -89,6 +93,14 @@ struct MaskTracker::Follower {
         before = us;
         previous = t;
         ++count;
+        // What is done must outlast a crash. (A long track takes long to write: then less often.)
+        if (count > 1 && saving.elapsed() > std::max<qint64>(me->m_every, 20 * cost)) {
+            QElapsedTimer c;
+            c.start();
+            saved = me->m_store->save(track, j.file, QFileInfo(j.path).fileName()).isEmpty() || saved;
+            cost = c.elapsed();
+            saving.start();
+        }
     }
 
     void begin(double t, const QImage &p, const QImage &mask)
@@ -256,6 +268,10 @@ QString MaskTracker::start(const QVariantMap &o)
     }
     if (m_backend && m_backend->thumbnailDecodeEffective() != QLatin1String("cpu")) j.hw = m_backend->thumbnailDecodeElements();
 
+    // (the whole path: another project may be open when it ends)
+    m_file = m_store->newFile(j.path);
+    j.file = m_store->path(m_file);
+
     m_stop = false;
     m_done = 0;
     m_making = m_track = 0;
@@ -265,13 +281,14 @@ QString MaskTracker::start(const QVariantMap &o)
     m_timer->start();
     emit progressChanged();
     emit runningChanged();
-    m_thread = std::thread([this, j]() mutable {
+    m_thread = std::thread([this, j, name = m_file]() mutable {
         QElapsedTimer clock;
         clock.start();
         QVariantMap r;
         // what the hardware decoder refuses the processor may still read
         for (int turn = 0; turn < 2; ++turn) {
             Follower f{this, j, {}, 0, 0, {}, 0.04, {}, {}, -1, -1, -1};
+            f.saving.start();
             QString error;
             bool stopped = false;
             try { f.run(); }
@@ -281,9 +298,9 @@ QString MaskTracker::start(const QVariantMap &o)
             if (f.track == 0 && !error.isEmpty() && !j.hw.isEmpty()) { j.hw.clear(); continue; }
             QString file;
             if (f.track && f.count > 1) {
-                file = m_store->newFile(j.path);
-                const QString why = m_store->save(f.track, file, QFileInfo(j.path).fileName());
-                if (!why.isEmpty()) { file.clear(); error = why; }
+                file = name;
+                const QString why = m_store->save(f.track, j.file, QFileInfo(j.path).fileName());
+                if (!why.isEmpty()) { if (!f.saved) file.clear(); error = why; }
             }
             r = {{QStringLiteral("file"), file}, {QStringLiteral("track"), f.track}, {QStringLiteral("frames"), f.count}, {QStringLiteral("stopped"), stopped}, {QStringLiteral("lost"), f.lost},
                  {QStringLiteral("note"), f.note}, {QStringLiteral("error"), error}};

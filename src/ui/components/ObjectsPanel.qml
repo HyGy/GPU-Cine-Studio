@@ -93,6 +93,21 @@ Item {
         return s <= 0 ? "not tracked" : !store.missing(o, 0, seconds, frame).length ? "tracked, whole clip" : "tracked " + s.toFixed(1) + " of " + seconds.toFixed(1) + " s"
     }
 
+    // ---- tracked masks of this file that belong to no object any more
+    property var lost: []                   // ObjectMask.lost()
+    function readLost() {
+        if (!visible || file === "" || task.working) return
+        if (timelines) timelines.captureActive()
+        lost = ObjectMask.lost(file, (timelines ? JSON.stringify(timelines.getTimelinesJSONObject()) : "") + JSON.stringify(Stills.toJson()) + store.usedText())
+    }
+    Timer { id: lostSoon; interval: 300; onTriggered: root.readLost() }
+    Connections { target: root.store; ignoreUnknownSignals: true; function onRevisionChanged() { if (root.visible) lostSoon.restart() } }
+    function bringBack(row) {
+        choose(store.bringBack(file, row))
+        lost = lost.filter(function(r) { return r.file !== row.file })
+        if (!lost.length) lostList.close()
+    }
+
     // ---- the clips of the timelines that show a part of the file in which this object is not tracked
     property var clips: []                  // [{timeline, from, to}]
     function readClips() {
@@ -109,9 +124,9 @@ Item {
         }
         clips = out
     }
-    onVisibleChanged: Qt.callLater(readClips)
+    onVisibleChanged: { Qt.callLater(readClips); lostSoon.restart() }
     readonly property string clipsOf: file
-    onClipsOfChanged: Qt.callLater(readClips)
+    onClipsOfChanged: { lost = []; lostList.close(); Qt.callLater(readClips); lostSoon.restart() }
     Connections { target: root.timelines; ignoreUnknownSignals: true; function onRevisionChanged() { if (root.visible) Qt.callLater(root.readClips) } }
     readonly property var open: has ? clips.map(function(c) { return { clip: c, gaps: store.missing(object, c.from, Math.min(c.to, seconds), frame) } }).filter(function(c) { return c.gaps.length > 0 }) : []
 
@@ -260,6 +275,16 @@ Item {
                     }
                 }
             }
+            Small {
+                objectName: "objectLost"
+                Layout.fillWidth: true
+                visible: root.lost.length > 0
+                enabled: !root.busyHere
+                text: "Bring Back (" + root.lost.length + ")..."
+                onClicked: lostList.open()
+                ToolTip.visible: hovered; ToolTip.delay: 500
+                ToolTip.text: "Tracked masks of this file are still in the project's folder but belong to no object: make objects of them again"
+            }
         }
 
         // ---- the tools
@@ -363,8 +388,8 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     font.pixelSize: 11
-                    color: root.note !== "" || root.problem !== "" || root.shot && root.shot.error ? "#e8b04a" : "#aeb3b9"
-                    text: !root.task ? "" : root.here ? "Tracking: you can go on working meanwhile. The square button stops it, what is done stays."
+                    color: root.note !== "" || root.store && root.store.problem !== "" || root.problem !== "" || root.shot && root.shot.error ? "#e8b04a" : "#aeb3b9"
+                    text: !root.task ? "" : root.store.problem !== "" ? root.store.problem : root.here ? "Tracking: you can go on working meanwhile. The square button stops it, what is done stays."
                           : root.problem !== "" && root.note === root.task.trackNote ? "The tracking broke off. " + root.problem
                           : root.note !== "" ? root.note
                           : root.task.refining ? "Refining the edges: you can go on working meanwhile. The square button stops it."
@@ -409,6 +434,65 @@ Item {
                                     + root.open.slice(0, 3).map(function(c) { return c.clip.timeline + ", " + root.tc(c.gaps[0].from) + "\u2013" + root.tc(c.gaps[c.gaps.length - 1].to) }).join("; ") + (root.open.length > 3 ? " ..." : "") : ""
                 }
             }
+        }
+    }
+
+    Popup {
+        id: lostList
+        objectName: "objectLostList"
+        parent: root
+        x: Math.round((root.width - width) / 2); y: 8
+        width: Math.min(440, root.width - 20)
+        height: Math.min(implicitHeight, root.height - 16)
+        modal: true
+        padding: 12
+        background: Rectangle { radius: 4; color: "#33373c"; border.color: "#5a5e64" }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "white"; font.pixelSize: 12
+                text: "Tracked masks made of a file of this name. No object uses them any more."
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: contentHeight
+                clip: true
+                spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: root.lost
+                delegate: Rectangle {
+                    id: lostRow
+                    required property var modelData
+                    width: ListView.view.width
+                    height: 54
+                    radius: 3
+                    color: "#26292d"; border.color: "#3a3d42"
+                    Rectangle {
+                        x: 4; anchors.verticalCenter: parent.verticalCenter; width: 82; height: 46; color: "#101214"
+                        Image { objectName: "objectLostPicture"; anchors.fill: parent; fillMode: Image.PreserveAspectFit; sourceSize.width: 164; asynchronous: true; cache: false
+                                source: lostList.opened ? "image://objectmask/" + encodeURIComponent(lostRow.modelData.picture) + "/0/0/0-28c8ff" : "" }
+                    }
+                    Column {
+                        x: 94; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - x - backButton.width - 12
+                        spacing: 2
+                        Text { width: parent.width; elide: Text.ElideRight; color: "white"; font.pixelSize: 12; text: root.tc(lostRow.modelData.from) + " \u2013 " + root.tc(lostRow.modelData.to) }
+                        Text { width: parent.width; elide: Text.ElideRight; color: "#aeb3b9"; font.pixelSize: 10; text: lostRow.modelData.frames + " frames, " + lostRow.modelData.when }
+                    }
+                    Small {
+                        id: backButton
+                        objectName: "objectBringBack"
+                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                        text: "Bring Back"
+                        onClicked: root.bringBack(lostRow.modelData)
+                    }
+                }
+            }
+            Small { objectName: "objectLostClose"; Layout.alignment: Qt.AlignRight; text: "Close"; onClicked: lostList.close() }
         }
     }
 

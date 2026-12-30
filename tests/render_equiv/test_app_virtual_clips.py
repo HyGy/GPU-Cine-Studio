@@ -383,7 +383,26 @@ def check_jumps(api):
     check("a title clip sits directly in the timeline's folder", t[-1] == ["Head", "00:00:02.00"], {"tree": t})
     api.exec(f"{P}.menuClipId = {json.dumps(tid)}; return true;")
     en = [menu(api, n) for n in ("menuShowSource", "menuShowVirtual", "menuOpenSource")]
-    check("title: no source to show or open", en == [False, True, False], {"enabled": en})
+    check("title: no source to show or open", en == [False, True, False] and menu(api, "menuShowInLogging") is False, {"enabled": en})
+
+    # its file in Logging: on the picture at the playhead, else on the clip's first one (c2: source from 1 s, 2 s long)
+    LW = "loggingWorkspaceLoader.item"
+    start = api.eval(f"{P}.clipTiming('c2').startTime")
+    for at, want in ((start + 0.8, 1.8), (0.0 if start > 0.5 else start + 3, 1.0)):
+        api.exec(f"root.currentWorkspace = 'Editing'; {E}.seek({at * 1000}); {P}.menuClipId = 'c2'; return true;"); settle()
+        wait_until(lambda: abs(api.eval(f"{E}.position") - at * 1000) < 45, 20, "the playhead")
+        tab_was = api.eval(f"{LW}.infoTab")
+        menu(api, "menuShowInLogging", True); settle()
+        eng = C.find(api, LW, "loggingObjectMonitor", "o.engine.currentFile")
+        try:
+            wait_until(lambda: abs(C.find(api, LW, "loggingObjectMonitor", "o.engine.position") - want * 1000) < 45, 20, "the picture")
+        except Exception as e:
+            print(e)
+        v = {"workspace": api.eval("root.currentWorkspace"), "file": eng, "at": C.find(api, LW, "loggingObjectMonitor", "o.engine.position"), "playing": C.find(api, LW, "loggingObjectMonitor", "o.engine.playing"),
+             "row": api.eval("Backend.loggingSelectedBinItemId"), "tab": api.eval(f"{LW}.infoTab") == tab_was}
+        check(f"Select Source in Logging, playhead at {at}", v["workspace"] == "Logging" and str(v["file"]).endswith("bars.mp4") and abs(v["at"] - want * 1000) < 45 and v["playing"] is False
+              and v["row"] == "item_bars.mp4" and v["tab"], v)
+    api.exec("root.currentWorkspace = 'Editing'; return true;"); settle()
 
 
 def check_logging(api):

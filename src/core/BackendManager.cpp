@@ -1,4 +1,5 @@
 #include "BackendManager.h"
+#include "ObjectFile.h"
 #include "RunLog.h"
 #include "AppPaths.h"
 #include "TitleClips.h"
@@ -856,7 +857,7 @@ QVariantMap BackendManager::readProjectTimelines(const QString &filePath) const
     return {{"ok", true}, {"gone", false}, {"path", info.canonicalFilePath()}, {"dir", info.canonicalPath()},
             {"name", name.isEmpty() ? info.completeBaseName() : name},
             {"timelines", QString::fromUtf8(QJsonDocument(timelines).toJson(QJsonDocument::Compact))},
-            {"objects", QString::fromUtf8(QJsonDocument(root.value("objects").toArray()).toJson(QJsonDocument::Compact))}};
+            {"objects", QString::fromUtf8(QJsonDocument(ObjectFile::read(info.canonicalPath(), root.value("objects").toArray(), false)).toJson(QJsonDocument::Compact))}};
 }
 
 QVariantMap BackendManager::projectFileInfo(const QString &path) const

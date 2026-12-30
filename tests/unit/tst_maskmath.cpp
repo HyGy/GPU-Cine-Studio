@@ -94,7 +94,7 @@ private slots:
         const int t = s.beginTrack({200, 100});
         qint64 before = -1;
         for (int i = 0; i < 5; ++i) { const qint64 us = 1000000 + i * 40000; s.put(t, us, {{50, 0, 100, 100}, 64, 64, grey(uchar(200 + i)), i != 4}, before); before = us; }
-        QCOMPARE(s.save(t, track, QStringLiteral("Árvíz tűrő.mp4")), QString());
+        QCOMPARE(s.save(t, s.path(track), QStringLiteral("Árvíz tűrő.mp4")), QString());
         s.dropTrack(t);
         QCOMPARE(MaskStore::write(s.path(click), {}, {200, 100}, 40000, {{1080000, {{0, 0, 200, 100}, 64, 64, grey(90), true}}}), QString());
         const QStringList both{track, click};

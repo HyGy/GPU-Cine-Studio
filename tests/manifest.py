@@ -230,7 +230,7 @@ T("title-follow", "colour", "A title that follows a tracked object",
   "it keeps its distance on every frame, also when the clip is moved or cut, its track hidden or the object corrected; export = preview, undo, stop, keyframes, size, smoothness, a smaller clip",
   [app("test_app_title_follow.py", env={"GCS_RENDER_TAP_FRAMES": "192,202,212,222,232,242"})], modes=BOTH, needs=("numpy",))
 T("objects", "colour", "Logging: the Objects tab",
-  "clicks on the Clip Monitor, whole clip or In-Out, finished parts are never made again, stop, lost, own undo, names, delete, saved, marks in the bins, memory warning",
+  "clicks on the Clip Monitor, whole clip or In-Out, finished parts are never made again, stop, lost, own undo, names, delete, saved by themselves (also in the middle of a tracking), masks without an object brought back, marks in the bins, memory warning",
   [app("test_app_objects.py")], modes=BOTH, needs=("numpy",))
 T("mask-ai", "colour", "AI tools: the objects of the recordings",
   "list, click, track (also without waiting), change, delete; used by a node and by a title; refusals, a locked track, one AI undo step each",

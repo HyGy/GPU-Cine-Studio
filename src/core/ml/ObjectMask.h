@@ -2,6 +2,7 @@
 #include "MaskMath.h"
 #include <QImage>
 #include <QObject>
+#include <QSet>
 #include <QThreadPool>
 #include <QVariantMap>
 #include <atomic>
@@ -52,7 +53,14 @@ public:
     Q_INVOKABLE void cancel(const QString &key);
     Q_INVOKABLE void drop(int id);                                      // this first look is not needed any more
 
-    Q_INVOKABLE void openProject(const QString &dir);
+    // The project's objects are in masks/objects.json (ObjectFile.h). inProject: JSON of those in a project file
+    // of before. -> {objects: JSON, problem}
+    Q_INVOKABLE QVariantMap openProject(const QString &dir, const QString &inProject);
+    // At every change. tracking: JSON of {media, id, file} while one runs, or "". -> "" or why not
+    Q_INVOKABLE QString saveObjects(const QString &objects, const QString &tracking);
+    // The tracked masks made of a file of this name that no object uses any more (used: as for usage()):
+    // [{file, from, to, frames, when, picture (a name in MaskStore, from its middle)}], the newest first
+    Q_INVOKABLE QVariantList lost(const QString &media, const QString &used) const;
     Q_INVOKABLE bool copyTo(const QString &newProjectDir);              // Save As
     // of a mask: {x, y, w, h} its box and the share of the picture it takes, all 0..1; {} = there is none
     Q_INVOKABLE QVariantMap extent(const QString &name) const;
@@ -93,6 +101,8 @@ private:
     AiWorkerHost *m_worker;
     BackendManager *m_backend = nullptr;
     std::shared_ptr<MaskStore> m_store;
+    QSet<QString> m_seen;                                               // ids of the objects this window has had
+    QByteArray m_saved;                                                 // what is in the file
     std::shared_ptr<Shot> m_shot;
     JobPtr m_job, m_last;                                               // running; the last one that was finished
     QList<JobPtr> m_queue;

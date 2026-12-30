@@ -14,7 +14,7 @@ class MaskStore;
 // (one pass, SamMemory.h). QML singleton "MaskTracker". It decodes with a small pipeline of its
 // own on a thread of its own; of every picture only the square around the object goes to the
 // model. The masks go into the MaskStore as they are
-// made, and into a file of the project when it ends.
+// made, and into a file of the project now and then and when it ends.
 class MaskTracker : public QObject
 {
     Q_OBJECT
@@ -32,6 +32,8 @@ public:
     double progress() const { return m_progress; }
     double secondsLeft() const { return m_left; }
     int track() const { return m_track; }
+    Q_INVOKABLE QString file() const { return m_file; }                     // where the masks go (MaskStore), from start() on
+    Q_INVOKABLE void saveEveryForTests(int ms) { m_every = ms; }
 
     // job: model; path; from, to: the part of the media the clip shows (s); at: the picture of
     // the mask; mask: its name in the MaskStore; direction forward | reverse | both; marks
@@ -67,5 +69,7 @@ private:
     bool m_running = false;
     double m_progress = 0, m_left = -1;
     int m_track = 0;
+    QString m_file;
+    std::atomic<int> m_every{20000};
     class QTimer *m_timer;
 };
