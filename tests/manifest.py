@@ -169,6 +169,9 @@ T("grade", "colour", "Colour grade is applied, kept and exported",
 T("effects-noflash", "effects", "Editing effects never flashes a black frame",
   "every frame handed to the monitor is checked during effect edits",
   [app("test_app_effects_noflash.py")], modes=BOTH, alone=True, needs=("numpy",))
+T("effects-panel", "effects", "The Effects panel: categories, cards, search, favourites, adding",
+  "three widths, wheel and touchpad, stars, the line under the pointer, +, drag onto a clip, greyed out",
+  [app("test_app_effects_panel.py", env={"GCS_TEST_SCREEN": "1600x1200"})], modes=BOTH)
 T("gpu-effects", "effects", "Colour balance and gamma run on the right path",
   "GPU chain, wrapped CPU chain and CPU timeline; live edits and keyframes",
   {"gl": [app("test_app_gpufx.py", "--expect", "gpu"),
