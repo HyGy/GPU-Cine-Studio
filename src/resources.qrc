@@ -43,6 +43,7 @@
         <file>ui/components/ObjectsPanel.qml</file>
         <file>ui/components/StabilisePanel.qml</file>
         <file>ui/components/ObjectMonitor.qml</file>
+        <file>ui/components/StabiliseMonitor.qml</file>
         <file>ui/components/BinObjectMark.qml</file>
         <file>ui/components/TranscriptPanel.qml</file>
         <file>ui/components/TranscriptOverlay.qml</file>

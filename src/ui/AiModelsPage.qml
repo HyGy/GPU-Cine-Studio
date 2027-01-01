@@ -190,7 +190,7 @@ Item {
         { name: "Sound", tasks: ["clean-voice"], use: "Used by the Clean Voice effect: Editing, Effects, Audio Effects." },
         { name: "Colour", tasks: ["auto-balance"], use: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model." },
         { name: "Object Mask", tasks: ["object-mask", "mask-edges"], use: "Used by the Object Mask palette of the Colour tab: click an object in the picture, a SAM model finds it and follows it through the clip. ViTMatte makes the edges of that mask finer (Fine edges)." },
-        { name: "Stabilisation", tasks: ["stabilise"], always: true, use: "For the Stabilisation tab under the Clip Monitor (Logging). Its models are not here yet." },
+        { name: "Stabilisation", tasks: ["stabilise", "picture-parts", "depth", "motion"], use: "For the Stabilisation tab under the Clip Monitor (Logging). One of each kind is enough: parts of the picture (sky, road, vehicle), distance, motion. With several of a kind the tab has a list to choose from." },
         { name: "Other", tasks: [], use: "" }
     ]
     function kindOf(m) { for (var i = 0; i < kinds.length - 1; i++) if (kinds[i].tasks.indexOf(m.info.task) >= 0) return i; return kinds.length - 1 }

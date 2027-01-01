@@ -1,0 +1,87 @@
+#pragma once
+#include <QHash>
+#include <QImage>
+#include <QObject>
+#include <QStringList>
+#include <QThreadPool>
+#include <QVariantMap>
+#include <atomic>
+#include <functional>
+#include <memory>
+
+class AiModels;
+class AiWorkerHost;
+class BackendManager;
+class MaskStore;
+class QQuickImageProvider;
+struct AiResult;
+
+// Stabilisation tab of Logging: what is what in a picture of a recording. A model (task "picture-parts")
+// names every place, a second one (task "depth") says how far it is. QML singleton "PictureParts".
+//
+// Parts: 0 sky, 1 road (the ground a vehicle goes on), 2 vehicle or person, 3 everything else.
+// The drawn picture: image://pictureparts/<id>/<parts shown, one bit each>/<corrections>, the last one
+// URL-encoded: "<part>=<mask name of MaskStore>", with | between them; a later one counts.
+// Only in memory: a look takes a moment, and the corrections are in the project (ObjectStore.qml).
+class PictureParts : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
+public:
+    PictureParts(AiModels *models, AiWorkerHost *worker, std::shared_ptr<MaskStore> store, QObject *parent = nullptr);
+    ~PictureParts() override;
+
+    void setBackend(BackendManager *b) { m_backend = b; }               // the thumbnails' decoder choice
+    QQuickImageProvider *createProvider();
+
+    bool busy() const { return m_running; }
+    int revision() const { return m_revision; }
+
+    // The picture that is wanted now (time in s of the media); an older one that waits is forgotten.
+    // parts, depth: ids of AiModels; depth "" = without distances. "" as path: none.
+    Q_INVOKABLE void look(const QString &path, double time, const QString &parts, const QString &depth);
+    // What is known of it: {id, depth: bool, share: [4 x 0..1]}, {error} or {}.
+    Q_INVOKABLE QVariantMap at(const QString &path, double time, const QString &parts, const QString &depth) const;
+
+    struct Found {
+        QSize picture;
+        int w = 0, h = 0;                   // of the scores, which cover the whole picture
+        std::vector<float> score[4];
+        int dw = 0, dh = 0;
+        std::vector<float> near;            // 0 far .. 1 near, empty = not known
+    };
+    // scores: [classes, h, w] of the 150 classes of ADE20K. The best class of each part counts.
+    static bool group(const float *scores, int classes, int w, int h, Found *to);
+    static void setDepth(const float *depth, int w, int h, Found *to);
+    // corrections: part and mask (0..255, of the whole picture, any size)
+    static QImage draw(const Found &f, int shown, const QList<QPair<int, QImage>> &corrections, QList<double> *share = nullptr);
+
+signals:
+    void changed();
+
+private:
+    struct Job { QString path, parts, depth; double time = 0; QString key(bool withDepth = true) const; };
+    struct Entry { int id = 0; std::shared_ptr<const Found> found; QString error; QVariantList share; bool depthTried = false; };
+    void pump();
+    void parts(const Job &j, const QImage &picture);
+    void depth(const Job &j, const QImage &picture);
+    void put(const Job &j, std::shared_ptr<const Found> f, bool depthTried);
+    void failed(const Job &j, const QString &why);
+    void over();
+    template <typename T> void background(std::function<T()> work, std::function<void(T)> then);
+
+    AiModels *m_models;
+    AiWorkerHost *m_worker;
+    std::shared_ptr<MaskStore> m_store;
+    BackendManager *m_backend = nullptr;
+    struct Kept;                                                        // id -> Found, for the provider's threads
+    std::shared_ptr<Kept> m_kept;
+    QHash<QString, Entry> m_entries;
+    QStringList m_order;                                                // keys, the newest last
+    Job m_want;
+    bool m_running = false;
+    int m_next = 1, m_revision = 0;
+    QThreadPool m_pool;
+    std::atomic<bool> m_stop{false};
+};

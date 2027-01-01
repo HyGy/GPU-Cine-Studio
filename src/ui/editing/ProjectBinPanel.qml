@@ -358,7 +358,7 @@ Rectangle {
                     projectBinPanel.itemPicked()
                     // Qt 6.4.2's positionViewAtRow() crashes on a view that
                     // is not laid out (seen on a hidden, zero-size TreeView).
-                    if (projectBinTree.visible && projectBinTree.height > 0)
+                    if (projectBinTree.visible && projectBinTree.height > 0 && projectBinTree.topRow >= 0)
                         projectBinTree.positionViewAtRow(nr, TableView.Contain)
                 }
                 Keys.onUpPressed: function(event) {
@@ -435,7 +435,8 @@ Rectangle {
                     onTriggered: {
                         if (binTabs.restoring) { restart(); return }     // its folders are still being opened
                         var r = projectBinTree.rowAtIndex(binTabs.binModel.indexFromItemId(targetId))
-                        if (r >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
+                        // (Qt 6.4.2's positionViewAtRow() crashes on a view with no row laid out yet)
+                        if (r >= 0 && projectBinTree.topRow >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
                         else if (++tries < 40) restart()    // the folders above it open one after the other
                     }
                 }

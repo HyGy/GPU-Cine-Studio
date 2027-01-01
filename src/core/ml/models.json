@@ -282,7 +282,11 @@
         "gpu",
         "cpu"
       ],
-      "halves": ["vision_encoder.onnx", "memory_attention.onnx", "memory_encoder.onnx"],
+      "halves": [
+        "vision_encoder.onnx",
+        "memory_attention.onnx",
+        "memory_encoder.onnx"
+      ],
       "videoMemory": 900,
       "files": [
         {
@@ -346,7 +350,11 @@
         "gpu",
         "cpu"
       ],
-      "halves": ["vision_encoder.onnx", "memory_attention.onnx", "memory_encoder.onnx"],
+      "halves": [
+        "vision_encoder.onnx",
+        "memory_attention.onnx",
+        "memory_encoder.onnx"
+      ],
       "videoMemory": 3800,
       "files": [
         {
@@ -451,6 +459,241 @@
           "url": "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl",
           "size": 36417296,
           "sha256": "70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da"
+        }
+      ]
+    },
+    {
+      "id": "upernet-convnext-tiny",
+      "name": "UPerNet ConvNeXt Tiny",
+      "task": "picture-parts",
+      "summary": "Finds the sky, the road and the vehicles in a picture. The fast version; on stony roads it takes slopes for road more often.",
+      "version": "1.0",
+      "author": "OpenMMLab (ONNX file: JElvis)",
+      "homepage": "https://huggingface.co/openmmlab/upernet-convnext-tiny",
+      "licence": {
+        "name": "MIT",
+        "url": "https://huggingface.co/openmmlab/upernet-convnext-tiny"
+      },
+      "attribution": "",
+      "trainingData": "ADE20K, 20 000 photos labelled by hand.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "files": [
+        {
+          "name": "model.onnx",
+          "url": "https://huggingface.co/JElvis/upernet-convnext-tiny-ade-onnx/resolve/a8e2807c3479bc617b37d8ed53e68660b3fa1ebb/model.onnx",
+          "size": 238434293,
+          "sha256": "fea729ab6c5d338bc79ad3d986b073e6faa12c97255eafd78a1f7145326e534e"
+        }
+      ]
+    },
+    {
+      "id": "eomt-ade-large",
+      "name": "EoMT Large",
+      "task": "picture-parts",
+      "summary": "Finds the sky, the road and the vehicles in a picture. The accurate version, also for gravel and stony roads and for small, far vehicles.",
+      "version": "1.0",
+      "author": "Tommie Kerssies et al. (TU Eindhoven)",
+      "homepage": "https://github.com/tue-mps/eomt",
+      "licence": {
+        "name": "MIT",
+        "url": "https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512"
+      },
+      "attribution": "",
+      "trainingData": "ADE20K, 20 000 photos labelled by hand.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "graph": "eomt-ade.onnx",
+      "files": [
+        {
+          "name": "model.safetensors",
+          "url": "https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512/resolve/aeb262f5a0bc609236d27f1277c3173ce57aeb27/model.safetensors",
+          "size": 1264130192,
+          "sha256": "715f374b2bc9f2329caa99c9c3d425dcb072f2d0751a960534b4bfd35fe5930c"
+        }
+      ]
+    },
+    {
+      "id": "depth-anything-v2-small",
+      "name": "Depth Anything V2 Small",
+      "task": "depth",
+      "summary": "Tells how near or far everything in a picture is. The fast version; enough for most recordings.",
+      "version": "2.0",
+      "author": "Lihe Yang et al. (ONNX files: onnx-community)",
+      "homepage": "https://github.com/DepthAnything/Depth-Anything-V2",
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/onnx-community/depth-anything-v2-small"
+      },
+      "attribution": "",
+      "trainingData": "Computer-made pictures, then 62 million photos that a bigger model had measured.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "fixed": {
+        "batch_size": 1,
+        "height": 518,
+        "width": 518
+      },
+      "files": [
+        {
+          "name": "model.onnx",
+          "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
+          "size": 99060839,
+          "sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"
+        }
+      ]
+    },
+    {
+      "id": "depth-anything-v2-base",
+      "name": "Depth Anything V2 Base",
+      "task": "depth",
+      "summary": "Not for commercial videos (licence CC BY-NC). Tells how near or far everything in a picture is, more exactly than Small.",
+      "version": "2.0",
+      "author": "Lihe Yang et al. (ONNX files: onnx-community)",
+      "homepage": "https://github.com/DepthAnything/Depth-Anything-V2",
+      "licence": {
+        "name": "CC-BY-NC-4.0",
+        "url": "https://huggingface.co/onnx-community/depth-anything-v2-base"
+      },
+      "attribution": "",
+      "trainingData": "Computer-made pictures, then 62 million photos that a bigger model had measured.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "fixed": {
+        "batch_size": 1,
+        "height": 518,
+        "width": 518
+      },
+      "files": [
+        {
+          "name": "model_fp16.onnx",
+          "url": "https://huggingface.co/onnx-community/depth-anything-v2-base/resolve/dd4557d492cd7b563738ac8d9ccff9094620983c/onnx/model_fp16.onnx",
+          "size": 194570657,
+          "sha256": "822e6c12f36cd46753dcf229ce87199310533de2d533a527756b8ef30a76d158"
+        }
+      ]
+    },
+    {
+      "id": "depth-anything-v2-large",
+      "name": "Depth Anything V2 Large",
+      "task": "depth",
+      "summary": "Not for commercial videos (licence CC BY-NC). Tells how near or far everything in a picture is. The most exact one, also at the ridge of far hills.",
+      "version": "2.0",
+      "author": "Lihe Yang et al. (ONNX files: onnx-community)",
+      "homepage": "https://github.com/DepthAnything/Depth-Anything-V2",
+      "licence": {
+        "name": "CC-BY-NC-4.0",
+        "url": "https://huggingface.co/onnx-community/depth-anything-v2-large"
+      },
+      "attribution": "",
+      "trainingData": "Computer-made pictures, then 62 million photos that a bigger model had measured.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "fixed": {
+        "batch_size": 1,
+        "height": 518,
+        "width": 518
+      },
+      "files": [
+        {
+          "name": "model_fp16.onnx",
+          "url": "https://huggingface.co/onnx-community/depth-anything-v2-large/resolve/1fa1591c7b080e98da9655827c3a33a3972a4a83/onnx/model_fp16.onnx",
+          "size": 668656405,
+          "sha256": "8eefc7afb877b10d413c8e1024b012073c6e4f62735d39555b1083fee3aabf0a"
+        }
+      ]
+    },
+    {
+      "id": "sea-raft-s",
+      "name": "SEA-RAFT S",
+      "task": "motion",
+      "summary": "Measures how every point moves from one picture to the next. The small version. Used once Stabilise works: not yet.",
+      "version": "1.0",
+      "author": "Yihan Wang, Lahav Lipson, Jia Deng (Princeton)",
+      "homepage": "https://github.com/princeton-vl/SEA-RAFT",
+      "licence": {
+        "name": "BSD-3-Clause",
+        "url": "https://github.com/princeton-vl/SEA-RAFT/blob/main/LICENSE"
+      },
+      "attribution": "",
+      "trainingData": "TartanAir, FlyingChairs, FlyingThings, Sintel, KITTI, HD1K and Spring: mostly computer-made films.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "graph": "searaft-s.onnx",
+      "files": [
+        {
+          "name": "model.safetensors",
+          "url": "https://huggingface.co/MemorySlices/Tartan-C-T-TSKH-spring540x960-S/resolve/31b9b4b711bd2d0d0d38cb99d93ba144beb2dc92/model.safetensors",
+          "size": 35595384,
+          "sha256": "d6a75e47f2630ba6c354ce84a322e24c3d9def668a6956f340a054b9a3211908"
+        }
+      ]
+    },
+    {
+      "id": "sea-raft-m",
+      "name": "SEA-RAFT M",
+      "task": "motion",
+      "summary": "Measures how every point moves from one picture to the next. The version of the trials that were good. Used once Stabilise works: not yet.",
+      "version": "1.0",
+      "author": "Yihan Wang, Lahav Lipson, Jia Deng (Princeton)",
+      "homepage": "https://github.com/princeton-vl/SEA-RAFT",
+      "licence": {
+        "name": "BSD-3-Clause",
+        "url": "https://github.com/princeton-vl/SEA-RAFT/blob/main/LICENSE"
+      },
+      "attribution": "",
+      "trainingData": "TartanAir, FlyingChairs, FlyingThings, Sintel, KITTI, HD1K and Spring: mostly computer-made films.",
+      "runtimes": [
+        "onnxruntime",
+        "onnxruntime-webgpu"
+      ],
+      "devices": [
+        "gpu",
+        "cpu"
+      ],
+      "graph": "searaft-m.onnx",
+      "files": [
+        {
+          "name": "model.safetensors",
+          "url": "https://huggingface.co/MemorySlices/Tartan-C-T-TSKH-spring540x960-M/resolve/eb97ef34ba5d856c3fa2cdcd073150c057ac8b69/model.safetensors",
+          "size": 78778760,
+          "sha256": "cb8cfbf14c5e0f6734b64add383708b7ff68cc6089a0007c67165d4761346102"
         }
       ]
     }

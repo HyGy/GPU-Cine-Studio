@@ -5,7 +5,8 @@ import VideoEditor 1.0
 
 // The Stabilisation tab under Logging's Clip Monitor: the recording that is loaded there, made steady
 // as a whole or from In to Out. Every try is a version of its own, so a worse one can be left.
-// Only the looks so far: the values can be moved, nothing is measured or drawn with them.
+// The parts of the picture are found and shown (StabiliseMonitor.qml); nothing is stabilised yet: the values
+// can be moved, nothing is made with them.
 Item {
     id: root
     property string file: ""                // "" = nothing that can be made steady is loaded
@@ -22,6 +23,7 @@ Item {
     readonly property string foundCamera: cameraModel !== "" ? Cameras.match(cameraModel, pictureWidth, pictureHeight, fps).id || "" : ""
     readonly property string camera: pickedCamera || foundCamera        // Cameras.camera(), "" = not known
     Connections { target: Cameras; function onModelRead(path) { if (path === root.file) root.cameraNotes++ } }
+    property var task: null                 // ObjectTask: a click that corrects a part is an object of its own
     property real fps: 25
     property real milliseconds: 0           // where the monitor is
     signal seekRequested(real s)
@@ -54,6 +56,55 @@ Item {
         { name: "Sky", colour: "#4a9eff" }, { name: "Road", colour: "#f0b030" }, { name: "Vehicle or person", colour: "#ff6a5e" },
         { name: "Everything else, by distance", colour: "#4cd06c" }
     ]
+
+    // ---- the parts of the picture (PictureParts.h): found by a model wherever the monitor stands
+    readonly property real position: Math.floor((milliseconds + 1) / 1000 / frame) * frame + 0.0005       // the picture that is shown: its start, and a little for the rounding
+    property bool playing: false
+    readonly property var partsModels: AiModels.models.filter(function(m) { return m.info.task === "picture-parts" && m.state === "ready" })
+    readonly property var depthModels: AiModels.models.filter(function(m) { return m.info.task === "depth" && m.state === "ready" })
+    property string wantedParts: String(Backend.getSetting("stabilise/partsModel", ""))
+    property string wantedDepth: String(Backend.getSetting("stabilise/depthModel", ""))
+    function pick(list, id) { return list.find(function(m) { return m.modelId === id }) || list[list.length - 1] || null }     // (the list goes from fast to accurate)
+    readonly property var partsModel: pick(partsModels, wantedParts)
+    readonly property var depthModel: pick(depthModels, wantedDepth)
+    readonly property string partsId: partsModel ? partsModel.modelId : ""
+    readonly property string depthId: depthModel ? depthModel.modelId : ""
+    property int shownParts: Number(Backend.getSetting("stabilise/shownParts", 15))        // one bit each, in the order of `parts`
+    function showPart(i, on) { shownParts = on ? shownParts | 1 << i : shownParts & ~(1 << i); Backend.setSetting("stabilise/shownParts", shownParts) }
+    readonly property bool looking: visible && file !== "" && !playing && partsId !== "" && shownParts !== 0
+    readonly property var look: looking ? [file, position, partsId, depthId] : null
+    onLookChanged: if (look) soon.restart(); else { soon.stop(); PictureParts.look("", 0, "", "") }
+    Timer { id: soon; interval: 200; onTriggered: if (root.look) PictureParts.look(root.look[0], root.look[1], root.look[2], root.look[3]) }
+    readonly property var found: look ? (PictureParts.revision, PictureParts.at(look[0], look[1], look[2], look[3])) : ({})
+    function share(i) { return found.share && corrections.length === 0 ? "  " + Math.round(found.share[i] * 100) + " %" : "" }
+
+    // ... and what the user says it is: a click, and SAM finds the thing there
+    property int clickPart: 2
+    property string clickNote: ""
+    readonly property var store: task ? task.store : null
+    Binding { target: root.task; property: "frame"; value: root.frame; when: root.visible && root.file !== "" }
+    readonly property var corrections: store && task && file !== "" && visible
+        ? (task.revision, store.partsOf(file).map(function(o) { return { id: o.id, part: o.part, mask: task.nameAt(file, o.id, position), shot: task.shotAt(file, o.id, position) } }).filter(function(c) { return c.mask !== "" || c.shot }))
+        : []
+    readonly property bool correcting: corrections.some(function(c) { return c.shot && !c.shot.error && !c.shot.look && c.mask === "" || root.task.busy(root.file, c.id, root.position) })
+    readonly property string picture: found.id ? "image://pictureparts/" + encodeURIComponent(found.id + "/" + shownParts + "/" + corrections.filter(function(c) { return c.mask !== "" }).map(function(c) { return c.part + "=" + c.mask }).join("|")) : ""
+    function click(x, y) {
+        if (!found.id) return
+        if (!task.modelReady) { clickNote = "To correct a part by a click, download a SAM model (Models..., Object Mask)."; return }
+        var id = store.addPart(file, clickPart)
+        clickNote = task.addPoint(file, id, position, x, y, true)
+        if (clickNote !== "") store.removePart(file, id)
+    }
+    function takeBack() { if (corrections.length) { clickNote = ""; store.removePart(file, corrections[corrections.length - 1].id) } }
+    readonly property var wrong: corrections.find(function(c) { return c.shot && c.shot.error }) || null
+    onWrongChanged: if (wrong) Qt.callLater(function() { if (root.wrong) { root.clickNote = root.wrong.shot.error; root.store.removePart(root.file, root.wrong.id) } })
+    onPositionChanged: clickNote = ""
+    onFileChanged: clickNote = ""
+    readonly property string partsNote: partsId === "" ? "Download a model for the parts of the picture first (Models...)."
+        : clickNote !== "" ? clickNote : shownParts === 0 ? "No part is switched on." : playing ? "The parts are shown when the picture stands."
+        : found.error ? found.error : !found.id ? "Looking at the picture... (the first time the model is loaded too)" : correcting ? "Finding what was clicked..."
+        : depthId === "" ? "For the distance of everything else download a distance model too (Models...)." : !found.depth ? "Measuring the distances..." : "Everything else: near things yellow-green, far ones blue-green."
+
     property var values: start()
     property var off: ({})                  // extras that are switched off
     function start() { var v = {}; always.concat(extras).forEach(function(s) { v[s.id] = s.start }); return v }
@@ -64,6 +115,10 @@ Item {
     component Choice: ComboBox {
         id: box
         property var names: []
+        property int at: -1         // the chosen one, for a list that changes: a ComboBox goes to its first entry then
+        function settleAt() { if (at >= 0) currentIndex = at }
+        onAtChanged: Qt.callLater(settleAt)
+        onCountChanged: Qt.callLater(settleAt)
         implicitHeight: 24
         font.pixelSize: 11
         model: names
@@ -194,7 +249,7 @@ Item {
                     objectName: "stabNote"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: "Only the looks of this tab are here so far: nothing is stabilised yet."
+                    text: "Nothing is stabilised yet: so far the parts of the picture are found and shown."
                     color: "#e8b04a"; font.pixelSize: 11
                 }
                 Flow {
@@ -274,18 +329,55 @@ Item {
                         model: root.parts
                         delegate: Rectangle {
                             required property var modelData
+                            required property int index
+                            readonly property bool on: (root.shownParts >> index & 1) === 1
+                            objectName: "stabPart_" + index
                             width: partName.implicitWidth + 28; height: 22; radius: 3
-                            color: "#2d3035"; border.color: "#46494e"
-                            Rectangle { x: 7; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: modelData.colour }
-                            Text { id: partName; x: 21; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: "#dfe2e5"; font.pixelSize: 11 }
+                            color: on ? "#2f4a63" : partArea.containsMouse ? "#3a3e44" : "#2d3035"; border.color: on ? "#3daee9" : "#46494e"
+                            Rectangle { x: 7; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: on ? modelData.colour : "transparent"; border.color: modelData.colour }
+                            Text { id: partName; x: 21; anchors.verticalCenter: parent.verticalCenter; text: modelData.name + root.share(index); color: on ? "#dfe2e5" : "#8a8f96"; font.pixelSize: 11 }
+                            MouseArea { id: partArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.showPart(index, !parent.on) }
+                            ToolTip.visible: partArea.containsMouse; ToolTip.delay: 500; ToolTip.text: on ? "Shown over the picture. Click: hide it" : "Hidden. Click: show it over the picture"
                         }
                     }
                 }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text { height: 24; verticalAlignment: Text.AlignVCenter; text: "A click on the picture makes it:"; color: "#aeb3b9"; font.pixelSize: 11 }
+                    Choice {
+                        objectName: "stabClickPart"
+                        width: 150
+                        names: ["Sky", "Road", "Vehicle or person", "Everything else"]
+                        currentIndex: root.clickPart
+                        onActivated: function(i) { root.clickPart = i; currentIndex = Qt.binding(function() { return root.clickPart }) }
+                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "Where the colours are wrong: choose what it really is and click the thing in the monitor's picture"
+                    }
+                    Small { objectName: "stabTakeBack"; text: "Take Back"; enabled: root.corrections.length > 0; onClicked: root.takeBack()
+                            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Takes back the last click on this picture" }
+                    Choice {
+                        objectName: "stabPartsModel"
+                        visible: root.partsModels.length > 1
+                        width: 190
+                        names: root.partsModels.map(function(m) { return "Parts: " + m.info.name })
+                        at: root.partsModels.indexOf(root.partsModel)
+                        onActivated: function(i) { root.wantedParts = root.partsModels[i].modelId; Backend.setSetting("stabilise/partsModel", root.wantedParts) }
+                    }
+                    Choice {
+                        objectName: "stabDepthModel"
+                        visible: root.depthModels.length > 1
+                        width: 210
+                        names: root.depthModels.map(function(m) { return "Distance: " + m.info.name })
+                        at: root.depthModels.indexOf(root.depthModel)
+                        onActivated: function(i) { root.wantedDepth = root.depthModels[i].modelId; Backend.setSetting("stabilise/depthModel", root.wantedDepth) }
+                    }
+                }
                 Text {
+                    objectName: "stabPartsNote"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: "Found by themselves and shown in these colours over the monitor's picture; a click will correct them."
-                    color: "#8a8f96"; font.pixelSize: 11
+                    text: root.partsNote
+                    color: root.partsId === "" || root.found.error || root.clickNote !== "" ? "#e8b04a" : "#8a8f96"; font.pixelSize: 11
                 }
             }
         }

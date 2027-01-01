@@ -7,6 +7,8 @@ import VideoEditor 1.0
 // object = { id, name, colour, media (path of the file),
 //   points, layers, fine, model: as in a node's object mask (MaskTask.qml), times are the media's,
 //   end: where the pictures of the file end, once a tracking has got there (0 = not known) }
+//   part: not one of the user's objects, but a correction of the Stabilisation tab: what was clicked
+//   belongs to this part of the picture (PictureParts.h). No name, colour or Undo; the later one counts.
 // A finished part is never made again: a later one is one more layer.
 QtObject {
     id: store
@@ -18,7 +20,8 @@ QtObject {
     // Which clips use an object: function(id) -> [text]
     property var usersOf: function(id) { return [] }
 
-    function of(file) { revision; return file === "" ? [] : objects.filter(function(o) { return o.media === file }) }
+    function of(file) { revision; return file === "" ? [] : objects.filter(function(o) { return o.media === file && o.part === undefined }) }
+    function partsOf(file) { revision; return file === "" ? [] : objects.filter(function(o) { return o.media === file && o.part !== undefined }) }
     function object(file, id) { revision; return objects.find(function(o) { return o.id === id && o.media === file }) || null }
 
     // ---- the file
@@ -68,7 +71,7 @@ QtObject {
         var l = steps.get(file) || []
         if (!l.length) return
         var was = l.pop().list.map(function(o) { return Object.assign({}, o, { media: file }) })
-        objects = objects.filter(function(o) { return o.media !== file }).concat(was)
+        objects = objects.filter(function(o) { return o.media !== file || o.part !== undefined }).concat(was)
         revision++
     }
 
@@ -87,6 +90,16 @@ QtObject {
         objects = objects.concat([o])
         revision++
         return o.id
+    }
+    function addPart(file, part) {
+        var o = { id: "p" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name: "Part", media: file, colour: colours[0], part: part, points: [], layers: [], fine: false, model: "", end: 0 }
+        objects = objects.concat([o])
+        revision++
+        return o.id
+    }
+    function removePart(file, id) {
+        objects = objects.filter(function(o) { return o.id !== id || o.media !== file })
+        revision++
     }
     // An object of a tracked mask that belongs to none (a row of ObjectMask.lost())
     function bringBack(file, row) {
@@ -139,7 +152,7 @@ QtObject {
                                      "Fine mask edges": "Fine Edges", "Fine mask edges off": "Fine Edges Off" })
     function stage(file, id, change, label, done) {
         var m = change.objectMask
-        remember(file, labels[label] || label, joined)
+        if (object(file, id).part === undefined) remember(file, labels[label] || label, joined)
         store.change(file, id, m ? { points: m.points, layers: m.layers, fine: m.fine === true, model: m.model || "" } : { points: [], layers: [] })
     }
 }

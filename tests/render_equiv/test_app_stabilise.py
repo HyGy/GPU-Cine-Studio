@@ -39,7 +39,7 @@ def main():
     api.exec(f"{LW}.openItem({J(item)}, 3, 0); return true;")
     wait_until(lambda: api.eval(f"{PN}.file") == MOVIE and api.eval(f"{PN}.seconds") > 0, 30, "the clip in the monitor")
     settle()
-    check("it says that nothing is computed yet, and cannot be started", "nothing is stabilised yet" in p("stabNote", "text") and p("stabStart", "enabled") is False, {})
+    check("it says that nothing is computed yet, and cannot be started", "Nothing is stabilised yet" in p("stabNote", "text") and p("stabStart", "enabled") is False, {})
     check("whole clip: its length", f"{N} frames" in p("stabLength", "text"), {"text": p("stabLength", "text"), "n": N})
     snap("stabilise_tab.png")
 

@@ -488,6 +488,13 @@ Rectangle {
         } catch (err) { return "" }
     }
 
+    // The same for the G mark: what the nodes of the grade do.
+    function gradeNames(e) {
+        try {
+            return GradeGraph.describe(JSON.parse(e).find(function(x) { return x && x.type === "grade" }), function(t) { return effectLabels[t] || t }) || "Colour grade"
+        } catch (err) { return "Colour grade" }
+    }
+
     // ... and a colour grade that is on? For the G mark at both places.
     function hasActiveGrade(e) {
         if (!e || e.indexOf("\"grade\"") < 0) return false

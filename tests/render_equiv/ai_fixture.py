@@ -220,6 +220,24 @@ def tracking_model(srv, id, runtimes, **kw):
                         srv.file("memory_attention.onnx", recall), srv.file("memory.bin", z(1216)), srv.file("pointer_times.bin", z(16448))], **kw)
 
 
+def parts_model(srv, id, runtimes, **kw):
+    """The ports of the models that say what is where (150 classes); always answers: sky above,
+    below road on the left and a car on the right."""
+    import numpy as np
+    scores = np.zeros((1, 150, 8, 8), "<f4")
+    scores[0, 2, :4], scores[0, 6, 4:, :4], scores[0, 20, 4:, 4:] = 9, 9, 9
+    return entry(srv, id, task="picture-parts", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes, files=[srv.file(id + ".onnx", _onnx(
+        [("pixel_values", [1, 3, 512, 512])], [("Identity", ["scores"], "logits")], [("logits", [1, 150, 8, 8])], [("scores", [1, 150, 8, 8], scores.tobytes())]))], **kw)
+
+
+def depth_model(srv, id, runtimes, **kw):
+    """Distances: near on the left, far on the right."""
+    import numpy as np
+    d = np.tile(np.linspace(9, 1, 28, dtype="<f4"), (28, 1))
+    return entry(srv, id, task="depth", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes, files=[srv.file(id + ".onnx", _onnx(
+        [("pixel_values", [1, 3, 518, 518])], [("Identity", ["d"], "predicted_depth")], [("predicted_depth", [1, 28, 28])], [("d", [1, 28, 28], d.tobytes())]))], **kw)
+
+
 def edge_model(srv, id, runtimes, **kw):
     """In place of ViTMatte: near the edge what is bright belongs to the object. Its sizes are open, as ViTMatte's are."""
     import numpy as np

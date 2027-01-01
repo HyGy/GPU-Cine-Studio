@@ -71,6 +71,9 @@ void AiModels::load(const QByteArray &json, bool localHttp, QString *error)
                  : e.task == QLatin1String("speech") ? QStringLiteral("Transcripts of clips (Clip Monitor)")
                  : e.task == QLatin1String("clean-voice") ? QStringLiteral("Clean Voice effect (Audio Effects)")
                  : e.task == QLatin1String("object-mask") ? QStringLiteral("Object Mask (Colour tab)")
+                 : e.task == QLatin1String("picture-parts") ? QStringLiteral("Stabilisation: parts of the picture")
+                 : e.task == QLatin1String("depth") ? QStringLiteral("Stabilisation: distance")
+                 : e.task == QLatin1String("motion") ? QStringLiteral("Stabilisation: motion")
                  : e.task == QLatin1String("mask-edges") ? QStringLiteral("Object Mask: fine edges (Colour tab)") : e.task},
             {QStringLiteral("family"), e.family}, {QStringLiteral("language"), e.language}, {QStringLiteral("languageName"), e.languageName},
             {QStringLiteral("errors"), e.errors}, {QStringLiteral("errorsPlain"), e.errorsPlain},

@@ -31,7 +31,7 @@ QtObject {
     }
     // {path, id, itemId, frame, seconds} of an object or an error
     function find(objectId) {
-        var o = store.objects.find(function(x) { return x.id === objectId })
+        var o = store.objects.find(function(x) { return x.id === objectId && x.part === undefined })
         if (!o) return no("not_found", "There is no object " + objectId + " (list_objects shows them).")
         var itemId = bin.itemIdForPath(o.media)
         return itemId ? { path: o.media, id: o.id, itemId: itemId, frame: 1 / fpsOf(itemId), seconds: secondsOf(itemId) } : no("not_found", "The recording of this object is not in the Project Bin.")
@@ -47,7 +47,7 @@ QtObject {
         return out
     }
     function list(o) {
-        return { objects: store.objects.filter(function(x) { return !o.itemId || bin.itemIdForPath(x.media) === o.itemId }).map(about) }
+        return { objects: store.objects.filter(function(x) { return x.part === undefined && (!o.itemId || bin.itemIdForPath(x.media) === o.itemId) }).map(about) }
     }
 
     function point(o) {

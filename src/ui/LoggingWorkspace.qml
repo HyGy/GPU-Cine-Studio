@@ -1580,7 +1580,8 @@ Item {
                                                 onTriggered: {
                                                     if (projectBinTabs.restoring) { restart(); return }     // its folders are still being opened
                                                     var r = projectBinTree.rowAtIndex(projectBinTabs.binModel.indexFromItemId(targetId))
-                                                    if (r >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
+                                                    // (Qt 6.4.2's positionViewAtRow() crashes on a view with no row laid out yet)
+                                                    if (r >= 0 && projectBinTree.topRow >= 0) projectBinTree.positionViewAtRow(r, TableView.Contain)
                                                     else if (++tries < 40) restart()    // the folders above it open one after the other
                                                 }
                                             }
@@ -2159,6 +2160,18 @@ Item {
                             panel: objectsPanel
                             engine: videoEngine
                         }
+                        // The Stabilisation tab: what is what in the picture
+                        StabiliseMonitor {
+                            objectName: "loggingStabiliseMonitor"
+                            visible: loggingWorkspace.infoTab === 3 && objectsPanel.file !== ""
+                            readonly property real shape: objectsPanel.shape > 0 ? objectsPanel.shape : 1
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width, parent.height * shape)
+                            height: Math.min(parent.height, parent.width / shape)
+                            z: 1
+                            panel: stabilisePanel
+                            engine: videoEngine
+                        }
                         // What is said now (Transcript tab: Show on Monitors), on the picture
                         TranscriptOverlay {
                             objectName: "loggingMonitorTranscript"
@@ -2511,6 +2524,9 @@ Item {
                             onModelsRequested: root.showAiModels(task.model ? task.model.modelId : "object-mask")
                         }
                         StabilisePanel {
+                            id: stabilisePanel
+                            task: root.objectTask
+                            playing: videoEngine.playing === true
                             objectName: "loggingStabilisePanel"
                             visible: loggingWorkspace.infoTab === 3
                             anchors.fill: parent

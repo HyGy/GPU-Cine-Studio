@@ -807,3 +807,23 @@ function tools(n) {
     }
     return t
 }
+
+// What a grade does, a line for each node that does something (its number and name as in the Colour
+// workspace): "01 Sky: Primaries, Curves". effectName(type): the name of an effect.
+function describe(g, effectName) {
+    var out = []
+    ;(g && g.nodes || []).forEach(function(n, i) {
+        var t = tools(n), p = n.params || {}, q = p.qualifier, has = []
+        function add(yes, what) { if (yes) has.push(what) }
+        add(t.wheels, "Primaries"); add(t.mixer, "RGB Mixer"); add(t.curves, "Curves"); add(t.lut, "LUT")
+        add(q && (q.mode === "3d" ? q.d3 && (q.d3.strokes || []).some(function(s) { return s.on !== false }) : ["hue", "sat", "lum", "red", "green", "blue"].some(function(k) { return q[k] && q[k].on })), "Qualifier")
+        add((p.windows || []).some(function(w) { return w.on }), "Window")
+        add(p.objectMask, "Object mask")
+        ;(p.fx || []).forEach(function(e) { if (e.enabled !== false) has.push(effectName(e.type)) })
+        add(n.type === "media", "Media"); add(n.type === "between", "Track Between")
+        add(n.type === "layer", "Layer mixer"); add(n.type === "parallel", "Parallel mixer"); add(blendOf(n) !== "normal", BLEND_NAMES[BLEND_MODES.indexOf(blendOf(n))])
+        if (has.length === 0 && !n.label) return
+        out.push((i < 9 ? "0" : "") + (i + 1) + (n.label ? " " + n.label : "") + (has.length ? ": " + has.join(", ") : "") + (n.enabled === false ? " (off)" : ""))
+    })
+    return out.join("\n")
+}

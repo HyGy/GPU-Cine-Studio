@@ -181,6 +181,9 @@ def main():
     settle()
     snap("clip_fx_tooltip.png")
     check("the sound clip has the fx mark, its tooltip names the effect", len(spots) == 1 and api.eval(tip) == "Clean Voice", {"marks": spots})
+    g = {"type": "grade", "nodes": [{"id": "n1", "type": "corrector", "label": "Warm", "enabled": True, "params": {"temperature": 0.5, "windows": [{"type": "circle", "on": True}]}},
+                                    {"id": "n2", "type": "corrector", "enabled": False, "params": {"fx": [{"type": "blur", "enabled": True, "params": {}}]}}, {"id": "n3", "type": "corrector", "enabled": True, "params": {}}]}
+    check("the G mark's tooltip: what each node does", api.eval(f"{P}.gradeNames(JSON.stringify([{json.dumps(g)}]))") == "01 Warm: Primaries, Window\n02: Blur (off)", {"text": api.eval(f"{P}.gradeNames(JSON.stringify([{json.dumps(g)}]))")})
     api.exec("root.currentWorkspace = 'Effects'; return true;"); ready(api)
     check("... and nothing when it is there", text() == "", {"text": text()})
     d = lambda p: api.eval(f"{E}.clipEffectParamDebug('ba', 'cv', '{p}', [])")  # noqa: E731

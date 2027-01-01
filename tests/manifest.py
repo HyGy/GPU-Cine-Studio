@@ -364,6 +364,10 @@ T("stabilise-tab", "timeline", "Stabilisation tab of Logging and its collapsible
   "values typed and dragged, extras off, In to Out, its own models tab, the side closed and opened",
   [app("test_app_stabilise.py")], needs=("numpy",))
 
+T("picture-parts", "timeline", "Stabilisation tab: the parts of the picture",
+  "no model, found and drawn in their colours, a part switched off, distances, corrected by a click, taken back, saved with the project, another model",
+  [app("test_app_picture_parts.py")], needs=("numpy",))
+
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])

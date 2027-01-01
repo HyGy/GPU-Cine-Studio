@@ -684,6 +684,7 @@ Item {
         }
         // Colour grade (Colour workspace), its mark there; beside the fx
         Rectangle {
+            id: gradeBadge
             objectName: "gradeBadge"
             anchors.top: parent.top
             anchors.left: fxBadge.visible ? fxBadge.right : fxBadge.left
@@ -701,6 +702,11 @@ Item {
                 font.pixelSize: 13
                 font.bold: true
             }
+            ToolTip.visible: tipShown
+            ToolTip.delay: 300
+            ToolTip.text: visible ? timeline.gradeNames(model.effects || "") : ""
+            readonly property string tipOpen: ToolTip.visible ? ToolTip.toolTip.text : ""
+            readonly property bool tipShown: clipItem.mouseOn(gradeBadge, bodyMouse.mouseX, bodyMouse.mouseY)
         }
     }
 

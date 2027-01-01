@@ -34,6 +34,7 @@
 #include "core/ml/MaskEdges.h"
 #include "core/ml/MaskTracker.h"
 #include "core/ml/ObjectMask.h"
+#include "core/ml/PictureParts.h"
 #include "core/ObjectLinks.h"
 #include "core/ColourMatte.h"
 #include "core/WindowTracker.h"
@@ -714,6 +715,9 @@ int main(int argc, char *argv[]) {
     const auto maskStore = std::make_shared<MaskStore>();
     ObjectMask objectMask(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<ObjectMask>("VideoEditor", 1, 0, "ObjectMask", &objectMask);
+    // Stabilisation tab of Logging: sky, road, vehicle in the picture, image://pictureparts/...
+    PictureParts pictureParts(&aiModels, &aiWorker, maskStore);
+    qmlRegisterSingletonInstance<PictureParts>("VideoEditor", 1, 0, "PictureParts", &pictureParts);
     CleanVoice cleanVoice(&aiModels);
     qmlRegisterSingletonInstance<CleanVoice>("VideoEditor", 1, 0, "CleanVoice", &cleanVoice);
     ObjectLinks::voice = CleanVoice::resolved;
@@ -747,6 +751,7 @@ int main(int argc, char *argv[]) {
     engine.addImageProvider(QStringLiteral("scope"), scopeEngine.createProvider());
     engine.addImageProvider(QStringLiteral("matte"), colourMatte.createProvider());
     engine.addImageProvider(QStringLiteral("objectmask"), objectMask.createProvider());
+    engine.addImageProvider(QStringLiteral("pictureparts"), pictureParts.createProvider());
     engine.addImageProvider(QStringLiteral("nodethumb"), NodeThumbs::createProvider());
     engine.addImageProvider(QStringLiteral("heldframe"), TimelineEngine::createHeldFrameProvider());
     // Makes the qrc-embedded GCSStyle module (src/ui/styles/GCSStyle/)

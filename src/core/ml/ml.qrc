@@ -5,5 +5,8 @@
         <file>buzzasr.json</file>
         <file>tinyasr.json</file>
         <file>deeplpf.onnx</file>
+        <file>eomt-ade.onnx</file>
+        <file>searaft-s.onnx</file>
+        <file>searaft-m.onnx</file>
     </qresource>
 </RCC>
