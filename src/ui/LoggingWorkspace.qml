@@ -81,6 +81,35 @@ Item {
             go(f * frameMs)
         }
     }
+    readonly property bool canMark: clipParts.itemId !== "" && seekBarRef.usable
+    // The keys of the Clip Monitor (Settings > Keyboard) and the buttons under the picture. A mark is the
+    // picture that is shown; one that would turn the part round clears the other.
+    function runMark(id) {
+        if (!canMark) return
+        var m = clipParts.marks, ms = player.playing ? player.currentPosition() : player.position
+        var f = Math.max(0, Math.floor((ms + 1) / clipParts.frameMs))
+        switch (id) {
+        case "mark_in": Backend.setBinMarks(clipParts.itemId, f, m[1] >= 0 && f > m[1] ? -1 : m[1]); break
+        case "mark_out": Backend.setBinMarks(clipParts.itemId, m[0] >= 0 && f < m[0] ? -1 : m[0], f); break
+        case "clear_in_out": Backend.setBinMarks(clipParts.itemId, -1, -1); break
+        case "play_in_out": clipParts.play(); break
+        }
+    }
+    // The part from In to Out as a clip of "Virtual", selected there.
+    function keepPart() {
+        if (!canMark || !clipParts.marked) return
+        var p = clipParts.current()
+        showRow(Backend.projectBinModel.addPart(clipParts.itemId, p[0] / 1000, (p[1] - p[0]) / 1000))
+    }
+    // A kept part: its In and Out are set again, and it plays.
+    function playPart(rowId) {
+        var m = Backend.projectBinModel, ref = m.virtualClip(rowId)
+        if (!ref.part) return
+        openItem(ref.sourceItemId, infoTab, -1, rowId)
+        var fps = clipParts.rate(m.data(m.indexFromItemId(ref.sourceItemId), ProjectBinModel.FrameRateRole))
+        Backend.setBinMarks(ref.sourceItemId, Math.round(ref.off * fps), Math.round((ref.off + ref.len) * fps) - 1)
+        Qt.callLater(clipParts.play)
+    }
     Connections { target: Backend.projectBinModel; function onItemAdded() { clipParts.binRev++ } function onItemRemoved() { clipParts.binRev++ } }
     function showRow(itemId) {
         if (itemId === "") return
@@ -1625,6 +1654,7 @@ Item {
                                                 required property var clipRef
                                                 readonly property bool isTimelineRow: itemType === "timeline" && !!clipRef && clipRef.clipId === undefined
                                                 readonly property bool isWholeFile: !!clipRef && clipRef.wholeFile === true
+                                                readonly property bool isPart: !!clipRef && clipRef.part !== undefined      // a kept In-Out part
 
                                                 property bool isEditing: editingItemId === treeDelegate.itemId
                                                 property bool isSelected: Backend.loggingSelectedBinItemId === treeDelegate.itemId
@@ -1943,6 +1973,8 @@ Item {
                                                         text: "Show in Editing"
                                                         onTriggered: root.showInOtherBin(treeDelegate.itemId)
                                                     }
+                                                    PartMenuItem { text: "Rename"; part: treeDelegate.isPart; onTriggered: editingItemId = treeDelegate.itemId }
+                                                    PartMenuItem { text: "Delete Part"; part: treeDelegate.isPart; onTriggered: Backend.projectBinModel.removeItem(treeDelegate.itemId) }
                                                 }
                                                 Menu {
                                                     id: speechMenu
@@ -1992,6 +2024,7 @@ Item {
                                                         else binNotice.text = treeDelegate.clipRef.problem
                                                         return
                                                     }
+                                                    if (treeDelegate.isPart) { loggingWorkspace.playPart(treeDelegate.itemId); return }
                                                     if (treeDelegate.isWholeFile) {     // above its clips in "Virtual"
                                                         var m = Backend.projectBinModel, whole = m.data(m.indexFromItemId(treeDelegate.clipRef.sourceItemId), ProjectBinModel.PathRole)
                                                         if (whole) videoEngine.loadVideo(whole, true)
@@ -2008,6 +2041,7 @@ Item {
                                                 }
 
                                                 onDoubleClicked: {
+                                                    if (treeDelegate.isPart) return     // (the first click plays it)
                                                     if (treeDelegate.itemIsPseudo) {
                                                         // Synthetic group folder - not renameable.
                                                         return
@@ -2315,7 +2349,14 @@ Item {
                                 enabled: loggingWorkspace.player.currentFile
                                 onClicked: loggingWorkspace.player.stop()
                             }
-                            PartButtons { anchors.verticalCenter: parent.verticalCenter; parts: clipParts }
+                            PartButtons { anchors.verticalCenter: parent.verticalCenter; parts: clipParts; shortcutId: "play_in_out" }
+                            MarkButtons {
+                                anchors.verticalCenter: parent.verticalCenter
+                                parts: clipParts
+                                usable: loggingWorkspace.canMark
+                                onPicked: function(id) { loggingWorkspace.runMark(id) }
+                                onKeepRequested: loggingWorkspace.keepPart()
+                            }
 
                             // Separator
                             Rectangle {

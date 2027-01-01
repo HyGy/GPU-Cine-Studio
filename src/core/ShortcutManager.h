@@ -33,6 +33,8 @@ class ShortcutManager : public QObject
     Q_OBJECT
     // Set from main.qml: true while the Editing or Effects layout is shown
     // with an open project. "editing"-scope actions only fire while true.
+    // Logging is shown: only the keys of the Clip Monitor work, on its own monitor
+    Q_PROPERTY(bool loggingScopeActive READ loggingScopeActive WRITE setLoggingScopeActive NOTIFY loggingScopeActiveChanged)
     Q_PROPERTY(bool editingScopeActive READ editingScopeActive WRITE setEditingScopeActive NOTIFY editingScopeActiveChanged)
     // Set from main.qml: true in the Colour tab. "editing"-scope actions then
     // fire only if they are playback/navigation (play, step, go to start/end,
@@ -58,6 +60,8 @@ public:
         QStringList defaults; // PortableText, normalized
     };
 
+    bool loggingScopeActive() const { return m_loggingScopeActive; }
+    void setLoggingScopeActive(bool on) { if (m_loggingScopeActive == on) return; m_loggingScopeActive = on; emit loggingScopeActiveChanged(); }
     bool editingScopeActive() const { return m_editingScopeActive; }
     bool navigationOnly() const { return m_navigationOnly; }
     void setNavigationOnly(bool on);
@@ -108,6 +112,7 @@ signals:
     void bindingsChanged();
     void activated(const QString &id);
     void editingScopeActiveChanged();
+    void loggingScopeActiveChanged();
     void navigationOnlyChanged();
     void focusRootChanged();
 
@@ -133,6 +138,7 @@ private:
     QPointer<QQuickItem> m_focusRoot;
     QSet<int> m_eatenKeys;   // keys whose press was consumed: eat the release too
     bool m_editingScopeActive = false;
+    bool m_loggingScopeActive = false;
     bool m_navigationOnly = false;
     int m_revision = 0;
 };

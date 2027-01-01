@@ -516,6 +516,7 @@ Rectangle {
                     // "Virtual > Timeline clips": the mirrored clip, else {}
                     required property var clipRef
                     readonly property bool isClipRow: !!clipRef && clipRef.clipId !== undefined
+                    readonly property bool isPart: isClipRow && clipRef.part !== undefined        // a kept In-Out part
                     readonly property bool isTimelineRow: itemType === "timeline" && !isClipRow
                     readonly property bool isWholeFile: !!clipRef && clipRef.wholeFile === true
                     readonly property bool isLinkRow: isTimelineRow && clipRef.linked !== undefined     // of another project
@@ -705,7 +706,7 @@ Rectangle {
                         }
                         MenuItem {
                             text: "Show on Timeline"
-                            enabled: treeDelegate.isClipRow
+                            enabled: treeDelegate.isClipRow && !treeDelegate.isPart
                             onTriggered: projectBinPanel.workspaceRoot.showClipOnTimeline(
                                              treeDelegate.clipRef.timelineId, treeDelegate.clipRef.clipId)
                         }
@@ -714,6 +715,8 @@ Rectangle {
                             text: "Show in Logging"
                             onTriggered: root.showInOtherBin(treeDelegate.itemId)
                         }
+                        PartMenuItem { text: "Rename"; part: treeDelegate.isPart; onTriggered: projectBinPanel.editingItemId = treeDelegate.itemId }
+                        PartMenuItem { text: "Delete Part"; part: treeDelegate.isPart; onTriggered: Backend.projectBinModel.removeItem(treeDelegate.itemId) }
                     }
 
                     MouseArea {

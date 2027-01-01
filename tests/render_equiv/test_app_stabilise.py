@@ -57,11 +57,61 @@ def main():
     snap("stabilise_extras.png")
 
     # -- In to Out
-    api.exec(f"{PN}.inOut = true; return true;")
+    api.exec(f"{PN}.range = 'marks'; return true;")
     none = p("stabLength", "text")
     api.exec(f"Backend.setBinMarks({J(item)}, 10, 29); return true;")
     settle(timeout=0.5)
     check("In-Out: says when none is set, then counts the part", "No In or Out" in none and "20 frames" in p("stabLength", "text") and f"{20 / FPS:.1f} s" in p("stabLength", "text"), {"none": none, "set": p("stabLength", "text")})
+
+    # -- marking in Logging, by button and key; a kept part
+    bin_ = "Backend.projectBinModel"
+    marks = lambda: [int(x) for x in api.eval(f"Backend.binMarks({J(item)})")]  # noqa: E731
+    parts = lambda: api.eval(f"{bin_}.keptParts({J(item)})")  # noqa: E731
+    bar = inside(LW, "loggingSeekBar")
+
+    def go(frame):
+        api.exec(f"{bar}.seekTo({(frame + 0.5) * 1000 / FPS}); return true;")
+        wait_until(lambda: api.eval(f"{bar}.busy") is False and abs(api.eval(f"{bar}.engine.position") - frame * 1000 / FPS) < 1000 / FPS, 20, "the jump")
+    click(api, inside(LW, "loggingClearMarks"))
+    check("Clear In and Out", marks() == [-1, -1] and api.eval(f"{inside(LW, 'loggingKeepPart')}.enabled") is False, {"marks": marks()})
+    go(5)
+    click(api, inside(LW, "loggingMarkIn"))
+    go(24)
+    api.exec("Backend.shortcuts.releaseTextFocus(); return true;")
+    xdo("key", "o"); settle()
+    check("In by its button, Out by its key", marks() == [5, 24], {"marks": marks()})
+    click(api, inside(LW, "loggingKeepPart")); settle()
+    click(api, inside(LW, "loggingKeepPart")); settle()
+    kept = parts()
+    row = "vtc:parts:c:" + kept[0]["id"]
+    check("kept once as a virtual clip, selected in Virtual", len(kept) == 1 and abs(kept[0]["off"] - 5 / FPS) < 1e-6 and abs(kept[0]["len"] - 20 / FPS) < 1e-6
+          and api.eval("Backend.loggingSelectedBinItemId") == row and api.eval(f"{bin_}.sectionOf({J(row)})") == "virtual", {"parts": kept})
+    snap("stabilise_kept_part.png")
+    click(api, inside(PN, "stabRange"))
+    settle(timeout=0.5)
+    snap("stabilise_range_list.png")
+    import test_app_clip_monitor as C
+    x, y = api.eval(f"(function(){{var q={inside(PN, 'stabRange')}.popup.contentItem.mapToGlobal(60, 2 * 26 + 13); return [q.x, q.y]}})()")
+    C.click(api, x, y); settle()
+    check("the part is in the list under Whole clip and can be chosen", api.eval(f"{PN}.range") == kept[0]["id"] and "20 frames" in p("stabLength", "text"), {"names": p("stabRange", "names"), "length": p("stabLength", "text")})
+    click(api, inside(LW, "loggingClearMarks"))
+    api.exec(f"{LW}.playPart({J(row)}); return true;")
+    wait_until(lambda: marks() == [5, 24] and api.eval(f"{bar}.engine.playing") is True, 20, "the part plays")
+    wait_until(lambda: api.eval(f"{bar}.engine.playing") is False, 20, "it stops at Out")
+    settle()
+    at = api.eval(f"{bar}.engine.position") * FPS / 1000
+    check("the part is played and stops at its Out", 23 <= at <= 25, {"frame": at})
+    api.exec(f"{bin_}.renameItem({J(row)}, 'Hairpin'); return true;")
+    saved = json.loads(api.eval(f"{bin_}.toJson()"))
+    found = [x for x in saved if x["id"] == item][0]["parts"]
+    check("renamed and saved with the file; the file does not count as used", found[0]["name"] == "Hairpin" and api.eval(f"{bin_}.partsOf({J(item)}).length") == 0, {"saved": found})
+    text = J(json.dumps(saved))
+    api.exec(f"{bin_}.loadFromJson({text}); return true;")
+    settle(timeout=0.5)
+    check("there again after loading", [x["name"] for x in parts()] == ["Hairpin"] and api.eval(f"{bin_}.virtualClip({J(row)}).sourcePath") == MOVIE, {"parts": parts()})
+    api.exec(f"{bin_}.removeItem({J(row)}); return true;")
+    settle(timeout=0.5)
+    check("deleted: only the part goes, the list falls back to the whole clip", parts() == [] and api.eval(f"{bin_}.itemIdForPath({J(MOVIE)})") == item and f"{N} frames" in p("stabLength", "text"), {"length": p("stabLength", "text")})
 
     # -- the left side
     monitor = lambda: api.eval(f"{inside(LW, 'loggingMonitorSurround')}.width")  # noqa: E731
@@ -80,7 +130,6 @@ def main():
     settle()
     click(api, inside(PN, "stabModels"))
     settle(timeout=0.5)
-    import test_app_clip_monitor as C
     tab = C.find(api, "settingsWindow.contentItem", "aiGroups", "o.titles[o.current]")
     check("Models... opens the model manager on its own tab", tab == "Stabilisation", {"tab": tab})
     snap("stabilise_models.png")

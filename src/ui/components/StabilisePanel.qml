@@ -18,13 +18,21 @@ Item {
     signal modelsRequested()
 
     readonly property real frame: 1 / Math.max(1, fps)
-    property bool inOut: false
+    // what is stabilised: "" = the whole clip, "marks" = from In to Out, else a kept part of the file
+    property string range: ""
+    property int binNotes: 0
+    Connections { target: Backend.projectBinModel; function onTimelineClipsSynced() { root.binNotes++ } }
+    readonly property var kept: { binNotes; return itemId ? Backend.projectBinModel.keptParts(itemId) : [] }
+    readonly property var ranges: ["", "marks"].concat(kept.map(function(p) { return p.id }))
+    readonly property var part: kept.filter(function(p) { return p.id === range })[0] || null
+    readonly property bool inOut: range === "marks"
+    function clock(s) { return Math.floor(s / 60) + ":" + (s % 60 < 9.95 ? "0" : "") + (s % 60).toFixed(1) }
     property int markNotes: 0
     Connections { target: Backend; function onBinMarksChanged() { root.markNotes++ } }
     readonly property var marks: { markNotes; return itemId ? Backend.binMarks(itemId) : [-1, -1] }
     readonly property bool marked: marks[0] >= 0 || marks[1] >= 0
-    readonly property real from: inOut && marks[0] >= 0 ? marks[0] * frame : 0
-    readonly property real to: inOut && marks[1] >= 0 ? Math.min(seconds, (marks[1] + 1) * frame) : seconds
+    readonly property real from: part ? part.off : inOut && marks[0] >= 0 ? marks[0] * frame : 0
+    readonly property real to: part ? part.off + part.len : inOut && marks[1] >= 0 ? Math.min(seconds, (marks[1] + 1) * frame) : seconds
 
     // ---- what can be set: first what works on every recording, then what needs something to hold on to
     readonly property var always: [
@@ -185,11 +193,15 @@ Item {
                     spacing: 4
                     Choice {
                         objectName: "stabRange"
-                        width: 104
-                        names: ["Whole clip", "In\u2013Out"]
-                        currentIndex: root.inOut ? 1 : 0
-                        onActivated: function(i) { root.inOut = i === 1; currentIndex = Qt.binding(function() { return root.inOut ? 1 : 0 }) }
-                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "What is stabilised: the whole clip, or the part between the In and Out set on it"
+                        width: 190
+                        names: ["Whole clip", "In\u2013Out now set"].concat(root.kept.map(function(p) { return p.name + "  " + root.clock(p.off) + " \u2013 " + root.clock(p.off + p.len) }))
+                        currentIndex: Math.max(0, root.ranges.indexOf(root.range))
+                        onActivated: function(i) {
+                            root.range = root.ranges[i]
+                            currentIndex = Qt.binding(function() { return Math.max(0, root.ranges.indexOf(root.range)) })
+                            if (root.part) root.seekRequested(root.part.off)
+                        }
+                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "What is stabilised: the whole clip, the part between the In and Out set on it, or one of its parts kept in Virtual"
                     }
                     Choice {
                         objectName: "stabMount"
@@ -216,7 +228,7 @@ Item {
                     implicitHeight: 22
                     color: "#1a1c1f"; border.color: "#35383d"
                     function px(s) { return 1 + Math.max(0, Math.min(1, s / Math.max(0.001, root.seconds))) * (width - 2) }
-                    Rectangle { visible: root.inOut && root.marked; x: strip.px(root.from); width: Math.max(2, strip.px(root.to) - x); y: 1; height: parent.height - 2; color: "#40f0b030"; border.color: "#f0b030" }
+                    Rectangle { visible: !!root.part || root.inOut && root.marked; x: strip.px(root.from); width: Math.max(2, strip.px(root.to) - x); y: 1; height: parent.height - 2; color: "#40f0b030"; border.color: "#f0b030" }
                     Rectangle { x: strip.px(root.milliseconds / 1000); y: 1; width: 1; height: parent.height - 2; color: "#ff5a4a" }
                     MouseArea {
                         anchors.fill: parent

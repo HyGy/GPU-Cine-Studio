@@ -552,7 +552,7 @@ Rectangle {
     // ... and of a row of "Virtual > Timeline clips". Out is the last frame.
     function timelineClipRows(ref) {
         var fps = parseFloat(binValue(ref.sourceItemId, ProjectBinModel.FrameRateRole))
-        var rows = [
+        var rows = ref.part ? [] : [
             { l: "Timeline:", v: ref.timeline },
             { l: "Track:", v: ref.track },
             { l: "Start:", v: tc(ref.start) },
@@ -566,7 +566,7 @@ Rectangle {
         if (ref.clipKind === "timeline") rows.push({ l: "Source:", v: "Timeline" })
         else if (ref.clipKind !== "title") rows.push(fileRow(ref.sourcePath))
         else rows.push({ l: "Source:", v: "Title" })
-        rows.push({ l: "Clip id:", v: ref.clipId })
+        if (!ref.part) rows.push({ l: "Clip id:", v: ref.clipId })
         return rows
     }
 

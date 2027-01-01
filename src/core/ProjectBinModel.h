@@ -70,6 +70,10 @@ public:
     const QJsonObject &clipRef() const { return m_clipRef; }
     void setClipRef(const QJsonObject &ref) { m_clipRef = ref; }
 
+    // The file's kept In-Out parts, each [{id, name, off, len (s, of the file)}]; rows of "Virtual".
+    const QJsonArray &parts() const { return m_parts; }
+    void setParts(const QJsonArray &parts) { m_parts = parts; }
+
     // Folder expand state
     bool isExpanded() const { return m_expanded; }
     void setExpanded(bool expanded) { m_expanded = expanded; }
@@ -157,6 +161,7 @@ private:
     bool m_pseudo = false;       // "Filesystem"/"Virtual" grouping folders
     bool m_synthetic = false;    // "Timeline clips" subtree
     QJsonObject m_clipRef;
+    QJsonArray m_parts;
 };
 
 class ProjectBinModel : public QAbstractItemModel
@@ -382,7 +387,11 @@ public:
     // The parts of a file that the timelines use, each once, by start:
     // {off, len (s, of the file), row, folder (rows of Virtual), timelineId}.
     Q_INVOKABLE QVariantList partsOf(const QString &itemId) const;
-    // What a clip row mirrors: {timelineId, timeline, clipId, track, start,
+    // ---- "Virtual > In-Out parts": parts of a file kept by the user, saved with it ----
+    // Id of the new part's row (of the one that is there already, for the same part); "" = no such file.
+    Q_INVOKABLE QString addPart(const QString &itemId, double off, double len);
+    Q_INVOKABLE QVariantList keptParts(const QString &itemId) const;     // [{id, name, off, len}] by start
+    // What a clip row mirrors (a kept part: part = its id, and no timeline): {timelineId, timeline, clipId, track, start,
     // dur, off, sourceItemId, sourcePath, hasVideo, hasAudio, clipKind,
     // titleParams, name}; empty for any other item.
     Q_INVOKABLE QVariantMap virtualClip(const QString &itemId) const;
@@ -505,6 +514,7 @@ private:
     // The bin changed (names, folders, items): rebuild the mirror soon.
     void scheduleVirtualSync();
     void syncVirtualClips();
+    bool changePart(const QString &rowId, const QString &newName);      // "" = removed
     void syncChildren(ProjectBinItem *parent, const QList<VirtualNode> &wanted, int firstRow,
                       QStringList &gone);
     ProjectBinItem *createVirtualItem(const VirtualNode &node, ProjectBinItem *parent) const;

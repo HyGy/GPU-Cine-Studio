@@ -796,6 +796,11 @@ ApplicationWindow {
         property: "editingScopeActive"
         value: root.shortcutEditingScope
     }
+    Binding {
+        target: Backend.shortcuts
+        property: "loggingScopeActive"
+        value: root.isProjectOpen && root.currentWorkspace === "Logging" && !!loggingWorkspaceLoader.item
+    }
     // Colour tab: playback/navigation keys only (the timeline is not shown).
     Binding {
         target: Backend.shortcuts
@@ -868,6 +873,10 @@ ApplicationWindow {
             return
         }
 
+        if (root.currentWorkspace === "Logging") {
+            if (loggingWorkspaceLoader.item) loggingWorkspaceLoader.item.runMark(id)
+            return
+        }
         // "editing" scope: the dispatcher only gets here while the
         // Editing/Effects layout is shown.
         var ws = editingWorkspaceLoader.item

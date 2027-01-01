@@ -481,6 +481,7 @@ bool ShortcutManager::handleKeyPress(QKeyEvent *ke)
         const bool colourScope = a->scope == QLatin1String("colour");
         if (a->scope == QLatin1String("app")
             || (colourScope && m_editingScopeActive && m_navigationOnly)
+            || (m_loggingScopeActive && a->category == QLatin1String("Clip Monitor"))
             || (!colourScope && m_editingScopeActive
                 && (!m_navigationOnly || a->category == QLatin1String("Playback")
                     || a->category == QLatin1String("Navigation")

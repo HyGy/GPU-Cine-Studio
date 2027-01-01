@@ -1,6 +1,9 @@
 #include "ProjectBinModel.h"
 #include "CacheManager.h"
 #include "MediaAvailability.h"
+#include <cmath>
+#include <QUuid>
+#include <QRegularExpression>
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -206,6 +209,7 @@ ProjectBinModel::~ProjectBinModel()
 }
 
 static const QString kTimelineClipsId = QStringLiteral("vtc");
+static const QString kPartsId = QStringLiteral("vtc:parts");       // rows: ":s:" + file, ":c:" + part
 
 // The pseudo folders (one per tab of the bin) are REAL ProjectBinItem nodes (children of the
 // invisible true root), not faked-up QModelIndexes: index()/parent()/
@@ -806,7 +810,7 @@ bool ProjectBinModel::isPseudoItem(const QString &itemId) const
 {
     if (itemId.isEmpty()) return false;
     ProjectBinItem *item = m_rootItem->findItemById(itemId);
-    return item && item->isPseudo();
+    return item && item->isPseudo() && !item->clipRef().contains(QLatin1String("part"));
 }
 
 QString ProjectBinModel::parentFolderId(const QString &itemId) const
@@ -912,6 +916,7 @@ void ProjectBinModel::removeItem(const QString &itemId)
         return;
     }
 
+    if (changePart(itemId, {})) return;
     if (item->isPseudo()) {
         qWarning() << "Cannot remove the" << item->name() << "group";
         return;
@@ -952,6 +957,10 @@ void ProjectBinModel::renameItem(const QString &itemId, const QString &newName)
     ProjectBinItem *item = m_rootItem->findItemById(itemId);
     if (!item) {
         qWarning() << "Item not found:" << itemId;
+        return;
+    }
+    if (item->clipRef().contains(QLatin1String("part"))) {
+        if (!newName.trimmed().isEmpty()) changePart(itemId, newName.trimmed());
         return;
     }
     if (item->isPseudo()) {
@@ -1478,6 +1487,7 @@ QJsonObject ProjectBinModel::itemToJson(ProjectBinItem *item) const
     if (!item->isFolder()) {
         obj["path"] = item->path();
         obj["duration"] = item->duration();
+        if (!item->parts().isEmpty()) obj["parts"] = item->parts();
         obj["audioChannels"] = 2;  // TODO: extract from audioCodec or add separate field
 
         // Cached extraction result + the fingerprint it's valid for, so a
@@ -1625,6 +1635,7 @@ ProjectBinItem *ProjectBinModel::itemFromJson(const QJsonObject &json, ProjectBi
         }
     }
 
+    if (!isFolder) item->setParts(json["parts"].toArray());
     if (isFolder && json.contains("children")) {
         QJsonArray children = json["children"].toArray();
         for (const QJsonValue &childValue : children) {
@@ -1793,7 +1804,7 @@ QVariantList ProjectBinModel::partsOf(const QString &itemId) const
     QMap<std::pair<qint64, qint64>, QVariantMap> parts;     // by (off, len), in ms
     const std::function<void(ProjectBinItem *)> collect = [&](ProjectBinItem *item) {
         const QJsonObject &r = item->clipRef();
-        if (r.contains(QLatin1String("clipId")) && r.value(QLatin1String("sourceItemId")).toString() == itemId) {
+        if (r.contains(QLatin1String("clipId")) && !r.contains(QLatin1String("part")) && r.value(QLatin1String("sourceItemId")).toString() == itemId) {
             const double off = r.value(QLatin1String("off")).toDouble(), len = r.value(QLatin1String("len")).toDouble();
             QVariantMap &p = parts[{qRound64(off * 1000), qRound64(len * 1000)}];
             if (p.isEmpty())
@@ -1833,7 +1844,7 @@ QVariantList ProjectBinModel::filterRows() const
             out << QVariantMap{{QStringLiteral("id"), c->id()}, {QStringLiteral("parent"), parent}, {QStringLiteral("folder"), c->isFolder()},
                                {QStringLiteral("name"), c->name()}, {QStringLiteral("path"), c->isFolder() ? QString() : toLocalPath(c->path())},
                                {QStringLiteral("timeline"), item == m_timelinesRoot},
-                               {QStringLiteral("used"), clip || u != uses.constEnd()},
+                               {QStringLiteral("used"), (clip && !c->clipRef().contains(QLatin1String("part"))) || u != uses.constEnd()},
                                {QStringLiteral("fx"), clip ? flag(c, "fx") : u != uses.constEnd() && u->fx},
                                {QStringLiteral("grade"), clip ? flag(c, "grade") : u != uses.constEnd() && u->grade}};
             walk(c, c->id());
@@ -2015,6 +2026,40 @@ void ProjectBinModel::syncVirtualClips()
         root.children = timelines;
         top.append(root);
     }
+    VirtualNode kept;
+    kept.id = kPartsId;
+    kept.name = QStringLiteral("In\u2013Out parts");
+    kept.folder = true;
+    const std::function<void(ProjectBinItem *)> keptOf = [&](ProjectBinItem *item) {
+        for (int i = 0; i < item->childCount(); ++i) {
+            const ProjectBinItem *file = item->child(i);
+            if (file->isFolder()) { keptOf(item->child(i)); continue; }
+            if (file->parts().isEmpty()) continue;
+            VirtualNode f;
+            f.id = kPartsId + ":s:" + file->id();
+            f.name = file->name();
+            f.folder = true;
+            f.ref = {{QLatin1String("wholeFile"), true}, {QLatin1String("sourceItemId"), file->id()}};
+            for (const QJsonValue &v : file->parts()) {
+                const double off = v[QLatin1String("off")].toDouble(), len = v[QLatin1String("len")].toDouble();
+                const QString id = v[QLatin1String("id")].toString();
+                VirtualNode n;
+                n.id = kPartsId + ":c:" + id;
+                n.name = v[QLatin1String("name")].toString();
+                n.path = file->path();
+                n.duration = binDuration(len);
+                n.ref = {{QLatin1String("part"), id}, {QLatin1String("clipId"), id}, {QLatin1String("name"), file->name()},
+                         {QLatin1String("sourceItemId"), file->id()}, {QLatin1String("sourcePath"), file->path()},
+                         {QLatin1String("off"), off}, {QLatin1String("len"), len}, {QLatin1String("dur"), len},
+                         {QLatin1String("hasVideo"), file->type() == QLatin1String("video")}, {QLatin1String("hasAudio"), file->hasAudioStream()},
+                         {QLatin1String("span"), binDuration(off) + QStringLiteral(" \u2013 ") + binDuration(off + len)}};
+                f.children.append(n);
+            }
+            kept.children.append(f);
+        }
+    };
+    keptOf(m_fsRoot);
+    if (!kept.children.isEmpty()) top.append(kept);
     QStringList gone;
     syncChildren(m_virtualRoot, top, 0, gone);
     syncChildren(m_timelinesRoot, whole, 0, gone);
@@ -2103,6 +2148,52 @@ void ProjectBinModel::syncChildren(ProjectBinItem *parent, const QList<VirtualNo
     // when its first child is inserted/last child removed; poke the parent.
     if (wasEmpty != (parent->childCount() == 0) && parentIndex.isValid())
         emit dataChanged(parentIndex, parentIndex);
+}
+
+QString ProjectBinModel::addPart(const QString &itemId, double off, double len)
+{
+    ProjectBinItem *file = m_rootItem->findItemById(itemId);
+    if (!file || file->isFolder() || file->isPseudo() || file->isGenerator() || off < 0 || len <= 0) return {};
+    QJsonArray parts = file->parts();
+    int number = 1, at = 0;
+    for (const QJsonValue &v : std::as_const(parts)) {
+        const double o = v[QLatin1String("off")].toDouble(), l = v[QLatin1String("len")].toDouble();
+        if (std::abs(o - off) < 0.001 && std::abs(l - len) < 0.001) return kPartsId + ":c:" + v[QLatin1String("id")].toString();
+        if (o < off || (o == off && l < len)) ++at;
+        static const QRegularExpression ours(QStringLiteral("^Part (\\d+)$"));
+        number = qMax(number, ours.match(v[QLatin1String("name")].toString()).captured(1).toInt() + 1);
+    }
+    const QString id = QStringLiteral("part_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    parts.insert(at, QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), QStringLiteral("Part %1").arg(number)},
+                                 {QStringLiteral("off"), off}, {QStringLiteral("len"), len}});
+    file->setParts(parts);
+    syncVirtualClips();         // at once: the row is shown next
+    return kPartsId + ":c:" + id;
+}
+
+QVariantList ProjectBinModel::keptParts(const QString &itemId) const
+{
+    const ProjectBinItem *file = itemId.isEmpty() ? nullptr : m_rootItem->findItemById(itemId);
+    return file ? file->parts().toVariantList() : QVariantList();
+}
+
+bool ProjectBinModel::changePart(const QString &rowId, const QString &newName)
+{
+    const ProjectBinItem *row = m_rootItem->findItemById(rowId);
+    const QString id = row ? row->clipRef().value(QLatin1String("part")).toString() : QString();
+    ProjectBinItem *file = id.isEmpty() ? nullptr : m_rootItem->findItemById(row->clipRef().value(QLatin1String("sourceItemId")).toString());
+    if (!file) return false;
+    QJsonArray parts = file->parts();
+    for (int i = 0; i < parts.size(); ++i) {
+        QJsonObject p = parts.at(i).toObject();
+        if (p.value(QLatin1String("id")).toString() != id) continue;
+        if (newName.isEmpty()) { parts.removeAt(i); break; }
+        p.insert(QLatin1String("name"), newName);
+        parts.replace(i, p);
+    }
+    file->setParts(parts);
+    scheduleVirtualSync();      // not now: a row of the view asks for it
+    return true;
 }
 
 QVariantMap ProjectBinModel::virtualClip(const QString &itemId) const
