@@ -574,6 +574,7 @@ Item {
 
         // A file inside this timeline clip is not on disk (that part is black / silent).
         Rectangle {
+            id: nestedMissingBadge
             objectName: "nestedMissingBadge"
             anchors.top: parent.top
             anchors.right: parent.right
@@ -593,8 +594,7 @@ Item {
                 font.bold: true
                 font.pixelSize: 11
             }
-            HoverHandler { id: nestedMissingHover }
-            ToolTip.visible: nestedMissingHover.hovered
+            ToolTip.visible: clipItem.mouseOn(nestedMissingBadge, bodyMouse.mouseX, bodyMouse.mouseY)
             ToolTip.text: "Missing inside this timeline:\n" + clipItem.nestedMissing.slice(0, 5).map(function(p) { return p.split("/").pop() }).join("\n")
                           + (clipItem.nestedMissing.length > 5 ? "\n+ " + (clipItem.nestedMissing.length - 5) + " more" : "")
         }
@@ -652,8 +652,8 @@ Item {
             anchors.margins: 3
             // beside the frame of a transition coming in
             anchors.leftMargin: 3 + (clipItem.overlapAmount > 0 ? clipItem.incomingCutOffset * timeline.pixelsPerSecond : 0)
-            width: fxLabel.implicitWidth + 6
-            height: 14
+            width: fxLabel.implicitWidth + 8
+            height: 18
             radius: 3
             color: "#333"
             visible: timeline.hasListEffects(model.effects || "")
@@ -664,9 +664,15 @@ Item {
                 anchors.centerIn: parent
                 text: "fx"
                 color: "#7ad1ff"
-                font.pixelSize: 9
+                font.pixelSize: 13
                 font.bold: true
             }
+            ToolTip.visible: tipShown
+            ToolTip.delay: 300
+            // ready before the tooltip opens: a text that comes during its delay is not taken
+            ToolTip.text: visible ? timeline.effectNames(model.effects || "") : ""
+            readonly property string tipOpen: ToolTip.visible ? ToolTip.toolTip.text : ""      // what is really shown
+            readonly property bool tipShown: clipItem.mouseOn(fxBadge, bodyMouse.mouseX, bodyMouse.mouseY)
         }
         // Colour grade (Colour workspace), its mark there; beside the fx
         Rectangle {
@@ -675,8 +681,8 @@ Item {
             anchors.left: fxBadge.visible ? fxBadge.right : fxBadge.left
             anchors.topMargin: 3
             anchors.leftMargin: fxBadge.visible ? 3 : 0
-            width: 14
-            height: 14
+            width: 18
+            height: 18
             radius: 3
             color: "#ffb347"
             visible: timeline.hasActiveGrade(model.effects || "")
@@ -684,7 +690,7 @@ Item {
                 anchors.centerIn: parent
                 text: "G"
                 color: "#202326"
-                font.pixelSize: 10
+                font.pixelSize: 13
                 font.bold: true
             }
         }
@@ -1202,7 +1208,14 @@ Item {
     Drag.hotSpot.x: width / 2
     Drag.hotSpot.y: height / 2
 
+    // Is the mouse (in the clip) on this mark? The area below lies over the marks and takes their hover.
+    function mouseOn(mark, x, y) {
+        if (!bodyMouse.containsMouse || bodyMouse.pressed || !mark.visible) return false
+        var p = bodyMouse.mapToItem(mark, x, y)
+        return p.x >= 0 && p.y >= 0 && p.x < mark.width && p.y < mark.height
+    }
     MouseArea {
+        id: bodyMouse
         anchors.fill: parent
         drag.target: null
         hoverEnabled: true

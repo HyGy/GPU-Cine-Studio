@@ -473,6 +473,21 @@ Rectangle {
         } catch (err) { return true }
     }
 
+    readonly property var effectLabels: ({
+        colorbalance: "Color Balance", gamma: "Gamma", lut3d: "3D LUT", imageoverlay: "Image Overlay",
+        colorkey: "Chroma Key", transform: "Position/Zoom", fade: "Fade", brightness: "Brightness",
+        contrast: "Contrast", volume: "Volume", cleanvoice: "Clean Voice", curves: "Curves", grade: "Colour grade",
+        blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain",
+        crop: "Crop", flip: "Flip", rotate: "Rotate"
+    })
+    // The effects' names, one on a line, for the fx mark's tooltip.
+    function effectNames(e) {
+        try {
+            return JSON.parse(e).filter(function(x) { return x && x.type !== "grade" })
+                    .map(function(x) { return (effectLabels[x.type] || x.name || x.type) + (x.enabled === false ? " (off)" : "") }).join("\n")
+        } catch (err) { return "" }
+    }
+
     // ... and a colour grade that is on? For the G mark at both places.
     function hasActiveGrade(e) {
         if (!e || e.indexOf("\"grade\"") < 0) return false

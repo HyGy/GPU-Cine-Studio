@@ -70,7 +70,7 @@ public:
     const QJsonObject &clipRef() const { return m_clipRef; }
     void setClipRef(const QJsonObject &ref) { m_clipRef = ref; }
 
-    // The file's kept In-Out parts, each [{id, name, off, len (s, of the file)}]; rows of "Virtual".
+    // The file's kept In-Out parts, each [{id, name, off, len (s, of the file), timeline}]; rows of "Virtual".
     const QJsonArray &parts() const { return m_parts; }
     void setParts(const QJsonArray &parts) { m_parts = parts; }
 
@@ -387,9 +387,10 @@ public:
     // The parts of a file that the timelines use, each once, by start:
     // {off, len (s, of the file), row, folder (rows of Virtual), timelineId}.
     Q_INVOKABLE QVariantList partsOf(const QString &itemId) const;
-    // ---- "Virtual > In-Out parts": parts of a file kept by the user, saved with it ----
+    // ---- Parts of a file kept by the user, saved with it: beside its clips, under its name
+    // in "Virtual", in the folder of the timeline they were made for ----
     // Id of the new part's row (of the one that is there already, for the same part); "" = no such file.
-    Q_INVOKABLE QString addPart(const QString &itemId, double off, double len);
+    Q_INVOKABLE QString addPart(const QString &itemId, double off, double len, const QString &timelineId);
     Q_INVOKABLE QVariantList keptParts(const QString &itemId) const;     // [{id, name, off, len}] by start
     // What a clip row mirrors (a kept part: part = its id, and no timeline): {timelineId, timeline, clipId, track, start,
     // dur, off, sourceItemId, sourcePath, hasVideo, hasAudio, clipKind,

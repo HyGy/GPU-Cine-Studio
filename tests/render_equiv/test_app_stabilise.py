@@ -56,6 +56,20 @@ def main():
     check("an extra switched off: its slider rests", p("stabSlider_sky", "enabled") is False and p("stabSlider_near", "enabled") is True, {})
     snap("stabilise_extras.png")
 
+    # -- the camera: found by typing, kept for the next time
+    size = api.eval(f"[{PN}.pictureWidth, {PN}.pictureHeight]")
+    fit = api.eval(f"Cameras.find('', {size[0]}, {size[1]}).length"), api.eval("Cameras.find('dji osmo_action 1', 4000, 3000)")
+    check("the list: many of this shape; names are found in any writing, the same size first", fit[0] > 1000 and len(fit[1]) > 3 and "4000" in fit[1][0]["about"] and all("Action" in c["name"] for c in fit[1]), {"n": fit[0], "first": fit[1][:2]})
+    api.exec(f"{inside(PN, 'stabScroll')}.contentY = 0; return true;"); settle()
+    click(api, inside(PN, "stabCamera"))
+    settle(timeout=0.5)
+    xdo("type", "gopro hero7"); settle(timeout=0.6)
+    snap("stabilise_camera.png")
+    xdo("key", "Return"); settle()
+    cam = api.eval(f"{PN}.camera")
+    check("chosen with the keyboard and remembered", "HERO7" in api.eval(f"Cameras.camera({J(cam)}).name").upper().replace(" ", "") and api.eval("Backend.getSetting('stabilise/camera', '')") == cam
+          and "GoPro" in p("stabCamera", "text"), {"camera": cam, "text": p("stabCamera", "text")})
+
     # -- In to Out
     api.exec(f"{PN}.range = 'marks'; return true;")
     none = p("stabLength", "text")
@@ -83,9 +97,11 @@ def main():
     click(api, inside(LW, "loggingKeepPart")); settle()
     click(api, inside(LW, "loggingKeepPart")); settle()
     kept = parts()
-    row = "vtc:parts:c:" + kept[0]["id"]
+    row = "vtc:part:" + kept[0]["id"]
     check("kept once as a virtual clip, selected in Virtual", len(kept) == 1 and abs(kept[0]["off"] - 5 / FPS) < 1e-6 and abs(kept[0]["len"] - 20 / FPS) < 1e-6
           and api.eval("Backend.loggingSelectedBinItemId") == row and api.eval(f"{bin_}.sectionOf({J(row)})") == "virtual", {"parts": kept})
+    way = api.eval(f"{bin_}.ancestorIds({J(row)}).map(function(i){{return {bin_}.data({bin_}.indexFromItemId(i), ProjectBinModel.NameRole)}})")
+    check("... under the file's own name in the timeline's folder, no folder of its own", way[-1] == os.path.basename(MOVIE) and way[-3:-1] == ["Timeline clips", "Timeline 1"], {"way": way})
     snap("stabilise_kept_part.png")
     click(api, inside(PN, "stabRange"))
     settle(timeout=0.5)

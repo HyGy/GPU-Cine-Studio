@@ -97,6 +97,7 @@ for _id, _prog, _title, _desc in (
         ("unit-report-files", "tst_reportfiles", "Problem report: private data and the .zip", "names, keys, passwords, addresses taken out; what stays; the zip read by another program"),
         ("unit-gpu-free-memory", "tst_gpufreememory", "Free GPU memory in the header", "AMD, integrated Intel, not known"),
         ("unit-ai-models", "tst_aimodels", "AI models: list, worker messages, archives", "broken lists, messages and archives are refused"),
+        ("unit-camera-list", "tst_cameralist", "Cameras and lenses", "the file of the program, the user's own, broken files"),
         ("unit-speech-lines", "tst_speechlines", "Transcripts: lines and subtitle files", "sentences, pauses, long lines, .srt and .vtt"),
         ("unit-track-maths", "tst_trackmath", "Window tracker: the measuring", "moves, zooms and turns with known answers, partly covered, nothing to follow"),
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),

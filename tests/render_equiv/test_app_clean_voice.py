@@ -171,6 +171,17 @@ def main():
         d = np.abs(c + x[:len(c)] / 2).max()
         check("the pieces fit together to the sample, to the end", w.getnchannels() == 2 and len(c) == len(x) and d < 3 / 32768, {"frames": [len(c), len(x)], "worst": float(d * 32768)})
     snap("clean_voice_ready.png")
+    badge = ("(function(){var l=[];(function F(o){if(!o)return;if(o.objectName==='fxBadge'&&o.visible&&o.width>0)l.push(o);var c=o.children||[];for(var i=0;i<c.length;i++)F(c[i])})(%s);"
+             "return l.map(function(b){var p=b.mapToGlobal(b.width/2,b.height/2);return [p.x,p.y]})})()" % P)
+    api.exec("root.currentWorkspace = 'Editing'; return true;"); ready(api)
+    spots = api.eval(badge)
+    subprocess.run(["xdotool", "mousemove", "--sync", str(int(spots[0][0])), str(int(spots[0][1]))], check=False)
+    tip = "(function(){var t='';(function F(o){if(!o)return;if(o.objectName==='fxBadge'&&o.visible)t=t||o.tipOpen;var c=o.children||[];for(var i=0;i<c.length;i++)F(c[i])})(%s);return t})()" % P
+    wait_until(lambda: api.eval(tip), 5, "the tooltip of the fx mark")
+    settle()
+    snap("clip_fx_tooltip.png")
+    check("the sound clip has the fx mark, its tooltip names the effect", len(spots) == 1 and api.eval(tip) == "Clean Voice", {"marks": spots})
+    api.exec("root.currentWorkspace = 'Effects'; return true;"); ready(api)
     check("... and nothing when it is there", text() == "", {"text": text()})
     d = lambda p: api.eval(f"{E}.clipEffectParamDebug('ba', 'cv', '{p}', [])")  # noqa: E731
     check("the preview has it, at the clip's place in the recording, without a rebuild", d("location").get("value") == made[0] and int(d("time-offset").get("value", -1)) == 118 * 10**9,

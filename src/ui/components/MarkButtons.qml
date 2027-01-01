@@ -46,7 +46,7 @@ Row {
     Tool {
         objectName: "loggingKeepPart"
         icon.source: "qrc:/icons/keep-part.svg"
-        tip: "Make a virtual clip from In to Out (Project Bin > Virtual)"
+        tip: "Make a virtual clip from In to Out (Project Bin > Virtual, under the file's name)"
         enabled: root.usable && !!root.parts && root.parts.marked
         onClicked: root.keepRequested()
     }

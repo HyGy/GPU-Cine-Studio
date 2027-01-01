@@ -12,6 +12,9 @@ Item {
     property string why: ""                 // then: the reason
     property string itemId: ""              // the file in the bin, whose In and Out count
     property real seconds: 0
+    property int pictureWidth: 0
+    property int pictureHeight: 0
+    property string camera: String(Backend.getSetting("stabilise/camera", ""))      // the last one chosen: Cameras.camera()
     property real fps: 25
     property real milliseconds: 0           // where the monitor is
     signal seekRequested(real s)
@@ -46,8 +49,8 @@ Item {
         { id: "sky", name: "Calm the sky", from: 0, to: 100, start: 100, unit: "%", tip: "Takes out the flicker of clouds and far hills" }
     ]
     readonly property var parts: [
-        { name: "Sky", colour: "#4a9eff" }, { name: "Far hills", colour: "#9b7bff" }, { name: "Road", colour: "#f0b030" },
-        { name: "Near things", colour: "#4cd06c" }, { name: "Vehicle", colour: "#ff6a5e" }
+        { name: "Sky", colour: "#4a9eff" }, { name: "Road", colour: "#f0b030" }, { name: "Vehicle or person", colour: "#ff6a5e" },
+        { name: "Everything else, by distance", colour: "#4cd06c" }
     ]
     property var values: start()
     property var off: ({})                  // extras that are switched off
@@ -208,6 +211,13 @@ Item {
                         width: 150
                         names: ["Mount: Automatic", "On a vehicle", "On the body", "In the hand"]
                         ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "How the camera was fastened: it decides what counts as shaking"
+                    }
+                    CameraChoice {
+                        objectName: "stabCamera"
+                        width: 190
+                        camera: root.camera
+                        pictureWidth: root.pictureWidth; pictureHeight: root.pictureHeight
+                        onPicked: function(id) { root.camera = id; Backend.setSetting("stabilise/camera", id) }
                     }
                     Small { objectName: "stabStart"; text: "Stabilise"; enabled: false }
                     Small { objectName: "stabModels"; text: "Models..."; onClicked: root.modelsRequested()

@@ -85,6 +85,14 @@ target_compile_definitions(tst_aimodels PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_D
 set_target_properties(tst_aimodels PROPERTIES AUTOMOC ON)
 add_test(NAME tst_aimodels COMMAND tst_aimodels)
 
+# Cameras and lenses.
+add_executable(tst_cameralist tst_cameralist.cpp ${CMAKE_SOURCE_DIR}/src/core/CameraList.cpp ${CMAKE_SOURCE_DIR}/src/core/CameraList.h)
+target_include_directories(tst_cameralist PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_cameralist PRIVATE Qt6::Test Qt6::Core)
+target_compile_definitions(tst_cameralist PRIVATE GCS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+set_target_properties(tst_cameralist PROPERTIES AUTOMOC ON)
+add_test(NAME tst_cameralist COMMAND tst_cameralist)
+
 # The automatic colour's arithmetic.
 add_executable(tst_autolutmath tst_autolutmath.cpp ${CMAKE_SOURCE_DIR}/src/core/ml/AutoLutMath.cpp)
 target_include_directories(tst_autolutmath PRIVATE ${CMAKE_SOURCE_DIR}/src)

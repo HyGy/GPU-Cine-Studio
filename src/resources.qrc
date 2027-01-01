@@ -57,6 +57,7 @@
         <file>ui/components/BinFilter.qml</file>
         <file>ui/components/ClipParts.qml</file>
         <file>ui/components/PartButtons.qml</file>
+        <file>ui/components/CameraChoice.qml</file>
         <file>ui/components/MarkButtons.qml</file>
         <file>ui/components/PartMenuItem.qml</file>
         <file>ui/components/MonitorMenu.qml</file>

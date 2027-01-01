@@ -55,6 +55,7 @@
 #include "core/ai/ToolRegistry.h"
 #include "core/ai/AiControl.h"
 #include "core/ai/McpRelay.h"
+#include "core/CameraList.h"
 #include "core/ml/AiModels.h"
 #include "core/ml/AiWorker.h"
 #include "core/ml/AiWorkerHost.h"
@@ -669,6 +670,8 @@ int main(int argc, char *argv[]) {
 
     // Settings > AI > Models (src/core/ml/): the downloaded models, and the
     // process that runs them.
+    CameraList cameras;
+    qmlRegisterSingletonInstance<CameraList>("VideoEditor", 1, 0, "Cameras", &cameras);
     AiModels aiModels;
     qmlRegisterSingletonInstance<AiModels>("VideoEditor", 1, 0, "AiModels", &aiModels);
     AiWorkerHost aiWorker(&aiModels);

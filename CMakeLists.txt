@@ -154,6 +154,7 @@ set(SOURCES
     src/core/ai/StudioTools.cpp
     src/core/ai/ProjectTools.cpp
     src/core/ai/MediaColour.cpp
+    src/core/CameraList.cpp
     src/core/ml/AiArchive.cpp
     src/core/ml/AiCatalogue.cpp
     src/core/ml/AiDownload.cpp
@@ -287,6 +288,7 @@ set(HEADERS
     src/core/AudioAnalysis.h
     src/core/ai/MediaColour.h
     src/core/ml/AiArchive.h
+    src/core/CameraList.h
     src/core/ml/AiCatalogue.h
     src/core/ml/AiDownload.h
     src/core/ml/AiMessage.h
@@ -398,6 +400,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     # where scripts/build-whisper.sh puts whisper.cpp; an installed program has
     # it in ../lib/gpu-cine-studio/whisper
     GCS_WHISPER_DEV_DIR="${CMAKE_SOURCE_DIR}/external_libs/whisper"
+    GCS_CAMERAS_DEV_DIR="${CMAKE_SOURCE_DIR}/data/cameras"      # installed: ../share/gpu-cine-studio/cameras
 )
 
 # Include directories
@@ -460,6 +463,8 @@ install(TARGETS ${PROJECT_NAME}
 
 # whisper.cpp (scripts/build-whisper.sh), when it was built
 install(DIRECTORY external_libs/whisper/ DESTINATION lib/gpu-cine-studio/whisper USE_SOURCE_PERMISSIONS OPTIONAL)
+
+install(DIRECTORY data/cameras/ DESTINATION share/gpu-cine-studio/cameras)
 
 # Install desktop file (Linux)
 if(UNIX AND NOT APPLE)

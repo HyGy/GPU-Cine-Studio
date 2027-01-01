@@ -388,13 +388,7 @@ Rectangle {
         return [{ title: "", rows: binRows(chosenItem) }]
     }
 
-    readonly property var effectLabels: ({
-        colorbalance: "Color Balance", gamma: "Gamma", lut3d: "3D LUT", imageoverlay: "Image Overlay",
-        colorkey: "Chroma Key", transform: "Position/Zoom", fade: "Fade", brightness: "Brightness",
-        contrast: "Contrast", volume: "Volume", cleanvoice: "Clean Voice", curves: "Curves", grade: "Colour grade",
-        blur: "Blur", mosaic: "Mosaic", sharpen: "Sharpen", glow: "Glow", vignette: "Vignette", grain: "Film Grain",
-        crop: "Crop", flip: "Flip", rotate: "Rotate"
-    })
+    readonly property var effectLabels: timelinePanel ? timelinePanel.effectLabels : ({})
 
     // the bin's selected row; the file itself for its row in "Virtual"
     readonly property string chosenItem: {

@@ -99,7 +99,7 @@ Item {
     function keepPart() {
         if (!canMark || !clipParts.marked) return
         var p = clipParts.current()
-        showRow(Backend.projectBinModel.addPart(clipParts.itemId, p[0] / 1000, (p[1] - p[0]) / 1000))
+        showRow(Backend.projectBinModel.addPart(clipParts.itemId, p[0] / 1000, (p[1] - p[0]) / 1000, clipParts.activeTimeline))
     }
     // A kept part: its In and Out are set again, and it plays.
     function playPart(rowId) {
@@ -2513,6 +2513,8 @@ Item {
                             file: objectsPanel.file
                             why: loggingWorkspace.timelineId !== "" ? "Recordings are stabilised, not timelines: load one of the timeline's files." : "Load a video into the Clip Monitor."
                             itemId: objectsPanel.itemId
+                            pictureWidth: objectsPanel.size ? Number(objectsPanel.size[1]) : 0
+                            pictureHeight: objectsPanel.size ? Number(objectsPanel.size[2]) : 0
                             fps: objectsPanel.fps
                             seconds: objectsPanel.seconds
                             milliseconds: videoEngine.position
