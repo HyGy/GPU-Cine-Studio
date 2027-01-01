@@ -401,6 +401,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     # it in ../lib/gpu-cine-studio/whisper
     GCS_WHISPER_DEV_DIR="${CMAKE_SOURCE_DIR}/external_libs/whisper"
     GCS_CAMERAS_DEV_DIR="${CMAKE_SOURCE_DIR}/data/cameras"      # installed: ../share/gpu-cine-studio/cameras
+    GCS_TINYASR_DEV_DIR="${CMAKE_SOURCE_DIR}/external_libs/tinyasr"     # scripts/build-tinyasr.sh
 )
 
 # Include directories
@@ -463,6 +464,8 @@ install(TARGETS ${PROJECT_NAME}
 
 # whisper.cpp (scripts/build-whisper.sh), when it was built
 install(DIRECTORY external_libs/whisper/ DESTINATION lib/gpu-cine-studio/whisper USE_SOURCE_PERMISSIONS OPTIONAL)
+# TinyASR (scripts/build-tinyasr.sh), the same
+install(DIRECTORY external_libs/tinyasr/ DESTINATION lib/gpu-cine-studio/tinyasr USE_SOURCE_PERMISSIONS OPTIONAL)
 
 install(DIRECTORY data/cameras/ DESTINATION share/gpu-cine-studio/cameras)
 

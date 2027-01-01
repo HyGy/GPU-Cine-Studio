@@ -89,14 +89,18 @@ QtObject {
         // the model and the language the user chose, unless others are given
         var id = store.modelItem ? store.modelItem.modelId : "", lang = store.language
         if (o.model) id = o.model
-        if (o.language !== undefined) {
-            lang = o.language
-            if (o.model === "buzzasr" || !o.model && store.single) id = "buzzasr-" + lang
+        if (o.language !== undefined) lang = o.language
+        var family = o.model === "buzzasr" || o.model === "tinyasr" ? o.model : !o.model && store.single ? store.model : ""
+        if (family !== "") {
+            var pack = store.packFor(family, lang)
+            if (!pack) return no("invalid_argument", family + " needs a language it knows, not \"" + lang + "\": " + store.languagesOf(family).map(function(l) { return l.code }).join(" "))
+            id = pack.modelId
         }
         var item = AiModels.item(id)
         if (!item || item.info.task !== "speech")
-            return no("invalid_argument", "No speech model \"" + id + "\". There are: " + store.models.map(function(m) { return m.id }).join(", ") + " (buzzasr needs a language).")
+            return no("invalid_argument", "No speech model \"" + id + "\". There are: " + store.models.map(function(m) { return m.id }).join(", ") + " (buzzasr and tinyasr need a language).")
         if (item.info.family === "buzzasr") lang = item.info.language
+        if (item.info.family === "tinyasr" && store.codesOf(item).indexOf(lang) < 0) return no("invalid_argument", item.info.name + " is for: " + item.info.language)
         if (!store.testing && item.state !== "ready")
             return no("not_available", "The model " + item.info.name + " is not downloaded. Only the user can do that: Settings > AI > Models.")
         if (files.length > 0) store.enqueue(files, o.again === true, id, lang, true)

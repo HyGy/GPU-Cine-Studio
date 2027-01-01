@@ -1,10 +1,12 @@
 #include "SpeechWorker.h"
 #include "SafetensorsModel.h"
 #include "SpeechLines.h"
+#include "core/ml/AiArchive.h"
 #include "core/ml/AiWorker.h"
 
 #include "third_party/whisper/whisper.h"
 #include "third_party/whisper/ggml-backend.h"
+#include "third_party/tinyasr/tinyasr.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -313,6 +315,69 @@ QList<SpeechWord> wordsOf(whisper_context *ctx, double from, double to)
     return out;
 }
 
+// What is followed by a pause or ends a sentence is final; the rest waits for more.
+void sendLines(QList<SpeechWord> *words, bool all)
+{
+    qsizetype n = all ? words->size() : 0;
+    for (qsizetype i = words->size() - 1; i > 0 && n == 0; --i)
+        if (words->at(i).start - words->at(i - 1).end > 0.7) n = i;
+    if (n == 0) return;
+    QJsonArray l;
+    for (const SpeechLine &x : SpeechLines::make(words->mid(0, n)))
+        l.append(QJsonObject{{QStringLiteral("s"), x.start}, {QStringLiteral("e"), x.end}, {QStringLiteral("text"), x.text}});
+    words->remove(0, n);
+    if (!l.isEmpty()) say({{QStringLiteral("lines"), l}});
+}
+
+// TinyASR: on the processor only, a language pack of its own, and it finds the speech itself.
+void recogniseTiny(const QJsonObject &rq, const std::vector<float> &sound, bool test, int threads)
+{
+    const auto str = [&rq](const char *k) { return rq.value(QLatin1String(k)).toString(); };
+    lib.whisper = lib.ggml = dlopen(QFile::encodeName(str("libs") + QStringLiteral("/libtinyasr.so")).constData(), RTLD_NOW);
+    if (!lib.whisper) throw Problem{QStringLiteral("TinyASR cannot be loaded: ") + QString::fromLocal8Bit(dlerror())};
+    const auto unpack = [&str](const char *k) {
+        QString error;
+        const QByteArray b = AiArchive::gunzip(str(k), 256ll << 20, &error);
+        if (b.isEmpty()) throw Problem{QStringLiteral("the language pack cannot be read: ") + error};
+        return b;
+    };
+    char err[512] = "";
+    tinyasr_models *m;
+    {
+        const QByteArray asr = unpack("model"), vad = unpack("vad");
+        m = W(tinyasr_load)(reinterpret_cast<const uint8_t *>(asr.constData()), size_t(asr.size()),
+                            reinterpret_cast<const uint8_t *>(vad.constData()), size_t(vad.size()), err, sizeof err);
+    }
+    if (!m) throw Problem{QStringLiteral("the language pack cannot be loaded: ") + QString::fromUtf8(err)};
+    W(tinyasr_set_threads)(m, uint32_t(std::min(threads, 8)));
+    QElapsedTimer clock;
+    clock.start();
+    const QString language = str("language");
+    tinyasr_file *f = W(tinyasr_file_new)(m, language.toUtf8().constData(), 0, err, sizeof err);
+    if (!f) throw Problem{QStringLiteral("the language pack does not do this: ") + QString::fromUtf8(err)};
+    if (!test) { stage("speech"); say({{QStringLiteral("language"), language}}); }
+    QList<SpeechWord> words;
+    const double seconds = double(sound.size()) / kRate;
+    const auto drain = [&] {
+        while (const char *json = W(tinyasr_file_next)(f)) {
+            for (const QJsonValue &v : QJsonDocument::fromJson(QByteArray(json)).array()) {
+                SpeechWord w{v[QLatin1String("text")].toString().simplified(), v[QLatin1String("start")].toDouble(),
+                             std::min(seconds, v[QLatin1String("end")].toDouble()), v[QLatin1String("join")].toBool()};
+                if (!w.text.isEmpty()) words << w;
+            }
+            if (test) continue;
+            sendLines(&words, words.size() > 200);
+            say({{QStringLiteral("progress"), 0.05 + 0.95 * std::clamp(double(W(tinyasr_file_position)(f)) / seconds, 0.0, 1.0)}});
+        }
+    };
+    const size_t step = size_t(kRate) * 10;
+    for (size_t at = 0; at < sound.size(); at += step) { W(tinyasr_file_push)(f, sound.data() + at, std::min(step, sound.size() - at)); drain(); }
+    W(tinyasr_file_finish)(f);
+    drain();
+    if (!test) sendLines(&words, true);
+    say({{QStringLiteral("done"), true}, {QStringLiteral("device"), QStringLiteral("CPU")}, {QStringLiteral("ms"), double(clock.nsecsElapsed()) / 1e6}});
+}
+
 void recognise(const QJsonObject &rq)
 {
     const auto str = [&rq](const char *k) { return rq.value(QLatin1String(k)).toString(); };
@@ -327,6 +392,7 @@ void recognise(const QJsonObject &rq)
         sound = readSound(str("media"));
     }
     stage("model");
+    if (str("engine") == QLatin1String("tinyasr")) return recogniseTiny(rq, sound, test, threads);
     loadLibraries(str("libs"), gpu);
     std::vector<Piece> pieces;
     if (test) pieces.push_back({0, sound.size()});

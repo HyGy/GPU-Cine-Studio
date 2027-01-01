@@ -32,13 +32,15 @@ struct AiEntry {
     // plugin gives wrong numbers on Intel for ViTMatte, 2026-12-29.)
     QMap<QString, int> fixed;
     // "" = ONNX Runtime (AiWorkerHost); "whisper" = whisper.cpp, which comes with
-    // the program (core/speech/Speech.h) and needs no runtime; "voice" = the file is
+    // the program (core/speech/Speech.h) and needs no runtime; "tinyasr" = TinyASR,
+    // the same way, on the processor only; "voice" = the file is
     // itself the program that is run (core/voice/CleanVoice.h). wordTimes: the
     // model's kind, for the times of the words.
     QString engine, wordTimes;
     // One model of a family with one for each language (buzzasr.json): `language`
     // as Whisper names it, `prompt` = the language it is told, the makers' own
     // measurement of wrong letters (percent) and that of plain Whisper.
+    // A language pack of TinyASR (tinyasr.json) has several: both lists with commas.
     QString family, language, languageName, prompt;
     double errors = 0, errorsPlain = 0;
     // runtimes: each file is an archive; `take` = what is unpacked from it

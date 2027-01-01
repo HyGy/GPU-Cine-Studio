@@ -100,7 +100,7 @@ def main():
     check("a clip without a text; the model is not there: the button leads to it", get(api, "transcribeButton", "text") == "Get the Model...", {})
     press(api, "transcribeButton")
     check("Settings > AI > Models opens, with the speech models", api.eval("settingsWindow.visible") is True and api.eval("root.transcripts.models.map(function(m){return m.id})") ==
-          ["whisper-large-v3", "whisper-large-v3-turbo", "whisper-small", "buzzasr"], {})
+          ["whisper-large-v3", "whisper-large-v3-turbo", "whisper-small", "buzzasr", "tinyasr"], {})
     # (the last cards: the page may end before the first of them is at its top)
     wait_until(lambda: api.eval(f"(function(){{{C.FIND} var p=F(settingsWindow.contentItem,'aiModelsPage'), c=F(p,'aiModel_whisper-large-v3'), y=c.mapToItem(p,0,0).y;"
                                 " return y >= -1 && y + c.height <= p.height + 1})()") is True, 10, "the page goes to the speech models")
@@ -117,6 +117,15 @@ def main():
     api.exec("root.transcripts.setLanguage('hu'); return true;"); settle()
     check("... Hungarian: nothing against it", api.eval("root.transcripts.modelItem.modelId") == "buzzasr-hu" and get(api, "transcriptNote", "text") == "", {})
     snap("transcript_buzzasr.png")
+    api.exec("root.transcripts.setModel('tinyasr'); return true;"); settle()
+    codes = api.eval("root.transcripts.languages.map(function(l){return l.code})")
+    check("TinyASR: its languages, each once; the pack for the chosen one", len(codes) == len(set(codes)) == 94 and "" not in codes
+          and api.eval("root.transcripts.language") == "hu" and api.eval("root.transcripts.modelItem.modelId") == "tinyasr-hu-fi-et"
+          and get(api, "transcriptNote", "text") == "", {"n": len(codes)})
+    api.exec("root.transcripts.setLanguage('fi'); return true;"); settle()
+    check("... Finnish: the same pack, and the name says the language", api.eval("root.transcripts.modelItem.modelId") == "tinyasr-hu-fi-et"
+          and api.eval("root.transcripts.modelName(root.transcripts.modelItem, 'fi', '')") == "TinyASR, Finnish", {})
+    api.exec("root.transcripts.setLanguage('hu'); return true;"); settle()
     api.exec("root.transcripts.setModel('whisper-large-v3'); return true;"); settle()
     check("back to Whisper: its own language choice", api.eval("root.transcripts.language") == "", {})
 

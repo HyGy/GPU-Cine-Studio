@@ -22,4 +22,7 @@ struct Result {
 // maxBytes: limit for everything unpacked, against a "bomb".
 Result extract(const QString &archive, const QString &destDir, const QStringList &take,
                qint64 maxBytes, const std::atomic_bool *cancel = nullptr);
+
+// The contents of a .gz file; empty and *error when it is damaged or bigger than maxBytes.
+QByteArray gunzip(const QString &path, qint64 maxBytes, QString *error);
 }

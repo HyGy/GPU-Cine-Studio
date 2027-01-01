@@ -33,8 +33,9 @@ AiModels::AiModels(QObject *parent) : QObject(parent)
     QFile f(QStringLiteral(":/ml/models.json"));
     QString error;
     QByteArray json = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-    QFile languages(QStringLiteral(":/ml/buzzasr.json"));      // (made by scripts/make-buzzasr-list.py)
-    if (languages.open(QIODevice::ReadOnly)) {
+    for (const QString &list : {QStringLiteral(":/ml/buzzasr.json"), QStringLiteral(":/ml/tinyasr.json")}) {    // (made by scripts/make-*-list.py)
+        QFile languages(list);
+        if (!languages.open(QIODevice::ReadOnly)) continue;
         QJsonObject all = QJsonDocument::fromJson(json).object();
         QJsonArray models = all.value(QLatin1String("models")).toArray();
         for (const QJsonValue &m : QJsonDocument::fromJson(languages.readAll()).object().value(QLatin1String("models")).toArray()) models.append(m);

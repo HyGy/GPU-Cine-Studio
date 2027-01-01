@@ -39,17 +39,26 @@ QVariantList toList(const QList<SpeechLine> &lines)
 
 Speech::Speech(AiModels *models, QObject *parent) : QObject(parent), m_models(models) {}
 
-QString Speech::libraryDir() const
+QString Speech::libraryDir(bool tiny) const
 {
     const QString here = QCoreApplication::applicationDirPath();
-    const QStringList places{qEnvironmentVariable("GCS_WHISPER_DIR"), here + QStringLiteral("/../lib/gpu-cine-studio/whisper"),
+    QStringList places{qEnvironmentVariable(tiny ? "GCS_TINYASR_DIR" : "GCS_WHISPER_DIR"), here + QStringLiteral("/../lib/gpu-cine-studio/") + (tiny ? QStringLiteral("tinyasr") : QStringLiteral("whisper"))};
 #ifdef GCS_WHISPER_DEV_DIR
-                             QStringLiteral(GCS_WHISPER_DEV_DIR),
+    places << (tiny ? QStringLiteral(GCS_TINYASR_DEV_DIR) : QStringLiteral(GCS_WHISPER_DEV_DIR));
 #endif
-    };
     for (const QString &p : places)
-        if (!p.isEmpty() && QFileInfo::exists(p + QStringLiteral("/libwhisper.so.1"))) return QDir(p).absolutePath();
+        if (!p.isEmpty() && QFileInfo::exists(p + (tiny ? QStringLiteral("/libtinyasr.so") : QStringLiteral("/libwhisper.so.1")))) return QDir(p).absolutePath();
     return {};
+}
+
+static bool isTiny(const AiEntry *e) { return e && e->engine == QLatin1String("tinyasr"); }
+
+QString Speech::missing(const QString &modelId) const
+{
+    const bool tiny = isTiny(m_models->entry(modelId));
+    if (!libraryDir(tiny).isEmpty()) return {};
+    return tiny ? QStringLiteral("TinyASR is missing from this build: scripts/build-tinyasr.sh makes it.")
+                : QStringLiteral("The speech recognition (whisper.cpp) is missing from this build: scripts/build-whisper.sh makes it.");
 }
 
 QVariantList Speech::languages() const
@@ -91,7 +100,7 @@ QString Speech::start(const QString &path, const QString &modelId, const QString
     const QString file = plainPath(path);
     if (m_proc) return QStringLiteral("Another recognition is running.");
     if (m_testProgram.isEmpty()) {
-        if (!available()) return QStringLiteral("The speech recognition (whisper.cpp) is missing from this build: scripts/build-whisper.sh makes it.");
+        if (const QString no = missing(modelId); !no.isEmpty()) return no;
         if (!m_models->isReady(modelId)) return QStringLiteral("The model is not downloaded (Settings > AI > Models).");
     }
     m_file = file;
@@ -107,7 +116,7 @@ void Speech::test(const QString &modelId)
 {
     const auto no = [&](const QString &why) { m_models->setTest(modelId, QStringLiteral("failed"), why); };
     if (m_proc) return no(QStringLiteral("A recognition is running, try again after it."));
-    if (!available()) return no(QStringLiteral("The speech recognition (whisper.cpp) is missing from this build."));
+    if (const QString lacks = missing(modelId); !lacks.isEmpty()) return no(lacks);
     if (!m_models->isReady(modelId)) return no(QStringLiteral("The model is not downloaded."));
     m_models->setTest(modelId, QStringLiteral("running"), QStringLiteral("Testing..."));
     m_testModel = m_model = modelId;
@@ -126,7 +135,11 @@ void Speech::run(bool gpu)
     QJsonObject rq{{QStringLiteral("model"), m_models->filePath(m_model)}, {QStringLiteral("vad"), m_models->filePath(m_model, QStringLiteral("ggml-silero-v6.2.0.bin"))},
                    {QStringLiteral("libs"), libraryDir()}, {QStringLiteral("heads"), e ? e->wordTimes : QString()},
                    {QStringLiteral("language"), e && !e->prompt.isEmpty() ? e->prompt : m_language}};
-    if (e && !e->family.isEmpty()) {
+    if (isTiny(e)) {
+        rq = QJsonObject{{QStringLiteral("engine"), e->engine}, {QStringLiteral("model"), m_models->filePath(m_model)},
+                         {QStringLiteral("vad"), m_models->filePath(m_model, QStringLiteral("silero_vad.onnx.gz"))}, {QStringLiteral("libs"), libraryDir(true)},
+                         {QStringLiteral("language"), m_testModel.isEmpty() ? m_language : e->language.section(QLatin1Char(','), 0, 0)}};
+    } else if (e && !e->family.isEmpty()) {
         rq[QStringLiteral("vocabulary")] = m_models->filePath(m_model, QStringLiteral("vocab.json"));
         rq[QStringLiteral("narrow")] = m_models->narrow();
     }

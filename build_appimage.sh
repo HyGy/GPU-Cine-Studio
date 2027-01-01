@@ -311,6 +311,7 @@ chmod +x "$APPDIR/AppRun"
 if [ -e "$APPDIR/usr/lib/gpu-cine-studio/whisper/libwhisper.so.1" ]; then
     MISSING="$(LD_LIBRARY_PATH="$APPDIR/usr/lib/gpu-cine-studio/whisper:$APPDIR/usr/lib" ldd "$APPDIR"/usr/lib/gpu-cine-studio/whisper/*.so* | grep 'not found' | sort -u || true)"
     [ -z "$MISSING" ] || { echo "FAIL: speech recognition lacks: $MISSING" >&2; exit 1; }
+    [ -e "$APPDIR/usr/lib/gpu-cine-studio/tinyasr/libtinyasr.so" ] || { echo "FAIL: TinyASR is missing in the bundle - run scripts/build-tinyasr.sh." >&2; exit 1; }
 elif [ "${GCS_WITHOUT_SPEECH:-0}" != "1" ]; then
     echo "FAIL: no speech recognition in the bundle - run scripts/build-whisper.sh, or set GCS_WITHOUT_SPEECH=1." >&2
     exit 1
