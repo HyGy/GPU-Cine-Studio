@@ -122,6 +122,22 @@ def main():
     press("binFilterClear")
     expect("all switches off with x", before)
 
+    # what recorded it, as the file itself says
+    shot = os.path.join(R.WORK, "út.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", first, "-c", "copy", "-movflags", "use_metadata_tags", "-metadata", "model=DJI Osmo Action", shot], check=True)
+    api.exec(f"{M}.addFile({J(shot)}, {J(folder)}); return true;")
+    wait_until(lambda: api.eval(f"{M}.itemHasAudio({M}.itemIdForPath({J(shot)}))") is True, 30, "import")
+    words("osmo action")
+    expect("a camera's name: its recordings", [F, "út.mp4"])
+    snap("bin_filter_camera.png")
+    words("ut osmo")
+    expect("... with a word of the file's name", [F, "út.mp4"])
+    words("")
+    shot_id = api.eval(f"{M}.itemIdForPath({J(shot)})")
+    rows = api.eval(f"{W}.sourceMonitor.binRows({J(shot_id)}).filter(function(r){{return r.l === 'Camera:'}}).map(function(r){{return r.v}})")
+    check("Clip Information: the camera", rows == ["DJI Osmo Action"], {"rows": rows})
+    api.exec(f"{M}.removeItem({J(shot_id)}); return true;"); settle()
+
     press("binFilterSaid")
     words("patak")
     expect("a word that is said", [F, names[0]])

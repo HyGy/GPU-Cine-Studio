@@ -14,28 +14,30 @@ Item {
     property real seconds: 0
     property int pictureWidth: 0
     property int pictureHeight: 0
-    property string camera: String(Backend.getSetting("stabilise/camera", ""))      // the last one chosen: Cameras.camera()
+    // The camera: what the file says; one chosen by hand counts for all recordings of the same camera and size.
+    property int cameraNotes: 0
+    readonly property string cameraModel: { cameraNotes; return file !== "" ? Cameras.modelOf(file) : "" }
+    readonly property string cameraKey: "stabilise/cameras/" + (cameraModel || "unknown").replace(/[^A-Za-z0-9]+/g, "-") + "-" + pictureWidth + "x" + pictureHeight
+    readonly property string pickedCamera: { cameraNotes; return String(Backend.getSetting(cameraKey, "")) }
+    readonly property string foundCamera: cameraModel !== "" ? Cameras.match(cameraModel, pictureWidth, pictureHeight, fps).id || "" : ""
+    readonly property string camera: pickedCamera || foundCamera        // Cameras.camera(), "" = not known
+    Connections { target: Cameras; function onModelRead(path) { if (path === root.file) root.cameraNotes++ } }
     property real fps: 25
     property real milliseconds: 0           // where the monitor is
     signal seekRequested(real s)
     signal modelsRequested()
 
     readonly property real frame: 1 / Math.max(1, fps)
-    // what is stabilised: "" = the whole clip, "marks" = from In to Out, else a kept part of the file
+    // what is stabilised: "" = the whole clip, else one of its parts kept from In to Out
     property string range: ""
     property int binNotes: 0
     Connections { target: Backend.projectBinModel; function onTimelineClipsSynced() { root.binNotes++ } }
     readonly property var kept: { binNotes; return itemId ? Backend.projectBinModel.keptParts(itemId) : [] }
-    readonly property var ranges: ["", "marks"].concat(kept.map(function(p) { return p.id }))
+    readonly property var ranges: [""].concat(kept.map(function(p) { return p.id }))
     readonly property var part: kept.filter(function(p) { return p.id === range })[0] || null
-    readonly property bool inOut: range === "marks"
     function clock(s) { return Math.floor(s / 60) + ":" + (s % 60 < 9.95 ? "0" : "") + (s % 60).toFixed(1) }
-    property int markNotes: 0
-    Connections { target: Backend; function onBinMarksChanged() { root.markNotes++ } }
-    readonly property var marks: { markNotes; return itemId ? Backend.binMarks(itemId) : [-1, -1] }
-    readonly property bool marked: marks[0] >= 0 || marks[1] >= 0
-    readonly property real from: part ? part.off : inOut && marks[0] >= 0 ? marks[0] * frame : 0
-    readonly property real to: part ? part.off + part.len : inOut && marks[1] >= 0 ? Math.min(seconds, (marks[1] + 1) * frame) : seconds
+    readonly property real from: part ? part.off : 0
+    readonly property real to: part ? part.off + part.len : seconds
 
     // ---- what can be set: first what works on every recording, then what needs something to hold on to
     readonly property var always: [
@@ -74,6 +76,7 @@ Item {
             contentItem: Text { text: modelData; color: "white"; font.pixelSize: 11 }
         }
     }
+    readonly property int valueWidth: 330          // one value with its slider; two beside each other where they fit
     component Head: Text { color: "#8a8f96"; font.pixelSize: 11; font.bold: true }
     component Value: RowLayout {
         id: line
@@ -83,7 +86,7 @@ Item {
         readonly property int decimals: setting.to > 10 ? 0 : 2
         readonly property real value: root.values[setting.id]
         function put(v) { if (!isNaN(v)) root.set(setting.id, Math.max(setting.from, Math.min(setting.to, v))) }
-        Layout.fillWidth: true
+        width: root.valueWidth
         spacing: 6
         CheckBox {
             visible: line.extra
@@ -197,14 +200,14 @@ Item {
                     Choice {
                         objectName: "stabRange"
                         width: 190
-                        names: ["Whole clip", "In\u2013Out now set"].concat(root.kept.map(function(p) { return p.name + "  " + root.clock(p.off) + " \u2013 " + root.clock(p.off + p.len) }))
+                        names: ["Whole clip"].concat(root.kept.map(function(p) { return p.name + "  " + root.clock(p.off) + " \u2013 " + root.clock(p.off + p.len) }))
                         currentIndex: Math.max(0, root.ranges.indexOf(root.range))
                         onActivated: function(i) {
                             root.range = root.ranges[i]
                             currentIndex = Qt.binding(function() { return Math.max(0, root.ranges.indexOf(root.range)) })
                             if (root.part) root.seekRequested(root.part.off)
                         }
-                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "What is stabilised: the whole clip, the part between the In and Out set on it, or one of its parts kept in Virtual"
+                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "What is stabilised: the whole clip or a part of it. For a new part set In and Out under the picture and press [+]"
                     }
                     Choice {
                         objectName: "stabMount"
@@ -217,7 +220,9 @@ Item {
                         width: 190
                         camera: root.camera
                         pictureWidth: root.pictureWidth; pictureHeight: root.pictureHeight
-                        onPicked: function(id) { root.camera = id; Backend.setSetting("stabilise/camera", id) }
+                        model: root.cameraModel
+                        byHand: root.pickedCamera !== ""
+                        onPicked: function(id) { Backend.setSetting(root.cameraKey, id); root.cameraNotes++ }
                     }
                     Small { objectName: "stabStart"; text: "Stabilise"; enabled: false }
                     Small { objectName: "stabModels"; text: "Models..."; onClicked: root.modelsRequested()
@@ -227,10 +232,10 @@ Item {
                     objectName: "stabLength"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: root.inOut && !root.marked ? "No In or Out is set on this clip." : Math.max(0, root.to - root.from).toFixed(1) + " s, " + Math.max(0, Math.round((root.to - root.from) / root.frame)) + " frames"
+                    text: Math.max(0, root.to - root.from).toFixed(1) + " s, " + Math.max(0, Math.round((root.to - root.from) / root.frame)) + " frames"
                     color: "#aeb3b9"; font.pixelSize: 11
                 }
-                // the recording; the brackets: In and Out. Later also the places it is not sure about
+                // the recording; the bracket: the chosen part. Later also the places it is not sure about
                 Rectangle {
                     id: strip
                     objectName: "stabStrip"
@@ -238,7 +243,7 @@ Item {
                     implicitHeight: 22
                     color: "#1a1c1f"; border.color: "#35383d"
                     function px(s) { return 1 + Math.max(0, Math.min(1, s / Math.max(0.001, root.seconds))) * (width - 2) }
-                    Rectangle { visible: !!root.part || root.inOut && root.marked; x: strip.px(root.from); width: Math.max(2, strip.px(root.to) - x); y: 1; height: parent.height - 2; color: "#40f0b030"; border.color: "#f0b030" }
+                    Rectangle { visible: !!root.part; x: strip.px(root.from); width: Math.max(2, strip.px(root.to) - x); y: 1; height: parent.height - 2; color: "#40f0b030"; border.color: "#f0b030" }
                     Rectangle { x: strip.px(root.milliseconds / 1000); y: 1; width: 1; height: parent.height - 2; color: "#ff5a4a" }
                     MouseArea {
                         anchors.fill: parent
@@ -247,9 +252,17 @@ Item {
                         onPositionChanged: function(e) { if (pressed) go(e.x) }
                     }
                 }
-                Repeater { model: root.always; delegate: Value { required property var modelData; setting: modelData } }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater { model: root.always; delegate: Value { required property var modelData; setting: modelData } }
+                }
                 Head { Layout.topMargin: 4; text: "Extras: only where the picture gives something to hold on to" }
-                Repeater { model: root.extras; delegate: Value { required property var modelData; setting: modelData; extra: true } }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater { model: root.extras; delegate: Value { required property var modelData; setting: modelData; extra: true } }
+                }
                 Head { Layout.topMargin: 4; text: "Parts of the picture" }
                 Flow {
                     Layout.fillWidth: true

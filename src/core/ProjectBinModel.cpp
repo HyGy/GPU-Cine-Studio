@@ -1241,6 +1241,7 @@ void ProjectBinModel::updateItemMetadata(const QString &itemId,
     item->setBitrate(bitrate);
     item->setEncoder(encoder);
     item->setCreationTime(creationTime);
+    if (!m_timelineClips.isEmpty()) scheduleVirtualSync();      // its length tells which clips are all of it
 
     // Stamp the fingerprint of the file this result actually came from,
     // so it can be persisted (itemToJson) and trusted on the next project
@@ -1791,6 +1792,12 @@ QString binDuration(double seconds)
         .arg(cs / 360000, 2, 10, QLatin1Char('0')).arg(cs / 6000 % 60, 2, 10, QLatin1Char('0'))
         .arg(cs / 100 % 60, 2, 10, QLatin1Char('0')).arg(cs % 100, 2, 10, QLatin1Char('0'));
 }
+// "01:02:03.45" in seconds; -1 = not known
+double binSeconds(const QString &text)
+{
+    const QStringList l = text.split(QLatin1Char(':'));
+    return l.size() == 3 ? l[0].toDouble() * 3600 + l[1].toDouble() * 60 + l[2].toDouble() : -1;
+}
 } // namespace
 
 void ProjectBinModel::setTimelineClips(const QString &json)
@@ -1811,6 +1818,15 @@ QVariantList ProjectBinModel::partsOf(const QString &itemId) const
                 p = {{QStringLiteral("off"), off}, {QStringLiteral("len"), len}, {QStringLiteral("row"), item->id()},
                      {QStringLiteral("folder"), item->parentItem()->id()}, {QStringLiteral("timelineId"), r.value(QLatin1String("timelineId")).toString()}};
         }
+        // clips that are all of the file have no row of their own: the file's row stands for them
+        const QJsonObject all = r.value(QLatin1String("whole")).toObject();
+        if (!all.isEmpty() && r.value(QLatin1String("sourceItemId")).toString() == itemId) {
+            const double off = all.value(QLatin1String("off")).toDouble(), len = all.value(QLatin1String("len")).toDouble();
+            QVariantMap &p = parts[{qRound64(off * 1000), qRound64(len * 1000)}];
+            if (p.isEmpty())
+                p = {{QStringLiteral("off"), off}, {QStringLiteral("len"), len}, {QStringLiteral("row"), item->id()},
+                     {QStringLiteral("folder"), item->id()}, {QStringLiteral("timelineId"), all.value(QLatin1String("timelineId")).toString()}};
+        }
         for (int i = 0; i < item->childCount(); ++i) collect(item->child(i));
     };
     if (!itemId.isEmpty()) collect(m_virtualRoot);
@@ -1825,8 +1841,10 @@ QVariantList ProjectBinModel::filterRows() const
     QHash<QString, Uses> uses;                  // file -> what its clips have
     const auto flag = [](const ProjectBinItem *i, const char *k) { return i->clipRef().value(QLatin1String(k)).toBool(); };
     const std::function<void(ProjectBinItem *)> collect = [&](ProjectBinItem *item) {
-        const QString source = item->clipRef().value(QLatin1String("sourceItemId")).toString();
-        if (!source.isEmpty()) {
+        const QJsonObject &r = item->clipRef();
+        const QString source = r.value(QLatin1String("sourceItemId")).toString();
+        // a clip of a timeline: a row, or all of the file (then the file's row); a kept part is not used yet
+        if (!source.isEmpty() && (r.contains(QLatin1String("clipId")) ? !r.contains(QLatin1String("part")) : r.contains(QLatin1String("whole")))) {
             Uses &u = uses[source];
             u.fx |= flag(item, "fx");
             u.grade |= flag(item, "grade");
@@ -1839,12 +1857,13 @@ QVariantList ProjectBinModel::filterRows() const
     const std::function<void(ProjectBinItem *, const QString &)> walk = [&](ProjectBinItem *item, const QString &parent) {
         for (int i = 0; i < item->childCount(); ++i) {
             ProjectBinItem *c = item->child(i);
-            const bool clip = c->clipRef().contains(QLatin1String("clipId"));
+            const bool file = c->clipRef().contains(QLatin1String("wholeFile"));       // in "Virtual": it is the file, and what is made of it is in it
+            const bool clip = file || c->clipRef().contains(QLatin1String("clipId"));
             const auto u = uses.constFind(c->id());
-            out << QVariantMap{{QStringLiteral("id"), c->id()}, {QStringLiteral("parent"), parent}, {QStringLiteral("folder"), c->isFolder()},
-                               {QStringLiteral("name"), c->name()}, {QStringLiteral("path"), c->isFolder() ? QString() : toLocalPath(c->path())},
+            out << QVariantMap{{QStringLiteral("id"), c->id()}, {QStringLiteral("parent"), parent}, {QStringLiteral("folder"), c->isFolder() && !file}, {QStringLiteral("file"), file},
+                               {QStringLiteral("name"), c->name()}, {QStringLiteral("path"), file ? toLocalPath(c->clipRef().value(QLatin1String("sourcePath")).toString()) : c->isFolder() ? QString() : toLocalPath(c->path())},
                                {QStringLiteral("timeline"), item == m_timelinesRoot},
-                               {QStringLiteral("used"), (clip && !c->clipRef().contains(QLatin1String("part"))) || u != uses.constEnd()},
+                               {QStringLiteral("used"), (file ? c->clipRef().contains(QLatin1String("whole")) || c->clipRef().value(QLatin1String("parts")).toInt() > 0 : clip && !c->clipRef().contains(QLatin1String("part"))) || u != uses.constEnd()},
                                {QStringLiteral("fx"), clip ? flag(c, "fx") : u != uses.constEnd() && u->fx},
                                {QStringLiteral("grade"), clip ? flag(c, "grade") : u != uses.constEnd() && u->grade}};
             walk(c, c->id());
@@ -1944,6 +1963,8 @@ void ProjectBinModel::syncVirtualClips()
         QHash<QString, QList<VirtualNode>> bySource;   // key: bin item id, else path
         QStringList loose;                             // source paths that are not in the bin
         QList<VirtualNode> titles;
+        QHash<QString, QJsonObject> whole1;            // key -> what its clips with all of the file say
+        QHash<QString, QString> wholeRows;             // the row such a clip would have -> the file's
         for (const auto &entry : std::as_const(list)) {
             const QJsonObject &c = entry.second;
             const QString clipId = c.value(QLatin1String("clipId")).toString();
@@ -1985,8 +2006,22 @@ void ProjectBinModel::syncVirtualClips()
             if (isTitle) { titles.append(n); continue; }
             const QString key = source.isEmpty() ? path : source;
             if (source.isEmpty() && !bySource.contains(key)) loose.append(path);
+            // All of the file: that is the file's own row, not one more under it.
+            const ProjectBinItem *file = files.value(source);
+            const double off = c.value(QLatin1String("off")).toDouble(), len = c.value(QLatin1String("len")).toDouble();
+            const double all = file ? binSeconds(file->duration()) : -1;
+            if (all > 0 && off < 0.001 && off + len >= all - 0.015) {
+                QJsonObject &w = whole1[key];
+                if (w.isEmpty()) w = {{QLatin1String("clipId"), clipId}, {QLatin1String("timelineId"), tlId}, {QLatin1String("off"), off}, {QLatin1String("len"), len}};
+                for (const char *k : {"fx", "grade"}) if (n.ref.value(QLatin1String(k)).toBool()) w.insert(QLatin1String(k), true);
+                wholeRows.insert(n.id, prefix + ":s:" + key);
+                m_partnerRows.insert(tlId + '/' + clipId, prefix + ":s:" + key);
+                bySource[key];
+                continue;
+            }
             bySource[key].append(n);
         }
+        for (QString &row : m_partnerRows) row = wholeRows.value(row, row);      // (the sound of such a clip)
 
         for (const auto &k : kept.value(tlId)) bySource[k.first].append(k.second);      // after the clips of the same file
 
@@ -1999,9 +2034,22 @@ void ProjectBinModel::syncVirtualClips()
             QSet<std::pair<qint64, qint64>> parts;
             for (const VirtualNode &c : std::as_const(s.children))
                 if (!c.ref.contains(QLatin1String("part"))) parts.insert({qRound64(c.ref.value(QLatin1String("off")).toDouble() * 1000), qRound64(c.ref.value(QLatin1String("len")).toDouble() * 1000)});
+            if (const QJsonObject w = whole1.value(key); !w.isEmpty()) parts.insert({qRound64(w.value(QLatin1String("off")).toDouble() * 1000), qRound64(w.value(QLatin1String("len")).toDouble() * 1000)});
             // the file itself; how many different parts of it are used
             s.ref = {{QLatin1String("wholeFile"), true}, {QLatin1String("parts"), int(parts.size())},
                      {QLatin1String("sourceItemId"), files.contains(key) ? key : QString()}};
+            if (const ProjectBinItem *file = files.value(key)) {
+                s.ref.insert(QLatin1String("sourcePath"), file->path());
+                s.ref.insert(QLatin1String("type"), file->type());
+                s.ref.insert(QLatin1String("duration"), file->duration());
+                s.ref.insert(QLatin1String("hasVideo"), file->type() == QLatin1String("video"));
+                s.ref.insert(QLatin1String("hasAudio"), file->hasAudioStream());
+            }
+            if (const QJsonObject w = whole1.value(key); !w.isEmpty()) {
+                s.ref.insert(QLatin1String("whole"), w);
+                s.ref.insert(QLatin1String("timelineId"), tlId);
+                for (const char *k : {"fx", "grade"}) if (w.value(QLatin1String(k)).toBool()) s.ref.insert(QLatin1String(k), true);
+            }
             return s;
         };
         // the bin's own folder structure, only where a used source is

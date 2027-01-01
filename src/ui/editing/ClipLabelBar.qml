@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The bottom strip of a timeline clip (Resolve style): link glyph, file name
 // and right after it the clip length (ss:ff). No background of its own - it
@@ -7,10 +8,12 @@ Item {
     id: root
     property bool linked: false
     property bool hasText: false            // its file has a transcript
+    property string textTip: ""             // shown over its mark
     property string label: ""
     property string lengthLabel: ""
     property color textColor: "white"
     property alias nameText: nameText
+    property alias textMark: mark
     property alias lengthText: lenText
     property string nameObjectName: "clipNameText"
     property string lengthObjectName: "clipLengthText"
@@ -44,6 +47,10 @@ Item {
             color: "#ffcf70"
             font.pixelSize: 12
             font.bold: true
+            ToolTip.delay: 300
+            ToolTip.text: root.textTip
+            ToolTip.visible: ToolTip.text !== ""        // (a text that comes after it is not taken)
+            readonly property string tipOpen: ToolTip.visible ? ToolTip.toolTip.text : ""      // what is really shown
         }
         Text {
             id: nameText

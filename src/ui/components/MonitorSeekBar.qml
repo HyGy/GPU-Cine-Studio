@@ -210,11 +210,12 @@ Column {
                         width: Math.max(2, Math.min(lane.width, bar.xAt((modelData.off + modelData.len) * 1000)) - from - 1)
                         height: 4
                         radius: 1
-                        color: usedArea.containsMouse ? "#c8f0dc" : here ? "#7fe0b0" : "#3f8f6b"
+                        readonly property bool kept: modelData.name !== undefined       // from In to Out, in "Virtual"
+                        color: usedArea.containsMouse ? "#c8f0dc" : kept ? (here ? "#c6ea6a" : "#86a83c") : here ? "#7fe0b0" : "#3f8f6b"
                         MouseArea { id: usedArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bar.partClicked(used.modelData.off * 1000) }
                         ToolTip.visible: usedArea.containsMouse
                         ToolTip.delay: 300
-                        ToolTip.text: "Used on a timeline: " + bar.formatTime(modelData.off * 1000) + " \u2013 " + bar.formatTime((modelData.off + modelData.len) * 1000)
+                        ToolTip.text: (kept ? "In\u2013Out part \u201c" + modelData.name + "\u201d: " : "Used on a timeline: ") + bar.formatTime(modelData.off * 1000) + " \u2013 " + bar.formatTime((modelData.off + modelData.len) * 1000)
                     }
                 }
             }

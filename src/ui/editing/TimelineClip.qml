@@ -368,6 +368,12 @@ Item {
         var m = Backend.projectBinModel, id = model.sourceItemId || ""
         return id !== "" && !model.clipKind && Speech.has(m.data(m.indexFromItemId(id), ProjectBinModel.PathRole) || "")
     }
+    readonly property string transcriptNames: {       // read only under the mouse: it opens the texts' file
+        var mark = !hasText ? null : isVideoTrack ? filmstrip.textMark : audioBar.textMark
+        if (!mark || !mouseOn(mark, bodyMouse.mouseX, bodyMouse.mouseY)) return ""
+        var m = Backend.projectBinModel, file = Speech.plainPath(m.data(m.indexFromItemId(model.sourceItemId), ProjectBinModel.PathRole) || "")
+        return "Transcripts of the file:\n" + root.transcripts.versions(file).map(function(v) { return v.name + (v.on ? "  (shown)" : "") }).join("\n")
+    }
     readonly property string shownName: nestedName !== "" ? "☰ " + nestedName : (model.itemName || "")
     // What is in it: for the pictures, and its files that are not on disk.
     readonly property var nestedClips: {
@@ -511,6 +517,7 @@ Item {
             linked: clipItem.isLinked
             label: clipItem.shownName || "?"
             hasText: clipItem.hasText
+            textTip: clipItem.transcriptNames
             lengthLabel: clipItem.lengthLabel
         }
 
@@ -543,6 +550,7 @@ Item {
             linked: clipItem.isLinked
             label: clipItem.shownName
             hasText: clipItem.hasText
+            textTip: clipItem.transcriptNames
             lengthLabel: clipItem.lengthLabel
             nameObjectName: "audioClipNameText"
             lengthObjectName: "audioClipInfoText"

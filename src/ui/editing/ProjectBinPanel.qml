@@ -519,6 +519,7 @@ Rectangle {
                     readonly property bool isPart: isClipRow && clipRef.part !== undefined        // a kept In-Out part
                     readonly property bool isTimelineRow: itemType === "timeline" && !isClipRow
                     readonly property bool isWholeFile: !!clipRef && clipRef.wholeFile === true
+                    readonly property string shownType: isWholeFile ? clipRef.type || "file" : itemIsFolder ? "folder" : itemType
                     readonly property bool isLinkRow: isTimelineRow && clipRef.linked !== undefined     // of another project
                     readonly property string linkProblem: isLinkRow ? clipRef.problem : ""
 
@@ -531,7 +532,8 @@ Rectangle {
 
                     // Files: to the timeline or into a folder of the bin; folders: only the latter
                     property bool isDragging: false
-                    readonly property bool canDrag: !itemIsFolder || !itemIsPseudo
+                    readonly property bool canDrag: !itemIsFolder || !itemIsPseudo || isFileRow
+                    readonly property bool isFileRow: isWholeFile && !!clipRef.sourcePath       // in "Virtual": it is the file, and can be used as such
 
                     // Create a separate drag proxy that's not clipped by TreeView
                     Item {
@@ -544,7 +546,7 @@ Rectangle {
                         height: 40
                         z: 10000
 
-                        Drag.active: treeDelegate.isDragging && !treeDelegate.itemIsFolder
+                        Drag.active: treeDelegate.isDragging && (!treeDelegate.itemIsFolder || treeDelegate.isFileRow)
                         Drag.dragType: Drag.Internal
                         Drag.supportedActions: Qt.CopyAction
                         Drag.keys: ["project-bin-clip"]
@@ -564,7 +566,14 @@ Rectangle {
                                 ownStreams: true, hasAudio: r.hasAudio, hasVideo: r.hasVideo
                             }) }
                         }
+                        function fileData() {
+                            var r = treeDelegate.clipRef
+                            return { "text/plain": r.sourcePath, "application/x-video-clip": JSON.stringify({
+                                itemId: r.sourceItemId, itemName: treeDelegate.itemName, itemPath: r.sourcePath, itemType: r.type,
+                                clipKind: "", titleParams: "", duration: r.duration || "00:00:05.00", hasAudio: r.hasAudio, hasVideo: r.hasVideo }) }
+                        }
                         Drag.mimeData: treeDelegate.isClipRow ? clipData()
+                                     : treeDelegate.isFileRow ? fileData()
                                      : treeDelegate.isTimelineRow ? {
                             "application/x-video-clip": JSON.stringify({ clipKind: "timeline",
                                                                          timelineRef: treeDelegate.clipRef.timelineId })
@@ -706,9 +715,9 @@ Rectangle {
                         }
                         MenuItem {
                             text: "Show on Timeline"
-                            enabled: treeDelegate.isClipRow && !treeDelegate.isPart
+                            enabled: treeDelegate.isClipRow && !treeDelegate.isPart || treeDelegate.isWholeFile && !!treeDelegate.clipRef.whole
                             onTriggered: projectBinPanel.workspaceRoot.showClipOnTimeline(
-                                             treeDelegate.clipRef.timelineId, treeDelegate.clipRef.clipId)
+                                             treeDelegate.clipRef.timelineId, treeDelegate.isWholeFile ? treeDelegate.clipRef.whole.clipId : treeDelegate.clipRef.clipId)
                         }
                         MenuItem {
                             objectName: "binVirtualShowInLogging"
@@ -777,7 +786,7 @@ Rectangle {
                                         treeDelegate.isDragging = true
                                         console.log("Starting drag for:", treeDelegate.itemName)
                                         console.log("Calling Drag.start()")
-                                        if (!treeDelegate.itemIsFolder) dragProxy.Drag.start()
+                                        if (!treeDelegate.itemIsFolder || treeDelegate.isFileRow) dragProxy.Drag.start()
                                     }
                                 }
                                 if (dragActive) projectBinPanel.dropAt(treeDelegate.itemId, dragArea, mouse.x, mouse.y)
@@ -788,7 +797,7 @@ Rectangle {
                             console.log("Project bin item released, isDragging:", treeDelegate.isDragging, "dragActive:", dragActive)
                             if (treeDelegate.isDragging) {
                                 console.log("Calling Drag.drop()")
-                                var result = projectBinPanel.endDrop(treeDelegate.itemId) || treeDelegate.itemIsFolder ? 0 : dragProxy.Drag.drop()
+                                var result = projectBinPanel.endDrop(treeDelegate.itemId) || treeDelegate.itemIsFolder && !treeDelegate.isFileRow ? 0 : dragProxy.Drag.drop()
                                 console.log("Project bin drop result:", result)
                                 treeDelegate.isDragging = false
                             }
@@ -865,6 +874,8 @@ Rectangle {
                             timelineClick.stop()
                             if (treeDelegate.isClipRow) {
                                 projectBinPanel.loadIntoClipMonitor(treeDelegate.itemType, treeDelegate.itemPath)
+                            } else if (treeDelegate.isFileRow) {
+                                if (projectBinPanel.clipMonitor) projectBinPanel.clipMonitor.openPath(treeDelegate.clipRef.sourceItemId, treeDelegate.clipRef.sourcePath, true)
                             } else if (treeDelegate.isTimelineRow) {
                                 projectBinPanel.openTimeline(treeDelegate.itemId)
                             } else if (treeDelegate.itemIsPseudo) {
@@ -945,29 +956,29 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 22
                                 horizontalAlignment: Text.AlignHCenter
-                                text: treeDelegate.itemIsFolder ? "🗀"
-                                      : treeDelegate.itemType === "video" ? "🎞"
-                                      : treeDelegate.itemType === "audio" ? "♪"
-                                      : treeDelegate.itemType === "image" ? "▣"
-                                      : treeDelegate.itemType === "title" ? "T"
-                                      : treeDelegate.itemType === "timeline" ? "☰" : "▫"
-                                color: treeDelegate.itemIsFolder ? "#e0c46c"
-                                       : treeDelegate.itemType === "video" ? "#6cc06c"
-                                       : treeDelegate.itemType === "audio" ? "#6cb0e0"
-                                       : treeDelegate.itemType === "image" ? "#c08ce0"
-                                       : treeDelegate.itemType === "title" ? "#e0a050"
-                                       : treeDelegate.itemType === "timeline" ? "#4a9eff" : "#777777"
-                                font.bold: treeDelegate.itemType === "title"
+                                text: treeDelegate.shownType === "folder" ? "🗀"
+                                      : treeDelegate.shownType === "video" ? "🎞"
+                                      : treeDelegate.shownType === "audio" ? "♪"
+                                      : treeDelegate.shownType === "image" ? "▣"
+                                      : treeDelegate.shownType === "title" ? "T"
+                                      : treeDelegate.shownType === "timeline" ? "☰" : "▫"
+                                color: treeDelegate.shownType === "folder" ? "#e0c46c"
+                                       : treeDelegate.shownType === "video" ? "#6cc06c"
+                                       : treeDelegate.shownType === "audio" ? "#6cb0e0"
+                                       : treeDelegate.shownType === "image" ? "#c08ce0"
+                                       : treeDelegate.shownType === "title" ? "#e0a050"
+                                       : treeDelegate.shownType === "timeline" ? "#4a9eff" : "#777777"
+                                font.bold: treeDelegate.shownType === "title"
                                 font.pixelSize: 18
                                 HoverHandler { id: typeIconHover }
                                 ToolTip.visible: typeIconHover.hovered
                                 ToolTip.delay: 500
-                                ToolTip.text: treeDelegate.itemIsFolder ? "Folder"
-                                              : treeDelegate.itemType === "video" ? "Video"
-                                              : treeDelegate.itemType === "audio" ? "Audio"
-                                              : treeDelegate.itemType === "image" ? "Image"
-                                              : treeDelegate.itemType === "title" ? "Title"
-                                              : treeDelegate.itemType === "timeline" ? "Timeline" : "File"
+                                ToolTip.text: treeDelegate.shownType === "folder" ? "Folder"
+                                              : treeDelegate.shownType === "video" ? "Video"
+                                              : treeDelegate.shownType === "audio" ? "Audio"
+                                              : treeDelegate.shownType === "image" ? "Image"
+                                              : treeDelegate.shownType === "title" ? "Title"
+                                              : treeDelegate.shownType === "timeline" ? "Timeline" : "File"
                             }
 
                         // Thumbnail (if available)

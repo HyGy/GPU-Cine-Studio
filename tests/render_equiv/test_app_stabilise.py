@@ -67,15 +67,29 @@ def main():
     snap("stabilise_camera.png")
     xdo("key", "Return"); settle()
     cam = api.eval(f"{PN}.camera")
-    check("chosen with the keyboard and remembered", "HERO7" in api.eval(f"Cameras.camera({J(cam)}).name").upper().replace(" ", "") and api.eval("Backend.getSetting('stabilise/camera', '')") == cam
-          and "GoPro" in p("stabCamera", "text"), {"camera": cam, "text": p("stabCamera", "text")})
+    key = api.eval(f"{PN}.cameraKey")
+    check("chosen with the keyboard and remembered", "HERO7" in api.eval(f"Cameras.camera({J(cam)}).name").upper().replace(" ", "") and api.eval(f"Backend.getSetting({J(key)}, '')") == cam
+          and "GoPro" in p("stabCamera", "text"), {"camera": cam, "key": key, "text": p("stabCamera", "text")})
 
-    # -- In to Out
-    api.exec(f"{PN}.range = 'marks'; return true;")
-    none = p("stabLength", "text")
-    api.exec(f"Backend.setBinMarks({J(item)}, 10, 29); return true;")
-    settle(timeout=0.5)
-    check("In-Out: says when none is set, then counts the part", "No In or Out" in none and "20 frames" in p("stabLength", "text") and f"{20 / FPS:.1f} s" in p("stabLength", "text"), {"none": none, "set": p("stabLength", "text")})
+    # ... by itself, from what the file says
+    made = os.path.join(os.environ["RE_OUT"] if os.environ.get("RE_OUT") else os.path.dirname(MOVIE), "osmo.mp4")
+    with open(made, "wb") as f:         # only its header: the picture is another's
+        udta = b"\xa9mdl" + b"DJI Osmo Action\0"
+        udta = (len(udta) + 4).to_bytes(4, "big") + udta
+        udta = (len(udta) + 8).to_bytes(4, "big") + b"udta" + udta
+        f.write((len(udta) + 8).to_bytes(4, "big") + b"moov" + udta)
+    api.exec(f"Cameras.modelOf({J(made)}); return true;")
+    wait_until(lambda: api.eval(f"Cameras.modelOf({J(made)})") == "DJI Osmo Action", 10, "the file's header")
+    hit = api.eval("(function(){var c=Cameras.match('DJI Osmo Action', 4000, 3000, 30000/1001); return [c.name, c.width, c.height]})()")
+    check("the camera is recognised from the file", "Osmo Action" in hit[0] and hit[1:] == [4000, 3000], {"hit": hit})
+    api.exec(f"Backend.setSetting({J(key)}, ''); {PN}.cameraNotes++; return true;")
+    check("without one chosen by hand: what the file says, here nothing", api.eval(f"{PN}.camera") == "" and "not known" in p("stabCamera", "text"), {"text": p("stabCamera", "text")})
+
+    # -- the sliders: of one width, two beside each other
+    at = [api.eval(f"(function(){{var s={inside(PN, 'stabSlider_' + i)}, q=s.mapToItem({PN},0,0); return [q.x,q.y,s.width]}})()") for i in ("smoothing", "zoom")]
+    check("the sliders are short, two in a row", abs(at[0][1] - at[1][1]) < 1 and at[1][0] > at[0][0] and 100 < at[0][2] < 200, {"at": at})
+
+    check("the list: no entry for an In-Out that is not kept", p("stabRange", "names") == ["Whole clip"], {"names": p("stabRange", "names")})
 
     # -- marking in Logging, by button and key; a kept part
     bin_ = "Backend.projectBinModel"
@@ -102,12 +116,14 @@ def main():
           and api.eval("Backend.loggingSelectedBinItemId") == row and api.eval(f"{bin_}.sectionOf({J(row)})") == "virtual", {"parts": kept})
     way = api.eval(f"{bin_}.ancestorIds({J(row)}).map(function(i){{return {bin_}.data({bin_}.indexFromItemId(i), ProjectBinModel.NameRole)}})")
     check("... under the file's own name in the timeline's folder, no folder of its own", way[-1] == os.path.basename(MOVIE) and way[-3:-1] == ["Timeline clips", "Timeline 1"], {"way": way})
+    lanes = api.eval(f"{inside(LW, 'loggingSeekBar')}.lanes")
+    check("the monitor's bar shows the part at its place", len(lanes) == 1 and len(lanes[0]) == 1 and lanes[0][0]["name"] == "Part 1" and abs(lanes[0][0]["off"] - 5 / FPS) < 1e-6, {"lanes": lanes})
     snap("stabilise_kept_part.png")
     click(api, inside(PN, "stabRange"))
     settle(timeout=0.5)
     snap("stabilise_range_list.png")
     import test_app_clip_monitor as C
-    x, y = api.eval(f"(function(){{var q={inside(PN, 'stabRange')}.popup.contentItem.mapToGlobal(60, 2 * 26 + 13); return [q.x, q.y]}})()")
+    x, y = api.eval(f"(function(){{var q={inside(PN, 'stabRange')}.popup.contentItem.mapToGlobal(60, 1 * 26 + 13); return [q.x, q.y]}})()")
     C.click(api, x, y); settle()
     check("the part is in the list under Whole clip and can be chosen", api.eval(f"{PN}.range") == kept[0]["id"] and "20 frames" in p("stabLength", "text"), {"names": p("stabRange", "names"), "length": p("stabLength", "text")})
     click(api, inside(LW, "loggingClearMarks"))

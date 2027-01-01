@@ -382,6 +382,17 @@ def main():
                       " return [id, o ? o.hasText : null, seen(o)]})})()")
     mine = {c["id"] for c in new_clips(api, before)}
     check("clips on the timeline with a transcript have the mark, the others not", len(marked) > len(mine) and all(m[1] is (m[0] in mine) and m[2] is (m[0] in mine) for m in marked), {"marked": marked, "mine": sorted(mine)})
+    spot = api.eval(f"(function(){{{C.FIND} var o = F({P}, 'timelineClip_{n['id']}');"
+                    " function seen(x) { if (!x) return null; if (x.objectName === 'clipHasTranscript' && x.visible) return x;"
+                    " var c = x.children || []; for (var i = 0; i < c.length; i++) { var r = seen(c[i]); if (r) return r } return null }"
+                    " var m = seen(o), q = m.mapToGlobal(m.width / 2, m.height / 2); return [q.x, q.y, m.tipOpen] })()")
+    xd("mousemove", "--sync", int(spot[0]), int(spot[1]))
+    tip = lambda: api.eval(f"(function(){{{C.FIND} var o = F({P}, 'timelineClip_{n['id']}'), t = ''; (function g(x) {{ if (!x) return; if (x.objectName === 'clipHasTranscript' && x.visible) t = x.tipOpen; var c = x.children || []; for (var i = 0; i < c.length; i++) g(c[i]) }})(o); return t}})()")  # noqa: E731
+    wait_until(lambda: tip() != "", 5, "the mark's tooltip")
+    names = api.eval(f"root.transcripts.versions({J(FILE)}).map(function(v){{return v.name}})")
+    check("the mark's tooltip: the transcripts there are", spot[2] == "" and len(names) > 0 and all(x in tip() for x in names), {"tip": tip(), "names": names})
+    snap("transcript_mark_tooltip.png")
+    xd("mousemove", "--sync", 5, 5)
     # --- over the pictures (the clip on V2 starts at 2 s, with the third line)
     ROOT = "root.contentItem"
     over = lambda name: api.eval(f"(function(){{{C.FIND} var o=F({ROOT},'{name}'); return o.visible ? o.text : ''}})()")  # noqa: E731

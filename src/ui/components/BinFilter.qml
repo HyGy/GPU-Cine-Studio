@@ -36,6 +36,7 @@ ColumnLayout {
     }
     // Small and capital letters and accents do not matter.
     function bare(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ") }
+    function cameraOf(file) { return file !== "" && /\.(mp4|mov|m4v|qt)$/i.test(file) ? Cameras.modelOf(file) : "" }       // (read from the file the first time: onModelRead)
     function hasWords(s) { return words.every(function(w) { return s.indexOf(w) >= 0 }) }
     function textOf(file) {
         if (file === "" || !store || !Speech.has(file)) return ""
@@ -49,12 +50,13 @@ ColumnLayout {
         var above = new Map(), named = new Set(), ids = new Set(), byName = words.length > 0 && !said
         Backend.projectBinModel.filterRows().forEach(function(r) {      // (a folder comes before what is in it)
             above.set(r.id, r.parent)
-            var called = !byName || named.has(r.parent) || hasWords(bare(r.name))
+            var called = !byName || named.has(r.parent) || hasWords(bare(r.name + " " + cameraOf(r.path)))
             if (r.folder) {
                 if (byName && called) { named.add(r.id); if (on.length > 0) return } else return
             } else if (r.timeline) {
                 if (!called) return
             } else {
+                if (r.file && byName && called) named.add(r.id)        // a file in "Virtual": its parts come along
                 if (!called || said && words.length > 0 && !hasWords(textOf(r.path))) return
                 if (!on.every(function(s) { return s === "text" ? r.path !== "" && Speech.has(r.path) : s === "objects" ? r.path !== "" && !!objects && objects.of(Speech.plainPath(r.path)).length > 0 : s === "unused" ? !r.used : r[s] === true })) return
             }
@@ -70,6 +72,11 @@ ColumnLayout {
         function onRowsRemoved() { later.restart() }
         function onDataChanged() { later.restart() }
         function onModelReset() { later.restart() }
+    }
+    Connections {
+        target: Cameras
+        enabled: root.active && !root.said
+        function onModelRead() { later.restart() }
     }
     Connections {
         target: root.objects
@@ -88,7 +95,7 @@ ColumnLayout {
             objectName: "binFilterField"
             Layout.fillWidth: true
             Layout.preferredHeight: 26
-            placeholderText: root.said ? "Search in transcripts..." : "Search names..."
+            placeholderText: root.said ? "Search in transcripts..." : "Search names, cameras..."
             color: "white"
             font.pixelSize: 12
             topPadding: 2; bottomPadding: 2; rightPadding: 22

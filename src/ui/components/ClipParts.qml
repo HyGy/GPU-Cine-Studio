@@ -23,24 +23,30 @@ Item {
     readonly property real markEnd: marks[1] >= 0 && !clip ? (marks[1] + 1) * frameMs : -1
     // the used ones, each once, from the front: [{ off, len (s), row, folder, timelineId }]
     readonly property var used: (rev, itemId !== "" && !clip ? Backend.projectBinModel.partsOf(itemId) : [])
-    // As they are drawn: a part goes into the first row where it lies over none, at most
+    // ... and those kept from In to Out: [{ id, name, off, len }]
+    readonly property var kept: (rev, itemId !== "" && !clip ? Backend.projectBinModel.keptParts(itemId) : [])
+    // As they are drawn, the kept ones first: a part goes into the first row where it lies over none, at most
     // four rows (the number beside them counts all).
     readonly property var lanes: {
         if (clip) return range ? [] : [[{ off: clip.off, len: clip.dur }]]
         var rows = []
-        used.forEach(function(u) {
-            for (var i = 0; i < rows.length; i++) {
+        var from = 0
+        function put(u) {
+            for (var i = from; i < rows.length; i++) {
                 var last = rows[i][rows[i].length - 1]
                 if (last.off + last.len <= u.off + 0.0005) { rows[i].push(u); return }
             }
             if (rows.length < 4) rows.push([u])
-        })
+        }
+        kept.forEach(put)
+        from = rows.length          // never in one row with a used one
+        used.forEach(put)
         return rows
     }
     readonly property bool marked: markStart >= 0 || markEnd >= 0
-    readonly property bool any: !!clip || marked || used.length > 0
+    readonly property bool any: !!clip || marked || used.length + kept.length > 0
     readonly property var starts: {
-        var all = clip ? [clip.off * 1000] : used.map(function(u) { return u.off * 1000 })
+        var all = clip ? [clip.off * 1000] : used.concat(kept).map(function(u) { return u.off * 1000 })
         if (markStart >= 0) all.push(markStart)
         return all.sort(function(a, b) { return a - b }).filter(function(x, i) { return i === 0 || x - all[i - 1] > frameMs / 2 })
     }
@@ -56,6 +62,7 @@ Item {
     function current() {
         if (clip) return [clip.off * 1000, (clip.off + clip.dur) * 1000]
         if (marked) return [markStart >= 0 ? markStart : 0, markEnd >= 0 ? markEnd : bar.hi]
+        var used = parts.kept.concat(parts.used)
         var at = bar.shownMs, u = used.filter(function(x) { return Math.abs(x.off * 1000 - at) <= frameMs * 1.5 })[0]
                 || used.filter(function(x) { return x.off * 1000 <= at && at < (x.off + x.len) * 1000 })[0] || used[0]
         return u ? [u.off * 1000, (u.off + u.len) * 1000] : null

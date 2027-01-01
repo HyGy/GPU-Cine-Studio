@@ -119,15 +119,19 @@ def edit_fixture(text):
     src.append({"id": "folder_day1", "name": "Day 1", "type": "folder", "children": [bars]})
     s2 = next(c for c in p["timelines"]["items"][1]["state"]["clips"] if c["clipId"] == "s2")
     s2["sourceOffset"], s2["durationSeconds"] = 1.0, 2.0
+    # (c2 is a part of its file too; the others are all of theirs: the file's own row)
+    next(c for c in p["timelines"]["items"][0]["state"]["clips"] if c["clipId"] == "c2")["durationSeconds"] = 3.0
     return json.dumps(p)
 
 
 def check_mirror(api, path):
     synced(api)
     t = names(dump(api))
-    want = [["Timeline 1", [["pic.mp4", [["pic.mp4", "00:00:04.00"]]], ["pic_a.mp4", [["pic_a.mp4", "00:00:04.00"]]],
-                            ["Day 1", [["bars.mp4", [["bars.mp4", "00:00:04.00"]]]]]]],
-            ["Short", [["full.mp4", [["full.mp4", "00:00:04.00"]]], ["rot.mp4", [["rot.mp4", "00:00:02.00"]]]]]]
+    want = [["Timeline 1", [["pic.mp4", []], ["pic_a.mp4", []],
+                            ["Day 1", [["bars.mp4", [["bars.mp4", "00:00:03.00"]]]]]]],
+            ["Short", [["full.mp4", []], ["rot.mp4", [["rot.mp4", "00:00:02.00"]]]]]]
+    check("a clip that is all of its file is the file's own row; its sound too", api.eval("['c1','c3'].map(function(c){return Backend.projectBinModel.virtualClipItemId('tl1', c)})") == ["vtc:tl1:s:item_pic.mp4", "vtc:tl1:s:item_pic_a.mp4"]
+          and api.eval("Backend.projectBinModel.partsOf('item_pic.mp4').map(function(p){return [p.off, p.len, p.row]})") == [[0, 4, "vtc:tl1:s:item_pic.mp4"]], {})
     check("two timelines, the bin's folders, source folders, linked pair as one row", t == want, {"tree": t})
     check("starts on the Files tab: the files, not the timelines", tab(api) == "files"
           and shown(api, "item_pic.mp4")[0] >= 0 and shown(api, "vtc")[0] == -1, {"tab": tab(api)})
@@ -230,9 +234,9 @@ def check_edits(api):
     check("and back with undo", set(rows(api)) == set(before), {"rows": list(rows(api))})
 
     T.switch(api, "tl2", 2)
-    api.tool("delete_clips", {"clipIds": ["s1"], "ripple": False})
+    api.tool("delete_clips", {"clipIds": ["s2"], "ripple": False})
     settle()
-    check("an edit on the other timeline", set(rows(api)) == set(before) - {"s1"}, {"rows": list(rows(api))})
+    check("an edit on the other timeline", set(rows(api)) == set(before) - {"s2"}, {"rows": list(rows(api))})
     api.exec(f"{P}.undo(); return true;")
     settle()
     T.switch(api, "tl1", 4)
@@ -244,7 +248,7 @@ def check_edits(api):
     synced(api)
     t = names(dump(api))
     check("duplicate of a timeline: its own folder", [n for n, _ in t] == ["Timeline 1", "Trailer", "Copy"]
-          and t[1][1] == t[2][1] and len(rows(api)) == 7, {"tree": t})
+          and t[1][1] == t[2][1] and len(rows(api)) == 3, {"tree": t})
     dup = api.eval(f"{S}.activeId")
     T.switch(api, "tl1", 4)
     api.exec(f"{S}.remove({json.dumps(dup)}); return true;")
@@ -311,6 +315,15 @@ def check_row(api):
     check("and it shows up in the mirror", n[0]["id"] in rows(api), {})
     api.exec(f"{P}.undo(); return true;")
     settle()
+    # the row of a file, above its parts: all of the file
+    whole = "vtc:tl2:s:item_rot.mp4"
+    before = C.clips(api)
+    x, y, w, h = row_rect(api, whole)
+    C.drag(api, x + 120, y + h / 2, tx, ty)
+    n = C.new_clips(api, before)
+    check("a file's row dragged to the timeline: all of the file", len(n) == 1 and n[0]["off"] == 0 and abs(n[0]["dur"] - 4.0) < 0.05 and n[0]["src"] == "item_rot.mp4", {"new": n})
+    api.exec(f"{P}.undo(); return true;")
+    settle()
 
 
 def menu(api, name, trigger=False):
@@ -359,10 +372,10 @@ def check_jumps(api):
     menu(api, "menuShowVirtual", True)
     settle()
     try:        # the folders above it open one after the other
-        wait_until(lambda: shown(api, "vtc:tl1:c:c3")[0] >= 0, 10, "row of the pair")
+        wait_until(lambda: shown(api, "vtc:tl1:s:item_pic_a.mp4")[0] >= 0, 10, "row of the pair")
     except Exception as e:
         print(e)
-    check("Show in Virtual: the pair's row", tab(api) == "virtual" and selected(api) == "vtc:tl1:c:c3" and shown(api, "vtc:tl1:c:c3")[0] >= 0,
+    check("Show in Virtual: the pair's row", tab(api) == "virtual" and selected(api) == "vtc:tl1:s:item_pic_a.mp4" and shown(api, "vtc:tl1:s:item_pic_a.mp4")[0] >= 0,
           {"selected": selected(api)})
     api.exec(f"{P}.menuClipId = 'c2'; return true;")
     api.exec(f"{P}.clipsModel.setProperty({P}.findClipRowById('c2'), 'sourceOffset', 1.0);"

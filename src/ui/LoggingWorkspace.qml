@@ -1654,6 +1654,7 @@ Item {
                                                 required property var clipRef
                                                 readonly property bool isTimelineRow: itemType === "timeline" && !!clipRef && clipRef.clipId === undefined
                                                 readonly property bool isWholeFile: !!clipRef && clipRef.wholeFile === true
+                                                readonly property string shownType: isWholeFile ? clipRef.type || "file" : itemIsFolder ? "folder" : itemType
                                                 readonly property bool isPart: !!clipRef && clipRef.part !== undefined      // a kept In-Out part
 
                                                 property bool isEditing: editingItemId === treeDelegate.itemId
@@ -1735,29 +1736,29 @@ Item {
                                                             anchors.verticalCenter: parent.verticalCenter
                                                             width: 22
                                                             horizontalAlignment: Text.AlignHCenter
-                                                            text: treeDelegate.itemIsFolder ? "🗀"
-                                                                  : treeDelegate.itemType === "video" ? "🎞"
-                                                                  : treeDelegate.itemType === "audio" ? "♪"
-                                                                  : treeDelegate.itemType === "image" ? "▣"
-                                                                  : treeDelegate.itemType === "title" ? "T"
-                                          : treeDelegate.itemType === "timeline" ? "☰" : "▫"
-                                                            color: treeDelegate.itemIsFolder ? "#e0c46c"
-                                                                   : treeDelegate.itemType === "video" ? "#6cc06c"
-                                                                   : treeDelegate.itemType === "audio" ? "#6cb0e0"
-                                                                   : treeDelegate.itemType === "image" ? "#c08ce0"
-                                                                   : treeDelegate.itemType === "title" ? "#e0a050"
-                                           : treeDelegate.itemType === "timeline" ? "#4a9eff" : "#777777"
-                                                            font.bold: treeDelegate.itemType === "title"
+                                                            text: treeDelegate.shownType === "folder" ? "🗀"
+                                                                  : treeDelegate.shownType === "video" ? "🎞"
+                                                                  : treeDelegate.shownType === "audio" ? "♪"
+                                                                  : treeDelegate.shownType === "image" ? "▣"
+                                                                  : treeDelegate.shownType === "title" ? "T"
+                                          : treeDelegate.shownType === "timeline" ? "☰" : "▫"
+                                                            color: treeDelegate.shownType === "folder" ? "#e0c46c"
+                                                                   : treeDelegate.shownType === "video" ? "#6cc06c"
+                                                                   : treeDelegate.shownType === "audio" ? "#6cb0e0"
+                                                                   : treeDelegate.shownType === "image" ? "#c08ce0"
+                                                                   : treeDelegate.shownType === "title" ? "#e0a050"
+                                           : treeDelegate.shownType === "timeline" ? "#4a9eff" : "#777777"
+                                                            font.bold: treeDelegate.shownType === "title"
                                                             font.pixelSize: 18
                                                             HoverHandler { id: typeIconHover }
                                                             ToolTip.visible: typeIconHover.hovered
                                                             ToolTip.delay: 500
-                                                            ToolTip.text: treeDelegate.itemIsFolder ? "Folder"
-                                                                          : treeDelegate.itemType === "video" ? "Video"
-                                                                          : treeDelegate.itemType === "audio" ? "Audio"
-                                                                          : treeDelegate.itemType === "image" ? "Image"
-                                                                          : treeDelegate.itemType === "title" ? "Title"
-                                                  : treeDelegate.itemType === "timeline" ? "Timeline" : "File"
+                                                            ToolTip.text: treeDelegate.shownType === "folder" ? "Folder"
+                                                                          : treeDelegate.shownType === "video" ? "Video"
+                                                                          : treeDelegate.shownType === "audio" ? "Audio"
+                                                                          : treeDelegate.shownType === "image" ? "Image"
+                                                                          : treeDelegate.shownType === "title" ? "Title"
+                                                  : treeDelegate.shownType === "timeline" ? "Timeline" : "File"
                                                         }
 
                                                     // Thumbnail (if available)
@@ -2628,6 +2629,20 @@ Item {
                                     Layout.fillWidth: true
                                     height: 1
                                     color: "#555555"
+                                }
+
+                                Text {
+                                    id: cameraLine
+                                    property int notes: 0
+                                    readonly property string camera: notes >= 0 && loggingWorkspace.timelineId === "" && videoEngine.currentFile ? Cameras.modelOf(Speech.plainPath(videoEngine.currentFile)) : ""
+                                    Connections { target: Cameras; function onModelRead() { cameraLine.notes++ } }
+                                    objectName: "loggingInfoCamera"
+                                    visible: camera !== ""
+                                    text: "Camera: " + camera
+                                    color: "#cccccc"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
                                 }
 
                                 Text {

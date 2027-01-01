@@ -538,10 +538,15 @@ Rectangle {
             { l: "Video Codec:", v: binValue(itemId, R.VideoCodecRole) },
             { l: "Audio Codec:", v: binValue(itemId, R.AudioCodecRole) },
             { l: "Bitrate:", v: binValue(itemId, R.BitrateRole) },
+            { l: "Camera:", v: cameraOf(itemId) },
             { l: "Encoder:", v: binValue(itemId, R.EncoderRole) },
             { l: "Creation Time:", v: binValue(itemId, R.CreationTimeRole) }
         ]
     }
+
+    // What recorded it, from the file itself (read the first time: onModelRead)
+    function cameraOf(itemId) { return Cameras.modelOf(Speech.plainPath(binValue(itemId, ProjectBinModel.PathRole) || "")) }
+    Connections { target: Cameras; function onModelRead() { sourceMonitor.binRev++; sourceMonitor.scheduleRecompute() } }
 
     // ... and of a row of "Virtual > Timeline clips". Out is the last frame.
     function timelineClipRows(ref) {
@@ -695,6 +700,7 @@ Rectangle {
             }
             if (!isImage) rows.push({ l: "Audio Codec:", v: binValue(srcId, R.AudioCodecRole) })
             rows.push({ l: "Bitrate:", v: binValue(srcId, R.BitrateRole) })
+            if (!audioOnly && !isImage && cameraOf(srcId)) rows.push({ l: "Camera:", v: cameraOf(srcId) })
             rows.push({ l: "Encoder:", v: binValue(srcId, R.EncoderRole) })
             rows.push({ l: "Creation Time:", v: binValue(srcId, R.CreationTimeRole) })
             if (!audioOnly && !isImage && binOk) rows.push({ l: "Proxy:", v: proxyText(srcId) })

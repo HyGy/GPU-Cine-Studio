@@ -6,21 +6,23 @@ import VideoEditor 1.0
 // those with the shape of its picture, found by typing.
 Button {
     id: root
-    property string camera: ""              // id, "" = not chosen
+    property string camera: ""              // id, "" = not known
+    property string model: ""               // what the file says, "" = nothing
+    property bool byHand: false             // chosen here, not by the file
     property int pictureWidth: 0
     property int pictureHeight: 0
     signal picked(string id)
     readonly property var chosen: camera !== "" ? Cameras.camera(camera) : ({})
     implicitHeight: 24
     font.pixelSize: 11
-    text: chosen.name ? chosen.name : "Camera: not chosen"
+    text: chosen.name ? chosen.name : model !== "" ? model + ": not in the list" : "Camera: not known"
     contentItem: Item {
         implicitWidth: 170
         Text { anchors { left: parent.left; right: arrow.left; rightMargin: 4; verticalCenter: parent.verticalCenter } text: root.text; color: root.enabled ? "white" : "#7c8188"; font: root.font; elide: Text.ElideRight }
         Text { id: arrow; anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: "\u25be"; color: "#aeb3b9"; font.pixelSize: 11 }
     }
     ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500
-    ToolTip.text: chosen.name ? chosen.name + "\n" + chosen.about : "The camera and lens of this recording: how wide it sees and how much it bends the edges"
+    ToolTip.text: chosen.name ? chosen.name + "\n" + chosen.about + "\n" + (byHand ? "Chosen by you for this camera and picture size" : "Recognised from the file: " + model) : "The camera and lens of this recording: how wide it sees and how much it bends the edges"
     onClicked: popup.visible ? popup.close() : popup.open()
 
     Popup {
@@ -69,9 +71,9 @@ Button {
             function pick(id) { popup.close(); root.picked(id) }
             header: ItemDelegate {
                 objectName: "cameraNone"
-                visible: root.camera !== ""
+                visible: root.byHand
                 width: list.width; height: visible ? 26 : 0
-                contentItem: Text { text: "Not chosen"; color: "#dfe2e5"; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+                contentItem: Text { text: root.model !== "" ? "Automatic: " + root.model : "Not chosen"; color: "#dfe2e5"; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
                 onClicked: list.pick("")
             }
             delegate: ItemDelegate {

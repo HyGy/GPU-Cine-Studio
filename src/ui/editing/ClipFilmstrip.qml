@@ -65,6 +65,8 @@ Item {
 
     property string lengthLabel: ""
     property bool hasText: false
+    property string textTip: ""
+    property alias textMark: bar.textMark
 
     function tileUrl(i) {
         var t = srcStart + (i * tileW + Math.min(tileW, width - i * tileW) / 2) / Math.max(1e-6, pps) * speed
@@ -148,6 +150,7 @@ Item {
         height: root.barH
         linked: root.linked
         hasText: root.hasText
+        textTip: root.textTip
         label: root.label
         lengthLabel: root.lengthLabel
     }
