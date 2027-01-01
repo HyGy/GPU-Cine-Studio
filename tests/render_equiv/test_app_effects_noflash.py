@@ -344,6 +344,8 @@ def check_inspector_ui(api):
     ui_settle()
     pos = lambda: api.eval(f"{insp}.currentEffects().filter(function(e){{return e.type==='transform'}})[0].params.fposx")
     u0 = api.eval(f"{P}.undoCount")
+    ok = api.eval(f"(function(){{var p={insp};{find} var f=find(p,'paramValue_fposx'), t=f.text, r=['1.5','1,5','-2.5','x'].map(function(v){{f.text=v; return f.acceptableInput}}); f.text=t; return r}})()")
+    T.check("a typed value may have a point or a comma", ok == [True, True, True, False], {"ok": ok})
     api.exec(f"var p={insp};{find} var f=find(p,'paramValue_fposx'); f.forceActiveFocus(); f.text='123'; f.editingFinished(); return true;")
     ui_settle()
     typed = pos()

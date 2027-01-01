@@ -81,7 +81,7 @@ Item {
             color: "#dddddd"
             selectByMouse: true
             horizontalAlignment: Text.AlignRight
-            validator: DoubleValidator { notation: DoubleValidator.StandardNotation }
+            validator: RegularExpressionValidator { regularExpression: /-?[0-9]*[.,]?[0-9]*/ }      // (a point or a comma, whatever the language of the computer)
             text: root.liveValue.toFixed(root.decimals)
             background: Rectangle { color: valueField.activeFocus ? "#2a2a2a" : "#333333"; border.color: valueField.activeFocus ? "#3daee9" : "#4a4a4a"; radius: 2 }
             onEditingFinished: {

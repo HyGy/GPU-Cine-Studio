@@ -359,6 +359,10 @@ T("bin-drag", "timeline", "Project Bin: files and folders dragged into folders",
   "onto a folder, a file in it, the empty place; not into itself; clips keep their source",
   [app("test_app_bin_drag.py")])
 
+T("stabilise-tab", "timeline", "Stabilisation tab of Logging and its collapsible left side",
+  "values typed and dragged, extras off, In to Out, its own models tab, the side closed and opened",
+  [app("test_app_stabilise.py")], needs=("numpy",))
+
 # -- windows -----------------------------------------------------------------
 T("esc-windows", "windows", "Esc closes every window like Cancel",
   "a real Esc key on every window and dialog", [app("test_app_esc_windows.py")])

@@ -114,7 +114,7 @@ def main():
     in_speech = cards(), look("aiMoreLanguages")
     click(api, "aiGroup_2")
     check("groups: Transcript and Colour, each with its own models", in_speech == ([False, True], True) and cards() == [True, False] and not look("aiMoreLanguages")
-          and C.find(api, "settingsWindow.contentItem", "aiGroups", "o.titles") == ["Transcript", "Sound", "Colour", "Object Mask"], {"speech": in_speech, "colour": cards()})
+          and C.find(api, "settingsWindow.contentItem", "aiGroups", "o.titles") == ["Transcript", "Sound", "Colour", "Object Mask", "Stabilisation"], {"speech": in_speech, "colour": cards()})
     C.find(api, "settingsWindow.contentItem", "aiModelsScroll", "(o.contentItem.contentY = 0)")
     click(api, "aiDeviceForAll")
     C.xd("key", "End"); C.xd("key", "Return")

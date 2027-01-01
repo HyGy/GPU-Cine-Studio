@@ -41,6 +41,7 @@
         <file>ui/components/ObjectStore.qml</file>
         <file>ui/components/ObjectTask.qml</file>
         <file>ui/components/ObjectsPanel.qml</file>
+        <file>ui/components/StabilisePanel.qml</file>
         <file>ui/components/ObjectMonitor.qml</file>
         <file>ui/components/BinObjectMark.qml</file>
         <file>ui/components/TranscriptPanel.qml</file>

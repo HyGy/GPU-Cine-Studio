@@ -190,12 +190,14 @@ Item {
         { name: "Sound", tasks: ["clean-voice"], use: "Used by the Clean Voice effect: Editing, Effects, Audio Effects." },
         { name: "Colour", tasks: ["auto-balance"], use: "Used by the A button of the Primaries on the Colour tab: the arrow beside it chooses the model." },
         { name: "Object Mask", tasks: ["object-mask", "mask-edges"], use: "Used by the Object Mask palette of the Colour tab: click an object in the picture, a SAM model finds it and follows it through the clip. ViTMatte makes the edges of that mask finer (Fine edges)." },
+        { name: "Stabilisation", tasks: ["stabilise"], always: true, use: "For the Stabilisation tab under the Clip Monitor (Logging). Its models are not here yet." },
         { name: "Other", tasks: [], use: "" }
     ]
     function kindOf(m) { for (var i = 0; i < kinds.length - 1; i++) if (kinds[i].tasks.indexOf(m.info.task) >= 0) return i; return kinds.length - 1 }
-    readonly property var groups: kinds.map(function(k, i) { return i }).filter(function(i) { return AiModels.models.some(function(m) { return kindOf(m) === i }) })
+    readonly property var filled: kinds.map(function(k, i) { return i }).filter(function(i) { return AiModels.models.some(function(m) { return kindOf(m) === i }) })
+    readonly property var groups: kinds.map(function(k, i) { return i }).filter(function(i) { return kinds[i].always || filled.indexOf(i) >= 0 })
     property int picked: 0
-    readonly property int group: groups.indexOf(picked) >= 0 ? picked : groups.length > 0 ? groups[0] : 0
+    readonly property int group: groups.indexOf(picked) >= 0 ? picked : filled.length > 0 ? filled[0] : 0
     onGroupChanged: { refresh(); scroll.contentItem.contentY = 0 }
 
     // The cards: every model of the group, but of a family with one for each language only
@@ -218,6 +220,7 @@ Item {
         if (AiModels.item(what)) ask(what)
         var m = AiModels.models.filter(function(m) { return m.modelId === what || m.info.task === what })[0]
         if (m) picked = kindOf(m)
+        else { var k = kinds.findIndex(function(x) { return x.tasks.indexOf(what) >= 0 }); if (k >= 0) picked = k }
         wanted = what
         toWanted.restart()
     }
