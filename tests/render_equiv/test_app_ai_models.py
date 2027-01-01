@@ -103,6 +103,15 @@ def main():
     card, view = (C.rect(api, "settingsWindow.contentItem", n) for n in ("aiModel_buzzasr-hu", "aiModelsScroll"))
     check("the cards fit into the page", card[0] + card[2] <= view[0] + view[2], {"card": card, "page": view})
 
+    tiny = api.eval("root.transcripts.languagesOf('tinyasr').map(function(l){return l.code})")
+    C.find(api, "settingsWindow.contentItem", "aiTinyLanguage", f"(o.currentIndex = {tiny.index('hu')})")
+    settle()
+    check("TinyASR: a language leads to its pack", "Hungarian, Finnish, Estonian" in C.find(api, "settingsWindow.contentItem", "aiTinyPack", "o.text"), {})
+    api.exec("settingsWindow.showAiModelsPage('tinyasr-hu-fi-et'); return true;")
+    wait_until(lambda: look("aiModel_tinyasr-hu-fi-et"), 10, "the card of the pack")
+    settle(timeout=0.5)
+    C.snap("ai_models_tinyasr.png")
+
     # -- where they run
     dev = lambda: api.eval("AiModels.models.filter(function(m){return m.info.family===''||m.info.language==='hu'}).map(function(m){return m.device})")  # noqa: E731
     ids = [d["id"] for d in api.eval("AiModels.devices")]

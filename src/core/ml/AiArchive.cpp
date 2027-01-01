@@ -216,4 +216,20 @@ Result extract(const QString &archive, const QString &destDir, const QStringList
     const QString error = zip ? unzip(archive, maxBytes, &out) : untar(archive, maxBytes, &out);
     return {error, error.isEmpty() ? out.result.files : QStringList()};
 }
+
+QByteArray gunzip(const QString &path, qint64 maxBytes, QString *error)
+{
+    const Ref<GFile> file(g_file_new_for_path(QFile::encodeName(path).constData()));
+    const Ref<GFileInputStream> raw(g_file_read(file.get(), nullptr, nullptr));
+    if (!raw) { *error = QStringLiteral("The file cannot be read."); return {}; }
+    const Ref<GZlibDecompressor> how(g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP));
+    const Ref<GInputStream> in(g_converter_input_stream_new(G_INPUT_STREAM(raw.get()), G_CONVERTER(how.get())));
+    QByteArray all, part(1 << 20, Qt::Uninitialized);
+    for (;;) {
+        const gssize n = g_input_stream_read(in.get(), part.data(), gsize(part.size()), nullptr, nullptr);
+        if (n == 0) return all;
+        if (n < 0 || all.size() + n > maxBytes) { *error = n < 0 ? kBroken : kTooBig; return {}; }
+        all.append(part.constData(), n);
+    }
+}
 }

@@ -29,11 +29,11 @@
       },
       "model": {
         "type": "string",
-        "description": "whisper-large-v3 | whisper-large-v3-turbo | whisper-small | buzzasr (needs language)."
+        "description": "whisper-large-v3 | whisper-large-v3-turbo | whisper-small | buzzasr (needs language) | tinyasr (needs language; small, quick, on the processor only, less accurate)."
       },
       "language": {
         "type": "string",
-        "description": "Language code such as en or hu; \"\" = detect (not with buzzasr)."
+        "description": "Language code such as en or hu; \"\" = detect (not with buzzasr and tinyasr)."
       }
     }
   },

@@ -471,9 +471,9 @@ Item {
                                             y: parent.height + 4
                                             visible: parent.hovered
                                             delay: 600
-                                            text: card.info.engine === "voice" ? "Cleans a second of noise" : card.info.engine === "whisper" ? "Loads the model and runs it on a second of silence" : "Runs the model twice on a made-up grey picture"
+                                            text: card.info.engine === "voice" ? "Cleans a second of noise" : card.info.engine === "whisper" || card.info.engine === "tinyasr" ? "Loads the model and runs it on a second of silence" : "Runs the model twice on a made-up grey picture"
                                         }
-                                        onClicked: card.info.engine === "voice" ? CleanVoice.test(card.m.modelId) : card.info.engine === "whisper" ? Speech.test(card.m.modelId) : AiWorker.test(card.m.modelId)
+                                        onClicked: card.info.engine === "voice" ? CleanVoice.test(card.m.modelId) : card.info.engine === "whisper" || card.info.engine === "tinyasr" ? Speech.test(card.m.modelId) : AiWorker.test(card.m.modelId)
                                     }
                                     PageButton {
                                         objectName: "aiDelete_" + card.m.modelId
@@ -611,6 +611,59 @@ Item {
                         }
                     }
                     Dim { width: moreCol.width; text: "Otherwise that is done only when the GPU has too little free memory for the whole model (4.8 GB)." }
+                }
+            }
+
+            // small ones, each for a few languages
+            Rectangle {
+                id: tiny
+                objectName: "aiTinyLanguages"
+                visible: tiny.languages.length > 0 && page.kinds[page.group].tasks.indexOf("speech") >= 0
+                Layout.fillWidth: true
+                implicitHeight: tinyCol.implicitHeight + 20
+                color: page.colorPanel
+                border.color: page.colorBorder
+                radius: 3
+                readonly property var languages: root.transcripts ? root.transcripts.languagesOf("tinyasr") : []
+                readonly property var picked: languages.length > 0 && tinyLanguage.currentIndex >= 0 ? root.transcripts.packFor("tinyasr", languages[tinyLanguage.currentIndex].code) : null
+                Column {
+                    id: tinyCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                    spacing: 6
+                    Label { text: "TinyASR: small, quick packs, each for one to four languages"; color: page.colorText; font.pixelSize: 13; font.bold: true }
+                    Dim { width: tinyCol.width; text: "Runs on the processor alone, many times faster than real time, with any graphics card or none. Less accurate than the large Whisper, above all with noise, music or several voices." }
+                    Row {
+                        spacing: 8
+                        ComboBox {
+                            id: tinyLanguage
+                            objectName: "aiTinyLanguage"
+                            width: 200; implicitHeight: 24; font.pixelSize: 11
+                            popup.height: 300
+                            model: tiny.languages.map(function(l) { return l.name })
+                            Component.onCompleted: {
+                                var own = Qt.locale().name.split("_")[0], at = function(c) { return tiny.languages.findIndex(function(l) { return l.code === c }) }
+                                currentIndex = at(own) >= 0 ? at(own) : Math.max(0, at("en"))
+                            }
+                        }
+                        PageButton {
+                            objectName: "aiTinyDownload"
+                            readonly property bool here: !!tiny.picked && ["ready", "downloading", "checking"].indexOf(tiny.picked.state) >= 0
+                            enabled: !!tiny.picked
+                            text: here ? "Show" : tiny.picked && tiny.picked.partial ? "Resume..." : "Download..."
+                            onClicked: {
+                                if (here) { page.show(tiny.picked.modelId); return }
+                                downloadQuestion.item = tiny.picked
+                                downloadQuestion.open()
+                            }
+                        }
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: tiny.picked && tiny.picked.state !== "absent" ? page.stateText(tiny.picked) : ""
+                            color: tiny.picked ? page.stateColor(tiny.picked) : page.colorSubText
+                            font.pixelSize: 11
+                        }
+                    }
+                    Dim { width: tinyCol.width; objectName: "aiTinyPack"; text: tiny.picked ? "The pack is for: " + tiny.picked.info.languageName + "." : "" }
                 }
             }
 
