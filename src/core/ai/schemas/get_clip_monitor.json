@@ -139,6 +139,10 @@
                   "type": "string"
                 },
                 "description": "The parts the user's clicks made of things in this picture."
+              },
+              "view": {
+                "type": "string",
+                "description": "What is drawn over the picture: parts or depth grid."
               }
             }
           }

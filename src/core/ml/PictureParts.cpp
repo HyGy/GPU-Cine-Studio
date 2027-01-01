@@ -224,11 +224,12 @@ void PictureParts::setDepth(const float *depth, int w, int h, Found *to)
         std::nth_element(land.begin(), i, land.end());
         return *i;
     };
-    const float lo = rank(.02), hi = rank(.98), span = std::max(1e-6f, hi - lo);
+    const float lo = rank(.02), hi = std::max(1e-6f, rank(.98));
     to->dw = w;
     to->dh = h;
     to->near.resize(n);
-    for (size_t i = 0; i < n; ++i) to->near[i] = std::clamp((depth[i] - lo) / span, 0.f, 1.f);
+    for (size_t i = 0; i < n; ++i) to->near[i] = std::max(0.f, depth[i] / hi);
+    to->low = std::clamp(lo / hi, 0.f, .99f);
 }
 
 QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QImage>> &corrections, QList<double> *share)
@@ -244,6 +245,7 @@ QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QIma
             for (int x = 0; x < W; ++x) if (l[x] > 127) part[size_t(y) * size_t(W) + size_t(x)] = uchar(p);
         }
     }
+    if ((shown & kGrid) && !f.near.empty() && !share) return grid(f, part, shown);
     int colour[kParts][3] = {};
     for (const Kind &k : kKinds) std::copy(k.colour, k.colour + 3, colour[k.part]);
     const bool distances = !f.near.empty();
@@ -260,7 +262,7 @@ QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QIma
             int c[3] = {colour[p][0], colour[p][1], colour[p][2]};
             // what stands still is lighter near and darker far away
             if (p >= kRest && p != kWater && distances) {
-                const float t = .35f + .9f * value(f.near, f.dw, dx[size_t(x)], dy[size_t(y)]);
+                const float t = .35f + .9f * std::clamp((value(f.near, f.dw, dx[size_t(x)], dy[size_t(y)]) - f.low) / (1 - f.low), 0.f, 1.f);
                 for (int &v : c) v = std::min(255, int(float(v) * t));
             }
             // the line between two parts is clearer
@@ -269,6 +271,60 @@ QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QIma
         }
     }
     if (share) { share->clear(); for (const qint64 n : count) *share << double(n) / (double(W) * H); }
+    return out;
+}
+
+// Every place has a distance, so a place in space (its unit is not known, nor the lens: about that of a
+// usual camera). Drawn is where the planes of a lattice of cubes cut the surfaces.
+QImage PictureParts::grid(const Found &f, const std::vector<uchar> &part, int shown)
+{
+    const int W = 1600 * f.w / std::max(f.w, f.h), H = 1600 * f.h / std::max(f.w, f.h);
+    if (W < 4 || H < 4) return {};
+    const std::vector<Between> xs = between(W, f.dw), ys = between(H, f.dh);
+    const size_t n = size_t(W) * size_t(H);
+    std::vector<float> flat(n);
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) flat[size_t(y) * size_t(W) + size_t(x)] = value(f.near, f.dw, xs[size_t(x)], ys[size_t(y)]);
+    flat = blurred(blurred(flat, W, H, 3), W, H, 3);
+    const std::vector<float> calm = blurred(blurred(flat, W, H, 7), W, H, 7);       // leaves and stones would only tangle the lines
+    std::vector<uchar> of(n);
+    std::vector<float> place[3];
+    for (auto &p : place) p.resize(n);
+    constexpr float kSide = .16f;                       // of a cube; the nearest things are at about 1
+    const float lens = .75f * float(W);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const size_t i = size_t(y) * size_t(W) + size_t(x);
+            of[i] = part[size_t(y * f.h / H) * size_t(f.w) + size_t(x * f.w / W)];
+            const float far = 1 / std::max(1e-3f, of[i] == 1 || of[i] == kWater ? flat[i] : calm[i]) / kSide;
+            place[0][i] = (float(x) - float(W) / 2) / lens * far;
+            place[1][i] = (float(y) - float(H) / 2) / lens * far;
+            place[2][i] = far;
+        }
+    QImage out(W, H, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    for (int y = 1; y + 1 < H; ++y) {
+        auto *l = reinterpret_cast<QRgb *>(out.scanLine(y));
+        for (int x = 1; x + 1 < W; ++x) {
+            const size_t i = size_t(y) * size_t(W) + size_t(x);
+            const int p = of[i];
+            if (p == 0 || !(shown >> p & 1) || flat[i] < .012f) continue;
+            float line = 0, dark = 0;
+            for (int k = 0; k < 3; ++k) {
+                if (k == 1 && (p == 1 || p == kWater)) continue;        // no heights on the ground: they would cross it aslant
+                const std::vector<float> &v = place[k];
+                const float gx = (v[i + 1] - v[i - 1]) / 2, gy = (v[i + size_t(W)] - v[i - size_t(W)]) / 2;
+                const float steep = std::sqrt(gx * gx + gy * gy) + 1e-9f;
+                if (steep > .5f) continue;                              // from one thing to another behind it
+                const float room = std::clamp((1 / steep - 11) / 16, 0.f, 1.f);         // far away the lines would be one on the other
+                const float away = std::abs(v[i] - std::round(v[i])) / steep;
+                line = std::max(line, std::clamp(2.1f - away, 0.f, 1.f) * room);
+                dark = std::max(dark, std::clamp(4.5f - away, 0.f, 1.f) * room);
+            }
+            if (dark <= 0) continue;
+            const int white = int(line * 240), alpha = int(line * 240 + (1 - line) * dark * 110);
+            l[x] = qRgba(white, white, white, std::max(white, alpha));
+        }
+    }
     return out;
 }
 

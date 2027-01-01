@@ -20,7 +20,8 @@ struct AiResult;
 // names every place, a second one (task "depth") says how far it is. QML singleton "PictureParts".
 //
 // Parts: kKinds in the .cpp; their numbers are in the projects' corrections and do not change.
-// The drawn picture: image://pictureparts/<id>/<parts shown, one bit each>/<corrections>, the last one
+// The drawn picture: image://pictureparts/<id>/<parts shown, one bit each; + kGrid: no colours, a grid that
+// lies on the surfaces as the distances say>/<corrections>, the last one
 // URL-encoded: "<part>=<mask name of MaskStore>", with | between them; a later one counts.
 // Only in memory: a look takes a moment, and the corrections are in the project (ObjectStore.qml).
 class PictureParts : public QObject
@@ -46,11 +47,13 @@ public:
     // What is known of it: {id, depth: bool, share: [0..1 of each part]}, {error} or {}.
     Q_INVOKABLE QVariantMap at(const QString &path, double time, const QString &parts, const QString &depth) const;
 
+    static constexpr int kGrid = 1024;
     struct Found {
         int w = 0, h = 0;
         std::vector<uchar> part;            // of every place, the whole picture at most 960 wide or high
         int dw = 0, dh = 0;
-        std::vector<float> near;            // 0 far .. 1 near, empty = not known
+        std::vector<float> near;            // one over the distance, about 1 at the nearest; empty = not known
+        float low = 0;                      // ... of the farthest land
     };
     // scores: [classes, h, w] of the 150 classes of ADE20K. The best class of each part counts; the
     // model's grid is coarse (128 x 128), so the line of the sky is taken from the picture itself.
@@ -58,6 +61,8 @@ public:
     static void setDepth(const float *depth, int w, int h, Found *to);
     // corrections: part and mask (0..255, of the whole picture, any size)
     static QImage draw(const Found &f, int shown, const QList<QPair<int, QImage>> &corrections, QList<double> *share = nullptr);
+
+    static QImage grid(const Found &f, const std::vector<uchar> &part, int shown);      // part: f.part with the corrections
 
 signals:
     void changed();

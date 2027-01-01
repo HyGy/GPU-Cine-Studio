@@ -33,6 +33,7 @@ Item {
                 asynchronous: true
                 cache: false
                 smooth: true
+                mipmap: true        // (the grid's thin lines in a small monitor)
                 onStatusChanged: if (status === Image.Ready && String(source) === root.wanted) { root.front = index; pictures.itemAt(1 - index).source = "" }
             }
         }

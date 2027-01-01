@@ -144,7 +144,8 @@ GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
 The Stabilisation tab under the Clip Monitor (Logging) is being built: so far it finds the
 parts of the picture - sky, road, water, vehicles and people, mountains, plants... - and shows
-them in colours, near things lighter; a click corrects them (that needs a SAM model). Models: UPerNet or
+them in colours, or as a grid that lies on the ground and the walls and shows the distances;
+a click corrects a part (that needs a SAM model). Models: UPerNet or
 [EoMT](https://github.com/tue-mps/eomt) for the parts,
 [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) for the distance
 (Base and Large not for commercial videos), [SEA-RAFT](https://github.com/princeton-vl/SEA-RAFT)

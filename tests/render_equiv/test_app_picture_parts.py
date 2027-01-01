@@ -97,6 +97,15 @@ def main():
     api.exec(f"{PN}.clickPart = -1; return true;")
     load("sam21-tiny"); load("far")
     wait_until(lambda: p("found.depth") is True, 90, "the distances")
+    click(api, inside(PN, "stabView_1"))
+    wait_until(lambda: "/2047/" in painted(), 10, "the grid")
+    at = picture()
+    below = [at((x + 0.5) / 40, (y + 0.5) / 40)[3] for x in range(40) for y in range(22, 39)]
+    check("the grid: lines on the ground, none in the sky", sum(a > 60 for a in below) > 20 and sum(a == 0 for a in below) > 100 and all(at((x + 0.5) / 40, 0.2)[3] == 0 for x in range(40)),
+          {"lines": sum(a > 60 for a in below), "free": sum(a == 0 for a in below), "note": p("partsNote")})
+    snap("depth_grid.png")
+    click(api, inside(PN, "stabView_0"))
+    wait_until(lambda: "/1023/" in painted(), 10, "the colours")
     click(api, MON, 1, 0.5, 0.5); settle()
     check("nothing chosen: a click says to choose first; the magnifier is beside the mouse", "First choose" in p("clickNote") and p("corrections.length") == 0
           and api.eval(f"{inside(MON, 'partsMagnifier')}.visible") is True, {"note": p("clickNote")})

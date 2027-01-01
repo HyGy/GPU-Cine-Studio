@@ -71,6 +71,9 @@ def main():
             R.wait_until(lambda: "pictureparts" in api.eval(f"{MON}.painted"), 20, "drawn"); settle()
             print(os.path.basename(movie), s, f"{took:.2f} s", api.eval(f"{PN}.found"), flush=True)
             snap(f"parts_{os.path.basename(movie)[:-4]}_{s}.png")
+        api.exec(f"{PN}.showGrid(true); return true;"); settle(timeout=1)
+        snap(f"parts_{os.path.basename(movie)[:-4]}_grid.png")
+        api.exec(f"{PN}.showGrid(false); return true;")
         if os.environ.get("GCS_PARTS_CLICK"):
             x, y, part = (float(v) for v in os.environ["GCS_PARTS_CLICK"].split(":"))
             api.exec(f"{PN}.clickPart = {int(part)}; return true;"); settle()
