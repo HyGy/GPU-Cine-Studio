@@ -89,6 +89,12 @@ def main():
     at = [api.eval(f"(function(){{var s={inside(PN, 'stabSlider_' + i)}, q=s.mapToItem({PN},0,0); return [q.x,q.y,s.width]}})()") for i in ("smoothing", "zoom")]
     check("the sliders are short, two in a row", abs(at[0][1] - at[1][1]) < 1 and at[1][0] > at[0][0] and 100 < at[0][2] < 200, {"at": at})
 
+    api.exec(f"{PN}.anchors.rightMargin = {PN}.width - 420; return true;"); settle()
+    narrow = [api.eval(f"(function(){{var s={inside(PN, 'stabSlider_' + i)}, q=s.mapToItem({PN},0,0); return [q.x,q.y,s.width]}})()") for i in ("smoothing", "zoom")]
+    wide = api.eval(f"(function(){{var f={inside(PN, 'stabScroll')}; return [f.contentWidth, f.width, {inside(PN, 'stabSideways')}.visible]}})()")
+    check("no room for two: still two in a row, and the field scrolls sideways", abs(narrow[0][1] - narrow[1][1]) < 1 and wide[0] > wide[1] + 50 and wide[2], {"at": narrow, "scroll": wide})
+    snap("stabilise_narrow.png")
+    api.exec(f"{PN}.anchors.rightMargin = 8; return true;"); settle()
     check("the list: no entry for an In-Out that is not kept", p("stabRange", "names") == ["Whole clip"], {"names": p("stabRange", "names")})
 
     # -- marking in Logging, by button and key; a kept part
@@ -119,6 +125,11 @@ def main():
     lanes = api.eval(f"{inside(LW, 'loggingSeekBar')}.lanes")
     check("the monitor's bar shows the part at its place", len(lanes) == 1 and len(lanes[0]) == 1 and lanes[0][0]["name"] == "Part 1" and abs(lanes[0][0]["off"] - 5 / FPS) < 1e-6, {"lanes": lanes})
     snap("stabilise_kept_part.png")
+    stripes = lambda: [len(x) for x in api.eval(f"{inside(LW, 'loggingSeekBar')}.lanes")]  # noqa: E731
+    click(api, inside(LW, "seekBarStripes")); settle()
+    only = stripes(), api.eval(f"{inside(LW, 'seekBarStripes')}.visible"), api.eval("String(Backend.getSetting('monitor/stripesOfTimelines', false))")
+    click(api, inside(LW, "seekBarStripes")); settle()
+    check("the switch: only the stripes of the timelines, and all again", only == ([], True, "true") and stripes() == [1], {"only": only, "all": stripes()})
     click(api, inside(PN, "stabRange"))
     settle(timeout=0.5)
     snap("stabilise_range_list.png")

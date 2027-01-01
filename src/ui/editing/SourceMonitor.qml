@@ -190,6 +190,7 @@ Rectangle {
         range: sourceMonitor.range
         fps: sourceMonitor.sourceFps
         activeTimeline: sourceMonitor.store ? sourceMonitor.store.activeId : ""
+        timelinesOnly: root.stripesOfTimelines
     }
     function showRow(itemId) {
         if (itemId === "") return
@@ -917,6 +918,9 @@ Rectangle {
                        ? "In-Out " + sourceMonitor.tc(sourceMonitor.sourcePart().duration) : ""
             lanes: clipParts.lanes
             parts: clipParts.used.length
+            keptParts: clipParts.allKept.length
+            timelinesOnly: root.stripesOfTimelines
+            onTimelinesOnlyToggled: root.setStripesOfTimelines(!root.stripesOfTimelines)
             canWhole: sourceMonitor.clip !== null
             whole: sourceMonitor.wholeFile
             onWholeToggled: sourceMonitor.setWholeFile(!sourceMonitor.wholeFile)

@@ -35,6 +35,10 @@ ApplicationWindow {
                                                 || currentWorkspace === "Colour"
     readonly property bool isColourWorkspace: currentWorkspace === "Colour"
 
+    // The stripes under the clip monitors: only what the timelines use, or the kept In-Out parts too.
+    property bool stripesOfTimelines: String(Backend.getSetting("monitor/stripesOfTimelines", false)) === "true"
+    function setStripesOfTimelines(on) { stripesOfTimelines = on; Backend.setSetting("monitor/stripesOfTimelines", on) }
+
     // Projekt állapot változó
     // The keyboard for a workspace; a popup that is open (e.g. a question at the
     // start, while the workspace still loads) keeps it until it is closed.

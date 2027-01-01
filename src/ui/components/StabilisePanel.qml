@@ -76,7 +76,9 @@ Item {
             contentItem: Text { text: modelData; color: "white"; font.pixelSize: 11 }
         }
     }
-    readonly property int valueWidth: 330          // one value with its slider; two beside each other where they fit
+    // one value with its slider; always two beside each other, where they do not fit even at their shortest the field scrolls
+    readonly property int shortest: 2 * 250 + 6
+    readonly property int valueWidth: Math.max(250, Math.min(330, Math.floor((col.width - 6) / 2)))
     component Head: Text { color: "#8a8f96"; font.pixelSize: 11; font.bold: true }
     component Value: RowLayout {
         id: line
@@ -179,13 +181,14 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: width
-            contentHeight: col.implicitHeight
+            contentWidth: col.width
+            contentHeight: col.implicitHeight + (sideways.visible ? 12 : 0)
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { id: bar }
+            ScrollBar.horizontal: ScrollBar { id: sideways; objectName: "stabSideways"; visible: root.shortest > flick.width - 12 }
             ColumnLayout {
                 id: col
-                width: flick.width - (bar.visible ? 12 : 0)
+                width: Math.max(root.shortest, flick.width - 12)
                 spacing: 6
                 Text {
                     objectName: "stabNote"
@@ -252,14 +255,14 @@ Item {
                         onPositionChanged: function(e) { if (pressed) go(e.x) }
                     }
                 }
-                Flow {
-                    Layout.fillWidth: true
+                Grid {
+                    columns: 2
                     spacing: 6
                     Repeater { model: root.always; delegate: Value { required property var modelData; setting: modelData } }
                 }
                 Head { Layout.topMargin: 4; text: "Extras: only where the picture gives something to hold on to" }
-                Flow {
-                    Layout.fillWidth: true
+                Grid {
+                    columns: 2
                     spacing: 6
                     Repeater { model: root.extras; delegate: Value { required property var modelData; setting: modelData; extra: true } }
                 }

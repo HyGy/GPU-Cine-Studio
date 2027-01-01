@@ -22,6 +22,9 @@ Column {
     // parts used on the timelines: their rows (ClipParts.lanes) and how many there are
     property var lanes: []
     property int parts: 0
+    property int keptParts: 0               // of the file, kept from In to Out
+    property bool timelinesOnly: false      // ... and they are not among the lanes
+    signal timelinesOnlyToggled()
     signal usedClicked()
     signal partClicked(real ms)
     property bool canWhole: false           // a clip's part: "Whole file" to see all of its file
@@ -240,10 +243,26 @@ Column {
             ToolTip.delay: 500
             ToolTip.text: "On: all of the file, with this clip's part marked green in it.\nOff: only this clip's part."
         }
+        Rectangle {
+            id: stripes
+            objectName: "seekBarStripes"
+            visible: bar.usable && bar.keptParts > 0
+            anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+            width: stripesText.implicitWidth + 10
+            height: 16
+            radius: 3
+            color: stripesArea.containsMouse ? "#3c4247" : "#26292c"
+            border.color: "#4a5056"
+            Text { id: stripesText; anchors.centerIn: parent; text: bar.timelinesOnly ? "Timeline only" : "All parts"; color: "#b8bcc2"; font.pixelSize: 10 }
+            MouseArea { id: stripesArea; anchors.fill: parent; hoverEnabled: true; onClicked: bar.timelinesOnlyToggled() }
+            ToolTip.visible: stripesArea.containsMouse
+            ToolTip.delay: 500
+            ToolTip.text: "Which stripes are shown.\nAll parts: the kept In\u2013Out parts (yellow-green) and what the timelines use (green).\nTimeline only: only what the timelines use.\nClick: the other one."
+        }
         Text {
             objectName: "seekBarParts"
             visible: bar.usable && bar.parts > 0
-            anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+            anchors { right: stripes.visible ? stripes.left : parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
             text: bar.parts === 1 ? "used" : bar.parts + " parts"
             color: partsArea.containsMouse ? "white" : "#5fbf8f"
             font.pixelSize: 11

@@ -13,6 +13,7 @@ Item {
     property var range: null                // ... and only it is shown
     property string activeTimeline: ""
     property real fps: rate(fileRev >= 0 && itemId !== "" ? Backend.projectBinModel.data(Backend.projectBinModel.indexFromItemId(itemId), ProjectBinModel.FrameRateRole) : "")
+    property bool timelinesOnly: false      // the kept ones are not drawn and not stepped to
     property int rev: 0                     // marks, timelines
     property int fileRev: 0                 // what is known of the file
     readonly property real frameMs: 1000 / fps
@@ -24,7 +25,8 @@ Item {
     // the used ones, each once, from the front: [{ off, len (s), row, folder, timelineId }]
     readonly property var used: (rev, itemId !== "" && !clip ? Backend.projectBinModel.partsOf(itemId) : [])
     // ... and those kept from In to Out: [{ id, name, off, len }]
-    readonly property var kept: (rev, itemId !== "" && !clip ? Backend.projectBinModel.keptParts(itemId) : [])
+    readonly property var allKept: (rev, itemId !== "" && !clip ? Backend.projectBinModel.keptParts(itemId) : [])
+    readonly property var kept: timelinesOnly ? [] : allKept
     // As they are drawn, the kept ones first: a part goes into the first row where it lies over none, at most
     // four rows (the number beside them counts all).
     readonly property var lanes: {

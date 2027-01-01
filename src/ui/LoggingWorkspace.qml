@@ -74,6 +74,7 @@ Item {
                 ? Backend.projectBinModel.itemIdForPath(videoEngine.currentFile) : ""
         bar: seekBarRef
         activeTimeline: loggingWorkspace.store ? loggingWorkspace.store.activeId : ""
+        timelinesOnly: root.stripesOfTimelines
         property int binRev: 0
         function setMark(ms, out) {
             var f = Math.max(0, Math.round(ms / frameMs) - (out ? 1 : 0))
@@ -2275,6 +2276,9 @@ Item {
                                 markEnd: clipParts.markEnd
                                 lanes: clipParts.lanes
                                 parts: clipParts.used.length
+                                keptParts: clipParts.allKept.length
+                                timelinesOnly: root.stripesOfTimelines
+                                onTimelinesOnlyToggled: root.setStripesOfTimelines(!root.stripesOfTimelines)
                                 onPartClicked: function(ms) { clipParts.playing = null; clipParts.go(ms) }
                                 onUsedClicked: loggingWorkspace.showRow(clipParts.virtualRow())
                                 onMarkStartDragged: function(ms) { clipParts.setMark(ms, false) }

@@ -7,6 +7,7 @@
   3  the words in what is said in the files
   4  a new file, a change on the timeline; reveal of a hidden file clears it; Virtual tab
   5  the same in Logging, on its own
+  6  the list of cameras
 
 Run through run_app.sh, see tests/manifest.py ("bin-filter").
 """
@@ -128,10 +129,27 @@ def main():
     api.exec(f"{M}.addFile({J(shot)}, {J(folder)}); return true;")
     wait_until(lambda: api.eval(f"{M}.itemHasAudio({M}.itemIdForPath({J(shot)}))") is True, 30, "import")
     words("osmo action")
-    expect("a camera's name: its recordings", [F, "út.mp4"])
-    snap("bin_filter_camera.png")
-    words("ut osmo")
-    expect("... with a word of the file's name", [F, "út.mp4"])
+    expect("a camera's name is no name of a file", [])
+    words("")
+    # the list of cameras: a box for each, all ticked at first
+    press("binCameras")
+    names_ = lambda: find(api, W, "binFilter", "o.cameras.map(function(c){return c.name})")  # noqa: E731
+    wait_until(lambda: "DJI Osmo Action" in (names_() or []), 10, "the camera in the list")
+    label = lambda: find(api, W, "binCamerasText", "o.text")  # noqa: E731
+    check("the cameras of the bin are listed, those not known last; all are ticked", names_() == ["DJI Osmo Action", ""] and label() == "All cameras", {"names": names_(), "label": label()})
+    snap("bin_filter_cameras.png")
+    press("binCamera_", "Overlay.overlay")
+    expect("the others unticked: only this camera's recordings", [F, "út.mp4"])
+    check("the closed list says which", label() == "DJI Osmo Action", {"label": label()})
+    xd("key", "Escape"); settle()
+    press("binCamerasAll")
+    check("All: everything is shown again", set(before) <= set(shown()) and label() == "All cameras", {"shown": shown()})
+    press("binCamerasAll")
+    expect("None: no recording", [])
+    press("binCamera_DJI Osmo Action", "Overlay.overlay")
+    expect("... and one of them ticked", [F, "út.mp4"])
+    xd("key", "Escape"); settle()
+    press("binFilterClear")
     words("")
     shot_id = api.eval(f"{M}.itemIdForPath({J(shot)})")
     rows = api.eval(f"{W}.sourceMonitor.binRows({J(shot_id)}).filter(function(r){{return r.l === 'Camera:'}}).map(function(r){{return r.v}})")
