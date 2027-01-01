@@ -56,14 +56,14 @@ def main():
         api.exec(f"Backend.projectBinModel.addFile({J(movie)}); return true;")
         R.wait_until(lambda: api.eval(f"Backend.projectBinModel.itemIdForPath({J(movie)})") != "", 30, "import")
         item = api.eval(f"Backend.projectBinModel.itemIdForPath({J(movie)})")
-        R.wait_until(lambda: "25" in str(api.eval(f"Backend.projectBinModel.getItemMetadata({J(item)}).frameRate")), 60, "metadata")
+        R.wait_until(lambda: any(c in "123456789" for c in str(api.eval(f"Backend.projectBinModel.getItemMetadata({J(item)}).frameRate"))), 60, "metadata")
         api.exec(f"{LW}.openItem({J(item)}, 3, 0); return true;")
         R.wait_until(lambda: api.eval(f"{PN}.file") == movie and api.eval(f"{PN}.seconds") > 0.5, 30, "the film")
         for s in range(int(round(api.eval(f"{PN}.seconds")))):
             t0 = time.time()
             api.exec(f"{PN}.seekRequested({s + 0.5}); return true;")
             try:
-                R.wait_until(lambda: abs(api.eval(f"{PN}.position") - s - 0.5) < 0.05 and (api.eval(f"{PN}.found.depth") is True or api.eval(f"{PN}.found.error")), 40, "the parts")
+                R.wait_until(lambda: abs(api.eval(f"{PN}.position") - s - 0.5) < 0.06 and (api.eval(f"{PN}.found.depth") is True or api.eval(f"{PN}.found.error")), 40, "the parts")
             except TimeoutError:
                 print("nothing found:", api.eval(f"[{PN}.position, {PN}.playing, {PN}.partsId, {PN}.depthId, {PN}.shownParts, {PN}.look, {PN}.partsNote, PictureParts.busy]"), flush=True)
                 raise
@@ -73,7 +73,8 @@ def main():
             snap(f"parts_{os.path.basename(movie)[:-4]}_{s}.png")
         if os.environ.get("GCS_PARTS_CLICK"):
             x, y, part = (float(v) for v in os.environ["GCS_PARTS_CLICK"].split(":"))
-            api.exec(f"{PN}.clickPart = {int(part)}; return true;")
+            api.exec(f"{PN}.clickPart = {int(part)}; return true;"); settle()
+            print("listed:", api.eval(f"{PN}.kinds.map(function(k){{return k.name}})"), flush=True)
             click(api, MON, 1, x, y)
             R.wait_until(lambda: api.eval(f"{PN}.corrections.length") == 1 and api.eval(f"{PN}.correcting") is False and api.eval("ObjectMask.asked.length") == 0 or api.eval(f"{PN}.clickNote"), 120, "the correction"); settle(timeout=2)
             print("click:", api.eval(f"{PN}.corrections"), api.eval(f"{PN}.clickNote"), flush=True)

@@ -1,7 +1,7 @@
 {
   "name": "get_clip_monitor",
   "title": "What the Clip Monitor shows",
-  "description": "The source or timeline open in the Clip Monitor, its position, whether it plays, and its In / Out marks. Times are of the source.",
+  "description": "The source or timeline open in the Clip Monitor of the Editing page, its position, whether it plays, and its In / Out marks. Times are of the source. `logging`: the same of the Logging page's own Clip Monitor, which set_clip_monitor does not move. The one the user looks at has visible:true.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -53,6 +53,96 @@
       "out_s": {
         "type": "number",
         "description": "End of the marked part (exclusive): out_s - in_s is its length."
+      },
+      "logging": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "The Clip Monitor of the Logging page; missing while that page is not loaded.",
+        "properties": {
+          "empty": {
+            "type": "boolean"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "tab": {
+            "type": "string",
+            "description": "The tab under it: Clip Information, Transcript, Objects or Stabilisation."
+          },
+          "binItemId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "timelineId": {
+            "type": "string"
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "position_s": {
+            "type": "number"
+          },
+          "position_frame": {
+            "type": "integer"
+          },
+          "fps": {
+            "type": "number"
+          },
+          "duration_s": {
+            "type": "number"
+          },
+          "in_s": {
+            "type": "number"
+          },
+          "out_s": {
+            "type": "number"
+          },
+          "pictureParts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "On the Stabilisation tab: what was found in the picture that is shown, while it stands.",
+            "properties": {
+              "note": {
+                "type": "string",
+                "description": "What the tab says: looking, a missing model, an error..."
+              },
+              "model": {
+                "type": "string"
+              },
+              "depthModel": {
+                "type": "string"
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "share": {
+                      "type": "number",
+                      "description": "0..1 of the picture, before the user's corrections."
+                    },
+                    "shown": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "corrected": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The parts the user's clicks made of things in this picture."
+              }
+            }
+          }
+        }
       }
     }
   },

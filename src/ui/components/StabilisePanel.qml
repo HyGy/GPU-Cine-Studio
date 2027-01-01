@@ -52,10 +52,6 @@ Item {
         { id: "hills", name: "Hold the hills", from: 0, to: 100, start: 100, unit: "%", tip: "Keeps the far hills still. Does nothing where there are none" },
         { id: "sky", name: "Calm the sky", from: 0, to: 100, start: 100, unit: "%", tip: "Takes out the flicker of clouds and far hills" }
     ]
-    readonly property var parts: [
-        { name: "Sky", colour: "#4a9eff" }, { name: "Road", colour: "#f0b030" }, { name: "Vehicle or person", colour: "#ff6a5e" },
-        { name: "Everything else, by distance", colour: "#4cd06c" }
-    ]
 
     // ---- the parts of the picture (PictureParts.h): found by a model wherever the monitor stands
     readonly property real position: Math.floor((milliseconds + 1) / 1000 / frame) * frame + 0.0005       // the picture that is shown: its start, and a little for the rounding
@@ -69,17 +65,34 @@ Item {
     readonly property var depthModel: pick(depthModels, wantedDepth)
     readonly property string partsId: partsModel ? partsModel.modelId : ""
     readonly property string depthId: depthModel ? depthModel.modelId : ""
-    property int shownParts: Number(Backend.getSetting("stabilise/shownParts", 15))        // one bit each, in the order of `parts`
-    function showPart(i, on) { shownParts = on ? shownParts | 1 << i : shownParts & ~(1 << i); Backend.setSetting("stabilise/shownParts", shownParts) }
+    property int hiddenParts: Number(Backend.getSetting("stabilise/hiddenParts", 0))       // one bit each
+    readonly property int shownParts: 1023 & ~hiddenParts
+    function showPart(i, on) { hiddenParts = on ? hiddenParts & ~(1 << i) : hiddenParts | 1 << i; Backend.setSetting("stabilise/hiddenParts", hiddenParts) }
     readonly property bool looking: visible && file !== "" && !playing && partsId !== "" && shownParts !== 0
     readonly property var look: looking ? [file, position, partsId, depthId] : null
     onLookChanged: if (look) soon.restart(); else { soon.stop(); PictureParts.look("", 0, "", "") }
     Timer { id: soon; interval: 200; onTriggered: if (root.look) PictureParts.look(root.look[0], root.look[1], root.look[2], root.look[3]) }
     readonly property var found: look ? (PictureParts.revision, PictureParts.at(look[0], look[1], look[2], look[3])) : ({})
-    function share(i) { return found.share && corrections.length === 0 ? "  " + Math.round(found.share[i] * 100) + " %" : "" }
+    // The kinds that are listed: what was found in this picture (until the next is known: in the one before), what was corrected, what clicks make.
+    property var seen: []
+    function isThere(share, part) { return share >= (part === 2 ? 0.0001 : 0.002) }       // (a far motorcycle is small, and it matters)
+    onFoundChanged: if (found.share) seen = found.share
+    readonly property var allKinds: PictureParts.kinds.map(function(k) { return { part: k.part, name: k.name, colour: k.colour } })
+    readonly property var kinds: allKinds.filter(function(k) { return isThere(seen[k.part], k.part) || k.part === clickPart || corrections.some(function(c) { return c.part === k.part }) })
+    readonly property var otherKinds: allKinds.filter(function(k) { return kinds.indexOf(k) < 0 })
+    // What is known of the picture that is shown, for the AI tool get_clip_monitor.
+    function partsState() {
+        var o = { note: partsNote }
+        if (partsId !== "") o.model = partsId
+        if (found.depth) o.depthModel = depthId
+        if (found.share) o.parts = allKinds.filter(function(k) { return isThere(found.share[k.part], k.part) }).map(function(k) { return { name: k.name, share: Math.round(found.share[k.part] * 1000) / 1000, shown: (shownParts >> k.part & 1) === 1 } })
+        if (corrections.length) o.corrected = corrections.map(function(c) { return allKinds.find(function(k) { return k.part === c.part }).name })
+        return o
+    }
+    function share(i) { return found.share && corrections.length === 0 ? "  " + (found.share[i] < 0.005 ? (found.share[i] > 0 ? "<1" : "0") : Math.round(found.share[i] * 100)) + " %" : "" }
 
     // ... and what the user says it is: a click, and SAM finds the thing there
-    property int clickPart: 2
+    property int clickPart: -1              // what a click makes of the thing, -1 = not chosen yet
     property string clickNote: ""
     readonly property var store: task ? task.store : null
     Binding { target: root.task; property: "frame"; value: root.frame; when: root.visible && root.file !== "" }
@@ -90,6 +103,7 @@ Item {
     readonly property string picture: found.id ? "image://pictureparts/" + encodeURIComponent(found.id + "/" + shownParts + "/" + corrections.filter(function(c) { return c.mask !== "" }).map(function(c) { return c.part + "=" + c.mask }).join("|")) : ""
     function click(x, y) {
         if (!found.id) return
+        if (clickPart < 0) { clickNote = "First choose what the thing is: the round button behind a part, or Other..."; return }
         if (!task.modelReady) { clickNote = "To correct a part by a click, download a SAM model (Models..., Object Mask)."; return }
         var id = store.addPart(file, clickPart)
         clickNote = task.addPoint(file, id, position, x, y, true)
@@ -99,11 +113,11 @@ Item {
     readonly property var wrong: corrections.find(function(c) { return c.shot && c.shot.error }) || null
     onWrongChanged: if (wrong) Qt.callLater(function() { if (root.wrong) { root.clickNote = root.wrong.shot.error; root.store.removePart(root.file, root.wrong.id) } })
     onPositionChanged: clickNote = ""
-    onFileChanged: clickNote = ""
+    onFileChanged: { clickNote = ""; clickPart = -1; seen = [] }
     readonly property string partsNote: partsId === "" ? "Download a model for the parts of the picture first (Models...)."
         : clickNote !== "" ? clickNote : shownParts === 0 ? "No part is switched on." : playing ? "The parts are shown when the picture stands."
         : found.error ? found.error : !found.id ? "Looking at the picture... (the first time the model is loaded too)" : correcting ? "Finding what was clicked..."
-        : depthId === "" ? "For the distance of everything else download a distance model too (Models...)." : !found.depth ? "Measuring the distances..." : "Everything else: near things yellow-green, far ones blue-green."
+        : depthId === "" ? "For the distances download a distance model too (Models...)." : !found.depth ? "Measuring the distances..." : "Mountains, plants and other still things: near ones are lighter, far ones darker."
 
     property var values: start()
     property var off: ({})                  // extras that are switched off
@@ -326,33 +340,52 @@ Item {
                     Layout.fillWidth: true
                     spacing: 4
                     Repeater {
-                        model: root.parts
+                        model: root.allKinds
                         delegate: Rectangle {
+                            id: chip
                             required property var modelData
-                            required property int index
-                            readonly property bool on: (root.shownParts >> index & 1) === 1
-                            objectName: "stabPart_" + index
-                            width: partName.implicitWidth + 28; height: 22; radius: 3
+                            readonly property int part: modelData.part
+                            readonly property bool on: (root.shownParts >> part & 1) === 1
+                            readonly property bool picked: root.clickPart === part
+                            objectName: "stabPart_" + part
+                            visible: root.kinds.some(function(k) { return k.part === part })
+                            width: partName.implicitWidth + 28 + 24; height: 22; radius: 3
                             color: on ? "#2f4a63" : partArea.containsMouse ? "#3a3e44" : "#2d3035"; border.color: on ? "#3daee9" : "#46494e"
-                            Rectangle { x: 7; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: on ? modelData.colour : "transparent"; border.color: modelData.colour }
-                            Text { id: partName; x: 21; anchors.verticalCenter: parent.verticalCenter; text: modelData.name + root.share(index); color: on ? "#dfe2e5" : "#8a8f96"; font.pixelSize: 11 }
-                            MouseArea { id: partArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.showPart(index, !parent.on) }
+                            Rectangle { x: 7; anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: chip.on ? chip.modelData.colour : "transparent"; border.color: chip.modelData.colour }
+                            Text { id: partName; x: 21; anchors.verticalCenter: parent.verticalCenter; text: chip.modelData.name + root.share(chip.part); color: chip.on ? "#dfe2e5" : "#8a8f96"; font.pixelSize: 11 }
+                            MouseArea { id: partArea; anchors { fill: parent; rightMargin: 24 } hoverEnabled: true; onClicked: root.showPart(chip.part, !chip.on) }
                             ToolTip.visible: partArea.containsMouse; ToolTip.delay: 500; ToolTip.text: on ? "Shown over the picture. Click: hide it" : "Hidden. Click: show it over the picture"
+                            // behind it: a click on the picture makes the thing this
+                            Rectangle {
+                                objectName: "stabPick_" + chip.part
+                                anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
+                                width: 22; height: 20; radius: 2
+                                color: chip.picked ? chip.modelData.colour : pickArea.containsMouse ? "#4a5056" : "#26292c"
+                                readonly property color ink: chip.picked ? "#15171a" : "#b8bcc2"
+                                Rectangle { anchors.centerIn: parent; width: 11; height: 11; radius: 6; color: "transparent"; border.color: parent.ink }
+                                Rectangle { anchors.centerIn: parent; width: 15; height: 1; color: parent.ink }
+                                Rectangle { anchors.centerIn: parent; width: 1; height: 15; color: parent.ink }
+                                MouseArea { id: pickArea; anchors.fill: parent; hoverEnabled: true; onClicked: { root.clickNote = ""; root.clickPart = chip.picked ? -1 : chip.part } }
+                                Accessible.role: Accessible.RadioButton; Accessible.name: chip.modelData.name
+                                ToolTip.visible: pickArea.containsMouse; ToolTip.delay: 500
+                                ToolTip.text: chip.picked ? "On: a click on the picture makes the thing there \"" + chip.modelData.name + "\". Click: off" : "Where the colours are wrong: press this, then click the thing in the picture to make it \"" + chip.modelData.name + "\""
+                            }
                         }
+                    }
+                    Choice {
+                        objectName: "stabOtherPart"
+                        visible: root.otherKinds.length > 0
+                        width: 110
+                        names: root.otherKinds.map(function(k) { return k.name })
+                        currentIndex: -1
+                        displayText: "Other..."
+                        onActivated: function(i) { root.clickNote = ""; root.clickPart = root.otherKinds[i].part; currentIndex = -1 }
+                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "Something that is in the picture but was not found: choose it, then click it in the picture"
                     }
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 4
-                    Text { height: 24; verticalAlignment: Text.AlignVCenter; text: "A click on the picture makes it:"; color: "#aeb3b9"; font.pixelSize: 11 }
-                    Choice {
-                        objectName: "stabClickPart"
-                        width: 150
-                        names: ["Sky", "Road", "Vehicle or person", "Everything else"]
-                        currentIndex: root.clickPart
-                        onActivated: function(i) { root.clickPart = i; currentIndex = Qt.binding(function() { return root.clickPart }) }
-                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "Where the colours are wrong: choose what it really is and click the thing in the monitor's picture"
-                    }
                     Small { objectName: "stabTakeBack"; text: "Take Back"; enabled: root.corrections.length > 0; onClicked: root.takeBack()
                             ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Takes back the last click on this picture" }
                     Choice {

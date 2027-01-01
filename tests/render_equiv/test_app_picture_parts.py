@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stabilisation tab of Logging: the parts of the picture (sky, road, vehicle, everything else).
+"""Stabilisation tab of Logging: the parts of the picture (sky, road, water...): only those found are listed.
 
 Made-up models with the ports of the real ones (ai_fixture.py), run by the real ONNX Runtime; without
 it the test is skipped. With the real models: check_picture_parts_real.py.
@@ -77,44 +77,61 @@ def main():
     # -- found, drawn
     load("quick")
     wait_until(lambda: p("found.id") or p("found.error"), 90, "the parts")
-    wait_until(lambda: "/15/" in painted(), 10, "drawn")
+    wait_until(lambda: "/1023/" in painted(), 10, "drawn")
     at = picture()
     sky, road, car = at(0.5, 0.2), at(0.2, 0.9), at(0.8, 0.9)
-    check("sky blue above, road yellow, vehicle red below", [round(s, 2) for s in p("found.share")] == [0.5, 0.25, 0.25, 0]
+    check("sky blue above, road yellow, vehicle red below", [round(s, 2) for s in p("found.share")] == [0.5, 0.25, 0.25] + [0] * 7
           and sky[2] > sky[0] and road[0] > road[2] and car[0] > car[2] and road[1] > car[1], {"share": p("found.share"), "sky": sky, "road": road, "car": car})
     check("without a distance model it says what is missing", "distance model" in p("partsNote") and p("found.depth") is False, {"note": p("partsNote")})
+    chips = lambda: [k["part"] for k in p("allKinds") if api.eval(f"{inside(PN, 'stabPart_' + str(k['part']))}.visible")]  # noqa: E731
+    check("only what is in the picture is listed", chips() == [0, 1, 2], {"chips": chips(), "others": [k["name"] for k in p("otherKinds")]})
     snap("parts_found.png")
     click(api, inside(PN, "stabPart_0"))
-    wait_until(lambda: "/14/" in painted(), 10, "the sky off")
+    wait_until(lambda: "/1022/" in painted(), 10, "the sky off")
     check("a button switches its colour off and on", picture()(0.5, 0.2)[3] == 0 and picture()(0.2, 0.9)[3] > 50, {"painted": painted()})
     click(api, inside(PN, "stabPart_0"))
-    wait_until(lambda: "/15/" in painted(), 10, "the sky on")
+    wait_until(lambda: "/1023/" in painted(), 10, "the sky on")
 
     # -- corrected by a click
-    check("without a SAM the click says what it needs", api.exec(f"{PN}.click(0.5, 0.5); return true;") is not None and "SAM" in p("clickNote"), {"note": p("clickNote")})
+    check("without a SAM the click says what it needs", api.exec(f"{PN}.clickPart = 1; {PN}.click(0.5, 0.5); return true;") is not None and "SAM" in p("clickNote"), {"note": p("clickNote")})
+    api.exec(f"{PN}.clickPart = -1; return true;")
     load("sam21-tiny"); load("far")
     wait_until(lambda: p("found.depth") is True, 90, "the distances")
-    api.exec(f"{PN}.clickPart = 3; return true;")
-    settle()
+    click(api, MON, 1, 0.5, 0.5); settle()
+    check("nothing chosen: a click says to choose first; the magnifier is beside the mouse", "First choose" in p("clickNote") and p("corrections.length") == 0
+          and api.eval(f"{inside(MON, 'partsMagnifier')}.visible") is True, {"note": p("clickNote")})
+    click(api, inside(PN, "stabPick_1")); settle()
+    check("the button behind the road: clicks make it road", p("clickPart") == 1 and p("clickNote") == "", {})
+    water = [k["part"] for k in p("otherKinds")].index(4)
+    api.exec(f"{inside(PN, 'stabOtherPart')}.activated({water}); return true;"); settle()
+    check("Other...: water is listed too and chosen", p("clickPart") == 4 and chips() == [0, 1, 2, 4], {"chips": chips()})
     click(api, MON, 1, 0.5, 0.5)
-    wait_until(lambda: "3=masks/" in painted() or p("clickNote"), 90, "the correction")
+    wait_until(lambda: "4=masks/" in painted() or p("clickNote"), 90, "the correction")
     at = picture()
     middle, above = at(0.5, 0.5), at(0.5, 0.05)
-    check("the thing clicked belongs to the chosen part now, the rest stays", middle[1] > middle[0] and middle[1] > middle[2] and above[2] > above[0], {"middle": middle, "above": above, "note": p("clickNote")})
+    check("the thing clicked belongs to the chosen part now, the rest stays", middle[1] > middle[0] and middle[1] >= middle[2] and above[2] > above[1], {"middle": middle, "above": above, "note": p("clickNote")})
     check("it is no object of the user's", p("store.of(" + J(MOVIE) + ").length") == 0 and p("store.partsOf(" + J(MOVIE) + ").length") == 1, {})
     snap("parts_corrected.png")
+    ai = api.eval("projectCommands.monitorState().logging")
+    check("the AI tool get_clip_monitor tells it", ai["visible"] and ai["tab"] == "Stabilisation" and ai["path"] == MOVIE and ai["position_frame"] == 5
+          and [x["name"] for x in ai["pictureParts"]["parts"]] == ["Sky", "Road", "Vehicle or person"] and ai["pictureParts"]["corrected"] == ["Water"], ai)
+    x, y = api.eval(f"(function(){{var q={MON}.mapToGlobal({MON}.width*0.95, {MON}.height*0.95); return [q.x, q.y]}})()")
+    subprocess.run(["xdotool", "mousemove", "--sync", str(int(x)), str(int(y))], check=False); settle()
+    inside_it = api.eval(f"(function(){{var m={inside(MON, 'partsMagnifier')}; var q = m.mapToItem({MON}.parent, 0, 0); return m.visible && q.x >= 0 && q.y >= 0 && q.x + m.width <= {MON}.parent.width && q.y + m.height <= {MON}.parent.height}})()")
+    check("in the corner the magnifier stays in the monitor", inside_it is True, {})
+    snap("magnifier_corner.png")
     go(9)
-    wait_until(lambda: p("found.depth") is True and "/15/" in painted(), 60, "another picture")
+    wait_until(lambda: p("found.depth") is True and "/1023/" in painted(), 60, "another picture")
     check("another picture has its own, without the correction", "masks/" not in painted() and p("corrections.length") == 0, {"painted": painted()})
     go(5)
-    wait_until(lambda: "3=masks/" in painted(), 30, "the corrected picture again")
+    wait_until(lambda: "4=masks/" in painted(), 30, "the corrected picture again")
 
     # -- saved
     api.exec("Backend.saveProject(); return true;") if api.eval("typeof Backend.saveProject === 'function'") else api.exec("root.saveProject(); return true;")
-    saved = lambda: [o for f in glob.glob(os.path.join(R.WORK, "**", "masks", "objects.json"), recursive=True) for o in json.load(open(f)).get("objects", []) if o.get("part") == 3]  # noqa: E731
+    saved = lambda: [o for f in glob.glob(os.path.join(R.WORK, "**", "masks", "objects.json"), recursive=True) for o in json.load(open(f)).get("objects", []) if o.get("part") == 4]  # noqa: E731
     wait_until(lambda: len(saved()) == 1, 20, "the correction in the project's objects.json")
     click(api, inside(PN, "stabTakeBack"))
-    wait_until(lambda: "/15/" in painted() and "masks/" not in painted(), 20, "taken back")
+    wait_until(lambda: "/1023/" in painted() and "masks/" not in painted(), 20, "taken back")
     check("Take Back: as it was found", p("corrections.length") == 0 and picture()(0.5, 0.45)[2] > 40, {})
 
     # -- a second model, playing

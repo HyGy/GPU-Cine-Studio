@@ -11,6 +11,7 @@ QtObject {
     property var importDialog: null     // TimelineImportDialog
     property var exportDialog: null     // TimelineExportDialog
     property var workspace: null        // EditingWorkspace
+    property var logging: null          // LoggingWorkspace, null while it is not loaded
     readonly property var store: app ? app.timelineStoreRef : null
     readonly property var monitor: workspace ? workspace.sourceMonitor : null
 
@@ -168,6 +169,11 @@ QtObject {
         return monitorState()
     }
     function monitorState() {
+        var out = editingMonitor()
+        if (logging) out.logging = logging.monitorState()
+        return out
+    }
+    function editingMonitor() {
         var p = monitor.player, fps = monitor.sourceFps, m = monitor.marks, f = monitor.positionFrame()
         var out = { ready: monitor.isStill || p.duration > 0, playing: p.playing === true, position_s: f / fps, position_frame: f, fps: fps,
                     duration_s: monitor.sourceFrames / fps, visible: monitor.visible }

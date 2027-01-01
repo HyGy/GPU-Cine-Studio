@@ -7,6 +7,7 @@
 #include "MaskMath.h"
 #include "MaskStore.h"
 
+#include <QColor>
 #include <QDebug>
 #include <QFileInfo>
 #include <QMutex>
@@ -21,15 +22,69 @@ constexpr int kTimeoutMs = 300000;                  // a big model on the proces
 constexpr float kMean[3] = {.485f, .456f, .406f}, kDev[3] = {.229f, .224f, .225f};
 constexpr int kPartsSize = 512, kDepthSize = 518;   // the models see the whole picture as a square
 
-// The classes of ADE20K that are not "everything else".
-constexpr int kSky[] = {2};
-constexpr int kRoad[] = {6, 11, 13, 46, 52, 54, 91, 94};    // road, sidewalk, earth, sand, path, runway, dirt track, land
-constexpr int kMoving[] = {12, 20, 76, 80, 83, 90, 102, 103, 116, 126, 127};   // person, car, boat, bus, truck, airplane, van, ship, motorbike, animal, bicycle
+constexpr int kParts = 10, kRest = 3, kWater = 4;
+struct Kind { int part; const char *name; int colour[3]; std::vector<int> classes; };
+// As they are listed, with the classes of ADE20K that belong to them; what is in none is "everything else".
+const std::vector<Kind> kKinds = {
+    {0, "Sky", {74, 158, 255}, {2}},
+    {1, "Road", {240, 176, 48}, {6, 11, 13, 46, 52, 54, 91, 94}},       // road, sidewalk, earth, sand, path, runway, dirt track, land
+    {2, "Vehicle or person", {255, 106, 94}, {12, 20, 76, 80, 83, 90, 102, 103, 116, 126, 127}},    // person, car, boat, bus, truck, airplane, van, ship, motorbike, animal, bicycle
+    {kWater, "Water", {40, 225, 215}, {21, 26, 60, 104, 109, 113, 128}},        // water, sea, river, fountain, pool, waterfall, lake
+    {8, "Bridge", {245, 245, 245}, {61, 140}},                          // bridge, pier
+    {5, "Mountain", {176, 124, 255}, {16, 68}},                         // mountain, hill
+    {9, "Rocks", {205, 165, 130}, {34}},
+    {6, "Plants", {110, 215, 70}, {4, 9, 17, 29, 66, 72}},              // tree, grass, plant, field, flower, palm
+    {7, "Buildings", {255, 140, 210}, {0, 1, 25, 32, 38, 48, 79, 84}},  // wall, building, house, fence, railing, skyscraper, hovel, tower
+    {kRest, "Everything else", {160, 170, 180}, {}},
+};
 
 int partOf(int c)
 {
-    const auto in = [c](const auto &l) { return std::find(std::begin(l), std::end(l), c) != std::end(l); };
-    return in(kSky) ? 0 : in(kRoad) ? 1 : in(kMoving) ? 2 : 3;
+    for (const Kind &k : kKinds) if (std::find(k.classes.begin(), k.classes.end(), c) != k.classes.end()) return k.part;
+    return kRest;
+}
+
+// The mean of the (2r+1)^2 places around each one; at the edge of those there are.
+std::vector<float> blurred(const std::vector<float> &v, int w, int h, int r)
+{
+    std::vector<float> t(v.size()), o(v.size());
+    for (int y = 0; y < h; ++y) {
+        const float *l = &v[size_t(y) * size_t(w)];
+        double sum = 0;
+        for (int x = 0; x < std::min(r, w); ++x) sum += l[x];
+        for (int x = 0; x < w; ++x) {
+            if (x + r < w) sum += l[x + r];
+            if (x - r > 0) sum -= l[x - r - 1];
+            t[size_t(y) * size_t(w) + size_t(x)] = float(sum / (std::min(w - 1, x + r) - std::max(0, x - r) + 1));
+        }
+    }
+    std::vector<double> sum(static_cast<size_t>(w));
+    const auto add = [&](int y, double by) { for (int x = 0; x < w; ++x) sum[size_t(x)] += by * double(t[size_t(y) * size_t(w) + size_t(x)]); };
+    for (int y = 0; y < std::min(r, h); ++y) add(y, 1);
+    for (int y = 0; y < h; ++y) {
+        if (y + r < h) add(y + r, 1);
+        if (y - r > 0) add(y - r - 1, -1);
+        const int n = std::min(h - 1, y + r) - std::max(0, y - r) + 1;
+        for (int x = 0; x < w; ++x) o[size_t(y) * size_t(w) + size_t(x)] = float(sum[size_t(x)] / n);
+    }
+    return o;
+}
+
+// A rough mask (0..1) drawn to the edges of the picture's brightness (the guided filter of He, Sun and Tang).
+std::vector<float> guided(const std::vector<float> &light, const std::vector<float> &mask, int w, int h, int r, float even)
+{
+    const size_t n = light.size();
+    std::vector<float> a(n), b(n);
+    for (size_t i = 0; i < n; ++i) { a[i] = light[i] * mask[i]; b[i] = light[i] * light[i]; }
+    const std::vector<float> ml = blurred(light, w, h, r), mm = blurred(mask, w, h, r), lm = blurred(a, w, h, r), ll = blurred(b, w, h, r);
+    for (size_t i = 0; i < n; ++i) {
+        a[i] = (lm[i] - ml[i] * mm[i]) / (ll[i] - ml[i] * ml[i] + even);
+        b[i] = mm[i] - a[i] * ml[i];
+    }
+    a = blurred(a, w, h, r);
+    b = blurred(b, w, h, r);
+    for (size_t i = 0; i < n; ++i) a[i] = a[i] * light[i] + b[i];
+    return a;
 }
 
 // Where the middle of pixel i of n lies among m values: the two beside it and how near the second one is.
@@ -90,18 +145,64 @@ PictureParts::~PictureParts()
 
 // ---- the arithmetic ---------------------------------------------------------
 
-bool PictureParts::group(const float *scores, int classes, int w, int h, Found *to)
+QVariantList PictureParts::kinds()
 {
-    if (classes != 150 || w < 2 || h < 2) return false;
+    QVariantList l;
+    for (const Kind &k : kKinds)
+        l << QVariantMap{{QStringLiteral("part"), k.part}, {QStringLiteral("name"), QString::fromLatin1(k.name)}, {QStringLiteral("colour"), QColor(k.colour[0], k.colour[1], k.colour[2]).name()}};
+    return l;
+}
+
+bool PictureParts::name(const float *scores, int classes, int w, int h, const QImage &picture, Found *to)
+{
+    if (classes != 150 || w < 2 || h < 2 || picture.isNull()) return false;
     const size_t n = size_t(w) * size_t(h);
-    to->w = w;
-    to->h = h;
-    for (auto &s : to->score) s.assign(n, -INFINITY);
+    std::vector<float> score[kParts];
     for (int c = 0; c < classes; ++c) {
-        std::vector<float> &s = to->score[partOf(c)];
+        std::vector<float> &s = score[partOf(c)];
         const float *v = scores + size_t(c) * n;
-        for (size_t i = 0; i < n; ++i) s[i] = std::max(s[i], v[i]);
+        if (s.empty()) s.assign(v, v + n);
+        else for (size_t i = 0; i < n; ++i) s[i] = std::max(s[i], v[i]);
     }
+    std::vector<float> sky(n);
+    size_t skies = 0;
+    for (size_t i = 0; i < n; ++i) {
+        bool best = true;
+        for (int p = 1; p < kParts; ++p) best = best && score[0][i] > score[p][i];
+        sky[i] = best ? 1.f : 0.f;
+        skies += best;
+    }
+    const QImage small = picture.scaled(picture.size().scaled(960, 960, Qt::KeepAspectRatio).expandedTo({2, 2}), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+    const int W = small.width(), H = small.height();
+    const std::vector<Between> xs = between(W, w), ys = between(H, h);
+    std::vector<float> line;
+    if (skies > 0 && skies < n) {
+        std::vector<float> light(size_t(W) * size_t(H)), rough(light.size());
+        for (int y = 0; y < H; ++y) {
+            const auto *l = reinterpret_cast<const QRgb *>(small.constScanLine(y));
+            for (int x = 0; x < W; ++x) {
+                const size_t i = size_t(y) * size_t(W) + size_t(x);
+                light[i] = float(qRed(l[x]) + qGreen(l[x]) + qBlue(l[x])) / 765.f;
+                rough[i] = value(sky, w, xs[size_t(x)], ys[size_t(y)]);
+            }
+        }
+        line = guided(light, rough, W, H, 10, 1e-4f);
+    }
+    to->w = W;
+    to->h = H;
+    to->part.resize(size_t(W) * size_t(H));
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const size_t i = size_t(y) * size_t(W) + size_t(x);
+            int best = kRest;
+            float most = -INFINITY;
+            if (line.empty() ? skies > 0 : line[i] > .5f) best = 0;
+            else for (int p = 1; p < kParts; ++p) {
+                const float v = value(score[p], w, xs[size_t(x)], ys[size_t(y)]);
+                if (v > most) { most = v; best = p; }
+            }
+            to->part[i] = uchar(best);
+        }
     return true;
 }
 
@@ -115,10 +216,7 @@ void PictureParts::setDepth(const float *depth, int w, int h, Found *to)
     for (int y = 0; y < h; y += 2)
         for (int x = 0; x < w; x += 2) {
             const Between &bx = xs[size_t(x)], &by = ys[size_t(y)];
-            const size_t at = size_t(by.a) * size_t(to->w) + size_t(bx.a);
-            bool sky = true;
-            for (int p = 1; p < 4; ++p) sky = sky && to->score[0][at] > to->score[p][at];
-            if (!sky) land.push_back(depth[size_t(y) * size_t(w) + size_t(x)]);
+            if (to->part[size_t(by.a) * size_t(to->w) + size_t(bx.a)] != 0) land.push_back(depth[size_t(y) * size_t(w) + size_t(x)]);
         }
     if (land.size() < 50) return;
     const auto rank = [&land](double q) {
@@ -135,36 +233,23 @@ void PictureParts::setDepth(const float *depth, int w, int h, Found *to)
 
 QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QImage>> &corrections, QList<double> *share)
 {
-    if (f.w < 2 || f.picture.isEmpty()) return {};
-    const QSize size = f.picture.scaled(960, 960, Qt::KeepAspectRatio);
-    const int W = std::max(2, size.width()), H = std::max(2, size.height());
-    const std::vector<Between> xs = between(W, f.w), ys = between(H, f.h);
-    std::vector<uchar> part(size_t(W) * size_t(H));
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            int best = 3;
-            float most = -INFINITY;
-            for (int p = 0; p < 4; ++p) {
-                const float v = value(f.score[p], f.w, xs[size_t(x)], ys[size_t(y)]);
-                if (v > most) { most = v; best = p; }
-            }
-            part[size_t(y) * size_t(W) + size_t(x)] = uchar(best);
-        }
+    if (f.w < 2 || f.h < 2) return {};
+    const int W = f.w, H = f.h;
+    std::vector<uchar> part = f.part;
     for (const auto &[p, mask] : corrections) {
-        if (mask.isNull() || p < 0 || p > 3) continue;
+        if (mask.isNull() || p < 0 || p >= kParts) continue;
         const QImage m = mask.convertToFormat(QImage::Format_Grayscale8).scaled(W, H, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_Grayscale8);
         for (int y = 0; y < H; ++y) {
             const uchar *l = m.constScanLine(y);
             for (int x = 0; x < W; ++x) if (l[x] > 127) part[size_t(y) * size_t(W) + size_t(x)] = uchar(p);
         }
     }
-    // sky, road, vehicle; everything else: near yellow-green, far blue-green (without distances: green)
-    constexpr int colour[4][3] = {{74, 158, 255}, {240, 176, 48}, {255, 106, 94}, {76, 208, 108}};
-    constexpr float nearest[3] = {200, 240, 60}, farthest[3] = {20, 120, 130};
+    int colour[kParts][3] = {};
+    for (const Kind &k : kKinds) std::copy(k.colour, k.colour + 3, colour[k.part]);
     const bool distances = !f.near.empty();
     const std::vector<Between> dx = distances ? between(W, f.dw) : std::vector<Between>(), dy = distances ? between(H, f.dh) : std::vector<Between>();
     QImage out(W, H, QImage::Format_ARGB32_Premultiplied);
-    qint64 count[4] = {};
+    qint64 count[kParts] = {};
     for (int y = 0; y < H; ++y) {
         auto *l = reinterpret_cast<QRgb *>(out.scanLine(y));
         for (int x = 0; x < W; ++x) {
@@ -173,9 +258,10 @@ QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QIma
             ++count[p];
             if (!(shown >> p & 1)) { l[x] = 0; continue; }
             int c[3] = {colour[p][0], colour[p][1], colour[p][2]};
-            if (p == 3 && distances) {
-                const float t = value(f.near, f.dw, dx[size_t(x)], dy[size_t(y)]);
-                for (int k = 0; k < 3; ++k) c[k] = int(farthest[k] + (nearest[k] - farthest[k]) * t);
+            // what stands still is lighter near and darker far away
+            if (p >= kRest && p != kWater && distances) {
+                const float t = .35f + .9f * value(f.near, f.dw, dx[size_t(x)], dy[size_t(y)]);
+                for (int &v : c) v = std::min(255, int(float(v) * t));
             }
             // the line between two parts is clearer
             const bool edge = (x > 0 && part[i - 1] != p) || (x + 1 < W && part[i + 1] != p) || (y > 0 && part[i - size_t(W)] != p) || (y + 1 < H && part[i + size_t(W)] != p);
@@ -274,12 +360,11 @@ void PictureParts::parts(const Job &j, const QImage &picture)
     background<QByteArray>([picture] { return square(picture, kPartsSize); }, [this, j, picture](QByteArray data) {
         m_worker->submit(j.parts, {{QStringLiteral("pixel_values"), QStringLiteral("f32"), {1, 3, kPartsSize, kPartsSize}, data}}, this, [this, j, picture](const AiResult &r) {
             if (!r.ok) { failed(j, r.error); return; }
-            background<std::shared_ptr<Found>>([r, size = picture.size()]() -> std::shared_ptr<Found> {
+            background<std::shared_ptr<Found>>([r, picture]() -> std::shared_ptr<Found> {
                 const AiTensor *t = r.outputs.isEmpty() ? nullptr : &r.outputs.first();
                 auto f = std::make_shared<Found>();
-                f->picture = size;
                 if (!t || t->type != QLatin1String("f32") || t->shape.size() != 4 || t->data.size() != AiMessage::bytesOf(t->type, t->shape)
-                    || !group(reinterpret_cast<const float *>(t->data.constData()), int(t->shape[1]), int(t->shape[3]), int(t->shape[2]), f.get())) return nullptr;
+                    || !name(reinterpret_cast<const float *>(t->data.constData()), int(t->shape[1]), int(t->shape[3]), int(t->shape[2]), picture, f.get())) return nullptr;
                 return f;
             }, [this, j, picture](std::shared_ptr<Found> f) {
                 if (!f) { failed(j, QStringLiteral("The model's answer cannot be used.")); return; }

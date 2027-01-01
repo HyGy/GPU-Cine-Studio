@@ -143,8 +143,8 @@ used the CPU does the work and the result says why. In CPU mode nothing of the
 GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
 The Stabilisation tab under the Clip Monitor (Logging) is being built: so far it finds the
-parts of the picture - sky, road, vehicles and people, everything else by distance - and shows
-them in colours; a click corrects them (that needs a SAM model). Models: UPerNet or
+parts of the picture - sky, road, water, vehicles and people, mountains, plants... - and shows
+them in colours, near things lighter; a click corrects them (that needs a SAM model). Models: UPerNet or
 [EoMT](https://github.com/tue-mps/eomt) for the parts,
 [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) for the distance
 (Base and Large not for commercial videos), [SEA-RAFT](https://github.com/princeton-vl/SEA-RAFT)

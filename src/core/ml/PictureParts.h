@@ -19,7 +19,7 @@ struct AiResult;
 // Stabilisation tab of Logging: what is what in a picture of a recording. A model (task "picture-parts")
 // names every place, a second one (task "depth") says how far it is. QML singleton "PictureParts".
 //
-// Parts: 0 sky, 1 road (the ground a vehicle goes on), 2 vehicle or person, 3 everything else.
+// Parts: kKinds in the .cpp; their numbers are in the projects' corrections and do not change.
 // The drawn picture: image://pictureparts/<id>/<parts shown, one bit each>/<corrections>, the last one
 // URL-encoded: "<part>=<mask name of MaskStore>", with | between them; a later one counts.
 // Only in memory: a look takes a moment, and the corrections are in the project (ObjectStore.qml).
@@ -28,6 +28,7 @@ class PictureParts : public QObject
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(int revision READ revision NOTIFY changed)
+    Q_PROPERTY(QVariantList kinds READ kinds CONSTANT)                  // [{part, name, colour}], as they are listed
 public:
     PictureParts(AiModels *models, AiWorkerHost *worker, std::shared_ptr<MaskStore> store, QObject *parent = nullptr);
     ~PictureParts() override;
@@ -37,22 +38,23 @@ public:
 
     bool busy() const { return m_running; }
     int revision() const { return m_revision; }
+    static QVariantList kinds();
 
     // The picture that is wanted now (time in s of the media); an older one that waits is forgotten.
     // parts, depth: ids of AiModels; depth "" = without distances. "" as path: none.
     Q_INVOKABLE void look(const QString &path, double time, const QString &parts, const QString &depth);
-    // What is known of it: {id, depth: bool, share: [4 x 0..1]}, {error} or {}.
+    // What is known of it: {id, depth: bool, share: [0..1 of each part]}, {error} or {}.
     Q_INVOKABLE QVariantMap at(const QString &path, double time, const QString &parts, const QString &depth) const;
 
     struct Found {
-        QSize picture;
-        int w = 0, h = 0;                   // of the scores, which cover the whole picture
-        std::vector<float> score[4];
+        int w = 0, h = 0;
+        std::vector<uchar> part;            // of every place, the whole picture at most 960 wide or high
         int dw = 0, dh = 0;
         std::vector<float> near;            // 0 far .. 1 near, empty = not known
     };
-    // scores: [classes, h, w] of the 150 classes of ADE20K. The best class of each part counts.
-    static bool group(const float *scores, int classes, int w, int h, Found *to);
+    // scores: [classes, h, w] of the 150 classes of ADE20K. The best class of each part counts; the
+    // model's grid is coarse (128 x 128), so the line of the sky is taken from the picture itself.
+    static bool name(const float *scores, int classes, int w, int h, const QImage &picture, Found *to);
     static void setDepth(const float *depth, int w, int h, Found *to);
     // corrections: part and mask (0..255, of the whole picture, any size)
     static QImage draw(const Found &f, int shown, const QList<QPair<int, QImage>> &corrections, QList<double> *share = nullptr);

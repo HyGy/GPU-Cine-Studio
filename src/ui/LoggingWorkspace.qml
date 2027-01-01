@@ -63,6 +63,27 @@ Item {
         var ref = Backend.projectBinModel.virtualClip(itemId), file = ref.sourceItemId || itemId
         openItem(file, infoTab, ref.clipId ? ref.off : -1, itemId)
     }
+    // What the monitor shows, for the AI tool get_clip_monitor (ProjectCommands.qml).
+    function monitorState() {
+        var out = { visible: visible, tab: ["Clip Information", "Transcript", "Objects", "Stabilisation"][infoTab] }
+        var file = timelineId === "" ? Speech.plainPath(videoEngine.currentFile) : ""
+        if (timelineId === "" && file === "") return Object.assign(out, { empty: true })
+        out.playing = player.playing === true
+        out.position_s = (out.playing ? player.currentPosition() : player.position) / 1000
+        out.duration_s = player.duration / 1000
+        if (timelineId !== "") return Object.assign(out, { timelineId: timelineId })
+        out.path = file
+        var id = Backend.projectBinModel.itemIdForPath(videoEngine.currentFile)
+        if (id !== "") out.binItemId = id
+        if (clipParts.itemId !== "") {
+            out.fps = 1000 / clipParts.frameMs
+            out.position_frame = Math.floor((out.position_s * 1000 + 1) / clipParts.frameMs)
+            if (clipParts.markStart >= 0) out.in_s = clipParts.markStart / 1000
+            if (clipParts.markEnd >= 0) out.out_s = clipParts.markEnd / 1000
+        }
+        if (infoTab === 3) out.pictureParts = stabilisePanel.partsState()
+        return out
+    }
     function showInfoTab(i) { infoTab = i; Backend.setSetting("logging/infoTab", i) }
     function transcribe(files) {
         if (!root.transcripts.ask(files)) root.showAiModels(root.transcripts.single && root.transcripts.modelItem ? root.transcripts.modelItem.modelId : "speech")
@@ -2171,6 +2192,7 @@ Item {
                             z: 1
                             panel: stabilisePanel
                             engine: videoEngine
+                            video: glVideoItem
                         }
                         // What is said now (Transcript tab: Show on Monitors), on the picture
                         TranscriptOverlay {

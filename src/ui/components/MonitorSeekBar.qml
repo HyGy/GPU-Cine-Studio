@@ -246,23 +246,23 @@ Column {
         Rectangle {
             id: stripes
             objectName: "seekBarStripes"
-            visible: bar.usable && bar.keptParts > 0
+            readonly property bool works: bar.usable && bar.keptParts > 0       // (else there is nothing to choose between)
             anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
             width: stripesText.implicitWidth + 10
             height: 16
             radius: 3
-            color: stripesArea.containsMouse ? "#3c4247" : "#26292c"
-            border.color: "#4a5056"
-            Text { id: stripesText; anchors.centerIn: parent; text: bar.timelinesOnly ? "Timeline only" : "All parts"; color: "#b8bcc2"; font.pixelSize: 10 }
-            MouseArea { id: stripesArea; anchors.fill: parent; hoverEnabled: true; onClicked: bar.timelinesOnlyToggled() }
+            color: works && stripesArea.containsMouse ? "#3c4247" : "#26292c"
+            border.color: works ? "#4a5056" : "#35393d"
+            Text { id: stripesText; anchors.centerIn: parent; text: bar.timelinesOnly ? "Timeline only" : "All parts"; color: stripes.works ? "#b8bcc2" : "#5c6268"; font.pixelSize: 10 }
+            MouseArea { id: stripesArea; anchors.fill: parent; hoverEnabled: true; onClicked: if (stripes.works) bar.timelinesOnlyToggled() }
             ToolTip.visible: stripesArea.containsMouse
             ToolTip.delay: 500
-            ToolTip.text: "Which stripes are shown.\nAll parts: the kept In\u2013Out parts (yellow-green) and what the timelines use (green).\nTimeline only: only what the timelines use.\nClick: the other one."
+            ToolTip.text: "Which stripes are shown.\nAll parts: the kept In\u2013Out parts (yellow-green) and what the timelines use (green).\nTimeline only: only what the timelines use.\n" + (stripes.works ? "Click: the other one." : "Grey: no part of what is loaded was kept from In to Out.")
         }
         Text {
             objectName: "seekBarParts"
             visible: bar.usable && bar.parts > 0
-            anchors { right: stripes.visible ? stripes.left : parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+            anchors { right: stripes.left; rightMargin: 7; verticalCenter: parent.verticalCenter }
             text: bar.parts === 1 ? "used" : bar.parts + " parts"
             color: partsArea.containsMouse ? "white" : "#5fbf8f"
             font.pixelSize: 11

@@ -168,6 +168,14 @@ def main():
         check("in_s" not in call("get_clip_monitor")[0], "marks away")
         refused("invalid_argument", "set_clip_monitor", in_s=3, out_s=1)
         refused("invalid_argument", "set_clip_monitor", in_s=999)
+        E.eval("(function(){root.currentWorkspace='Logging'; return true})()")
+        wait_until(lambda: E.eval("!!loggingWorkspaceLoader.item"), 20, "Logging")
+        check(call("get_clip_monitor")[0]["logging"].get("empty") is True, "Logging's own monitor: empty")
+        E.eval("(function(){loggingWorkspaceLoader.item.openItem('%s', 0, 2); return true})()" % I["av.mp4"])
+        wait_until(lambda: abs(call("get_clip_monitor")[0]["logging"].get("position_s", 0) - 2) < .1, 15, "its position")
+        r = call("get_clip_monitor")[0]["logging"]
+        check(r["binItemId"] == I["av.mp4"] and r["visible"] and not r["playing"] and r["tab"] == "Clip Information" and r["duration_s"] > 2, f"... the file, where it stands ({r})")
+        E.eval("(function(){root.currentWorkspace='Editing'; return true})()")
 
         # ---- the size of the preview
         check(call("get_proxies")[0]["previewScale"] == 1, "full size at first")

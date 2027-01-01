@@ -1183,6 +1183,7 @@ ApplicationWindow {
         importDialog: timelineImportDialog
         exportDialog: timelineExportDialog
         workspace: editingWorkspaceLoader.item
+        logging: loggingWorkspaceLoader.item
     }
     ObjectCommands { id: objectCommands; task: objectTask; workspace: editingWorkspaceLoader.item }
     StudioCommands { id: studioCommands; objects: objectCommands; project: projectCommands; render: renderWorkspaceLoader.item; settings: settingsWindow; autoTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.autoTask : null; trackTask: editingWorkspaceLoader.item ? editingWorkspaceLoader.item.colourLayout.trackTask : null; projectJson: function() { return root.getCompleteProjectJSON() } }
