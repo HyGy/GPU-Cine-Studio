@@ -199,23 +199,27 @@ Item {
     onGroupChanged: { refresh(); scroll.contentItem.contentY = 0 }
 
     // The cards: every model of the group, but of a family with one for each language only
-    // those that are here, or were asked for.
-    property var asked: []
+    // those that are here or on their way (the others have a box of their own below).
     property var shown: []
     readonly property var languages: AiModels.models.filter(function(m) { return m.info.family === "buzzasr" })
     function refresh() {
-        var l = AiModels.models.filter(function(m) { return kindOf(m) === group && (m.info.family === "" || m.state !== "absent" || m.partial || asked.indexOf(m.modelId) >= 0) })
+        var l = AiModels.models.filter(function(m) { return kindOf(m) === group && (m.info.family === "" || m.state !== "absent" || m.partial) })
         if (l.length !== shown.length || l.some(function(m, i) { return m !== shown[i] })) shown = l
     }
-    function ask(id) { if (asked.indexOf(id) < 0) asked = asked.concat([id]); refresh() }
     Component.onCompleted: refresh()
-    Connections { target: AiModels; function onModelsChanged() { page.asked = []; page.refresh() } }
+    Connections { target: AiModels; function onModelsChanged() { page.refresh() } function onUsedChanged() { page.refresh() } }
 
     // To this model, or the first one of this kind; the cards get their places
     // only when the window is there for the first time.
     property string wanted: ""
     function show(what) {
-        if (AiModels.item(what)) ask(what)
+        refresh()
+        var one = AiModels.item(what)
+        if (one && shown.indexOf(one) < 0) {        // not here: its language in the box
+            var codes = one.info.language.split(","), code = codes.indexOf(root.transcripts.language) >= 0 ? root.transcripts.language : codes[0]
+            if (one.info.family === "buzzasr") moreLanguage.currentIndex = languages.indexOf(one)
+            else if (one.info.family === "tinyasr") tinyLanguage.currentIndex = tiny.languages.findIndex(function(l) { return l.code === code })
+        }
         var m = AiModels.models.filter(function(m) { return m.modelId === what || m.info.task === what })[0]
         if (m) picked = kindOf(m)
         wanted = what
@@ -226,6 +230,8 @@ Item {
         var c = null
         for (var i = 0; i < cards.count && !c; i++) if (cards.itemAt(i).info.task === what || cards.itemAt(i).m.modelId === what) c = cards.itemAt(i)
         var f = scroll.contentItem
+        var one = AiModels.item(what)
+        if (!c && one && one.info.family !== "") c = one.info.family === "buzzasr" ? more : tiny
         if (c) f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, c.mapToItem(f.contentItem, 0, 0).y))
     }
 

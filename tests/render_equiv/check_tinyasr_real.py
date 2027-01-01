@@ -2,7 +2,7 @@
 """By hand, not in the test list: TinyASR as it is used. Downloads the real language pack (about
 35 MB, into the test's own data folder), tests it, and transcribes TINYASR_SOUND with it.
 
-    TINYASR_SOUND=/path/hu.wav TINYASR_LANGUAGE=hu GCS_AI_REAL_DOWNLOADS=1 \\
+    XDG_DATA_HOME=/tmp/tinyasr-data TINYASR_SOUND=/path/hu.wav TINYASR_LANGUAGE=hu GCS_AI_REAL_DOWNLOADS=1 \\
     RE_TEST_SCRIPT=$PWD/tests/render_equiv/check_tinyasr_real.py tests/render_equiv/run_app.sh tinyasr-real
 """
 import json
@@ -19,6 +19,8 @@ ST = "root.transcripts"
 
 
 def main():
+    if not os.environ.get("XDG_DATA_HOME", "").startswith("/tmp/"):
+        sys.exit("Set XDG_DATA_HOME to a folder under /tmp: the pack must not land in your own models folder.")
     sound = os.path.join(R.WORK, "sound.wav")
     os.makedirs(R.WORK, exist_ok=True)
     shutil.copy(os.environ["TINYASR_SOUND"], sound)
