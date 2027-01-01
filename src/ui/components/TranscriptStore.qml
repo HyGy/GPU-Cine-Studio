@@ -17,23 +17,36 @@ QtObject {
     property var notes: new Map()           // file -> what to know about the last try
     signal lineAdded(string file)
 
-    // [{id, name}]; "buzzasr" = the BuzzASR model of the chosen language
+    // [{id, name}]; "buzzasr" / "tinyasr" = that family's model for the chosen language
     readonly property var models: {
         var all = AiModels.models.filter(function(m) { return m.info.task === "speech" })
         var l = all.filter(function(m) { return m.info.family === "" }).map(function(m) { return { id: m.modelId, name: m.info.name } })
-        if (all.length > l.length) l.push({ id: "buzzasr", name: "BuzzASR (one language)" })
+        if (packs("buzzasr").length > 0) l.push({ id: "buzzasr", name: "BuzzASR (one language)" })
+        if (packs("tinyasr").length > 0) l.push({ id: "tinyasr", name: "TinyASR (small, quick)" })
         return l
     }
     property string model: known(models.map(function(m) { return m.id }), Backend.getSetting("transcript/model", ""), "whisper-large-v3")
-    readonly property bool single: model === "buzzasr"
-    readonly property var singles: AiModels.models.filter(function(m) { return m.info.family === "buzzasr" })
-    readonly property var languages: single ? singles.map(function(m) { return { code: m.info.language, name: m.info.languageName } }) : Speech.languages    // [{code, name}]
+    readonly property bool single: model === "buzzasr" || model === "tinyasr"       // the language must be chosen
+    function packs(family) { return AiModels.models.filter(function(m) { return m.info.family === family }) }
+    function codesOf(m) { return m.info.language.split(",") }       // (a TinyASR pack is for one to four)
+    // The languages of a family: [{code, name}], each once, by name.
+    function languagesOf(family) {
+        var names = new Map()
+        packs(family).forEach(function(m) { var n = m.info.languageName.split(", "); codesOf(m).forEach(function(c, i) { if (!names.has(c)) names.set(c, n[i] || c) }) })
+        return Array.from(names).map(function(x) { return { code: x[0], name: x[1] } }).sort(function(a, b) { return a.name.localeCompare(b.name) })
+    }
+    // Its model for a language: one that is here, else the one made for it in the first place.
+    function packFor(family, code) {
+        var l = packs(family).filter(function(m) { return codesOf(m).indexOf(code) >= 0 })
+        return l.filter(function(m) { return m.state === "ready" })[0] || l.filter(function(m) { return codesOf(m)[0] === code })[0] || l[0] || null
+    }
+    readonly property var languages: single ? languagesOf(model) : Speech.languages    // [{code, name}]
     property string anyLanguage: known(Speech.languages.map(function(l) { return l.code }), Backend.getSetting("transcript/language", ""), "")
     property string oneLanguage: Backend.getSetting("transcript/oneLanguage", Qt.locale().name.split("_")[0])
     readonly property string language: single ? known(languages.map(function(l) { return l.code }), oneLanguage, "en") : anyLanguage
-    readonly property var modelItem: AiModels.models.filter(function(m) { return single ? m.info.family === "buzzasr" && m.info.language === language : m.modelId === model })[0] || null
+    readonly property var modelItem: single ? packFor(model, language) : AiModels.models.filter(function(m) { return m.modelId === model })[0] || null
     // the makers' own numbers speak against this one
-    readonly property string advice: single && modelItem && modelItem.info.errors >= modelItem.info.errorsPlain
+    readonly property string advice: model === "buzzasr" && modelItem && modelItem.info.errors >= modelItem.info.errorsPlain
         ? "For " + modelItem.info.languageName + " its makers measured plain Whisper large v3 as the better one." : ""
     property bool testing: false            // automated tests: no real model
     readonly property bool ready: testing || (!!modelItem && modelItem.state === "ready")
@@ -68,7 +81,9 @@ QtObject {
         Backend.setSetting(single ? "transcript/oneLanguage" : "transcript/language", code)
     }
     function setModel(id) { model = id; Backend.setSetting("transcript/model", id) }
-    function languageName(code) { var l = Speech.languages.filter(function(x) { return x.code === code })[0]; return l && code !== "" ? l.name : code }
+    function languageName(code) { var l = Speech.languages.filter(function(x) { return x.code === code })[0]; if (!l) l = languagesOf("tinyasr").filter(function(x) { return x.code === code })[0]; return l && code !== "" ? l.name : code }
+    // (in the name of a BuzzASR model its language already is)
+    function modelName(m, code, none) { var tiny = m && m.info.family === "tinyasr"; return (tiny ? "TinyASR" : m.info.name) + (m.info.family === "buzzasr" ? "" : code ? ", " + languageName(code) : none) }
 
     // Another project, or the same one from its file.
     function open(dir) {
@@ -100,8 +115,7 @@ QtObject {
     }
     function label(v) {
         var m = v.model ? AiModels.item(v.model) : null
-        var s = !v.model ? v.name || "Subtitles" : m ? m.info.name : v.model
-        if (v.model && !(m && m.info.family) && v.lang) s += ", " + languageName(v.lang)
+        var s = !v.model ? v.name || "Subtitles" : m ? modelName(m, v.lang, "") : v.model + (v.lang ? ", " + languageName(v.lang) : "")
         if (v.bits) s += ", " + v.bits + "-bit"
         if (!v.done) s += " (part)"
         return v.lines.some(function(l) { return l.edited }) ? s + " \u270e" : s
@@ -195,7 +209,7 @@ QtObject {
     function addJob(q) {
         var m = AiModels.item(q.model)
         jobs.insert(0, { file: q.file, name: q.file.slice(q.file.lastIndexOf("/") + 1),
-                         what: (m ? m.info.name : q.model) + (m && m.info.family ? "" : q.language ? ", " + languageName(q.language) : ", language detected"),
+                         what: m ? modelName(m, q.language, ", language detected") : q.model,
                          device: "", state: "waiting", note: "", start: 0, end: 0 })
     }
     // (of a file's waiting jobs the oldest is the next)

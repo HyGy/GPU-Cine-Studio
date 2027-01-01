@@ -3,6 +3,7 @@
     <qresource prefix="/ml">
         <file>models.json</file>
         <file>buzzasr.json</file>
+        <file>tinyasr.json</file>
         <file>deeplpf.onnx</file>
     </qresource>
 </RCC>

@@ -4,7 +4,7 @@
 
 // Words with their times -> the lines of a transcript, and .srt / .vtt files.
 // Qt Core only; unit test: tests/unit/tst_speechlines.cpp.
-struct SpeechWord { QString text; double start = 0, end = 0; };     // seconds
+struct SpeechWord { QString text; double start = 0, end = 0; bool join = false; };     // seconds; join: no space before it
 struct SpeechLine { double start = 0, end = 0; QString text; bool edited = false; };
 
 namespace SpeechLines {

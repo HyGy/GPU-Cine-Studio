@@ -103,6 +103,16 @@ def main():
     card, view = (C.rect(api, "settingsWindow.contentItem", n) for n in ("aiModel_buzzasr-hu", "aiModelsScroll"))
     check("the cards fit into the page", card[0] + card[2] <= view[0] + view[2], {"card": card, "page": view})
 
+    tiny = api.eval("root.transcripts.languagesOf('tinyasr').map(function(l){return l.code})")
+    C.find(api, "settingsWindow.contentItem", "aiTinyLanguage", f"(o.currentIndex = {tiny.index('hu')})")
+    settle()
+    check("TinyASR: a language leads to its pack", "Hungarian, Finnish, Estonian" in C.find(api, "settingsWindow.contentItem", "aiTinyPack", "o.text"), {})
+    api.exec("settingsWindow.showAiModelsPage('tinyasr-hu-fi-et'); return true;")
+    settle(timeout=0.5)
+    check("a pack that is not here: no card of its own, the box shows its language", not look("aiModel_tinyasr-hu-fi-et") and look("aiTinyLanguages")
+          and C.find(api, "settingsWindow.contentItem", "aiTinyLanguage", "o.currentText") == "Hungarian", {})
+    C.snap("ai_models_tinyasr.png")
+
     # -- where they run
     dev = lambda: api.eval("AiModels.models.filter(function(m){return m.info.family===''||m.info.language==='hu'}).map(function(m){return m.device})")  # noqa: E731
     ids = [d["id"] for d in api.eval("AiModels.devices")]
@@ -258,6 +268,17 @@ def main():
     api.exec("AiModels.remove('two'); return true;")
     check("the last model takes the runtimes with it", listing(runtimes) == [] and listing(models) == []
           and "Also deleted" in item(api, "two", "note") and api.eval("AiModels.usedBytes") == 0, {"note": item(api, "two", "note")})
+
+    # one of a language family: a card only while it is here
+    pack = F.model(srv, "pack", b"x" * 1000, [], family="tinyasr", engine="tinyasr", language="hu,fi", languageName="Hungarian, Finnish")
+    pack.update(task="speech", devices=["cpu"])
+    F.set_list(api, [rt, gpu], [a, b, pack])
+    api.exec("settingsWindow.showAiModelsPage('pack'); return true;"); settle(timeout=0.5)
+    none = look("aiModel_pack"), look("aiTinyLanguages")
+    check("a pack is downloaded: it has a card", download("pack") == "ready" and (settle() or look("aiModel_pack")) and none == (False, True), {"before": none, "error": item(api, "pack", "error")})
+    api.exec("AiModels.remove('pack'); return true;"); settle()
+    check("... and deleted: the card goes, the language box stays", not look("aiModel_pack") and look("aiTinyLanguages"), {"state": item(api, "pack", "state")})
+    F.set_list(api, [rt, gpu], [a, b])
 
     # -- wrong files ----------------------------------------------------------
     srv.files["two.onnx"] = bytes(len(two))

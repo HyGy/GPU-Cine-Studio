@@ -18,7 +18,7 @@ bool endsSentence(const QString &w)
 SpeechLine lineOf(const QList<SpeechWord> &w, int from, int to)     // [from, to)
 {
     SpeechLine l{w[from].start, w[to - 1].end, {}, false};
-    for (int i = from; i < to; ++i) l.text += (i > from ? QStringLiteral(" ") : QString()) + w[i].text;
+    for (int i = from; i < to; ++i) l.text += (i > from && !w[i].join ? QStringLiteral(" ") : QString()) + w[i].text;
     return l;
 }
 

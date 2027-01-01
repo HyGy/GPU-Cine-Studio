@@ -58,6 +58,43 @@ private slots:
         QCOMPARE(c.model(QStringLiteral("buzzasr-ig"))->prompt, QStringLiteral("yo"));
     }
 
+    // The packs of TinyASR, as scripts/make-tinyasr-list.py wrote them.
+    void tinyPacks()
+    {
+        QFile f(QStringLiteral(GCS_SOURCE_DIR "/src/core/ml/tinyasr.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QString error;
+        const AiCatalogue c = AiCatalogue::parse(f.readAll(), false, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(c.models.size(), 38);
+        QSet<QString> seen;
+        for (const AiEntry &e : c.models) {
+            QVERIFY2(e.family == QLatin1String("tinyasr") && e.engine == QLatin1String("tinyasr") && e.devices == QStringList{QStringLiteral("cpu")}, qPrintable(e.id));
+            QVERIFY2(e.files.size() == 2 && e.files.at(1).name == QLatin1String("silero_vad.onnx.gz"), qPrintable(e.id));
+            const QStringList codes = e.language.split(QLatin1Char(','));
+            QCOMPARE(e.languageName.split(QStringLiteral(", ")).size(), codes.size());
+            for (const QString &l : codes) seen << l;
+        }
+        QCOMPARE(seen.size(), 94);       // (bn, en and fa are in several)
+    }
+
+    void gunzip()
+    {
+        QTemporaryDir dir;
+        const QString plain = dir.filePath(QStringLiteral("a")), gz = plain + QStringLiteral(".gz");
+        const QByteArray text = QByteArray("speech ").repeated(300000);
+        { QFile f(plain); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(text); }
+        QCOMPARE(QProcess::execute(QStringLiteral("gzip"), {QStringLiteral("-k"), plain}), 0);
+        QString error;
+        QCOMPARE(AiArchive::gunzip(gz, 1 << 24, &error), text);
+        QCOMPARE(error, QString());
+        QVERIFY(AiArchive::gunzip(gz, 1 << 20, &error).isEmpty() && !error.isEmpty());      // bigger than allowed
+        QVERIFY(AiArchive::gunzip(plain, 1 << 24, &error).isEmpty());                        // not one
+        QFile half(gz);
+        QVERIFY(half.resize(half.size() / 2));
+        QVERIFY(AiArchive::gunzip(gz, 1 << 24, &error).isEmpty());
+    }
+
     void catalogue()
     {
         QString error;

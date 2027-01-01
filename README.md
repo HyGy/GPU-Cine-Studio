@@ -161,6 +161,12 @@ are shown for every language; for about a quarter of them plain Whisper is the
 better one. The makers' file is used as it is. It needs 4.8 GB of free video
 memory; with less it is loaded with 8-bit numbers (about half).
 
+[TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) is the small one: packs
+of a few dozen MB for one to four languages each, more than 70 languages in all. It runs on
+the processor alone, many times faster than real time, and is less accurate than
+the large Whisper, above all with noise or several voices. Choose the language
+yourself, it does not detect it.
+
 Transcribe is also in the menu of a timeline clip, of a file or folder in the
 Project Bin, and in the Timeline menu (Transcribe Selected Clips). Timeline >
 Transcribe All Files of the Project Bin, or the button on Render > Transcript
@@ -276,6 +282,13 @@ seconds of them whatever their size.
 
    ```bash
    scripts/build-whisper.sh
+   ```
+
+   and TinyASR, into `./external_libs/tinyasr` (fetches a Rust compiler of its own
+   if yours is older than 1.85):
+
+   ```bash
+   scripts/build-tinyasr.sh
    ```
 
 4. The app, against that GStreamer:

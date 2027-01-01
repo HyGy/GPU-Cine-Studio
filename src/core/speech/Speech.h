@@ -17,7 +17,8 @@ class AiModels;
 // for the model (AiModels::deviceFor); on the CPU nothing of the GPU is opened. When the GPU fails, the
 // same file is done on the processor, from the start, and `note` says so.
 //
-// whisper.cpp itself comes with the program (scripts/build-whisper.sh); the
+// whisper.cpp itself comes with the program (scripts/build-whisper.sh), and so
+// does TinyASR (scripts/build-tinyasr.sh), which only runs on the processor; the
 // models are downloaded in Settings > AI > Models.
 //
 // A transcript is <project>/transcripts/<000>/<clip>_<hash of its path>.json:
@@ -75,7 +76,8 @@ signals:
     void finished(const QString &file, bool ok, const QString &note);   // note: why not, or what to know
 
 private:
-    QString libraryDir() const;
+    QString libraryDir(bool tiny = false) const;
+    QString missing(const QString &modelId) const;      // what the program lacks for it, "" = nothing
     void run(bool gpu);
     void read();
     void answer(const QJsonObject &o);

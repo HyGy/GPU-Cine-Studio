@@ -98,7 +98,7 @@ QString readEntry(const QJsonObject &o, bool isModel, bool localHttp, AiEntry *e
         e->prompt = str("prompt");
         e->errors = o.value(QLatin1String("errors")).toDouble();
         e->errorsPlain = o.value(QLatin1String("errorsPlain")).toDouble();
-        if (!e->engine.isEmpty() && e->engine != QLatin1String("whisper") && e->engine != QLatin1String("voice")) return e->id + QStringLiteral(": unknown engine");
+        if (!e->engine.isEmpty() && e->engine != QLatin1String("whisper") && e->engine != QLatin1String("tinyasr") && e->engine != QLatin1String("voice")) return e->id + QStringLiteral(": unknown engine");
         if (!e->graph.isEmpty() && (!isPlainName(e->graph) || names.contains(e->graph) || e->graph == QLatin1String("installed.json")))
             return e->id + QStringLiteral(": bad graph name");
         if (e->task.isEmpty() || e->summary.isEmpty() || e->trainingData.isEmpty() || (e->runtimes.isEmpty() && e->engine.isEmpty()))
