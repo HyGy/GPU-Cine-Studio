@@ -142,7 +142,7 @@
               },
               "view": {
                 "type": "string",
-                "description": "What is drawn over the picture: parts or depth grid."
+                "description": "What is drawn over the picture: parts, depth grid, both or nothing."
               }
             }
           }

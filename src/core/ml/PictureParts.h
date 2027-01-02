@@ -20,8 +20,8 @@ struct AiResult;
 // names every place, a second one (task "depth") says how far it is. QML singleton "PictureParts".
 //
 // Parts: kKinds in the .cpp; their numbers are in the projects' corrections and do not change.
-// The drawn picture: image://pictureparts/<id>/<parts shown, one bit each; + kGrid: no colours, a grid that
-// lies on the surfaces as the distances say>/<corrections>, the last one
+// The drawn picture: image://pictureparts/<id>/<parts shown, one bit each; + kGrid: a grid too that lies
+// on the surfaces as the distances say; + kNoColours: only that>/<corrections>, the last one
 // URL-encoded: "<part>=<mask name of MaskStore>", with | between them; a later one counts.
 // Only in memory: a look takes a moment, and the corrections are in the project (ObjectStore.qml).
 class PictureParts : public QObject
@@ -47,7 +47,7 @@ public:
     // What is known of it: {id, depth: bool, share: [0..1 of each part]}, {error} or {}.
     Q_INVOKABLE QVariantMap at(const QString &path, double time, const QString &parts, const QString &depth) const;
 
-    static constexpr int kGrid = 1024;
+    static constexpr int kGrid = 1024, kNoColours = 2048;
     struct Found {
         int w = 0, h = 0;
         std::vector<uchar> part;            // of every place, the whole picture at most 960 wide or high

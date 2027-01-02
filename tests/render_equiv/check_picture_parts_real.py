@@ -73,6 +73,9 @@ def main():
             snap(f"parts_{os.path.basename(movie)[:-4]}_{s}.png")
         api.exec(f"{PN}.showGrid(true); return true;"); settle(timeout=1)
         snap(f"parts_{os.path.basename(movie)[:-4]}_grid.png")
+        api.exec(f"{PN}.showColours(false); return true;"); settle(timeout=1)
+        snap(f"parts_{os.path.basename(movie)[:-4]}_only_grid.png")
+        api.exec(f"{PN}.showColours(true); return true;")
         api.exec(f"{PN}.showGrid(false); return true;")
         if os.environ.get("GCS_PARTS_CLICK"):
             x, y, part = (float(v) for v in os.environ["GCS_PARTS_CLICK"].split(":"))

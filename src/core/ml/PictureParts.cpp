@@ -11,6 +11,7 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QMutex>
+#include <QPainter>
 #include <QQuickImageProvider>
 #include <QUrl>
 #include <algorithm>
@@ -245,7 +246,13 @@ QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QIma
             for (int x = 0; x < W; ++x) if (l[x] > 127) part[size_t(y) * size_t(W) + size_t(x)] = uchar(p);
         }
     }
-    if ((shown & kGrid) && !f.near.empty() && !share) return grid(f, part, shown);
+    const bool withGrid = (shown & kGrid) && !f.near.empty() && !share;
+    if ((shown & kNoColours) && !share) {
+        if (withGrid) return grid(f, part, shown);
+        QImage none(W, H, QImage::Format_ARGB32_Premultiplied);
+        none.fill(Qt::transparent);
+        return none;
+    }
     int colour[kParts][3] = {};
     for (const Kind &k : kKinds) std::copy(k.colour, k.colour + 3, colour[k.part]);
     const bool distances = !f.near.empty();
@@ -271,6 +278,11 @@ QImage PictureParts::draw(const Found &f, int shown, const QList<QPair<int, QIma
         }
     }
     if (share) { share->clear(); for (const qint64 n : count) *share << double(n) / (double(W) * H); }
+    if (withGrid) {
+        const QImage lines = grid(f, part, shown);
+        out = out.scaled(lines.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QPainter(&out).drawImage(0, 0, lines);
+    }
     return out;
 }
 
@@ -285,7 +297,7 @@ QImage PictureParts::grid(const Found &f, const std::vector<uchar> &part, int sh
     std::vector<float> flat(n);
     for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) flat[size_t(y) * size_t(W) + size_t(x)] = value(f.near, f.dw, xs[size_t(x)], ys[size_t(y)]);
     flat = blurred(blurred(flat, W, H, 3), W, H, 3);
-    const std::vector<float> calm = blurred(blurred(flat, W, H, 7), W, H, 7);       // leaves and stones would only tangle the lines
+    const std::vector<float> calm = blurred(blurred(flat, W, H, 14), W, H, 14);       // leaves and stones would only tangle the lines
     std::vector<uchar> of(n);
     std::vector<float> place[3];
     for (auto &p : place) p.resize(n);
@@ -307,7 +319,7 @@ QImage PictureParts::grid(const Found &f, const std::vector<uchar> &part, int sh
         for (int x = 1; x + 1 < W; ++x) {
             const size_t i = size_t(y) * size_t(W) + size_t(x);
             const int p = of[i];
-            if (p == 0 || !(shown >> p & 1) || flat[i] < .012f) continue;
+            if (p == 0 || !(shown >> p & 1) || flat[i] < .004f) continue;
             float line = 0, dark = 0;
             for (int k = 0; k < 3; ++k) {
                 if (k == 1 && (p == 1 || p == kWater)) continue;        // no heights on the ground: they would cross it aslant
@@ -315,10 +327,15 @@ QImage PictureParts::grid(const Found &f, const std::vector<uchar> &part, int sh
                 const float gx = (v[i + 1] - v[i - 1]) / 2, gy = (v[i + size_t(W)] - v[i - size_t(W)]) / 2;
                 const float steep = std::sqrt(gx * gx + gy * gy) + 1e-9f;
                 if (steep > .5f) continue;                              // from one thing to another behind it
-                const float room = std::clamp((1 / steep - 11) / 16, 0.f, 1.f);         // far away the lines would be one on the other
-                const float away = std::abs(v[i] - std::round(v[i])) / steep;
-                line = std::max(line, std::clamp(2.1f - away, 0.f, 1.f) * room);
-                dark = std::max(dark, std::clamp(4.5f - away, 0.f, 1.f) * room);
+                // far away the lines would be one on the other: there only every second, fourth... is left
+                for (float every = 1; every <= 64; every *= 2) {
+                    const float gap = every / steep, room = std::clamp((gap - 20) / 20, 0.f, 1.f);
+                    if (room <= 0) continue;
+                    const float q = v[i] / every, away = std::abs(q - std::round(q)) * gap;
+                    line = std::max(line, std::clamp(2.1f - away, 0.f, 1.f) * room);
+                    dark = std::max(dark, std::clamp(4.5f - away, 0.f, 1.f) * room);
+                    if (room >= 1) break;
+                }
             }
             if (dark <= 0) continue;
             const int white = int(line * 240), alpha = int(line * 240 + (1 - line) * dark * 110);

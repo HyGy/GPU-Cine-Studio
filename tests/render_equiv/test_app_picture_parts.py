@@ -98,13 +98,17 @@ def main():
     load("sam21-tiny"); load("far")
     wait_until(lambda: p("found.depth") is True, 90, "the distances")
     click(api, inside(PN, "stabView_1"))
-    wait_until(lambda: "/2047/" in painted(), 10, "the grid")
+    wait_until(lambda: "/2047/" in painted(), 10, "the grid too")
+    both = picture()
+    check("colours and grid together", both(0.5, 0.2)[2] > 40 and p("partsState()")["view"] == "parts, depth grid", {"sky": both(0.5, 0.2)})
+    click(api, inside(PN, "stabView_0"))
+    wait_until(lambda: "/4095/" in painted(), 10, "only the grid")
     at = picture()
     below = [at((x + 0.5) / 40, (y + 0.5) / 40)[3] for x in range(40) for y in range(22, 39)]
     check("the grid: lines on the ground, none in the sky", sum(a > 60 for a in below) > 20 and sum(a == 0 for a in below) > 100 and all(at((x + 0.5) / 40, 0.2)[3] == 0 for x in range(40)),
           {"lines": sum(a > 60 for a in below), "free": sum(a == 0 for a in below), "note": p("partsNote")})
     snap("depth_grid.png")
-    click(api, inside(PN, "stabView_0"))
+    click(api, inside(PN, "stabView_0")); settle(); click(api, inside(PN, "stabView_1"))
     wait_until(lambda: "/1023/" in painted(), 10, "the colours")
     click(api, MON, 1, 0.5, 0.5); settle()
     check("nothing chosen: a click says to choose first; the magnifier is beside the mouse", "First choose" in p("clickNote") and p("corrections.length") == 0
@@ -155,6 +159,22 @@ def main():
     wait_until(lambda: p("playing") is True, 10, "playing")
     check("nothing is drawn while it plays", painted() == "", {"painted": painted()})
     api.exec(f"{MON}.engine.pause(); return true;"); settle()
+
+    # -- a film of another shape: what lies over the picture never has the size of the one before
+    other = os.path.join(R.WORK, "square.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=480x480:r=25:d=2", "-pix_fmt", "yuv420p", other], check=True)
+    api.exec(f"Backend.projectBinModel.addFile({J(other)}); return true;")
+    wait_until(lambda: api.eval(f"Backend.projectBinModel.itemIdForPath({J(other)})") != "", 30, "import")
+    shape = lambda: api.eval(f"[{PN}.file, {MON}.width / {MON}.height]")  # noqa: E731
+    api.exec(f"{LW}.openItem(Backend.projectBinModel.itemIdForPath({J(other)}), 3, 0); return true;")
+    seen = []
+    def there():  # noqa: E306
+        seen.append(shape())
+        return seen[-1][0] == other and abs(seen[-1][1] - 1) < 0.01
+    wait_until(there, 20, "the square film")
+    check("another shape: never the new film with the old one's shape", all(abs(r - 1) < 0.01 for f, r in seen if f == other), {"seen": seen})
+    api.exec(f"{LW}.openItem({J(item)}, 3, 0); return true;")
+    wait_until(lambda: shape()[0] == MOVIE, 20, "the first film again")
 
     # -- the G mark of a graded clip on the timeline says what the grade does
     g = {"type": "grade", "enabled": True, "nodes": [{"id": "n1", "type": "corrector", "label": "Warm", "enabled": True, "params": {"temperature": 0.5}}], "links": []}

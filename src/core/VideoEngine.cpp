@@ -201,6 +201,9 @@ void VideoEngine::loadVideo(const QString &filePath, bool autoPlay) {
     m_position = 0;
     emit durationChanged();
     emit positionChanged();
+    // ... nor its picture size: what is drawn over the picture would have the wrong shape
+    m_resolution = m_frameRate = m_aspectRatio = QStringLiteral("-");
+    emit metadataChanged();
 
     // Setup new pipeline
     setupPipeline();
@@ -613,6 +616,7 @@ gboolean VideoEngine::busCallback(GstBus *bus, GstMessage *msg, gpointer data) {
             break;
         case GST_MESSAGE_ASYNC_DONE:
             engine->updateDuration();
+            if (engine->m_resolution == QLatin1String("-")) engine->updateMetadata();      // (the picture's size was not known yet at PAUSED)
             break;
         case GST_MESSAGE_TAG: {
             GstTagList *tags = nullptr;

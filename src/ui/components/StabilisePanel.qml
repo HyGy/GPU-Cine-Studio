@@ -67,7 +67,9 @@ Item {
     readonly property string depthId: depthModel ? depthModel.modelId : ""
     property int hiddenParts: Number(Backend.getSetting("stabilise/hiddenParts", 0))       // one bit each
     readonly property int shownParts: 1023 & ~hiddenParts
-    property bool grid: String(Backend.getSetting("stabilise/grid", false)) === "true"       // not the colours, a grid on the surfaces
+    property bool colours: String(Backend.getSetting("stabilise/colours", true)) !== "false"     // the parts in their colours
+    property bool grid: String(Backend.getSetting("stabilise/grid", false)) === "true"           // a grid on the surfaces
+    function showColours(on) { colours = on; Backend.setSetting("stabilise/colours", on) }
     function showGrid(on) { grid = on; Backend.setSetting("stabilise/grid", on) }
     function showPart(i, on) { hiddenParts = on ? hiddenParts & ~(1 << i) : hiddenParts | 1 << i; Backend.setSetting("stabilise/hiddenParts", hiddenParts) }
     readonly property bool looking: visible && file !== "" && !playing && partsId !== "" && shownParts !== 0
@@ -84,7 +86,7 @@ Item {
     readonly property var otherKinds: allKinds.filter(function(k) { return kinds.indexOf(k) < 0 })
     // What is known of the picture that is shown, for the AI tool get_clip_monitor.
     function partsState() {
-        var o = { note: partsNote, view: grid && found.depth ? "depth grid" : "parts" }
+        var o = { note: partsNote, view: (colours ? ["parts"] : []).concat(grid && found.depth ? ["depth grid"] : []).join(", ") }
         if (partsId !== "") o.model = partsId
         if (found.depth) o.depthModel = depthId
         if (found.share) o.parts = allKinds.filter(function(k) { return isThere(found.share[k.part], k.part) }).map(function(k) { return { name: k.name, share: Math.round(found.share[k.part] * 1000) / 1000, shown: (shownParts >> k.part & 1) === 1 } })
@@ -102,7 +104,7 @@ Item {
         ? (task.revision, store.partsOf(file).map(function(o) { return { id: o.id, part: o.part, mask: task.nameAt(file, o.id, position), shot: task.shotAt(file, o.id, position) } }).filter(function(c) { return c.mask !== "" || c.shot }))
         : []
     readonly property bool correcting: corrections.some(function(c) { return c.shot && !c.shot.error && !c.shot.look && c.mask === "" || root.task.busy(root.file, c.id, root.position) })
-    readonly property string picture: found.id ? "image://pictureparts/" + encodeURIComponent(found.id + "/" + (shownParts + (grid ? 1024 : 0)) + "/" + corrections.filter(function(c) { return c.mask !== "" }).map(function(c) { return c.part + "=" + c.mask }).join("|")) : ""
+    readonly property string picture: found.id ? "image://pictureparts/" + encodeURIComponent(found.id + "/" + (shownParts + (grid ? 1024 : 0) + (colours ? 0 : 2048)) + "/" + corrections.filter(function(c) { return c.mask !== "" }).map(function(c) { return c.part + "=" + c.mask }).join("|")) : ""
     function click(x, y) {
         if (!found.id) return
         if (clickPart < 0) { clickNote = "First choose what the thing is: the round button behind a part, or Other..."; return }
@@ -119,7 +121,7 @@ Item {
     readonly property string partsNote: partsId === "" ? "Download a model for the parts of the picture first (Models...)."
         : clickNote !== "" ? clickNote : shownParts === 0 ? "No part is switched on." : playing ? "The parts are shown when the picture stands."
         : found.error ? found.error : !found.id ? "Looking at the picture... (the first time the model is loaded too)" : correcting ? "Finding what was clicked..."
-        : depthId === "" ? "For the distances download a distance model too (Models...)." : !found.depth ? "Measuring the distances..." : grid ? "The grid lies on the ground and the walls as the model sees them: its squares grow smaller far away. On an even road the lines are straight; where they bend without a reason, the distance is wrong there. Very far things have no grid."
+        : depthId === "" ? "For the distances download a distance model too (Models...)." : !found.depth ? "Measuring the distances..." : grid ? "The grid lies on the ground and the walls as the model sees them: farther away only every second, fourth... line is drawn. On an even road the lines are straight; where they bend without a reason, the distance is wrong there."
         : "Mountains, plants and other still things: near ones are lighter, far ones darker."
 
     property var values: start()
@@ -349,14 +351,14 @@ Item {
                             required property string modelData
                             required property int index
                             readonly property bool works: index === 0 || root.depthId !== ""
-                            readonly property bool on: (index === 1) === (root.grid && root.depthId !== "")
+                            readonly property bool on: index === 0 ? root.colours : root.grid && works
                             objectName: "stabView_" + index
                             implicitWidth: colourText.implicitWidth + 14; implicitHeight: 20; radius: 3
                             color: on ? "#2f5d8c" : works && colourArea.containsMouse ? "#3a3e44" : "#26292c"; border.color: on ? "#4a9eff" : "#46494e"
                             Text { id: colourText; anchors.centerIn: parent; text: parent.modelData; color: parent.on ? "white" : parent.works ? "#b8bcc2" : "#5c6268"; font.pixelSize: 11 }
-                            MouseArea { id: colourArea; anchors.fill: parent; hoverEnabled: true; onClicked: if (parent.works) root.showGrid(parent.index === 1) }
+                            MouseArea { id: colourArea; anchors.fill: parent; hoverEnabled: true; onClicked: if (parent.index === 0) root.showColours(!parent.on); else if (parent.works) root.showGrid(!parent.on) }
                             ToolTip.visible: colourArea.containsMouse; ToolTip.delay: 500
-                            ToolTip.text: index === 0 ? "Every part in its own colour" : works ? "A grid over the picture that shows how far the model thinks everything is.\nOnly on the parts that are switched on." : "Needs a distance model: Models..."
+                            ToolTip.text: index === 0 ? "Every part in its own colour. Can be on together with the grid" : works ? "A grid over the picture that shows how far the model thinks everything is.\nOnly on the parts that are switched on." : "Needs a distance model: Models..."
                         }
                     }
                 }
