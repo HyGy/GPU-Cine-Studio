@@ -238,6 +238,14 @@ def depth_model(srv, id, runtimes, **kw):
         [("pixel_values", [1, 3, 518, 518])], [("Identity", ["d"], "predicted_depth")], [("predicted_depth", [1, 28, 28])], [("d", [1, 28, 28], d.tobytes())]))], **kw)
 
 
+def motion_model(srv, id, runtimes, **kw):
+    """In place of SEA-RAFT: nothing moves, whatever the pictures are."""
+    import numpy as np
+    d = np.zeros((1, 2, 720, 960), "<f4")
+    return entry(srv, id, task="motion", summary="A test model.", attribution="", trainingData="None.", runtimes=runtimes, files=[srv.file(id + ".onnx", _onnx(
+        [("first", [1, 3, 720, 960]), ("second", [1, 3, 720, 960])], [("Identity", ["d"], "flow")], [("flow", [1, 2, 720, 960])], [("d", [1, 2, 720, 960], d.tobytes())]))], **kw)
+
+
 def edge_model(srv, id, runtimes, **kw):
     """In place of ViTMatte: near the edge what is bright belongs to the object. Its sizes are open, as ViTMatte's are."""
     import numpy as np

@@ -50,6 +50,9 @@ Item {
     Connections {
         target: root.engine
         ignoreUnknownSignals: true
-        function onPlayingChanged() { if (!root.engine.playing && root.engine.position > 0 && root.visible) Qt.callLater(root.panel.settle) }
+        function onPlayingChanged() {
+            var file = root.engine.currentFile      // (stopped because another one is opened: that one stays where it is put)
+            if (!root.engine.playing && root.engine.position > 0 && root.visible) Qt.callLater(function() { if (root.engine.currentFile === file) root.panel.settle() })
+        }
     }
 }

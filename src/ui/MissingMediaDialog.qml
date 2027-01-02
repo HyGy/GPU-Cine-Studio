@@ -236,6 +236,7 @@ Window {
         if (clips.live > 0) workspace.retryMedia()
         else Backend.refreshProxyInstallations()
         root.objects.relink(mp)
+        Stabiliser.relink(obj)
         reloadSourceMonitor(mp)
         Backend.logOperation("media_relink", { files: foundMatches.length, binItems: binIds.length,
                                                clips: clips.live + clips.stored, foundByName: byName, folder: searchRoot })

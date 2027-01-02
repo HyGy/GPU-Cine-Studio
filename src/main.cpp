@@ -35,6 +35,7 @@
 #include "core/ml/MaskTracker.h"
 #include "core/ml/ObjectMask.h"
 #include "core/ml/PictureParts.h"
+#include "core/stab/Stabiliser.h"
 #include "core/ObjectLinks.h"
 #include "core/ColourMatte.h"
 #include "core/WindowTracker.h"
@@ -718,6 +719,9 @@ int main(int argc, char *argv[]) {
     // Stabilisation tab of Logging: sky, road, vehicle in the picture, image://pictureparts/...
     PictureParts pictureParts(&aiModels, &aiWorker, maskStore);
     qmlRegisterSingletonInstance<PictureParts>("VideoEditor", 1, 0, "PictureParts", &pictureParts);
+    // ... and the stabilising itself
+    Stabiliser stabiliser(&aiModels, &aiWorker, &cameras);
+    qmlRegisterSingletonInstance<Stabiliser>("VideoEditor", 1, 0, "Stabiliser", &stabiliser);
     CleanVoice cleanVoice(&aiModels);
     qmlRegisterSingletonInstance<CleanVoice>("VideoEditor", 1, 0, "CleanVoice", &cleanVoice);
     ObjectLinks::voice = CleanVoice::resolved;
@@ -802,6 +806,7 @@ int main(int argc, char *argv[]) {
         objectMask.setBackend(backend);
         maskTracker.setBackend(backend);
         maskEdges.setBackend(backend);
+        stabiliser.setBackend(backend);
         // At the top of the log: what it runs on, should it crash later.
         if (backend) qInfo().noquote() << "System:\n" + ProblemReport(backend).systemText();
         if (backend) {

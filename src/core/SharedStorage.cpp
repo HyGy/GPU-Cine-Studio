@@ -146,6 +146,7 @@ QVariantList SharedStorage::projectUsage(const QString &dir) const
     QVariantList l{
         one("stills", "Stills", QStringLiteral("stills")),
         one("luts", "LUTs", QStringLiteral("luts")),
+        one("stabilised", "Stabilised recordings (versions, calculated movements)", QStringLiteral("stabilised")),
         fileList("project", QStringLiteral("Project files"), dir,
                  QDir(dir).entryList({QStringLiteral("*.gpucs"), QStringLiteral("*.gpucs.bak"), QStringLiteral("*.gpucs.autosave"), QStringLiteral("*.gpucs.autosave.corrupt")},
                                      QDir::Files | QDir::Hidden, QDir::Name),

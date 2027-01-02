@@ -228,7 +228,7 @@ QImage Reader::at(double seconds, bool *clamped)
 
 // ---- Sequence ---------------------------------------------------------------
 
-Sequence::Sequence(const QString &path, const QStringList &hw, std::function<bool()> stopped, const QString &want)
+Sequence::Sequence(const QString &path, const QStringList &hw, std::function<bool()> stopped, const QString &want, bool fine)
     : m_hw(hw), m_stopped(std::move(stopped))
 {
     m_pipeline = gst_pipeline_new("mediasequence");
@@ -237,6 +237,7 @@ Sequence::Sequence(const QString &path, const QStringList &hw, std::function<boo
     GstElement *scale = gst_element_factory_make("videoscale", nullptr);
     m_sink = gst_element_factory_make("appsink", nullptr);
     gst_util_set_object_arg(G_OBJECT(flip), "video-direction", "auto");     // upright as on the timeline
+    if (fine) gst_util_set_object_arg(G_OBJECT(scale), "method", "bilinear2");
     GstCaps *caps = gst_caps_from_string(want.toUtf8().constData());
     g_object_set(m_sink, "caps", caps, "sync", FALSE, "max-buffers", 4, "drop", FALSE, "enable-last-sample", FALSE, nullptr);
     gst_caps_unref(caps);

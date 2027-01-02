@@ -1174,6 +1174,7 @@ ApplicationWindow {
     function openObjects(dir, list) {
         objectTask.closeProject()
         objectStore.openProject(dir, list)
+        Stabiliser.openProject(dir)
     }
     function showAiModels(task) { settingsWindow.showAiModelsPage(task || "") }
     ProjectCommands {

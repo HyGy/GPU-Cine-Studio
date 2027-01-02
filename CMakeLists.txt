@@ -166,6 +166,8 @@ set(SOURCES
     src/core/ml/AutoColour.cpp
     src/core/ml/ObjectMask.cpp
     src/core/ml/PictureParts.cpp
+    src/core/stab/StabMath.cpp
+    src/core/stab/Stabiliser.cpp
     src/core/ml/MaskMath.cpp
     src/core/ml/HalfPrecision.cpp
     src/core/ml/AttentionParts.cpp
@@ -300,6 +302,8 @@ set(HEADERS
     src/core/ml/AutoColour.h
     src/core/ml/ObjectMask.h
     src/core/ml/PictureParts.h
+    src/core/stab/StabMath.h
+    src/core/stab/Stabiliser.h
     src/core/ml/MaskMath.h
     src/core/ml/HalfPrecision.h
     src/core/ml/AttentionParts.h
@@ -390,7 +394,7 @@ if(NOT MSVC)
     set_source_files_properties(src/core/ScopeEngine.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/StillGallery.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/AudioAnalysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
-    set_source_files_properties(src/core/ObjectLinks.cpp src/core/ml/AutoLutMath.cpp src/core/ml/MaskMath.cpp src/core/ml/ObjectMask.cpp src/core/ml/PictureParts.cpp src/core/ml/MaskEdges.cpp src/core/ml/MaskStore.cpp src/core/ml/HalfPrecision.cpp src/core/ml/SamMemory.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(src/core/ObjectLinks.cpp src/core/ml/AutoLutMath.cpp src/core/ml/MaskMath.cpp src/core/ml/ObjectMask.cpp src/core/ml/PictureParts.cpp src/core/stab/StabMath.cpp src/core/stab/Stabiliser.cpp src/core/ml/MaskEdges.cpp src/core/ml/MaskStore.cpp src/core/ml/HalfPrecision.cpp src/core/ml/SamMemory.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     set_source_files_properties(src/core/ColourMatte.cpp src/core/TrackMath.cpp src/core/WindowTracker.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     # the colour grade in CPU mode: per-pixel float maths
     set_source_files_properties(src/core/cpu/gstcsgradegraph.c src/core/cpu/gstcsgrade.c src/core/gl/gstobjectmask.c PROPERTIES COMPILE_OPTIONS "-O2")

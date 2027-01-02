@@ -2292,6 +2292,7 @@ Item {
 
                             Text {
                                 text: loggingWorkspace.timelineId !== "" ? (loggingWorkspace.store ? loggingWorkspace.store.nestedName(loggingWorkspace.timelineId) : "")
+                                      : stabilisePanel.version.id ? stabilisePanel.file.split('/').pop() + "  \u2013  " + stabilisePanel.version.name
                                       : videoEngine.currentFile ? videoEngine.currentFile.split('/').pop() : ""
                                 color: "#cccccc"
                                 font.pixelSize: 12
@@ -2553,14 +2554,19 @@ Item {
                             visible: loggingWorkspace.infoTab === 3
                             anchors.fill: parent
                             anchors.margins: 8
-                            file: objectsPanel.file
+                            monitorFile: objectsPanel.file
                             why: loggingWorkspace.timelineId !== "" ? "Recordings are stabilised, not timelines: load one of the timeline's files." : "Load a video into the Clip Monitor."
-                            itemId: objectsPanel.itemId
-                            pictureWidth: objectsPanel.size ? Number(objectsPanel.size[1]) : 0
-                            pictureHeight: objectsPanel.size ? Number(objectsPanel.size[2]) : 0
-                            fps: objectsPanel.fps
-                            seconds: objectsPanel.seconds
-                            milliseconds: videoEngine.position
+                            monitorWidth: objectsPanel.size ? Number(objectsPanel.size[1]) : 0
+                            monitorHeight: objectsPanel.size ? Number(objectsPanel.size[2]) : 0
+                            monitorFps: objectsPanel.fps
+                            monitorSeconds: objectsPanel.seconds
+                            monitorMs: videoEngine.position
+                            onShowRequested: function(path, s) {
+                                videoEngine.pause()
+                                timelineView.close()
+                                if (Speech.plainPath(videoEngine.currentFile) !== Speech.plainPath(path)) videoEngine.loadVideo(path, false)
+                                seekBarRef.seekTo(s * 1000)
+                            }
                             onSeekRequested: function(s) { seekBarRef.seekTo(s * 1000) }
                             onModelsRequested: root.showAiModels("stabilise")
                         }

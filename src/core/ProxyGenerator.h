@@ -9,6 +9,10 @@
 #include <atomic>
 #include <gst/gst.h>
 
+// An H.264 encoder element with its settings (gst_parse_launch text) on `device` ("nvidia", "vaapi",
+// "cpu"), or on what there is instead; "" = none. gop: every that many pictures a whole one; qp: 0 (best)..51.
+QString h264EncoderText(const QString &device, int gop, int qp);
+
 // Generates one proxy file for one (item, resolution) pair, on a worker
 // thread - same threading shape as WaveformGenerator (QObject worker moved
 // to its own QThread, signal/slot crossing the thread boundary). See

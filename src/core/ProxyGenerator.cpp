@@ -224,6 +224,17 @@ GValueArray *sortDecodersForBackend(GstElement *, GstPad *, GstCaps *, GValueArr
 
 } // namespace
 
+QString h264EncoderText(const QString &device, int gop, int qp)
+{
+    const QString enc = device == QLatin1String("cpu") ? GstElementDiscovery::findEncoderFactories("video/x-h264", device).value(0)
+                                                       : pickVideoEncoder("video/x-h264", device, nullptr, nullptr);
+    if (enc.isEmpty()) return {};
+    QString s = enc + qualityProperties(enc, qp);
+    if (encoderHasProperty(enc, "gop-size")) s += QStringLiteral(" gop-size=%1").arg(gop);
+    else if (encoderHasProperty(enc, "key-int-max")) s += QStringLiteral(" key-int-max=%1").arg(gop);
+    return s;
+}
+
 // === ProxyGeneratorWorker ===
 
 ProxyGeneratorWorker::ProxyGeneratorWorker(QObject *parent)

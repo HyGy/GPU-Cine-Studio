@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Stabilisation tab of the Logging workspace (its looks: nothing is computed yet) and the
+"""The Stabilisation tab of the Logging workspace (its looks; what it makes: test_app_stabiliser.py) and the
 left side with Media Browser and Project Bin that collapses as one.
 Run through tests/render_equiv/run_app.sh (RE_TEST_SCRIPT).
 """
@@ -39,7 +39,7 @@ def main():
     api.exec(f"{LW}.openItem({J(item)}, 3, 0); return true;")
     wait_until(lambda: api.eval(f"{PN}.file") == MOVIE and api.eval(f"{PN}.seconds") > 0, 30, "the clip in the monitor")
     settle()
-    check("it says that nothing is computed yet, and cannot be started", "Nothing is stabilised yet" in p("stabNote", "text") and p("stabStart", "enabled") is False, {})
+    check("no model: it says so and cannot be started", "Download a model" in p("stabNote", "text") and p("stabStart", "enabled") is False, {"note": p("stabNote", "text")})
     check("whole clip: its length", f"{N} frames" in p("stabLength", "text"), {"text": p("stabLength", "text"), "n": N})
     snap("stabilise_tab.png")
 
@@ -52,8 +52,9 @@ def main():
     check("a typed value moves the slider, a too big one stops at the end", abs(zoom[0] - 1.25) < 1e-6 and abs(zoom[1] - 1.25) < 1e-6 and api.eval(f"{PN}.values.zoom") == 2 and p("stabValue_zoom", "text").startswith("2"), {"zoom": zoom})
     api.exec(f"var f={inside(PN, 'stabScroll')}; f.contentY = Math.max(0, f.contentHeight - f.height); return true;")
     settle()
-    click(api, inside(PN, "stabOn_sky"))
-    check("an extra switched off: its slider rests", p("stabSlider_sky", "enabled") is False and p("stabSlider_near", "enabled") is True, {})
+    ready_ = p("stabSlider_bounce", "enabled")
+    click(api, inside(PN, "stabOn_bounce"))
+    check("an extra switched off: its slider rests; what does nothing yet cannot be moved", ready_ is True and p("stabSlider_bounce", "enabled") is False and p("stabSlider_near", "enabled") is False, {})
     snap("stabilise_extras.png")
 
     # -- the camera: found by typing, kept for the next time

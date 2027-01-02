@@ -100,6 +100,7 @@ for _id, _prog, _title, _desc in (
         ("unit-camera-list", "tst_cameralist", "Cameras and lenses", "the file of the program, the user's own, broken files"),
         ("unit-speech-lines", "tst_speechlines", "Transcripts: lines and subtitle files", "sentences, pauses, long lines, .srt and .vtt"),
         ("unit-track-maths", "tst_trackmath", "Window tracker: the measuring", "moves, zooms and turns with known answers, partly covered, nothing to follow"),
+        ("unit-stab-maths", "tst_stabmath", "Stabilising: the arithmetic", "the way of a made-up camera found again with its read-out and lens, made calm, drawn"),
         ("unit-audio-analysis", "tst_audioanalysis", "Sound measurements", "loudness, true peak, clipping, silences, tempo and beats of signals with known answers"),
         ("unit-auto-lut-math", "tst_autolutmath", "Automatic colour: pictures and LUTs", "the model's own numbers, LUT put together and fitted, .cube files"),
         ("unit-mask-math", "tst_maskmath", "Object mask: the arithmetic", "pictures for the model, masks back, the cut around the object, which answer is taken, grow and soften"),
@@ -363,6 +364,10 @@ T("bin-drag", "timeline", "Project Bin: files and folders dragged into folders",
 T("stabilise-tab", "timeline", "Stabilisation tab of Logging and its collapsible left side",
   "values typed and dragged, extras off, In to Out, its own models tab, the side closed and opened",
   [app("test_app_stabilise.py")], needs=("numpy",))
+
+T("stabiliser", "timeline", "Stabilisation tab: versions made and managed",
+  "stopped, a part made with its sound, other values from the same movement, a name, full size without models, the bin, deleted",
+  [app("test_app_stabiliser.py")], needs=("numpy",))
 
 T("picture-parts", "timeline", "Stabilisation tab: the parts of the picture",
   "no model, found and drawn in their colours, a part switched off, distances, corrected by a click, taken back, saved with the project, another model",

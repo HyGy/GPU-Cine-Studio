@@ -57,11 +57,12 @@ private:
 };
 
 // All pictures of a part of a file one after the other, upright and with square pixels, as
-// `caps` says (GRAY8 or BGRA, how large at most). One thread.
+// `caps` says (GRAY8 or BGRA, how large at most). fine: made smaller from all points, not from
+// the nearest few. One thread.
 class Sequence
 {
 public:
-    Sequence(const QString &path, const QStringList &hwElements, std::function<bool()> stopped, const QString &caps);
+    Sequence(const QString &path, const QStringList &hwElements, std::function<bool()> stopped, const QString &caps, bool fine = false);
     ~Sequence();
     Sequence(const Sequence &) = delete;
     Sequence &operator=(const Sequence &) = delete;

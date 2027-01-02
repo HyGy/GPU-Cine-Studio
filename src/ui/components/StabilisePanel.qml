@@ -4,17 +4,34 @@ import QtQuick.Layouts
 import VideoEditor 1.0
 
 // The Stabilisation tab under Logging's Clip Monitor: the recording that is loaded there, made steady
-// as a whole or from In to Out. Every try is a version of its own, so a worse one can be left.
-// The parts of the picture are found and shown (StabiliseMonitor.qml); nothing is stabilised yet: the values
-// can be moved, nothing is made with them.
+// as a whole or from In to Out (Stabiliser.h). Every try is a version of its own, so a worse one can be left.
+// A version is a small video first; the one that is good is made in full size from the same movement.
+// The parts of the picture are found and shown (StabiliseMonitor.qml); nothing is done with them yet.
 Item {
     id: root
-    property string file: ""                // "" = nothing that can be made steady is loaded
+    // What the monitor shows: a recording, or a version of one; the tab always belongs to the recording.
+    property string monitorFile: ""
+    property int monitorWidth: 0
+    property int monitorHeight: 0
+    property real monitorFps: 25
+    property real monitorSeconds: 0
+    property real monitorMs: 0
+    signal showRequested(string path, real s)
+    readonly property var version: { Stabiliser.revision; return monitorFile !== "" ? Stabiliser.versionOf(monitorFile) : ({}) }      // that is shown, {} = the recording
+    readonly property string nowFile: version.media || monitorFile
+    property string changing: ""            // from one to the other: the monitor does not know the size for a moment
+    onNowFileChanged: if (nowFile !== "") changing = ""
+    Timer { running: root.changing !== ""; interval: 5000; onTriggered: root.changing = "" }
+    readonly property string file: nowFile || changing      // "" = nothing that can be made steady is loaded
     property string why: ""                 // then: the reason
-    property string itemId: ""              // the file in the bin, whose In and Out count
-    property real seconds: 0
-    property int pictureWidth: 0
-    property int pictureHeight: 0
+    readonly property string itemId: { binNotes; return file !== "" ? Backend.projectBinModel.itemIdForPath(file) : "" }      // the file in the bin, whose In and Out count
+    property var length: ({ file: "", s: 0 })       // of the recording, for when a version is in the monitor
+    onMonitorSecondsChanged: noteLength()
+    onMonitorFileChanged: noteLength()
+    function noteLength() { if (monitorFile !== "" && !version.id && monitorSeconds > 0) length = { file: monitorFile, s: monitorSeconds } }
+    readonly property real seconds: length.file === file ? length.s : version.to || 0
+    readonly property int pictureWidth: version.width || monitorWidth
+    readonly property int pictureHeight: version.height || monitorHeight
     // The camera: what the file says; one chosen by hand counts for all recordings of the same camera and size.
     property int cameraNotes: 0
     readonly property string cameraModel: { cameraNotes; return file !== "" ? Cameras.modelOf(file) : "" }
@@ -24,8 +41,8 @@ Item {
     readonly property string camera: pickedCamera || foundCamera        // Cameras.camera(), "" = not known
     Connections { target: Cameras; function onModelRead(path) { if (path === root.file) root.cameraNotes++ } }
     property var task: null                 // ObjectTask: a click that corrects a part is an object of its own
-    property real fps: 25
-    property real milliseconds: 0           // where the monitor is
+    readonly property real fps: version.fps || monitorFps
+    readonly property real milliseconds: monitorMs + (version.from || 0) * 1000      // where the monitor is, in the recording
     signal seekRequested(real s)
     signal modelsRequested()
 
@@ -44,13 +61,13 @@ Item {
     // ---- what can be set: first what works on every recording, then what needs something to hold on to
     readonly property var always: [
         { id: "smoothing", name: "Smoothing", from: 0.1, to: 3, start: 0.8, unit: "s", tip: "How long a movement of the camera must last to stay. More: calmer, but curves are followed later" },
-        { id: "zoom", name: "Zoom", from: 1, to: 2, start: 1.4, unit: "x", tip: "How much of the edge may be cut off to have room for the correction" }
+        { id: "zoom", name: "Zoom", from: 1, to: 2, start: 1.4, unit: "x", tip: "How much of the edge may be cut off to have room for the correction.\nWhere it is not enough the picture is less calm for a moment" }
     ]
     readonly property var extras: [
         { id: "bounce", name: "Road bounce", from: 0, to: 100, start: 50, unit: "%", tip: "Takes out how much the camera itself is thrown up and down" },
-        { id: "near", name: "Near things", from: 0, to: 100, start: 50, unit: "%", tip: "Near things are moved on their own. Too much bends bushes and slopes" },
-        { id: "hills", name: "Hold the hills", from: 0, to: 100, start: 100, unit: "%", tip: "Keeps the far hills still. Does nothing where there are none" },
-        { id: "sky", name: "Calm the sky", from: 0, to: 100, start: 100, unit: "%", tip: "Takes out the flicker of clouds and far hills" }
+        { id: "near", name: "Near things", from: 0, to: 100, start: 50, unit: "%", later: true, tip: "Near things are moved on their own. Too much bends bushes and slopes" },
+        { id: "hills", name: "Hold the hills", from: 0, to: 100, start: 100, unit: "%", later: true, tip: "Keeps the far hills still. Does nothing where there are none" },
+        { id: "sky", name: "Calm the sky", from: 0, to: 100, start: 100, unit: "%", later: true, tip: "Takes out the flicker of clouds and far hills" }
     ]
 
     // ---- the parts of the picture (PictureParts.h): found by a model wherever the monitor stands
@@ -72,7 +89,7 @@ Item {
     function showColours(on) { colours = on; Backend.setSetting("stabilise/colours", on) }
     function showGrid(on) { grid = on; Backend.setSetting("stabilise/grid", on) }
     function showPart(i, on) { hiddenParts = on ? hiddenParts & ~(1 << i) : hiddenParts | 1 << i; Backend.setSetting("stabilise/hiddenParts", hiddenParts) }
-    readonly property bool looking: visible && file !== "" && !playing && partsId !== "" && shownParts !== 0
+    readonly property bool looking: visible && file !== "" && !version.id && changing === "" && !playing && partsId !== "" && shownParts !== 0
     readonly property var look: looking ? [file, position, partsId, depthId] : null
     onLookChanged: if (look) soon.restart(); else { soon.stop(); PictureParts.look("", 0, "", "") }
     Timer { id: soon; interval: 200; onTriggered: if (root.look) PictureParts.look(root.look[0], root.look[1], root.look[2], root.look[3]) }
@@ -119,7 +136,7 @@ Item {
     onPositionChanged: clickNote = ""
     onFileChanged: { clickNote = ""; clickPart = -1; seen = [] }
     readonly property string partsNote: partsId === "" ? "Download a model for the parts of the picture first (Models...)."
-        : clickNote !== "" ? clickNote : shownParts === 0 ? "No part is switched on." : playing ? "The parts are shown when the picture stands."
+        : clickNote !== "" ? clickNote : version.id ? "The parts are shown on the recording itself (Original)." : shownParts === 0 ? "No part is switched on." : playing ? "The parts are shown when the picture stands."
         : found.error ? found.error : !found.id ? "Looking at the picture... (the first time the model is loaded too)" : correcting ? "Finding what was clicked..."
         : depthId === "" ? "For the distances download a distance model too (Models...)." : !found.depth ? "Measuring the distances..." : grid ? "The grid lies on the ground and the walls as the model sees them: farther away only every second, fourth... line is drawn. On an even road the lines are straight; where they bend without a reason, the distance is wrong there."
         : "Mountains, plants and other still things: near ones are lighter, far ones darker."
@@ -129,6 +146,48 @@ Item {
     function start() { var v = {}; always.concat(extras).forEach(function(s) { v[s.id] = s.start }); return v }
     function set(id, v) { var n = Object.assign({}, values); n[id] = v; values = n }
     function turn(id, on) { var n = Object.assign({}, off); n[id] = !on; off = n }
+
+    // ---- the stabilising
+    readonly property var flowModels: AiModels.models.filter(function(m) { return m.info.task === "motion" && m.state === "ready" })
+    property string wantedFlow: String(Backend.getSetting("stabilise/flowModel", ""))
+    readonly property var flowModel: pick(flowModels, wantedFlow)
+    property bool wide: String(Backend.getSetting("stabilise/wide", true)) !== "false"       // 16:9 whatever the recording is
+    readonly property bool squarish: pictureWidth > 0 && Math.abs(pictureWidth / pictureHeight - 16 / 9) > 0.02 && pictureWidth > pictureHeight
+    readonly property var versions: { Stabiliser.revision; return file !== "" ? Stabiliser.versions(file) : [] }
+    property string versionNote: ""
+    property string asking: ""              // id of the version that is to be deleted, if the second click comes
+    function make() {
+        versionNote = Stabiliser.start({ media: file, from: from, to: to, fps: fps, width: pictureWidth, height: pictureHeight, flow: flowModel ? flowModel.modelId : "", depth: depthId, camera: camera,
+                                         smoothing: values.smoothing, zoom: values.zoom, bounce: off.bounce ? 0 : values.bounce / 100, aspect: squarish && wide ? "16:9" : "" })
+    }
+    function show(v) {                      // null = the recording
+        var path = v ? v.full || v.small : file, at = milliseconds / 1000
+        versionNote = ""; asking = ""
+        if (path === "") { versionNote = "The video of this version is not there any more."; return }
+        if (v) values = Object.assign({}, values, { smoothing: v.smoothing, zoom: v.zoom, bounce: v.bounce * 100 })
+        if (path === monitorFile) return
+        changing = file
+        showRequested(path, v ? Math.max(0, Math.min(v.to - v.from - frame, at - v.from)) : at)
+    }
+    function inBin(v) { binNotes; return Backend.projectBinModel.itemIdForPath(v.small) !== "" && v.small !== "" || v.full !== "" && Backend.projectBinModel.itemIdForPath(v.full) !== "" }
+    function remove(v) {
+        if (inBin(v)) { versionNote = "\"" + v.name + "\" is in the Project Bin: take it out there first."; return }
+        if (asking !== v.id) { asking = v.id; return }
+        if (version.id === v.id) show(null)
+        asking = ""
+        Stabiliser.remove(v.id)
+    }
+    function toBin(v) { var path = v.full || v.small; if (path !== "") { Backend.projectBinModel.addFile(path); binNotes++ } }
+    Connections {
+        target: Stabiliser
+        // the new one is shown, if the user is still here
+        function onMade(id, path) { if (!root.visible || root.playing) return; var v = root.versions.find(function(x) { return x.id === id }); if (v) root.show(v) }
+    }
+    readonly property string note: versionNote !== "" ? versionNote : Stabiliser.error !== "" ? Stabiliser.error
+        : !flowModel ? "Download a model for the motion first: SEA-RAFT (Models...)." : depthId === "" ? "Download a distance model first (Models...)."
+        : version.id && version.empty > 0 ? "In " + version.empty + " frames the edge of the recording is seen: more zoom or less smoothing helps."
+        : version.id && version.tight > 0 ? "In " + version.tight + " of " + version.pictures + " frames the picture is less calm, or the edge of the recording would be seen: more zoom helps."
+        : camera === "" ? "The camera is not known: its lens is estimated from the recording." : ""
 
     component Small: Button { implicitHeight: 24; font.pixelSize: 11 }
     component Choice: ComboBox {
@@ -158,7 +217,7 @@ Item {
         id: line
         property var setting: ({ id: "", name: "", from: 0, to: 1, start: 0, unit: "", tip: "" })
         property bool extra: false
-        readonly property bool on: !root.off[setting.id]
+        readonly property bool on: !root.off[setting.id] && !setting.later
         readonly property int decimals: setting.to > 10 ? 0 : 2
         readonly property real value: root.values[setting.id]
         function put(v) { if (!isNaN(v)) root.set(setting.id, Math.max(setting.from, Math.min(setting.to, v))) }
@@ -169,6 +228,7 @@ Item {
             objectName: "stabOn_" + line.setting.id
             implicitHeight: 20; implicitWidth: 20; padding: 0
             checked: line.on
+            enabled: !line.setting.later
             onToggled: root.turn(line.setting.id, checked)
             Accessible.name: line.setting.name
         }
@@ -177,7 +237,7 @@ Item {
             text: line.setting.name
             color: line.on ? "#dfe2e5" : "#7c8188"; font.pixelSize: 11; elide: Text.ElideRight
             HoverHandler { id: over }
-            ToolTip.visible: over.hovered; ToolTip.delay: 500; ToolTip.text: line.setting.tip
+            ToolTip.visible: over.hovered; ToolTip.delay: 500; ToolTip.text: (line.setting.later ? "Not ready yet: does nothing. " : "") + line.setting.tip
         }
         Slider {
             objectName: "stabSlider_" + line.setting.id
@@ -230,23 +290,111 @@ Item {
             spacing: 5
             Head { text: "Versions" }
             Rectangle {
+                objectName: "stabOriginal"
                 Layout.fillWidth: true
                 implicitHeight: 38
                 radius: 3
-                color: "#2f4a63"; border.color: "#3daee9"
+                color: !root.version.id ? "#2f4a63" : originalArea.containsMouse ? "#3a3e44" : "#26292c"; border.color: !root.version.id ? "#3daee9" : "#46494e"
+                MouseArea { id: originalArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.show(null) }
                 Column {
                     x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16
                     Text { width: parent.width; text: "Original"; color: "white"; font.pixelSize: 12; elide: Text.ElideRight }
                     Text { width: parent.width; text: "as it was recorded"; color: "#aeb3b9"; font.pixelSize: 10; elide: Text.ElideRight }
                 }
             }
-            Text {
+            // what is being made
+            Rectangle {
+                objectName: "stabWorking"
+                visible: Stabiliser.busy
                 Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: "Every try will be listed here, yours and the AI's, each with its values. Click one to see it in the monitor."
-                color: "#8a8f96"; font.pixelSize: 11
+                implicitHeight: workColumn.implicitHeight + 12
+                radius: 3
+                color: "#26292c"; border.color: "#46494e"
+                ColumnLayout {
+                    id: workColumn
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+                    spacing: 4
+                    Text { objectName: "stabStep"; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: Stabiliser.step; color: "#dfe2e5"; font.pixelSize: 11 }
+                    RowLayout {
+                        spacing: 6
+                        Rectangle {
+                            Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: "#15171a"
+                            Rectangle { width: parent.width * Stabiliser.progress; height: parent.height; radius: 3; color: "#3daee9" }
+                        }
+                        Text { text: Math.round(Stabiliser.progress * 100) + " %"; color: "#aeb3b9"; font.pixelSize: 11 }
+                        Small { objectName: "stabCancel"; text: "Cancel"; onClicked: Stabiliser.cancel() }
+                    }
+                }
             }
-            Item { Layout.fillHeight: true }
+            ListView {
+                id: list
+                objectName: "stabVersions"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: root.versions
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    readonly property bool shown: root.version.id === modelData.id
+                    property bool naming: false
+                    objectName: "stabVersion_" + modelData.number
+                    width: ListView.view ? ListView.view.width : 100
+                    height: rowColumn.implicitHeight + 10
+                    radius: 3
+                    color: shown ? "#2f4a63" : rowArea.containsMouse ? "#3a3e44" : "#26292c"; border.color: shown ? "#3daee9" : "#46494e"
+                    MouseArea { id: rowArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.show(row.modelData); onDoubleClicked: row.naming = true }
+                    ToolTip.visible: rowArea.containsMouse && !naming; ToolTip.delay: 700
+                    ToolTip.text: (shown ? "In the monitor" : "Click: to the monitor, at the same place") + ". Double click: another name"
+                    Column {
+                        id: rowColumn
+                        x: 8; y: 5; width: parent.width - 16
+                        spacing: 2
+                        Text { visible: !row.naming; width: parent.width; text: row.modelData.name; color: "white"; font.pixelSize: 12; elide: Text.ElideRight }
+                        TextField {
+                            objectName: "stabName_" + row.modelData.number
+                            visible: row.naming
+                            width: parent.width; implicitHeight: 22
+                            padding: 0; leftPadding: 4; font.pixelSize: 12; selectByMouse: true
+                            onVisibleChanged: if (visible) { text = row.modelData.name; forceActiveFocus(); selectAll() }
+                            onEditingFinished: { if (!row.naming) return; row.naming = false; if (text.trim() !== "" && text !== row.modelData.name) Stabiliser.rename(row.modelData.id, text) }
+                            Keys.onEscapePressed: row.naming = false
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.WordWrap; color: "#aeb3b9"; font.pixelSize: 10
+                            text: row.modelData.smoothing.toFixed(2) + " s, " + row.modelData.zoom.toFixed(2) + "x, bounce " + Math.round(row.modelData.bounce * 100) + " %\n"
+                                  + root.clock(row.modelData.from) + " \u2013 " + root.clock(row.modelData.to) + ",  " + (row.modelData.full !== "" ? row.modelData.fullSize.join(" x ") : row.modelData.small !== "" ? row.modelData.smallSize.join(" x ") + " (to try)" : "no video")
+                        }
+                        Flow {
+                            visible: row.shown || root.asking === row.modelData.id
+                            width: parent.width
+                            spacing: 4
+                            Small {
+                                objectName: "stabFull_" + row.modelData.number
+                                visible: row.modelData.full === ""
+                                enabled: !Stabiliser.busy
+                                text: row.modelData.width >= 3840 ? "Make in 4K" : "Make in Full Size"
+                                onClicked: { root.asking = ""; root.versionNote = Stabiliser.makeFull(row.modelData.id) }
+                                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "The same movement in full size: it is not calculated again"
+                            }
+                            Small { objectName: "stabToBin_" + row.modelData.number; text: root.inBin(row.modelData) ? "In the Bin" : "To the Bin"; enabled: !root.inBin(row.modelData); onClicked: root.toBin(row.modelData)
+                                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Puts the video of this version into the Project Bin" }
+                            Small { objectName: "stabDelete_" + row.modelData.number; text: root.asking === row.modelData.id ? "Really delete?" : "Delete"; onClicked: root.remove(row.modelData)
+                                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Deletes this version with its video files. The recording stays as it is" }
+                        }
+                    }
+                }
+                Text {
+                    visible: list.count === 0 && !Stabiliser.busy
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "Every try is listed here with its values. It is a small video first; when one is good, it is made in full size. Click one to see it in the monitor."
+                    color: "#8a8f96"; font.pixelSize: 11
+                }
+            }
         }
 
         Flickable {
@@ -268,7 +416,8 @@ Item {
                     objectName: "stabNote"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: "Nothing is stabilised yet: so far the parts of the picture are found and shown."
+                    visible: text !== ""
+                    text: root.note
                     color: "#e8b04a"; font.pixelSize: 11
                 }
                 Flow {
@@ -289,6 +438,7 @@ Item {
                     Choice {
                         objectName: "stabMount"
                         width: 150
+                        enabled: false
                         names: ["Mount: Automatic", "On a vehicle", "On the body", "In the hand"]
                         ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "How the camera was fastened: it decides what counts as shaking"
                     }
@@ -301,7 +451,21 @@ Item {
                         byHand: root.pickedCamera !== ""
                         onPicked: function(id) { Backend.setSetting(root.cameraKey, id); root.cameraNotes++ }
                     }
-                    Small { objectName: "stabStart"; text: "Stabilise"; enabled: false }
+                    Choice {
+                        objectName: "stabShape"
+                        visible: root.squarish
+                        width: 150
+                        names: ["Picture: 16:9", "Picture: as recorded"]
+                        currentIndex: root.wide ? 0 : 1
+                        onActivated: function(i) { root.wide = i === 0; Backend.setSetting("stabilise/wide", root.wide) }
+                        ToolTip.visible: hovered && !popup.visible; ToolTip.delay: 500; ToolTip.text: "The shape of the new video"
+                    }
+                    Small {
+                        objectName: "stabStart"; text: "Stabilise"; highlighted: true
+                        enabled: !Stabiliser.busy && !!root.flowModel && root.depthId !== "" && root.pictureWidth > 0 && root.to > root.from
+                        onClicked: root.make()
+                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Makes a new version with these values, small at first.\nThe movement is calculated once for a part; after that only the drawing takes time"
+                    }
                     Small { objectName: "stabModels"; text: "Models..."; onClicked: root.modelsRequested()
                             ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: "Settings > AI > Models: download, check and delete" }
                 }
@@ -421,6 +585,14 @@ Item {
                         names: root.partsModels.map(function(m) { return "Parts: " + m.info.name })
                         at: root.partsModels.indexOf(root.partsModel)
                         onActivated: function(i) { root.wantedParts = root.partsModels[i].modelId; Backend.setSetting("stabilise/partsModel", root.wantedParts) }
+                    }
+                    Choice {
+                        objectName: "stabFlowModel"
+                        visible: root.flowModels.length > 1
+                        width: 190
+                        names: root.flowModels.map(function(m) { return "Motion: " + m.info.name })
+                        at: root.flowModels.indexOf(root.flowModel)
+                        onActivated: function(i) { root.wantedFlow = root.flowModels[i].modelId; Backend.setSetting("stabilise/flowModel", root.wantedFlow) }
                     }
                     Choice {
                         objectName: "stabDepthModel"

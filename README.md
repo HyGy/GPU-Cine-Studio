@@ -142,14 +142,21 @@ the top for all of them (at first: the GPU chosen in the top bar). When the GPU 
 used the CPU does the work and the result says why. In CPU mode nothing of the
 GPU is loaded. Tested on NVIDIA and Intel, not yet on AMD.
 
-The Stabilisation tab under the Clip Monitor (Logging) is being built: so far it finds the
+The Stabilisation tab under the Clip Monitor (Logging) makes shaky recordings calm, without a
+gyroscope: a motion model and a distance model look at every picture, from that the program
+calculates how the camera turned and moved (row by row, as the sensor is read) and draws the
+pictures as a calm camera would have seen them. Every try is a version in a list, small at
+first; the good one is made in full size from the same movement. The lens comes from the
+camera list when the file says which camera made it, else it is estimated. The versions are
+H.264 files with 8 bits in the project's `stabilised/` folder. Looking at the movement takes
+long (about half a minute per second of film on an RTX 4070 Laptop). The tab also finds the
 parts of the picture - sky, road, water, vehicles and people, mountains, plants... - and shows
 them in colours, or as a grid that lies on the ground and the walls and shows the distances;
-a click corrects a part (that needs a SAM model). Models: UPerNet or
-[EoMT](https://github.com/tue-mps/eomt) for the parts,
+a click corrects a part (that needs a SAM model); the stabilising does not use them yet.
+Models: [SEA-RAFT](https://github.com/princeton-vl/SEA-RAFT) for the motion,
 [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) for the distance
-(Base and Large not for commercial videos), [SEA-RAFT](https://github.com/princeton-vl/SEA-RAFT)
-for the motion, which is used once the stabilising itself works.
+(Base and Large not for commercial videos), UPerNet or
+[EoMT](https://github.com/tue-mps/eomt) for the parts.
 
 Project Settings > Cache lists everything the program makes in the project's folder,
 with its size and place: cache files, transcripts, stills, LUTs, project files with their
